@@ -18,7 +18,7 @@
    Statement-based group (optional). When TE_MODEL_ENTRY names a module (the rule model's entry point, e.g.
    `TensorEngine.Rules.Protocol`) and TE_MODEL_GROUP a group, the model's modules are the project modules in the
    entry's import closure (the import graph decides, not names). A theorem root whose STATEMENT (its type, expanded
-   through the project definitions it mentions, not through proofs) uses a constant defined in one of them is added
+   through the project definitions it mentions, not through proofs) uses a function defined in one of them is added
    to TE_MODEL_GROUP as well: the theorem is about the model, whatever area it is filed under. Everything those
    roots use is then in the group too. Such roots are also listed in the output as
 
@@ -27,6 +27,7 @@
    (two tokens, where a declaration line has at least three, so readers can tell them apart). -/
 import TensorEngine
 import TensorEngine.Rules.Protocol
+import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
 import PrimCheck.Parse
 
 open Lean Meta
@@ -71,11 +72,17 @@ def importClosure (env : Environment) (entry : Name) : NameSet := Id.run do
         todo := todo.push imp.module
   return seen
 
-/-- Whether the statement of `root` uses a constant defined in one of `modelModules`: the constants of its type,
-expanded through the definitions (not theorems or axioms) among them, since a statement may go through a predicate
-defined elsewhere. `clean` collects the constants known to reach no model constant, shared across roots. -/
+/-- A callable declaration, rather than a type-level definition such as an abbreviation or type constructor. -/
+def isValueFunction (type : Expr) : MetaM Bool := do
+  if !type.isForall then return false
+  forallTelescopeReducing type fun _ result => do
+    return !(← whnf result).isSort
+
+/-- Whether the statement of `root` uses a function defined in one of `modelModules`. Merely mentioning model data
+types or claim constants does not count. Definitions are expanded because a statement may reach a model function
+through a predicate defined elsewhere. `clean` collects constants known to reach no model function across roots. -/
 def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name) (clean : IO.Ref NameSet) :
-    IO Bool := do
+    MetaM Bool := do
   let some info := env.find? root | return false
   let mut seen : NameSet := {}
   let mut todo : Array Name := info.type.getUsedConstants
@@ -85,7 +92,11 @@ def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name
     if seen.contains c || (← clean.get).contains c then continue
     seen := seen.insert c
     let some mod := projectModule env c | continue
-    if modelModules.contains mod then return true
+    if modelModules.contains mod then
+      match env.find? c with
+      | some (.defnInfo v) => if ← isValueFunction v.type then return true
+      | some (.opaqueInfo v) => if ← isValueFunction v.type then return true
+      | _ => pure ()
     match env.find? c with
     | some (.defnInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
     | some (.opaqueInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
@@ -99,7 +110,7 @@ def dumpDeps : MetaM Unit := do
   let env ← getEnv
   let rootsFile := (← IO.getEnv "TE_ROOTS").getD "roots.txt"
   let outFile := (← IO.getEnv "TE_OUT").getD "deps.txt"
-  let lines := ((← IO.FS.readFile rootsFile).splitOn "\n").filter (· ≠ "") |>.toArray
+  let lines := ((← IO.FS.readFile rootsFile).splitOn "\n").map String.trim |>.filter (· ≠ "") |>.toArray
   let project := env.constants.map₁.toList.filterMap fun (n, _) => (projectModule env n).map (n, ·)
   let mut byModule : Std.HashMap Name (Array Name) := {}
   for (n, mod) in project do
@@ -107,6 +118,7 @@ def dumpDeps : MetaM Unit := do
   -- the roots of every group
   let mut groups : Array String := #[]
   let mut rootsOf : Std.HashMap String (Array Name) := {}
+  let mut requestedRoots : Array Name := #[]
   for line in lines do
     let some (group, root) := (match line.splitOn " " with
       | [g, r] => some (g, r)
@@ -116,6 +128,8 @@ def dumpDeps : MetaM Unit := do
     if names.isEmpty || (env.find? names[0]!).isNone then
       IO.eprintln s!"missing root {root}"
       continue
+    if !root.startsWith "module:" then
+      requestedRoots := requestedRoots.push root.toName
     if !groups.contains group then
       groups := groups.push group
     rootsOf := rootsOf.insert group ((rootsOf.getD group #[]) ++ names)
@@ -148,6 +162,8 @@ def dumpDeps : MetaM Unit := do
     out := out.push line
   for r in modelRoots do
     out := out.push s!"model-root {r}"
+  for r in requestedRoots do
+    out := out.push s!"requested-root {r}"
   IO.FS.writeFile outFile ("\n".intercalate out.toList ++ "\n")
 
 end DeclDeps

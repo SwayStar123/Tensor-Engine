@@ -39,6 +39,7 @@
      requirement (sound where no violation is upstream; not in general downstream). -/
 import TensorEngine.Generated.RuleCheck
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
 import TensorEngine.Proofs.RuleCheck.Backward
 import TensorEngine.Proofs.RuleCheck.Delta2
 import TensorEngine.Proofs.RuleCheck.Backward3

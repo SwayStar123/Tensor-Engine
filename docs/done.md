@@ -1,5 +1,7 @@
 # Done
 
+- P0.8.4(d–e): tightened rule-model classification and audited unconnected flags; map regeneration pending.
+
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.

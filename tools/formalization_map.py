@@ -17,7 +17,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
-   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a constant defined in the model's modules
+   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
@@ -74,6 +74,91 @@ BRIDGE_TEXT = {
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
     "research": "none (research)",
     "unreached": "none (no root uses it)",
+}
+
+# These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
+INTENTIONAL_RULE_GAPS = {
+    "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
+    "stream": "a structural source annotation; it performs no exponent computation to justify",
+}
+
+# Audited dispositions keyed by assumption name; tests require complete coverage.
+ASSUMPTION_DISPOSITIONS = {
+    "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
+    "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
+    "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
+    "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
+    "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
+    "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
+    "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
+    "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
+    "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
+    "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
+    "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
+    "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
+    "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
+    "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
+    "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
+    "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
+    "negligible sinkhorn eps": "conditional modelling assumption — whether epsilon dominates is set by numerical scale",
+    "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
+    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate",
+    "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
+    "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
+    "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
+    "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
+    "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
+    "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
+    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
+    "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
+    "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
+    "stream-gradient independence": "conditional modelling assumption — a trained stream can correlate with its backward signal",
+    "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
+    "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
+    "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
+    "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
+}
+
+RESEARCH_AREA_REASONS = {
+    "Solver": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Steps": "worked training-step theory, not a shipped rule",
+    "Gaussian": "probability infrastructure, not a shipped rule",
+    "Limits": "limit-theorem infrastructure, not a shipped rule",
+    "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "RuleCheck": "model metatheory counts only when its statement calls a model function",
+    "Positivity": "nondegeneracy research, not an exponent computation",
+    "ActLower": "activation lower-bound research, not an exponent computation",
+    "Pairing": "update-pairing research, not a shipped rule",
+    "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Stability": "program-stability research, not a shipped rule",
+    "AdamLimit": "optimizer limit research, not a shipped rule",
+    "MuonLimit": "optimizer limit research, not a shipped rule",
+    "NonSmooth": "nonsmooth limit research, not a shipped rule",
+    "Rates": "finite-width rate research, not a shipped rule",
+    "BatchLimit": "batch-limit research, not a shipped rule",
+    "AdamBatch": "Adam batch-limit research, not a shipped rule",
+    "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
+    "NormLimit": "normalization limit research, not a shipped rule",
+    "ResidualLimit": "residual-network limit research, not a shipped rule",
+    "AttentionLimit": "attention limit research, not a shipped rule",
+    "StableDegree": "degree-control metatheory, not a shipped rule",
+    "TrainingNoAtom": "training regularity research, not a shipped rule",
+    "RatesPair": "finite-width pairing-rate research, not a shipped rule",
+    "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
+    "UpdateActions": "action bounds justify model hypotheses but do not compute an engine rule",
+    "RuleBundles": "bundled analytic hypotheses, not a shipped rule",
+    "TrainedDeep": "trained-depth theory, not a shipped rule",
+    "TrainedAttention": "trained-attention theory, not a shipped rule",
+    "PreNormLimit": "pre-norm limit research, not a shipped rule",
+    "AttentionHeads": "growing-head limit research, not a shipped rule",
+    "TrainedStack": "trained-stack theory, not a shipped rule",
+    "AdamPositions": "effective-position research, not a shipped rule",
+    "Blocks": "block Tensor Programs research, not a shipped rule",
 }
 
 
@@ -195,6 +280,12 @@ def read_model_roots(path: Path) -> set[str]:
     """The theorem roots whose statement is about the rule model (the dump's `model-root <name>` lines)."""
     return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("model-root ")}
+
+
+def read_requested_roots(path: Path) -> set[str]:
+    """The explicitly requested declaration roots confirmed present by the dumper."""
+    return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("requested-root ")}
 
 
 # ------------------------------------------------------------------------------------------------ attribution
@@ -368,7 +459,7 @@ def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
         kind[key][0] += root in model_roots
     out = ["### Theorems whose statement is about the rule model", "",
            "Found by Lean, not by area name: a theorem root counts when its statement (through the definitions it "
-           "mentions) uses a constant defined in the rule model's modules (the import closure of `Rules.Protocol`). "
+           "mentions) calls a function defined in the rule model's modules (the import closure of `Rules.Protocol`). "
            "What such a root uses counts as rule model too. Areas with at least one such root:", "",
            "| area | claim theorems about the model | extra theorems about the model |", "|---|---:|---:|"]
     for area in AREAS:
@@ -412,14 +503,14 @@ def flags(readers, bridge=None) -> list[str]:
                     if isinstance(item, Stated):
                         by_id[id(item)] = item
                         holders.setdefault(id(item), []).append(f"{label}.{name}.assumes")
-    out.append("**Stated assumptions** (`assumptions.Stated`: rules assume them; no theorem discharges them), with "
-               "where the engine holds each:")
+    out.append("**Stated assumptions** (`assumptions.Stated`), with their audited disposition and locations:")
     out.append("")
     by_name: dict[str, list[str]] = {}
     for key, s in by_id.items():
         by_name.setdefault(s.name, []).extend(holders[key])
     for name in sorted(by_name):
-        out.append(f"- {name}: " + ", ".join(f"`{h}`" for h in dict.fromkeys(by_name[name])))
+        out.append(f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}: " +
+                   ", ".join(f"`{h}`" for h in dict.fromkeys(by_name[name])))
     out.append("")
 
     names = claim_names()
@@ -444,9 +535,9 @@ def flags(readers, bridge=None) -> list[str]:
                 pass
         if not used:
             no_claim.append(f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})")
-    out.append("**Rule code that reads no claim** (its exponents are not tied to any proved statement):")
+    out.append("**Rule code intentionally requiring no claim:**")
     out.append("")
-    out += [f"- {x}" for x in no_claim] or ["- none"]
+    out += [f"- {x} — {INTENTIONAL_RULE_GAPS[x.split('`')[1]]}" for x in no_claim] or ["- none"]
     out.append("")
 
     out += ["### Flags: proved, nothing relies on it", "",
@@ -457,7 +548,7 @@ def flags(readers, bridge=None) -> list[str]:
                 for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
-            out.append(f"- **{area}** ({len(cats)} claims: {summary})")
+            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")
     out.append("")
     return out
 
