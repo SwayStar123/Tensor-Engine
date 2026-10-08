@@ -272,10 +272,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
    second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
-   Coverage is voluntary: the model has 21 modelled kinds; thirteen frontier kinds remain explicitly excluded.
+   Coverage is voluntary: the model has 24 modelled kinds; ten frontier kinds remain explicitly excluded.
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list). Open: model the listed
-      frontier kinds (13) and activations (3) and the linear's routed branch, with differential-test queries, and
+      frontier kinds (10) and activations (3) and the linear's routed branch, with differential-test queries, and
       extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model).
    2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
       arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
@@ -382,7 +382,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
-  2026-10-03 "Frontier architectures"). Rule-model coverage of the new kinds: P0.8.1.
+  2026-10-03 "Frontier architectures"). P0.8.1 still needs rule-model coverage for `delta_rule`, `depth_push`,
+  `depth_read`, `grouped`, `hyper_residual`, `mix`, `route`, `shortconv`, `sink_softmax`, `sinkhorn`, the routed-linear
+  branch, and the explicitly listed new activations in `tests/test_rulecheck.py`.
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;

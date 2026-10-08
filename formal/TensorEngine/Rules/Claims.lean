@@ -55,6 +55,14 @@ def ATTEND_BACKWARD_VALUES : Claim :=
 def ATTEND_MEAN_PLUS_NOISE : Claim :=
   { name := "attend_mean_plus_noise", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("noise", (1 : Rat))]], constants := [] }
 
+/-- `block_softmax_derivative` -/
+def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
+  { name := "block_softmax_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
+
+/-- `block_softmax_weights` -/
+def BLOCK_SOFTMAX_WEIGHTS : Claim :=
+  { name := "block_softmax_weights", terms := [[("size", (-1 : Rat))]], constants := [] }
+
 /-- `broadcast_backward_sum` -/
 def BROADCAST_BACKWARD_SUM : Claim :=
   { name := "broadcast_backward_sum", terms := [[("copies", (1 : Rat)), ("mean", (1 : Rat))], [("copies", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
@@ -78,6 +86,10 @@ def CONTRACT_INIT_FORWARD : Claim :=
 /-- `contract_self_diagonal` -/
 def CONTRACT_SELF_DIAGONAL : Claim :=
   { name := "contract_self_diagonal", terms := [[("a", (1 : Rat)), ("b", (1 : Rat)), ("size", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `convex_mean_plus_noise` -/
+def CONVEX_MEAN_PLUS_NOISE : Claim :=
+  { name := "convex_mean_plus_noise", terms := [[("mean", (1 : Rat))], [("noise", (1 : Rat)), ("size", (-1 / 2 : Rat))]], constants := [] }
 
 /-- `depthmix_uniform_weights` -/
 def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
@@ -122,6 +134,10 @@ def GAIN_PARAM_GRADIENT : Claim :=
 /-- `independent_update_action` -/
 def INDEPENDENT_UPDATE_ACTION : Claim :=
   { name := "independent_update_action", terms := [[("update", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
+/-- `keymask_restriction` -/
+def KEYMASK_RESTRICTION : Claim :=
+  { name := "keymask_restriction", terms := [[("x", (1 : Rat))]], constants := [] }
 
 /-- `l2_norm_backward` -/
 def L2_NORM_BACKWARD : Claim :=
