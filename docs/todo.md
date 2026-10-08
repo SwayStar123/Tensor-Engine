@@ -56,7 +56,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff assumption stated and ideally derived (P0.7.3);
      - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4: for larger steps the
        first-order term does not control the sign; a global argument would need the two-variable Gaussian integral
-       E[F'(s)F'(s − cF'(s)u)] bracketed, e.g. by a 2-D version of the Φ atom);
+       E[F'(s)F'(s − cF'(s)u)] bracketed, e.g. by a 2-D version of the Φ atom; two Codex rounds on 2026-10-08 assumed the
+       bound instead of proving it, so prove the 2-D bracket in Lean first);
      - the 9 open coefficients (7 need a joint law of softmax weights with values and gradients, 2 bind through depth
        coherence), and `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
