@@ -79,6 +79,10 @@ def CONTRACT_INIT_FORWARD : Claim :=
 def CONTRACT_SELF_DIAGONAL : Claim :=
   { name := "contract_self_diagonal", terms := [[("a", (1 : Rat)), ("b", (1 : Rat)), ("size", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
+/-- `depthmix_uniform_weights` -/
+def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
+  { name := "depthmix_uniform_weights", terms := [[("sources", (-1 : Rat))]], constants := [] }
+
 /-- `dropout_forward` -/
 def DROPOUT_FORWARD : Claim :=
   { name := "dropout_forward", terms := [[("x", (1 : Rat))], [("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }

@@ -58,6 +58,13 @@ from tests.patching import patch_everywhere
 pytestmark = requires_lean
 
 
+def depth_stack_graph() -> Graph:
+    g = Graph()
+    x = g.input("x", g.dim("hidden", width=1))
+    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)))
+    return g
+
+
 def structural() -> Graph:
     """Ops the reference models do not use: conv, sigmoid, concat, expand (grouped-query style), a zero-initialised
     matrix, a fixed multiplier, offset and a broadcast gain, all feeding the loss."""
@@ -78,6 +85,7 @@ def structural() -> Graph:
 
 
 GRAPHS = {
+    "frontier_depth_stack": depth_stack_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -615,9 +623,8 @@ def test_lean_rule_model_equals_rules_py():
     assert not mismatches, f"{len(mismatches)} disagreements, first ones:\n" + "\n".join(mismatches[:10])
     # every op kind and every channel of every rule was exercised
     kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
-    assert kinds >= {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope",
-                     "stream", "reshape", "expand", "concat", "contract", "softmax", "attend", "residual",
-                     "dropout"}, kinds
+    from tests.test_rulecheck import MODELLED_KINDS
+    assert kinds >= MODELLED_KINDS, kinds
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
                for c in ("shared", "local", "prop", "noise", "example_noise"))
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
@@ -716,6 +723,33 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
                      replace(original, terms=original.terms[:1]))
     assert _mismatches(_dropout_queries())
+
+
+@pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
+def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypatch):
+    """Every newly modelled direction is present and a one-axis exponent mutation is rejected."""
+    queries: dict = {}
+    args = _final_evaluation(depth_stack_graph(), ADAM, Assumptions())
+    _record(args, queries)
+    selected = {q: answer for q, answer in queries.items()
+                if q.startswith(direction + " ") and " kind=depth_stack " in q}
+    assert selected, direction
+    real = getattr(rules, direction)
+
+    def wrong(op, *args):
+        terms = real(op, *args)
+        if op.kind != "depth_stack":
+            return terms
+        if direction == "backward":
+            return [None if term is None else term + Mono.of(width=1) for term in terms]
+        return [term + Mono.of(width=1) for term in terms]
+
+    monkeypatch.setattr(rules, direction, wrong)
+    changed: dict = {}
+    _record(args, changed)
+    changed = {q: answer for q, answer in changed.items() if q.startswith(direction + " ") and
+               " kind=depth_stack " in q}
+    assert _mismatches(changed)
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
