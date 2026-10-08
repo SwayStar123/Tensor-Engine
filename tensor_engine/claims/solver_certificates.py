@@ -1,40 +1,6 @@
-"""LP certificates for the solver's lexicographic solves (claim `lp_certificate`, area Solver).
+"""Reconstruct and render corpus LP, envelope, and uniqueness certificates.
 
-For a derivation, `capture` runs `solve.derive` and records every `_solve_axis` call of its final `_solve`
-(the one whose result `derive` returns): the rows, variables, objective order, axis (or ray of axes), pins and
-the solution. It does not rebuild the LPs itself, so the certificate is about exactly what the engine solved.
-`certify` then turns each call into a `Certificate`:
-
-* the rows in exact rational arithmetic (`expr <= 0` -> form . x <= bound, as `_solve_axis` builds them);
-* the point x*: the engine's values for the pinned and maximised variables, completed with the auxiliary
-  bound variables (F, D*, S) from a feasibility solve with those fixed;
-* per lexicographic step, dual multipliers y >= 0 from HiGHS (re-solving the step as the engine did, with the
-  engine's values fixed), rationalised and, if rounding broke them, repaired by an exact solve on their support.
-
-`verify` checks a certificate in exact `Fraction` arithmetic, the same check as Lean's `Solver.check`
-(formal/TensorEngine/Proofs/Solver/Check.lean). `envelope_rules` / `verify_envelope` (claim
-`envelope_certificate`): every mu / alpha rule `derive` reports as an `Envelope` reproduces the certified optimum
-of its variable at every solve (as Lean's `Solver.envelopeOk`). The uniqueness certificate (claim
-`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`, checked as Lean's `Solver.uniqueOk`) says that the
-solve is order independent up to gauge: proof trees (dual multipliers at the leaves, Farkas certificates at empty
-cases, case splits over a desideratum's alternatives) that bound each objective by x* with only the pins and a minimal
-set of pivots fixed, the symmetry directions that move each pivot (the gauge), the witnesses of any choices (trade-offs
-the constraints do not decide), and bounds on every reported quantity over the lexicographic optimal face. A solve's
-`desiderata` (nondegenerate reads, non-lazy tensors: disjunctions) enter as rows with their alternatives, relaxed by the
-level x* is held to when the desideratum is forced to fail (`Certificate.levels`). `render_lean_file` renders the
-certificates, envelope rules and uniqueness data of one
-derivation; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom). The solve certified is the one
-`derive` returned: where it enforced the desiderata, the point is the maximum over the union they make
-(`LexSolve.enforced`; `Certificate.branched` when the rows alone do not certify it), proved by the `lex` bounds. The checker's own negative
-controls are in Check.lean (rejected in Python for each derivation by `_uniqueness_controls`).
-
-This module is general: it certifies whatever derivation it is given. Which derivations are certified (the
-reference models of tests/) and the CLI that writes formal/TensorEngine/Proofs/Solver/<Name>.lean live in
-tools/solver_certificates.py:
-
-    python -m tensor_engine.claims.solver_certificates [--write]
-
-prints (or writes) the file of every certified derivation (the `__main__` entry below just calls the tool).
+Runtime search rendering remains pending.
 """
 from __future__ import annotations
 
@@ -48,7 +14,7 @@ from unittest import mock
 from .. import solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var
-from ..lp import Polyhedron, Row
+from ..lp import Certificate, Polyhedron, Row, verify as verify_certificate
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
 DENOMINATOR = 1000      # rationalisation of HiGHS's floats, as `_solve_axis` does
@@ -67,35 +33,6 @@ class LexSolve:
     desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
     loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
-
-
-@dataclass
-class Certificate:
-    """Exact data of one lexicographic solve (field meanings as in Lean's `Solver.Certificate`)."""
-    label: str
-    names: list[str]
-    whys: list[str]
-    rows: list[tuple[dict[int, Fraction], Fraction]]    # form . x <= bound
-    pins: list[int]
-    point: list[Fraction]
-    steps: list[tuple[int, dict[int, Fraction]]]       # (target, dual multipliers by row)
-    # What else the solve's feasible set must satisfy (`solve.Desideratum`, with the single-alternative ones already
-    # rows): ``disjunctions`` lists the alternatives (rows) of each desideratum with several, x* satisfying one of
-    # each; ``levels`` the violation of each family x* is held to (0: the desideratum holds at x*; see `_levels`)
-    disjunctions: list[list[Row]] = field(default_factory=list)
-    levels: list[Fraction] = field(default_factory=list)
-    disjunction_whys: list[str] = field(default_factory=list)
-    # rows built from the previous solve's exact scales (`solve.Frozen`): a symmetry of the derivation moves them
-    frozen: list[int] = field(default_factory=list)
-    # the bound variables of the tensors the loss reads: a symmetry of the derivation does not move them (the loss would)
-    loss: list[int] = field(default_factory=list)
-    # x* is the lexicographic maximum over the union the desiderata make, not over the rows alone (`LexSolve.enforced`):
-    # the steps' multipliers are empty, and the maximality is proved over the union (`UniquenessCertificate.lex`)
-    branched: bool = False
-
-    @property
-    def order(self) -> list[int]:
-        return [t for t, _ in self.steps]
 
 
 # ----- capture -------------------------------------------------------------------------------------
@@ -362,45 +299,26 @@ def certify(call: LexSolve, label: str) -> Certificate:
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain
     point = _complete_point(rows + _carriers(rows, n, fixed, disjunctions), n, fixed)
-    steps, prefix, branched = [], {i: fixed[i] for i in pins}, False
+    steps, prefix = [], {i: fixed[i] for i in pins}
     poly = Polyhedron(rows, n)
     for t in order:
-        y = None if branched else exact_dual(poly, prefix, {t: Fraction(1)})
+        y = exact_dual(poly, prefix, {t: Fraction(1)})
         if y is not None and _dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
             y = None
         if y is None:
-            if not call.enforced:
-                raise ValueError(f"step {call.variables[t]}: not bounded above")
-            branched = True               # the rows alone allow more: x* is the maximum over the union (`enforced`)
-        steps.append((t, {} if branched else y))
+            raise ValueError(f"step {call.variables[t]}: not bounded above; use a runtime search certificate")
+        steps.append((t, y))
         prefix[t] = fixed[t]
     frozen = [r for r, (_, why) in enumerate(call.rows) if isinstance(why, solve.Frozen)]
     loss = [i for i, v in enumerate(call.variables) if v.owner in call.loss and v.kind not in ("sigma", "mu", "alpha")]
     return Certificate(label, [_name(v) for v in call.variables], [str(why) for _, why in call.rows] + plain_whys, rows,
-                       pins, point, steps, disjunctions, levels, reasons, frozen, loss, branched)
+                       pins, point, steps, disjunctions, levels, reasons, frozen, loss, objectives=order,
+                       pin_values={i: fixed[i] for i in pins})
 
 
 def verify(cert: Certificate) -> list[str]:
     """Problems with the certificate (empty: valid), checked in exact arithmetic as Lean's `Solver.check`."""
-    problems = []
-    x = cert.point
-    for r, (form, bound) in enumerate(cert.rows):
-        if sum(c * x[i] for i, c in form.items()) > bound:
-            problems.append(f"row {r} ({cert.whys[r]}) violated at x*")
-    fixed = set(cert.pins)
-    for t, dual in ([] if cert.branched else cert.steps):
-        if any(y < 0 for y in dual.values()):
-            problems.append(f"step {cert.names[t]}: negative multiplier")
-        residual = _residual(cert.rows, dual, fixed, t)
-        if residual:
-            problems.append(f"step {cert.names[t]}: multipliers leave free coefficients {residual}")
-        form = _combination(cert.rows, dual)
-        form[t] = form.get(t, Fraction(0)) - 1
-        bound = sum(y * cert.rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in form.items())
-        if bound > x[t]:
-            problems.append(f"step {cert.names[t]}: dual bound {bound} exceeds x* = {x[t]} (not the maximum)")
-        fixed.add(t)
-    return problems
+    return verify_certificate(cert)
 
 
 def perturbed(cert: Certificate, delta: Fraction) -> Certificate:

@@ -119,7 +119,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-                 "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd")
+                 "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam")
     for theorem in ("lex_max", "envelopes_exact", "unique"))
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -61,12 +61,15 @@ import highspy
 import numpy as np
 
 from . import primitives, rules
-from .desiderata import Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
+from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
-from .errors import DerivationError
+from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
+from .lp import Certificate as SolveCertificate
+from .lp import SearchCertificate, SearchNode, highs_status
+from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
@@ -161,6 +164,8 @@ class Derivation(DesiderataReport):
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
+    certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
+    certification: tuple[str, ...] = ()
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -482,6 +487,9 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
 
 
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+_solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
+_branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
+_gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -497,9 +505,50 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
+        certificates = _solve_certificates.get()
+        before = len(certificates) if certificates is not None else 0
         if desiderata:
-            return _enforce(rows, variables, order, axis, pinned, desiderata)
-        return _lexicographic_max(rows, variables, order, axis, pinned)
+            if certificates is None:
+                result = _enforce(rows, variables, order, axis, pinned, desiderata)
+            else:
+                try:
+                    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+                except (CaseSplitLimitError, Infeasible, Unbounded):
+                    del certificates[before:]
+                    requests = _branch_requests.get()
+                    if requests is not None:
+                        requests.append((rows, variables, order, axis, pinned, desiderata, None))
+                    raise
+                else:
+                    del certificates[before:]
+                    requests = _branch_requests.get()
+                    if requests is not None:
+                        requests.append((rows, variables, order, axis, pinned, desiderata, dict(result)))
+        else:
+            result = _lexicographic_max(rows, variables, order, axis, pinned)
+        _require_result_coordinates(result, order, pinned, axis)
+        if certificates is not None:
+            emitted = certificates[before:]
+            variable_index = {variable: i for i, variable in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            for certificate in emitted:
+                certificate.disjunctions = [
+                    [({variable_index[variable]: Fraction(coefficient) for variable, coefficient in alternative.coeffs},
+                      -sum(weight * alternative.const.get(name) for name, weight in weights.items()))
+                     for alternative in item.alternatives]
+                    for item in desiderata if len(item.alternatives) > 1
+                ]
+                certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
+                certificate.levels = [_desideratum_level(item, variables, certificate.point, weights)
+                                      for item in desiderata if len(item.alternatives) > 1]
+            expected = {index: result[var] for index, var in enumerate(variables) if var in order or var in pinned}
+            if expected and not desiderata and not any(all(certificate.point[i] == value for i, value in expected.items())
+                                    for certificate in emitted):
+                wrong = next((variables[i] for i, value in expected.items()
+                              if not any(certificate.point[i] == value for certificate in emitted)), order[0])
+                raise CertificateValidationError(
+                    f"[{axis}] certificate stage {wrong}: solver result differs from certified primal")
+        return result
 
     memo = _solve_memo.get()
     if memo is None:
@@ -509,6 +558,114 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     if key not in memo:
         memo[key] = run()
     return dict(memo[key])
+
+
+def _require_result_coordinates(result, order, pinned, axis):
+    for variable in dict.fromkeys([*order, *pinned]):
+        if variable not in result:
+            raise CertificateValidationError(f"[{axis}] solver result missing requested coordinate {variable}")
+
+
+def _desideratum_level(item, variables, point, weights):
+    """Largest alternative residual at a certified point (nonnegative means the desideratum holds)."""
+    index = {variable: i for i, variable in enumerate(variables)}
+    return max(-sum(weight * alt.const.get(axis) for axis, weight in weights.items())
+               - sum(coefficient * point[index[variable]] for variable, coefficient in alt.coeffs)
+               for alt in item.alternatives)
+
+
+def _certify_branches(rows, variables, order, axis, pinned, desiderata, result):
+    """Certify the adaptive desiderata search tree and its lexicographic maximum."""
+    if result is not None:
+        _require_result_coordinates(result, order, pinned, axis)
+    emitted = []
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    index = {variable: i for i, variable in enumerate(variables)}
+    requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
+    objectives = [index[v] for v in order if v not in pinned]
+    budget = [MAX_CASES]
+
+    def empty_certificate(branch_rows):
+        exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+                       -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in branch_rows]
+        witness = infeasibility_witness(exact_rows, len(variables), requested_pins)
+        empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
+        certificate = SolveCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
+                                       [str(why) for _, why in branch_rows], exact_rows,
+                                       list(requested_pins), empty_point, [], objectives=[],
+                                       pin_values=requested_pins, weights=dict(weights), infeasible=witness)
+        problems = verify_certificate(certificate, rows=exact_rows, objectives=[], pins=requested_pins)
+        if problems:
+            raise CertificateValidationError(f"[{axis}] invalid empty-branch certificate: {'; '.join(problems)}")
+        return certificate
+
+    def certify(branch_rows, pending):
+        plain = [(item.alternatives[0], item.why) for item in pending if len(item.alternatives) == 1]
+        choices = [item for item in pending if len(item.alternatives) > 1]
+        solve_rows = branch_rows + plain
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise CaseSplitLimitError("the certified case split over the desiderata is too large")
+        start = len(emitted)
+        token = _solve_certificates.set(emitted)
+        try:
+            try:
+                _lexicographic_max(solve_rows, variables, order, axis, pinned)
+            except Unbounded as unbounded:
+                if not choices:
+                    raise
+                chosen = next((item for item in choices
+                               if any(v in unbounded.ray for alt in item.alternatives for v, _ in alt.coeffs)),
+                              choices[0])
+            else:
+                certificate = emitted[-1]
+                chosen = next((item for item in choices
+                               if _desideratum_level(item, variables, certificate.point, weights) < 0), None)
+        except Infeasible:
+            return SearchNode(leaf=empty_certificate(solve_rows)), None
+        finally:
+            _solve_certificates.reset(token)
+        if chosen is None:
+            certificate = emitted[-1]
+            certified = {v: certificate.point[index[v]] for v in variables}
+            return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
+        del emitted[start:]
+        rest = [item for item in choices if item is not chosen]
+        children = []
+        feasible = []
+        for alternative in chosen.alternatives:
+            child, branch = certify(solve_rows + [(alternative, chosen.why)], rest)
+            children.append(child)
+            if branch is not None:
+                feasible.append(branch)
+        split = next(k for k, item in enumerate(disjunctions) if item is chosen)
+        return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
+
+    plain = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
+    disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
+    tree, best = certify(rows + plain, disjunctions)
+    exact_base = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+                   -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows + plain]
+    alternatives = [[({index[v]: Fraction(c) for v, c in alt.coeffs},
+                      -sum(w * alt.const.get(a) for a, w in weights.items())) for alt in item.alternatives]
+                    for item in disjunctions]
+    result_point = None if result is None or best is None else [
+        result[v] if v in order or v in pinned else result.get(v, best[1][v]) for v in variables]
+    search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
+                               [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
+                               alternatives, [item.why for item in disjunctions], tree, result_point,
+                               ([_desideratum_level(item, variables, result_point, weights) for item in disjunctions]
+                                if result_point is not None else []))
+    problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
+    if problems:
+        raise CertificateValidationError(f"[{axis}] invalid search certificate: {'; '.join(problems)}")
+    if result is not None:
+        if best is None:
+            raise CertificateValidationError(f"[{axis}] branch certificates contain no feasible leaf")
+        certified = best[1]
+        if any(certified[v] != result[v] for v in order if v not in pinned):
+            raise CertificateValidationError(f"[{axis}] solver result is not the certified maximum across branches")
+    return search
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -525,6 +682,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
+    exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+                   -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows]
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
@@ -548,6 +707,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     model.passModel(lp)
 
     solution = dict(pinned)
+    certifying = _solve_certificates.get() is not None
+    fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
+    steps = []
     previous = None
     for v in order:
         if v in pinned:
@@ -557,7 +719,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             model.changeColCost(previous, 0.0)
         model.changeColCost(i, -1.0)
         previous = i
-        status = _run(model)
+        status = highs_status(model)
         if status == highspy.HighsModelStatus.kUnbounded:
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
                             _ray(model, variables), axis=axis)
@@ -567,9 +729,43 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                              axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
+        if certifying:
+            try:
+                dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
+                                  np.maximum(-np.array(model.getSolution().row_dual), 0.0))
+            except ValueError as error:
+                raise CertificateValidationError(f"[{axis}] certificate stage {v}: {error}") from error
+            steps.append((i, dual))
+        fixed_indices[i] = value
         if point is not None:
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
+    certificates = _solve_certificates.get()
+    if certificates is not None:
+        try:
+            primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
+        except ValueError as error:
+            raise CertificateValidationError(f"[{axis}] certificate primal: {error}") from error
+        requested_objectives = [index[v] for v in order if v not in pinned]
+        certificate = SolveCertificate(
+            label=str(axis),
+            names=[f"{v.kind}[{v.owner}]" for v in variables],
+            whys=[str(why) for _, why in rows],
+            rows=exact_rows,
+            pins=[index[v] for v in pinned if v in index],
+            point=primal,
+            steps=steps,
+            objectives=list(requested_objectives),
+            pin_values=fixed_indices | {},
+            weights=dict(weights),
+        )
+        requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
+        certificate.pin_values = requested_pins
+        problems = verify_certificate(certificate, rows=exact_rows,
+                                      objectives=requested_objectives, pins=requested_pins)
+        if problems:
+            raise CertificateValidationError(f"[{axis}] invalid solve certificate: {'; '.join(problems)}")
+        certificates.append(certificate)
     return solution
 
 
@@ -582,20 +778,6 @@ def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
     _, has_ray, ray = model.getPrimalRay()
     return frozenset(v for v, x in zip(variables, ray) if abs(x) > 1e-9) if has_ray else frozenset()
 
-
-def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
-    """Solve the model; its status, with "unbounded or infeasible" resolved by solving for feasibility alone (the
-    objective is the only thing changed, so the rows and bounds are feasible exactly when that solve is optimal)."""
-    model.run()
-    status = model.getModelStatus()
-    if status != highspy.HighsModelStatus.kUnboundedOrInfeasible:
-        return status
-    objective = model.getLp().col_cost_
-    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.zeros(len(objective)))
-    model.run()
-    feasible = model.getModelStatus() == highspy.HighsModelStatus.kOptimal
-    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.array(objective))
-    return highspy.HighsModelStatus.kUnbounded if feasible else highspy.HighsModelStatus.kInfeasible
 
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
@@ -670,10 +852,68 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
     """
     token = _solve_memo.set({})
+    certificate_token = _solve_certificates.set([])
+    branch_token = _branch_requests.set([])
+    evaluator_token = _gradient_evaluators.set({})
     try:
-        return _derive(graph, assumptions, init_independent_of, init)
+        derivation = _derive(graph, assumptions, init_independent_of, init)
+        certificate_list = _solve_certificates.get() or []
+        for request in _branch_requests.get() or []:
+            certificate_list.append(_certify_branches(*request))
+        certificates = tuple(certificate_list)
+        _verify_returned_envelopes(derivation, certificates)
+        derivation.certificates = certificates
+        derivation.certification = (
+            f"solves={len(certificates)}",
+            f"stages={sum(len(c.steps) for c in certificates if isinstance(c, SolveCertificate))}",
+            f"envelope_samples={sum(bool(c.weights) for c in certificates if isinstance(c, SolveCertificate))}",
+        )
+        return derivation
     finally:
+        _gradient_evaluators.reset(evaluator_token)
+        _branch_requests.reset(branch_token)
+        _solve_certificates.reset(certificate_token)
         _solve_memo.reset(token)
+
+
+def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[SolveCertificate, ...]) -> None:
+    """Check every rendered envelope at every certified solve that maximised its variable."""
+    rules = [(f"mu[{name}]", rule.mu) for name, rule in derivation.params.items()]
+    rules += [(f"grad[{name}]", rule.grad_out + rule.activation)
+              for name, rule in derivation.params.items() if rule.grad_out is not None]
+    rules += [(f"alpha[{name}]", rule) for name, rule in derivation.factors.items()]
+    for name, rule in rules:
+        if not isinstance(rule, Envelope):
+            continue
+        covered = False
+        for certificate in certificates:
+            if not isinstance(certificate, SolveCertificate):
+                continue
+            if name in certificate.samples:
+                certified = certificate.samples[name]
+                inputs = certificate.sample_inputs.get(name)
+                expected_inputs = {i: value for i, value in enumerate(certificate.point)}
+                if inputs != expected_inputs:
+                    raise CertificateValidationError(
+                        f"[{certificate.label}] gradient evaluation {name}: inputs differ from certified primal")
+                evaluator = (_gradient_evaluators.get() or {}).get(id(certificate))
+                if evaluator is None or evaluator(name, certificate.point) != certified:
+                    raise CertificateValidationError(
+                        f"[{certificate.label}] gradient evaluation {name}: sample is not certified by its inputs")
+            elif name in certificate.names and certificate.names.index(name) in certificate.order:
+                certified = certificate.point[certificate.names.index(name)]
+            else:
+                continue
+            covered = True
+            values = [sum(weight * term.get(axis) for axis, weight in certificate.weights.items())
+                      for term in rule.terms]
+            rendered = min(values) if rule.kind == "min" else max(values)
+            if rendered != certified:
+                raise CertificateValidationError(
+                    f"[{certificate.label}] envelope {name}: rendered {rendered}, "
+                    f"certified {certified}")
+        if not covered:
+            raise CertificateValidationError(f"envelope {name}: no certified sample covers the returned rule")
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -929,7 +1169,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     def attempt(axis) -> dict[Var, Fraction]:
         try:
             return _solve_axis(rows, variables, order, axis, pins(axis), desiderata() if mode[axis] == "enforced" else ())
-        except DerivationError:
+        except CertificateValidationError:
+            raise
+        except (CaseSplitLimitError, Infeasible, Unbounded):
             if mode[axis] != "enforced":
                 raise
             mode[axis] = "rejected"
@@ -1022,6 +1264,8 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
     grads = [Var("grad", name) for name in graph.params]
 
     def solve(w):
+        certificate_list = _solve_certificates.get()
+        before = len(certificate_list) if certificate_list is not None else 0
         solution = _solve_axis(rows, variables, order, w, pins(w))
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
@@ -1033,13 +1277,36 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
                     solution, d = enforced, e
                 else:
                     fallback = "enforced solution still violates the requested desiderata"
-            except DerivationError as error:
+            except CertificateValidationError:
+                raise
+            except (CaseSplitLimitError, Infeasible, Unbounded) as error:
                 fallback = getattr(error, "reason", str(error))
             if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
+        if certificate_list is not None:
+            for certificate in certificate_list[before:]:
+                if certificate.infeasible:
+                    continue
+                def evaluate_sample(sample_name, point, *, weights=w):
+                    certified_solution = {v: point[i] for i, v in enumerate(variables)}
+                    evaluated = evaluate_at({v: {"t": x} for v, x in certified_solution.items()}, weights)
+                    parameter = sample_name.removeprefix("grad[").removesuffix("]")
+                    return (evaluated.params[parameter].grad.get("t")
+                            if parameter in evaluated.params else Fraction(0))
+
+                evaluators = _gradient_evaluators.get()
+                assert evaluators is not None
+                evaluators[id(certificate)] = evaluate_sample
+                for name in graph.params:
+                    if name in d.params:
+                        sample_name = f"grad[{name}]"
+                        certificate.sample_inputs[sample_name] = {
+                            i: value for i, value in enumerate(certificate.point)
+                        }
+                        certificate.samples[sample_name] = evaluate_sample(sample_name, certificate.point)
         return solution
 
     def product(v, w):
