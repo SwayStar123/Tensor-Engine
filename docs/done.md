@@ -272,8 +272,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
-- **P0.10.3:** grouped/depthwise conv, hard activations, and functional pooling; fan, optimizer, pooling-equivalence,
-  and Gaussian hard-sigmoid checks.
+- **P0.10.3:** grouped/depthwise conv, hard activations, and functional pooling; executable convolution and fixed
+  tables; functional parameter-use and tied embedding orientation; ordinal repeated-block loading; FX/export corpus
+  equivalence; fan, optimizer, pooling-equivalence, and Gaussian hard-sigmoid checks.
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.

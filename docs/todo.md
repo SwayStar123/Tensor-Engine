@@ -442,7 +442,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       execute spatial convolutions, BatchNorm statistics, fixed position pooling/tables, imprecisely retained feature slices, and direct indexed views of parameters
+       execute BatchNorm statistics, fixed position pooling, imprecisely retained feature slices, and direct indexed views of parameters
        in `GraphModel`; callers using those exponent-only operations must currently opt out explicitly with `check=False`.
        Retain table values, slice indices and rotary signs; derive covariance constants for correlated permutations.
        Remove opt-outs after exact execution is supported.
@@ -452,18 +452,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** Grouped/depthwise convolution, ReLU6 / hard-swish / hard-sigmoid, and functional 2-D
-       pooling, including grouped optimizer and module/functional pool equivalence coverage, are done (2026-10-07;
-       `docs/done.md`). The surveyed open op/control-flow list, in stable order, is:
-       1. `F.layer_norm` (weight, bias and eps) through the norm primitive;
-       2. position-axis selection (including negative and list indices) without mistaking positions for features;
-       3. `nn.MultiheadAttention` (in/out projections, SDPA and tuple output), with an explicit `FrontendError` until
-          supported rather than treating every tuple as a split;
-       4. repeated-block names containing an index (torchvision ViT's `encoder_layer_<i>`);
-       5. shape-assert control flow, via `torch.export` or concrete shape-condition evaluation.
-       Then add the `torch.export` (dynamo) path and a corpus test of real community models (nanoGPT, HF GPT-2 /
-       Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model, traced / unsupported op /
-       frontend error. Each failure is a primitive or frontend item, never a model-specific branch.
+    3. **Frontend reach: remaining corpus coverage and blockers are tracked below.** Open: HF GPT-2 / Llama, timm
+       ViT, torchvision ResNet and a diffusers UNet; each failure is a primitive or frontend item, never a
+       model-specific branch.
     4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
        per-entry provenance is unfinished: derive it by ablation with each `Assumptions` knob / desideratum
        flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain

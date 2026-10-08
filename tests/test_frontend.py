@@ -9,13 +9,104 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, parameterize
 from experiments.models.vit import ViT
-from tensor_engine.frontend import FrontendError, _build_check_graph, _parameter_operation, trace
+from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
+                                    _symbolic_trace, trace)
 
 from .hdit import HDiT
 from .torch_models import CNN, GPT, MLP
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+@pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
+def test_functional_layer_norm_and_position_selection_execute_exactly(selection):
+    class NormLast(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.weight = nn.Parameter(torch.ones(width))
+            self.bias = nn.Parameter(torch.zeros(width))
+
+        def forward(self, x):
+            x = F.layer_norm(self.proj(x), (self.weight.shape[0],), self.weight, self.bias, 2e-5)
+            return x[:, selection, :]
+
+    traced = trace(NormLast, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["norm_kind"] == "layer"
+    assert norm.attrs["eps"] == 2e-5
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_attention_need_weights_false(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+            self.read = nn.Linear(width, 3)
+
+        def forward(self, x):
+            return self.read(self.attn(x, x, x, need_weights=False)[0])
+
+    def example(model):
+        shape = (2, 3, model.attn.embed_dim) if batch_first else (3, 2, model.attn.embed_dim)
+        return (torch.randn(shape),)
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {"x": layout})
+    assert not derive(traced.graph).issues
+
+
+def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
+    class AssertLength(nn.Module):
+        def __init__(self, width, assertion=True):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.assertion = assertion
+
+        def forward(self, x):
+            if self.assertion:
+                assert x.shape[1] <= 8
+            return self.proj(x)
+
+    example = lambda m: (torch.randn(2, 3, 4),)  # noqa: E731
+    torch.manual_seed(3)
+    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"})
+    torch.manual_seed(3)
+    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"})
+    def structure(traced):
+        return [(op.kind, tuple(x.name for x in op.inputs), op.output.name,
+                 tuple(dim.name for dim in op.output.dims), None if op.param is None else op.param.name,
+                 {key: value for key, value in op.attrs.items() if key != "parameter_map"})
+                for op in traced.graph.ops]
+
+    assert structure(exported) == structure(symbolic)
+    assert exported.aliases == symbolic.aliases
+    assert exported.parameter_layouts == symbolic.parameter_layouts
+    assert parameterize(derive(exported.graph), ADAM) == parameterize(derive(symbolic.graph), ADAM)
+
+
+def test_repeated_blocks_accepts_structurally_indexed_module_names():
+    from collections import OrderedDict
+    from tensor_engine.frontend import repeated_blocks
+
+    class Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = nn.Linear(4, 4)
+
+        def forward(self, x):
+            return x + self.linear(x)
+
+    class Stack(nn.Module):
+        def __init__(self, depth):
+            super().__init__()
+            self.layers = nn.Sequential(OrderedDict(
+                (f"encoder_layer_{i}", Block()) for i in range(depth)))
+
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
 
 
 class FunctionalNorms(nn.Module):
@@ -895,14 +986,14 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
         torch.testing.assert_close(model.conv.weight, expected.reshape_as(model.conv.weight))
 
 
-def test_grouped_convolution_graph_execution_is_explicitly_unsupported():
+def test_hand_built_grouped_convolution_requires_spatial_attributes():
     from tensor_engine.graph import Graph
     from tensor_engine.primitives.grouped import Grouped
     g = Graph()
     groups, out, inp, kernel = (g.dim(name) for name in ("groups", "out", "inp", "kernel"))
     x = g.input("x", (groups, inp), encoding="dense")
     y = g.grouped_conv(x, groups, out, inp, kernel, "weight")
-    with pytest.raises(NotImplementedError, match="grouped convolution execution"):
+    with pytest.raises(NotImplementedError, match="grouped convolution weight: spatial attributes were not recorded"):
         Grouped().run(y.producer, [torch.randn(1)], torch.randn(1), None)
 
 
@@ -1410,10 +1501,11 @@ class AddsConstants(nn.Module):
 def test_constants_added_are_offsets_whatever_their_magnitude():
     """No magnitude threshold: a fixed nonzero constant (an eps too) is an offset, recording its value; zero is
     a no-op; a fixed table (buffer) is an offset recording its node; a build-dependent constant is refused."""
-    # A fixed table is intentionally retained by name only, so GraphModel cannot execute this exponent-only offset.
-    t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, check=False)
+    t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     offsets = [op for op in t.graph.ops if op.kind == "offset"]
-    assert [op.attrs for op in offsets] == [{"value": 1e-6}, {"table": "table"}]
+    assert offsets[0].attrs == {"value": 1e-6}
+    assert offsets[1].attrs["table"] == "table"
+    assert torch.isfinite(torch.tensor(offsets[1].attrs["table_value"])).all()
     assert derive(t.graph).issues == []
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(lambda w: AddsConstants(w, constant=lambda width: 1 / width), lambda m: (torch.randn(4, 32),),
@@ -1612,3 +1704,291 @@ def test_probe_evaluation_exception_names_operation_and_parameter():
     with pytest.raises(FrontendError, match="operation view on parameter 'weight' is not an elementwise map: shape"):
         _parameter_operation(node, {source_node.name: torch.ones(4, 4)}, source_node,
                              torch.ones(4, 4), torch.ones(4, 4), {}, "weight")
+
+
+def test_export_fallback_preserves_buffers_with_graph_check():
+    class BufferedAssert(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.register_buffer("offset", torch.randn(width))
+
+        def forward(self, x):
+            assert x.shape[1] < 8
+            return self.proj(x) + self.offset
+
+    traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert not derive(traced.graph).issues
+
+
+def test_unsupported_tensor_tuple_producer_is_explicit():
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+
+        def forward(self, x):
+            return torch.max(self.proj(x), dim=-1)[0]
+
+    with pytest.raises(FrontendError, match="tuple output from max is not supported"):
+        trace(Maximum, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("selector", [-1, [-1], slice(1, 3)])
+def test_combined_position_and_feature_selection_checks(selector):
+    class Selected(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.h = width // 2
+
+        def forward(self, x):
+            return self.proj(x)[:, selector, :self.h]
+
+    traced = trace(Selected, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("padding_idx,scale_grad_by_freq", [(None, False), (0, False), (None, True)])
+def test_functional_embedding_execution_options_check(padding_idx, scale_grad_by_freq):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+
+        def forward(self, tokens):
+            return F.embedding(tokens, self.weight, padding_idx=padding_idx,
+                               scale_grad_by_freq=scale_grad_by_freq)
+
+    tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
+    traced = trace(Lookup, lambda _m: (tokens,), (4, 8), {"tokens": "BT"})
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("kind", ["linear_weight", "linear_bias", "embedding_weight"])
+def test_functional_parameter_uses_preserve_detachment(kind):
+    class UsesParameter(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.bias = nn.Parameter(torch.randn(7))
+
+        def forward(self, x, tokens):
+            if kind == "embedding_weight":
+                return F.embedding(tokens, self.weight.detach())
+            weight = self.weight.detach() if kind == "linear_weight" else self.weight
+            bias = self.bias.detach() if kind == "linear_bias" else self.bias
+            return F.linear(x, weight, bias)
+
+    example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 2], [3, 4, 5]]))  # noqa: E731
+    traced = trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"})
+    detached = [op for op in traced.graph.ops if op.attrs.get("parameter_detached")]
+    assert len(detached) == 1
+
+
+@pytest.mark.parametrize("kind", ["linear_weight", "linear_bias", "embedding_weight"])
+def test_functional_parameter_uses_reject_value_maps(kind):
+    class UsesParameter(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(7, width))
+            self.bias = nn.Parameter(torch.ones(7))
+
+        def forward(self, x, tokens):
+            if kind == "embedding_weight":
+                return F.embedding(tokens, self.weight * 2)
+            weight = self.weight * 2 if kind == "linear_weight" else self.weight
+            bias = self.bias * 2 if kind == "linear_bias" else self.bias
+            return F.linear(x, weight, bias)
+
+    example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 2], [3, 4, 5]]))  # noqa: E731
+    with pytest.raises(FrontendError, match="parameter map.*unsupported"):
+        trace(UsesParameter, example, (4, 8), {"x": "BTF", "tokens": "BT"}, check=False)
+
+
+@pytest.mark.parametrize("embedding_first", [False, True])
+def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first):
+    class Tied(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+
+        def forward(self, x, tokens):
+            if embedding_first:
+                embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
+                logits = F.linear(x, self.weight)
+            else:
+                logits = F.linear(x, self.weight)
+                embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
+            return logits, embedded
+
+    example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 1], [2, 0, 2]]))  # noqa: E731
+    trace(Tied, example, (4, 8), {"x": "BTF", "tokens": "BT"})
+
+
+@pytest.mark.parametrize("groups", [1, 2])
+def test_conv2d_executes_with_recorded_spatial_attributes(groups):
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(4, width, kernel_size=(2, 3), stride=(2, 1), padding=(1, 0),
+                                  dilation=(1, 2), groups=groups)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    traced = trace(Convolution, lambda _m: (torch.randn(2, 4, 9, 10),), (4, 8), {"x": "BCHW"})
+    convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
+    assert convolution.attrs["spatial"] == {
+        "kernel_size": (2, 3), "stride": (2, 1), "padding": (1, 0), "dilation": (1, 2), "groups": groups}
+
+
+@pytest.mark.parametrize("option,value,message", [
+    ("max_norm", 1.0, "max_norm is not supported"),
+    ("sparse", True, "sparse gradients are not supported"),
+])
+def test_functional_embedding_rejects_unimplemented_options(option, value, message):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+
+        def forward(self, tokens):
+            return F.embedding(tokens, self.weight, **{option: value})
+
+    with pytest.raises(FrontendError, match=message):
+        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("labels", [(5, 6), (5, 7)])
+def test_repeated_block_names_with_nonzero_indices_check_and_execute_depth(labels):
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width)
+
+        def forward(self, x):
+            return x + self.proj(x)
+
+    class Stack(nn.Module):
+        def __init__(self, width, depth):
+            super().__init__()
+            self.layers = nn.ModuleDict({f"layer_{i}": Block(width) for i in labels[:depth]})
+
+        def forward(self, x):
+            for layer in self.layers.values():
+                x = layer(x)
+            return x
+
+    traced = trace(Stack, lambda m: (torch.randn(2, 3, next(m.parameters()).shape[0]),), None, {"x": "BTF"},
+                   axes={"width": (4, 8), "depth": (1, 2)})
+    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in labels)}
+    assert traced.engine_name(f"layers.layer_{labels[1]}.proj.weight") == "layers.layer_5.proj.weight"
+    deeper = Stack(4, 2)
+    inputs = (torch.randn(2, 3, 4),)
+    gm = _symbolic_trace(deeper, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, deeper, inputs, gm, recorder.values, {"width": 1.0, "depth": 2.0})
+
+
+@pytest.mark.parametrize("positional", [False, True])
+def test_multihead_attention_dropout_and_positional_options_check(positional):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, dropout=0.3, batch_first=True)
+
+        def forward(self, x):
+            if positional:
+                return self.attn(x, x, x, None, False)[0]
+            return self.attn(x, x, x, need_weights=False)[0]
+
+    traced = trace(Attention, lambda m: (torch.randn(2, 3, m.attn.embed_dim),),
+                   (8, 16), {"x": "BTF"})
+    assert any(op.kind == "dropout" for op in traced.graph.ops)
+
+
+@pytest.mark.slow
+def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm1 = nn.LayerNorm(width)
+            self.qkv = nn.Linear(width, 3 * width)
+            self.out = nn.Linear(width, width)
+            self.norm2 = nn.LayerNorm(width)
+            self.mlp = nn.Sequential(nn.Linear(width, 4 * width), nn.GELU(), nn.Linear(4 * width, width))
+
+        def forward(self, x):
+            q, k, v = self.qkv(self.norm1(x)).chunk(3, dim=-1)
+            q = q.reshape(x.shape[0], x.shape[1], 2, x.shape[-1] // 2)
+            k = k.reshape(x.shape[0], x.shape[1], 2, x.shape[-1] // 2)
+            v = v.reshape(x.shape[0], x.shape[1], 2, x.shape[-1] // 2)
+            attended = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
+            merged = attended.transpose(1, 2).reshape(x.shape[0], x.shape[1], x.shape[2])
+            x = x + self.out(merged)
+            return x + self.mlp(self.norm2(x))
+
+    class TinyGPT(nn.Module):
+        def __init__(self, width, depth):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+            self.register_buffer("position", torch.randn(1, 4, width))
+            self.norm_weight = nn.Parameter(torch.ones(width))
+            self.head = nn.Linear(width, 32, bias=False)
+            self.head.weight = self.embed.weight
+
+        def forward(self, tokens):
+            x = self.embed(tokens) + self.position[:, :4]
+            for block in self.blocks:
+                x = block(x)
+            x = F.layer_norm(x, (self.norm_weight.shape[0],), self.norm_weight, eps=2e-5)
+            return self.head(x[:, [-1], :])
+
+    def run(use_export):
+        torch.manual_seed(7)
+        return trace(TinyGPT, lambda _m: (torch.randint(0, 32, (2, 4)),),
+                     None, {"tokens": "BT"}, {"head": ("width",)},
+                     axes={"width": (8, 16), "depth": (1, 2)}, use_export=use_export)
+
+    symbolic, exported = run(False), run(True)
+
+    def structure(traced):
+        inputs = [tensor for tensor in traced.graph.tensors.values() if tensor.producer is None]
+        ids = {tensor: -(index + 1) for index, tensor in enumerate(inputs)}
+        normalized = []
+        for index, op in enumerate(traced.graph.ops):
+            ids[op.output] = index
+            normalized.append((op.kind, tuple(ids[x] for x in op.inputs), tuple(dim.size for dim in op.output.dims),
+                               None if op.param is None else op.param.name,
+                               {key: value for key, value in op.attrs.items()
+                                if key not in ("parameter_map", "table")}))
+        return normalized
+
+    assert structure(exported) == structure(symbolic)
+    assert exported.aliases == symbolic.aliases
+    assert exported.parameter_layouts == symbolic.parameter_layouts
+    assert exported.stack_members == symbolic.stack_members
+    assert exported.aliases
+    assert exported.stacks == {"blocks": "depth"}
+    assert not derive(exported.graph).issues
+
+
+@pytest.mark.slow
+def test_torchvision_vision_transformer_width_depth_corpus():
+    torchvision = pytest.importorskip("torchvision.models.vision_transformer")
+    VisionTransformer = torchvision.VisionTransformer
+
+    def build(width, depth):
+        return VisionTransformer(image_size=8, patch_size=4, num_layers=depth, num_heads=2,
+                                 hidden_dim=width, mlp_dim=2 * width, num_classes=3,
+                                 dropout=0.0, attention_dropout=0.0)
+
+    traced = trace(build, lambda _m: (torch.randn(2, 3, 8, 8),), None, {"x": "BCHW"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    assert traced.stacks
+    assert traced.parameter_layouts["conv_proj.weight"] == "conv"
+    assert not derive(traced.graph).issues
