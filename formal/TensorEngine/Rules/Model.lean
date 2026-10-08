@@ -364,6 +364,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     return [kept]
   if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
     return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
+  if kind == "depth_stack" then return [x]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -457,6 +458,10 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       return passed ++ own
     -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
     return keep [dx]
+  if kind == "depth_stack" then
+    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
+    let w ← nth weight 0 "weight"
+    return keep [dx.map fun d => d.add w]
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -581,6 +586,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return [some (← maxOf dProbs), some (← maxOf dValues)]
   if kind == "dropout" then    -- m g / q: the same identity as the forward
     return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
+  if kind == "depth_stack" then return [some g]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/

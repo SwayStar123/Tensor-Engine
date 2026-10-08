@@ -28,7 +28,7 @@ def _pairs(items) -> str:
 
 def exported() -> list[tuple[str, Claim]]:
     """Exported claims that `Rules/Model.lean` actually reads, sorted by Python name."""
-    model = MODEL.read_text(encoding="utf-8")
+    model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
     return sorted((name, value) for name, value in vars(claims).items()
                   if isinstance(value, Claim) and name.isupper() and re.search(rf"\b{name}\b", model))
 
