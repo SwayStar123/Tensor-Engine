@@ -3,6 +3,34 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-07 — Constant prediction follows rendered values and dtype
+
+Retained gain maps are evaluated, including their derivatives, at the engine's effective initialization rather than
+the module value observed during tracing. A norm's default epsilon is likewise selected from the dtype in which the
+engine executes and predicts.
+
+## 2026-10-07 — LayerNorm constant prediction assumes centred iid coordinates
+
+LayerNorm forward, backward and gain-gradient constants require the centred variance, not the input second moment.
+LayerNorm constants assume iid, zero-mean coordinates; moment propagation remains open.
+
+## 2026-10-07 — Recorded maps and norm epsilon are part of constant prediction
+
+Execution, init-moment prediction, first-step laws and Tensor Programs now use the same per-use parameter map. Norm
+moments include epsilon attenuation (and LayerNorm centring), while backward and gain-gradient laws apply attenuation
+and fixed gains at their own Jacobians rather than reusing the attenuated output moment.
+
+## 2026-10-07 — Constant RMSNorm gains scale predicted moments
+
+A fixed RMSNorm gain multiplies both the predicted forward RMS and its first-step backward coefficient, including
+when a learned gain is present. The executor already applied both gains; prediction now uses their product rather
+than choosing the learned gain and silently discarding the fixed one.
+
+
+## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
+
+Fuse a scalar only when its tensor's complete alias closure has one external consumer. Shared-use scalars remain separate.
+
 ## 2026-10-08 — Init coherence reaches unit-gauge forward rules structurally
 
 **Prediction:** Structural lookup preserves coherent unit-gauge rules: tied embedding init/multiplier 1, head multiplier n⁻¹; shared-QK projection multiplier n⁻¹/², score multiplier n⁻¹. Both outputs have exponent zero.

@@ -84,6 +84,7 @@ INTENTIONAL_RULE_GAPS = {
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",

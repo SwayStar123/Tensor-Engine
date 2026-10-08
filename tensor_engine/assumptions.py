@@ -169,10 +169,13 @@ SPREAD_ATTENTION = Stated(
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 "
-    "(in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared "
-    "scale is shrunk by ms / (ms + eps); "
-    "exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR")
+    "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
+    "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+
+LAYER_NORM_IID = Stated(
+    "LayerNorm iid coordinates",
+    "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "
+    "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
 
 
 @dataclass(frozen=True)

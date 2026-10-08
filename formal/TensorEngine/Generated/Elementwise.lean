@@ -378,7 +378,7 @@ def normalized_residual_forward_identity : Prop :=
     Ops.meanSquare n (Ops.normResidual eps factor step x br) ≤ 1
 
 /-- Exponent reading of `normalized_residual_forward_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. Exactly zero inputs are handled structurally (`Primitive.eps_dominated`). -/
 def normalized_residual_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
@@ -401,7 +401,7 @@ def normalized_residual_backward_identity : Prop :=
           ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
 
 /-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. Exactly zero inputs are handled structurally (`Primitive.eps_dominated`). -/
 def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2

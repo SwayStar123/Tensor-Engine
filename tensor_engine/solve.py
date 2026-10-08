@@ -1282,7 +1282,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     tied = _tied_gradient_gains(graph, assumptions)
     for op in graph.ops:
-        if op.param is None:
+        if op.param is None or op.attrs.get("parameter_detached"):
             continue
         g = grad[op.output]
         if g is not None:

@@ -439,9 +439,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
-    1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
-       width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
-       A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
+    1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
+       execute spatial convolutions, BatchNorm statistics, fixed position pooling/tables, imprecisely retained feature slices, and direct indexed views of parameters
+       in `GraphModel`; callers using those exponent-only operations must currently opt out explicitly with `check=False`.
+       Retain table values, slice indices and rotary signs; derive covariance constants for correlated permutations.
+       Remove opt-outs after exact execution is supported.
+       Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
+       Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
+       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
+       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm

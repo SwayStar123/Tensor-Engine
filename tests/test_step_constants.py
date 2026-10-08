@@ -9,6 +9,8 @@ import math
 
 import numpy as np
 import pytest
+import torch
+import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.geometry import HYPERP
@@ -210,6 +212,180 @@ def _offset_graph():
     vocab, d, h = _head(g)
     g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"))
     return g
+
+
+def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
+    g = Graph()
+    vocab, d, h = _head(g)
+    centred = g.norm(h, "layer", kind="layer", eps=0.25)
+    g.loss(g.linear(centred, vocab, "out"))
+    result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    rms_graph = Graph()
+    vocab, d, h = _head(rms_graph)
+    rms = rms_graph.norm(h, "layer", kind="rms", eps=0.25)
+    rms_graph.loss(rms_graph.linear(rms, vocab, "out"))
+    rms_result = predict(rms_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    no_eps_graph = Graph()
+    vocab, d, h = _head(no_eps_graph)
+    no_eps = no_eps_graph.norm(h, "layer", kind="layer", eps=0.0)
+    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"))
+    no_eps_result = predict(no_eps_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    gain = result.params[("layer", 0)].gain
+    assert gain != pytest.approx(rms_result.params[("layer", 0)].gain)
+    assert gain != pytest.approx(no_eps_result.params[("layer", 0)].gain)
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+    context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
+                                                  init_scale=lambda op: 1.0))
+    x = Stat(2.0)
+    layer_rule = Norm().first_step(centred.producer, [x], (1.0, 0.0), context)
+    layer_ms = 4 * 7 / 8
+    layer_r = layer_ms / (layer_ms + 0.25)
+    expected_layer = 1 / math.sqrt(layer_ms + 0.25) * math.sqrt(1 - (1 + layer_r * (2 - layer_r)) / 8)
+    assert layer_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_layer)
+    rms_rule = Norm().first_step(rms.producer, [x], (1.0, 0.0), context)
+    rms_r = 4 / 4.25
+    expected_rms = 1 / math.sqrt(4.25) * math.sqrt(1 - rms_r * (2 - rms_r) / 8)
+    assert rms_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_rms)
+
+
+def test_constant_rms_norm_gain_scales_prediction_and_backward():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
+    op = output.producer
+    context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
+    assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8))
+    rule = Norm().first_step(op, [Stat(2.0)], (3.0, 0.0), sc)
+    assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 8))
+
+
+def test_constant_and_learned_norm_gains_multiply_in_prediction():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
+    context = SimpleNamespace(init_scale=lambda operation: 2.0, multiplier=lambda operation: 1.0,
+                              numel=lambda dims: 8)
+    assert Norm().predict(output.producer, [(1.0, 0.0)], context)[0] == 6.0
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_norm_prediction_includes_epsilon_and_layer_centring(kind):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=False, kind=kind, eps=4.0)
+    graph.loss(output)
+    model = GraphModel(graph, None, {}, Shape({"d": 8}, {"width": 1.0}, {}))
+    x = torch.randn(2000, 1, 8, generator=torch.Generator().manual_seed(42))
+    if kind != "layer":
+        x = x / x.square().mean(dim=-1, keepdim=True).sqrt()
+    measured = model(None, inputs={"x": x})[0][0].square().mean().sqrt().item()
+    predicted = model.predicted_rms(1, unit_inputs=True)["norm"][0]
+    assert measured == pytest.approx(predicted, rel=0.02 if kind == "layer" else 1e-6)
+
+
+def test_parameterless_default_epsilon_uses_model_dtype_for_prediction_and_execution():
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=False, default_eps=True)
+    graph.loss(output)
+    model = GraphModel(graph, None, {}, Shape({"d": 4}, {"width": 1.0}, {})).double()
+    x = torch.full((1, 1, 4), 1e-5, dtype=torch.float64)
+    executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
+    predicted = PRIMITIVES["norm"].predict(output.producer, [(1e-5, 0.0)], model.ctx)[0]
+    reference = F.rms_norm(x, (4,), eps=torch.finfo(torch.float64).eps).square().mean().sqrt()
+    assert model.ctx.dtype == torch.float64
+    assert predicted == pytest.approx(reference.item())
+    assert executed == pytest.approx(reference)
+
+
+@pytest.mark.parametrize(("dimensions", "eps"), [((4,), 0.0), ((2, 4), 1e-3), ((3, 5), 20.0)])
+def test_l2_prediction_matches_torch_across_dimensions_and_epsilon(dimensions, eps):
+    graph = Graph()
+    dims = tuple(graph.dim(f"d{i}", width=1) for i in range(len(dimensions)))
+    output = graph.norm(graph.input("x", dims), "norm", gain=False, kind="l2", eps=eps)
+    graph.loss(output)
+    shape = Shape({d.name: size for d, size in zip(dims, dimensions)}, {"width": 1.0}, {})
+    model = GraphModel(graph, None, {}, shape).double()
+    x = torch.ones((1, 1, *dimensions), dtype=torch.float64)
+    executed = model(None, inputs={"x": x})[0][0].square().mean().sqrt()
+    predicted = model.predicted_rms(1, unit_inputs=True)["norm"][0]
+    norm = x.square().sum(dim=tuple(range(2, x.ndim)), keepdim=True)
+    reference = (x / (norm + eps).sqrt()).square().mean().sqrt()
+    assert predicted == pytest.approx(reference.item())
+    assert executed == pytest.approx(reference)
+
+
+@pytest.mark.parametrize("source", ["shift", "relu", "layer"])
+def test_layer_norm_states_iid_zero_mean_coordinate_assumption(source):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.input("x", d)
+    if source == "shift":
+        x = graph.offset(x, "shift", value=10.0)
+    elif source == "relu":
+        x = graph.act(x, "relu", "relu")
+    else:
+        x = graph.norm(x, "first", gain=False, kind="layer", eps=0.0)
+    output = graph.norm(x, "norm", gain=False, kind="layer", eps=4.0)
+    graph.loss(output)
+    stated = PRIMITIVES["norm"].stated(output.producer)
+    assumption = next(item for item in stated if item.name == "LayerNorm iid coordinates")
+    assert "zero-mean" in assumption.statement
+    assert "earlier LayerNorm" in assumption.statement
+
+
+def test_constant_norm_gain_scales_learned_gain_gradient_law():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=True, eps=0.0, constant_gain=3.0)
+    op = output.producer
+    ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
+                          init_scale=lambda operation: 1.0)
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+                         coherence=lambda x, g: None)
+    x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
+    x = x / x.square().mean().sqrt()
+    gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
+    (3 * x * gain).sum().backward()
+    rule = Norm().first_step(op, [Stat(1.0)], (3.0, 0.0), sc)
+    law = rule.gradient(Stat(1.0))
+    assert gain.grad.square().sum().item() == pytest.approx(law.grad_f2(), rel=1e-12)
+
+
+@pytest.mark.parametrize("width", [32, 128, 512])
+def test_layer_norm_backward_centring_constant_matches_torch(width):
+    torch.manual_seed(7)
+    x = torch.randn(12000, width, requires_grad=True)
+    upstream = torch.randn_like(x)
+    eps = 4.0
+    torch.nn.functional.layer_norm(x, (width,), eps=eps).backward(upstream)
+    measured = x.grad.square().mean().item() / upstream.square().mean().item()
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width))
+    rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item())], (1.0,), sc)
+    predicted = rule.backward(Stat(1.0))[0].rms ** 2
+    # Finite-width fluctuations in the sample variance are outside this moment approximation.
+    assert measured == pytest.approx(predicted, rel=0.02)
 
 
 def _dropout_graph():
