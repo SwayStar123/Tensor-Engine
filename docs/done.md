@@ -421,3 +421,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   training model; Adam's coupled training recursion remains open.
 - **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Modelled every rule direction for the parameter-free
   `depth_stack` primitive and added it to the differential-query coverage gate.
+- **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,
+  `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
+  exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.

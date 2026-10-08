@@ -69,11 +69,24 @@ theorem kr_mapM {α β : Type} (f : α → RuleM β) (hf : ∀ a, KR (f a)) : �
     rw [List.mapM_cons]
     exact kr_bind (hf a) fun b => kr_bind ih fun bs => kr_pure _
 
+theorem kr_forIn {α β : Type} (xs : List α) (init : β) (f : α → β → RuleM (ForInStep β))
+    (hf : ∀ x acc, KR (f x acc)) : KR (forIn xs init f) := by
+  induction xs generalizing init with
+  | nil => exact kr_pure _
+  | cons x xs ih =>
+    rw [List.forIn_cons]
+    refine kr_bind (hf x init) ?_
+    intro step
+    cases step with
+    | done acc => exact kr_pure acc
+    | yield acc => exact ih acc
+
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
   | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _
-  | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _ | split
+  | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
+  | refine kr_forIn _ _ _ (fun _ _ => ?_) | split
   | assumption | dsimp only))
 
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _

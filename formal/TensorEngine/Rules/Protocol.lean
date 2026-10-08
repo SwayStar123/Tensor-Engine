@@ -42,7 +42,7 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
-     same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
+     block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
@@ -154,6 +154,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
+           block := ← opt f "block",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects" }

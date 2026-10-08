@@ -52,6 +52,9 @@ from tests import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
+from tensor_engine.primitives.pool import conformance_graph as pool_graph
+from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -63,6 +66,17 @@ def depth_stack_graph() -> Graph:
     d = g.dim("hidden", width=1)
     x = g.linear(g.input("x", d), d, "W")
     g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)))
+    return g
+
+
+def random_bias_pool_graph() -> Graph:
+    """Pool whose positional bias has a random initial part, complementing the zero-init conformance graph."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("hidden", width=1)
+    block = g.dim("block", compression=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), block, "pooled", zero_init=False)
+    g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
     return g
 
 
@@ -87,6 +101,10 @@ def structural() -> Graph:
 
 GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
+    "frontier_stop_gradient": stop_gradient_graph,
+    "frontier_keymask": keymask_graph,
+    "frontier_pool": pool_graph,
+    "frontier_pool_random_bias": random_bias_pool_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -153,7 +171,7 @@ ASSUME = {
 }
 # also run with every assumption set
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
-        "lookup_growing"}
+        "lookup_growing", "frontier_pool", "frontier_pool_random_bias"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced")
@@ -221,6 +239,7 @@ def _op_fields(op) -> dict:
          "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
+    f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     return f
 
 
@@ -774,6 +793,131 @@ def test_comparison_sees_depth_stack_weight_dropped_or_reversed(coefficient, mon
                 if q.startswith("delta ") and " kind=depth_stack " in q and " dxs=_" not in q}
     assert selected
     assert _mismatches(selected)
+
+
+NEW_KIND_GRAPHS = {
+    "stop_gradient": stop_gradient_graph,
+    "keymask": keymask_graph,
+    "pool": pool_graph,
+}
+
+
+@pytest.mark.parametrize(("kind", "direction"), [
+    (kind, direction)
+    for kind in NEW_KIND_GRAPHS
+    for direction in (("forward", "delta", "backward", "param_activation") if kind == "pool"
+                      else ("forward", "delta", "backward"))
+])
+def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
+    """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
+    args = _final_evaluation(NEW_KIND_GRAPHS[kind](), ADAM, Assumptions())
+    queries: dict = {}
+    _record(args, queries)
+    selected = {q: answer for q, answer in queries.items()
+                if q.startswith(direction + " ") and f" kind={kind} " in q}
+    assert selected, (kind, direction)
+    if direction == "delta":
+        changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";") for q in selected]
+        assert any(parts[0] == "_" for parts in changes), (kind, "absent")
+        assert any(parts[0] != "_" for parts in changes), (kind, "nonempty")
+
+    real = getattr(rules, direction)
+
+    def wrong(op, *args):
+        result = real(op, *args)
+        if op.kind != kind:
+            return result
+        if direction == "param_activation":
+            return result + Mono.of(width=1)
+        if direction == "backward":
+            if not result:
+                return [Mono.of(width=1)]
+            return [None if term is None else term + Mono.of(width=1) for term in result]
+        return [term + Mono.of(width=1) for term in result]
+
+    monkeypatch.setattr(rules, direction, wrong)
+    changed: dict = {}
+    _record(args, changed)
+    changed = {q: answer for q, answer in changed.items()
+               if q.startswith(direction + " ") and f" kind={kind} " in q}
+    assert _mismatches(changed)
+
+
+def _direct_pool_queries(dxs, p, assumptions) -> dict:
+    """One deliberately nondegenerate pool delta call, independent of a solver-selected update pattern."""
+    op = next(op for op in pool_graph().ops if op.kind == "pool")
+    xs = [Mono.of(width=Fraction(-1, 3)), Mono.of(depth=Fraction(-1, 4))]
+    q, expected = _call({"delta": rules.delta}, "delta", op, xs, dxs, None, p, None, None,
+                        assumptions, "shared")
+    assert expected != ERROR
+    return {q: expected}
+
+
+def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
+    """A partially correlated value field rejects a pool model that retains only its independent noise mean."""
+    graph = pool_graph()
+    args = _final_evaluation(graph, ADAM, ASSUME["indep_act_beta_half"])
+    queries: dict = {}
+    _record(args, queries, variants=0)
+    selected = {q: answer for q, answer in queries.items()
+                if q.startswith("forward ") and " kind=pool " in q}
+    assert selected
+    assert all(" vi=1/2 " in q and " aa=independent " in q for q in selected)
+
+    real = rules.forward
+
+    def without_common_mean(op, xs, p, ctx):
+        if op.kind != "pool":
+            return real(op, xs, p, ctx)
+        size = op.attrs["block"].size * (2 if op.attrs["overlap"] else 1)
+        return [xs[0] - size / 2]
+
+    monkeypatch.setattr(rules, "forward", without_common_mean)
+    changed: dict = {}
+    _record(args, changed, variants=0)
+    changed = {q: answer for q, answer in changed.items()
+               if q.startswith("forward ") and " kind=pool " in q}
+    assert _mismatches(changed)
+
+
+def test_pool_delta_sees_independent_activation_gain(monkeypatch):
+    """Independent activation alignment rejects a pool model that always uses coherent weight changes."""
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
+    queries = _direct_pool_queries([Mono.of(width=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 3))], None,
+                                   assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def aligned(op, xs, dxs, p, ctx):
+        if op.kind != "pool":
+            return real(op, xs, dxs, p, ctx)
+        ctx.assumptions = replace(ctx.assumptions, activation_alignment="aligned")
+        return real(op, xs, dxs, p, ctx)
+
+    monkeypatch.setattr(rules, "delta", aligned)
+    changed = _direct_pool_queries([Mono.of(width=Fraction(-1, 2)), Mono.of(depth=Fraction(-1, 3))], None,
+                                   assumptions)
+    assert _mismatches(changed)
+
+
+@pytest.mark.parametrize(("dxs", "p"), [
+    ([None, Mono.of(depth=Fraction(-1, 3))], None),
+    ([None, None], rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), Mono())),
+])
+def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, monkeypatch):
+    """Logits-only and bias-only changes contribute even when the pooled values themselves do not change."""
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
+    queries = _direct_pool_queries(dxs, p, assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def requires_values_change(op, xs, changes, scales, ctx):
+        if op.kind == "pool" and changes[0] is None:
+            return []
+        return real(op, xs, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "delta", requires_values_change)
+    assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):

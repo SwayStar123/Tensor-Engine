@@ -63,11 +63,24 @@ theorem ke_mapM {α β : Type} (f : α → RuleM β) (hf : ∀ a, KE (f a)) : �
     rw [List.mapM_cons]
     exact ke_bind (hf a) fun b => ke_bind ih fun bs => ke_pure _
 
+theorem ke_forIn {α β : Type} (xs : List α) (init : β) (f : α → β → RuleM (ForInStep β))
+    (hf : ∀ x acc, KE (f x acc)) : KE (forIn xs init f) := by
+  induction xs generalizing init with
+  | nil => exact ke_pure _
+  | cons x xs ih =>
+    rw [List.forIn_cons]
+    refine ke_bind (hf x init) ?_
+    intro step
+    cases step with
+    | done acc => exact ke_pure acc
+    | yield acc => exact ih acc
+
 /-- Discharge a `KE` goal by structure. -/
 macro "ke_tac" : tactic => `(tactic| repeat' (first
   | exact ke_pure _ | exact ke_throw _ | exact ke_need _ _ | exact ke_requireLe _ _ | exact ke_present _ _
   | exact ke_exponent _ _ | exact ke_lift _
-  | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _ | split
+  | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _
+  | refine ke_forIn _ _ _ (fun _ _ => ?_) | split
   | assumption | dsimp only))
 
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
