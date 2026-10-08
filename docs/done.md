@@ -1,5 +1,8 @@
 # Done
 
+- **P0.8.4(a) TP claims bridge (2026-10-08).** Claim-backed TP sum and fan-in exponents; consumer perturbation tests and
+  unbridged-rule inventory.
+
 - P0.8.4(d–e): tightened rule-model classification and audited unconnected flags; map regeneration pending.
 
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.
