@@ -26,13 +26,13 @@ def test_generated_claims_file_is_fresh():
 # (docs/todo.md "Frontier architectures") and linear's routed-output branch (claims.SPARSE_ALIGNED_SUM, read only when
 # a `route` op marks the linear's output) are not modelled yet: their claims are left out of the comparison.
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
-                  "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout"}
+                  "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout", "delta_rule",
+                  "depth_push", "depth_read", "depth_stack", "grouped", "hyper_residual", "keymask"}
 NOT_MODELLED_BRANCHES = {"SPARSE_ALIGNED_SUM"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"delta_rule", "depth_push", "depth_read", "depth_stack", "grouped", "hyper_residual",
-                          "keymask", "mix", "pool", "route", "shortconv", "sink_softmax", "sinkhorn", "stop_gradient"}
+NOT_YET_MODELLED_KINDS = {"mix", "pool", "route", "shortconv", "sink_softmax", "sinkhorn", "stop_gradient"}
 MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus"}
 

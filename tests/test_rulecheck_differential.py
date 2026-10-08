@@ -52,6 +52,10 @@ from tests import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
+from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -78,6 +82,10 @@ def structural() -> Graph:
 
 
 GRAPHS = {
+    "frontier_delta_rule": delta_rule_graph,
+    "frontier_depthmix": attnres_graph,
+    "frontier_hyper_residual": hyper_residual_graph,
+    "frontier_keymask": keymask_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -210,6 +218,14 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a linear map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
+    f.update({"batched": "1" if at.get("batched") else "0", "erase": "1" if at.get("erase") else "0",
+              "copies": "1" if at.get("copies") else "0", "slots": "|".join(at.get("slots", ())) or "-",
+              "memory": _m(at.get("memory", Mono())),
+              "group": _m(p.group if p and p.group_dims else Mono()),
+              "support": _m(at.get("support", p.group if p and p.group_dims else Mono())),
+              "stream_size": _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "1",
+              "feature_size": _m(op.inputs[0].size - op.inputs[0].dims[0].size)
+              if op.kind == "hyper_residual" else "1"})
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     return f
@@ -716,6 +732,18 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
                      replace(original, terms=original.terms[:1]))
     assert _mismatches(_dropout_queries())
+
+
+def test_comparison_sees_a_frontier_wiring_bug(monkeypatch):
+    """A deliberate wrong keymask identity is rejected by the new frontier query."""
+    queries: dict = {}
+    _record(_final_evaluation(keymask_graph(), ADAM, Assumptions()), queries)
+    assert not _mismatches(queries)
+    with monkeypatch.context() as m:
+        m.setattr(rules, "forward", _rewired("keymask", "forward", lambda real, op, xs, p, ctx: [xs[0] + Mono.of(width=1)]))
+        changed: dict = {}
+        _record(_final_evaluation(keymask_graph(), ADAM, Assumptions()), changed)
+        assert _mismatches(changed)
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):

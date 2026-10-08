@@ -396,3 +396,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Gaussian measure. The pre-activation pushforward law composes kernel-checked Gaussian moments into positive SGD feature-change
   corollaries for ReLU (nonzero input) and GELU/SiLU (every input). This verifies the engine's width-zero feature-change computation for its independent-row one-step SGD
   training model; Adam's coupled training recursion remains open.
+- **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Added the first alphabetical half of the explicit
+  frontier gap (`delta_rule` through `keymask`) to the Lean rule model and differential-query corpus; seven kinds,
+  three activations, the routed-linear branch, and calculus transforms remain.

@@ -16,6 +16,12 @@ import TensorEngine.Rules.Claims
 
 namespace TensorEngine.Rules
 
+/- Structural claims used by the corresponding executable rules but carrying no additional exponent term here:
+   DELTA_RULE_READOUT_MOMENT, KEYMASK_VISIBLE_COUNTS. The remaining frontier wiring below uses
+   DELTA_RULE_STATE_BOUND, DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_BACKWARD_KEY,
+   DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DEPTHMIX_SPREAD_WEIGHTS, DOUBLY_STOCHASTIC_CONTRACTION,
+   HYPER_STREAM_DEVIATION, COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL. -/
+
 open Claims
 
 /-- `assumptions.Propagation`: the exponent of the part of each linear use's input change that was built through the
@@ -71,6 +77,15 @@ structure OpInfo where
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
   selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
+  batched : Bool := false            -- grouped: the input carries the group axis
+  erase : Bool := false              -- delta_rule: use the erasure path
+  copies : Bool := false             -- hyper_residual: streams start as copies
+  slots : List String := []          -- delta_rule input roles
+  memory : Exp := Exp.one            -- delta_rule effective memory
+  group : Exp := Exp.one             -- grouped member count
+  support : Exp := Exp.one           -- grouped active member count
+  streamSize : Exp := Exp.one        -- hyper_residual leading stream count
+  featureSize : Exp := Exp.one       -- hyper_residual feature count
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -281,10 +296,19 @@ def noiseChannels : List String := ["noise", "example_noise"]
 def dropoutNoiseChannel (op : OpInfo) : String :=
   if op.per == "coordinate" then "noise" else "example_noise"
 
+def slotMap (op : OpInfo) (xs : List α) : List (String × α) := op.slots.zip xs
+
+def slot (op : OpInfo) (xs : List α) (name : String) : Option α := (slotMap op xs).lookup name
+
+def depthHow (ctx : Ctx) : String :=
+  if ctx.channel == "shared" then ctx.assumptions.depthAlignment
+  else if ctx.channel == "local" then ctx.assumptions.localDepthAlignment
+  else "independent"
+
 /-- `primitive.forward` (the dispatch of `rules.forward` to the op's primitive): terms whose max is the output's scale
     at init, from the weight's random part (and a zero-init weight's grown part). `forward` adds the grown part of a
     pretrained weight. -/
-def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
+partial def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
   if kind == "linear" then
@@ -364,11 +388,57 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     return [kept]
   if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
     return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
+  if kind == "depth_stack" then return [x]
+  if kind == "depth_push" then
+    requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
+    return [x]
+  if kind == "depth_read" then
+    let p ← need p "op.param"
+    let n ← need op.depth "attrs[depth]"
+    match p.sigma with
+    | none =>
+      if xs.length == 2 then
+        return ← DEPTHMIX_MEAN.exponent [("x", x), ("sources", n), ("p", ← nth xs 1 "xs[1]")]
+      return ← DEPTHMIX_MEAN.exponent [("x", x), ("sources", n)]
+    | some sigma =>
+      requireLe (sigma.add (op.outputSize.smul (1 / 2))) Exp.one
+      return (← xs.mapM fun v => DEPTHMIX_CONVEX_BOUND.exponent [("x", v)]).flatten
+  if kind == "keymask" then return ← KEYMASK_RESTRICTION.exponent [("x", x)]
+  if kind == "grouped" then
+    -- Per member this is exactly a linear map.
+    return ← forwardPrim { op with kind := "linear" } xs p ctx
+  if kind == "hyper_residual" then
+    let k ← ctxFactor ctx
+    let depth ← need op.depth "attrs[depth]"
+    let write ← nth xs 2 "xs[2]"
+    let branch ← nth xs 3 "xs[3]"
+    let out ← HYPER_STREAM_FORWARD.exponent [("stream", x), ("factor", k), ("depth", depth),
+      ("write", write), ("branch", branch)]
+    let gap ← HYPER_DEPTH_BOUND.exponent [("factor", k), ("depth", depth), ("write", write),
+      ("branch", branch), ("stream", x)]
+    requireLe (← nth gap 0 "hyper depth gap") Exp.one
+    return [← nth out 0 "hyper stream"]
+  if kind == "delta_rule" then
+    let q ← need (slot op xs "q") "q"
+    let key ← need (slot op xs "k") "k"
+    let value ← need (slot op xs "v") "v"
+    let beta := (slot op xs "beta").getD Exp.one
+    if let some decay := slot op xs "decay" then bounded decay
+    if op.erase then
+      let stability ← DELTA_RULE_CONTRACTION.exponent [("beta", beta), ("k", key),
+        ("size", ← nth op.inputSizes 0 "inputSizes[0]")]
+      requireLe (← nth stability 0 "delta stability") Exp.one
+    let coherent := op.sameInputs || initCoherent op ctx.assumptions
+    let keySum ← alignedGain (← nth op.inputSizes 0 "inputSizes[0]")
+      (if coherent then "aligned" else "independent")
+    let memorySum ← alignedGain op.memory "independent"
+    return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", key), ("v", value),
+      ("key_sum", keySum), ("memory_sum", memorySum)]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
-def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+partial def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     RuleM (List Exp) := do
   let a := ctx.assumptions
   let x ← nth xs 0 "xs[0]"
@@ -457,6 +527,25 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       return passed ++ own
     -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
     return keep [dx]
+  if kind == "depth_stack" then
+    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
+    let w ← nth weight 0 "weight"
+    return keep [dx.map fun d => d.add w]
+  if kind == "depth_push" then
+    let depth ← need op.depth "attrs[depth]"
+    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]
+    let gains ← sumGains depth (depthHow ctx) (op.dilution.getD Exp.one)
+    let w ← nth weight 0 "weight"
+    let de ← nth dxs 1 "dxs[1]"
+    return keep (dx :: gains.map (fun gain => de.map fun d => (d.add gain).add w))
+  if kind == "depth_read" then
+    let n ← need op.depth "attrs[depth]"
+    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]
+    let w ← nth weight 0 "weight"
+    let part ← nth dxs 1 "dxs[1]"
+    return keep [dx, part.map fun d => d.add w]
+  if kind == "keymask" then return ← KEYMASK_RESTRICTION.present [("x", dx)]
+  if kind == "grouped" then return ← delta { op with kind := "linear" } xs dxs p ctx
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -494,7 +583,7 @@ def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (
 
 /-- `rules.backward`: the gradient's scale w.r.t. each input (`none`: Python's `mono_max([])`), given the output's
     gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has no `factor` attr). -/
-def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
+partial def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   let kind := op.kind
   let training := a.gradientScale == "training"
@@ -581,6 +670,13 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return [some (← maxOf dProbs), some (← maxOf dValues)]
   if kind == "dropout" then    -- m g / q: the same identity as the forward
     return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
+  if kind == "depth_stack" then return [some g]
+  if kind == "depth_push" then return [some g, some g]
+  if kind == "depth_read" then
+    let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
+    return List.replicate xs.length (some (g.add (← nth weight 0 "weight")))
+  if kind == "keymask" then return somes (← KEYMASK_RESTRICTION.exponent [("x", g)])
+  if kind == "grouped" then return ← backward { op with kind := "linear" } xs g p factor a
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
@@ -600,6 +696,15 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "lerp" || op.kind == "residual" then
     let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  if op.kind == "grouped" then return (← nth xs 0 "xs[0]").add factor
+  if op.kind == "depth_read" then
+    let n ← need op.depth "attrs[depth]"
+    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
+    let values ← maxOf xs
+    let training := ((values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")).add weight
+    let init := ((values.add (← alignedGain op.outputSize "independent")).add
+      (← alignedGain n "independent")).add weight
+    return ← pick [training, init] a
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules

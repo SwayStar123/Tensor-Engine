@@ -59,6 +59,10 @@ def ATTEND_MEAN_PLUS_NOISE : Claim :=
 def BROADCAST_BACKWARD_SUM : Claim :=
   { name := "broadcast_backward_sum", terms := [[("copies", (1 : Rat)), ("mean", (1 : Rat))], [("copies", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
 
+/-- `coefficient_gradient` -/
+def COEFFICIENT_GRADIENT : Claim :=
+  { name := "coefficient_gradient", terms := [[("grad", (1 : Rat)), ("count", (1 : Rat)), ("mean", (1 : Rat)), ("factor", (1 : Rat))], [("grad", (1 : Rat)), ("count", (1 / 2 : Rat)), ("noise", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
 /-- `concat_forward` -/
 def CONCAT_FORWARD : Claim :=
   { name := "concat_forward", terms := [[("a", (1 : Rat)), ("size_a", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))], [("b", (1 : Rat)), ("size_b", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))]], constants := [] }
@@ -78,6 +82,62 @@ def CONTRACT_INIT_FORWARD : Claim :=
 /-- `contract_self_diagonal` -/
 def CONTRACT_SELF_DIAGONAL : Claim :=
   { name := "contract_self_diagonal", terms := [[("a", (1 : Rat)), ("b", (1 : Rat)), ("size", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_beta` -/
+def DELTA_RULE_BACKWARD_BETA : Claim :=
+  { name := "delta_rule_backward_beta", terms := [[("q", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))], [("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (3 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (2 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (2 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_decay` -/
+def DELTA_RULE_BACKWARD_DECAY : Claim :=
+  { name := "delta_rule_backward_decay", terms := [[("q", (1 : Rat)), ("g", (1 : Rat)), ("beta", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (2 : Rat)), ("channel_sum", (1 : Rat))], [("q", (1 : Rat)), ("g", (1 : Rat)), ("beta", (2 : Rat)), ("k", (3 : Rat)), ("v", (1 : Rat)), ("value_sum", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (2 : Rat)), ("channel_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_key` -/
+def DELTA_RULE_BACKWARD_KEY : Claim :=
+  { name := "delta_rule_backward_key", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))], [("beta", (2 : Rat)), ("q", (1 : Rat)), ("k", (2 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (2 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_query` -/
+def DELTA_RULE_BACKWARD_QUERY : Claim :=
+  { name := "delta_rule_backward_query", terms := [[("beta", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_value` -/
+def DELTA_RULE_BACKWARD_VALUE : Claim :=
+  { name := "delta_rule_backward_value", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_contraction` -/
+def DELTA_RULE_CONTRACTION : Claim :=
+  { name := "delta_rule_contraction", terms := [[("beta", (1 : Rat)), ("k", (2 : Rat)), ("size", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_readout_moment` -/
+def DELTA_RULE_READOUT_MOMENT : Claim :=
+  { name := "delta_rule_readout_moment", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("value", (1 : Rat))], [("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("value", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_state_bound` -/
+def DELTA_RULE_STATE_BOUND : Claim :=
+  { name := "delta_rule_state_bound", terms := [[("memory", (1 : Rat)), ("write", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_unroll` -/
+def DELTA_RULE_UNROLL : Claim :=
+  { name := "delta_rule_unroll", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `depthmix_convex_bound` -/
+def DEPTHMIX_CONVEX_BOUND : Claim :=
+  { name := "depthmix_convex_bound", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `depthmix_mean` -/
+def DEPTHMIX_MEAN : Claim :=
+  { name := "depthmix_mean", terms := [[("x", (1 : Rat)), ("sources", (-1 / 2 : Rat))], [("p", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
+
+/-- `depthmix_spread_weights` -/
+def DEPTHMIX_SPREAD_WEIGHTS : Claim :=
+  { name := "depthmix_spread_weights", terms := [[("dl", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
+
+/-- `depthmix_uniform_weights` -/
+def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
+  { name := "depthmix_uniform_weights", terms := [[("sources", (-1 : Rat))]], constants := [] }
+
+/-- `doubly_stochastic_contraction` -/
+def DOUBLY_STOCHASTIC_CONTRACTION : Claim :=
+  { name := "doubly_stochastic_contraction", terms := [[("x", (1 : Rat))]], constants := [] }
 
 /-- `dropout_forward` -/
 def DROPOUT_FORWARD : Claim :=
@@ -115,9 +175,29 @@ def GAIN_FORWARD : Claim :=
 def GAIN_PARAM_GRADIENT : Claim :=
   { name := "gain_param_gradient", terms := [[("copies", (1 : Rat)), ("x", (1 : Rat)), ("mean", (1 : Rat))], [("copies", (1 / 2 : Rat)), ("x", (1 : Rat)), ("noise", (1 : Rat))]], constants := [] }
 
+/-- `hyper_depth_bound` -/
+def HYPER_DEPTH_BOUND : Claim :=
+  { name := "hyper_depth_bound", terms := [[("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat)), ("stream", (-1 : Rat))]], constants := [] }
+
+/-- `hyper_stream_deviation` -/
+def HYPER_STREAM_DEVIATION : Claim :=
+  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+
+/-- `hyper_stream_forward` -/
+def HYPER_STREAM_FORWARD : Claim :=
+  { name := "hyper_stream_forward", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+
 /-- `independent_update_action` -/
 def INDEPENDENT_UPDATE_ACTION : Claim :=
   { name := "independent_update_action", terms := [[("update", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
+/-- `keymask_restriction` -/
+def KEYMASK_RESTRICTION : Claim :=
+  { name := "keymask_restriction", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `keymask_visible_counts` -/
+def KEYMASK_VISIBLE_COUNTS : Claim :=
+  { name := "keymask_visible_counts", terms := [[("seq", (1 : Rat)), ("ratio", (-1 : Rat))]], constants := [] }
 
 /-- `l2_norm_backward` -/
 def L2_NORM_BACKWARD : Claim :=
@@ -230,6 +310,14 @@ def SOFTMAX_UNIFORM_INIT : Claim :=
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
   { name := "sum_of_mean_plus_noise", terms := [[("size", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_coherent` -/
+def WEIGHTED_SUM_COHERENT : Claim :=
+  { name := "weighted_sum_coherent", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_orthogonal` -/
+def WEIGHTED_SUM_ORTHOGONAL : Claim :=
+  { name := "weighted_sum_orthogonal", terms := [[("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
 /-- `graph.BOUNDED_INPUT`: the activations that need an O(1) input. -/
 def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]

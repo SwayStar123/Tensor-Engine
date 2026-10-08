@@ -156,7 +156,10 @@ def opInfo (f : Fields) : Except String OpInfo := do
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
-           selects := bool f "selects" }
+           selects := bool f "selects", batched := bool f "batched", erase := bool f "erase",
+           copies := bool f "copies", slots := (str f "slots" "-").splitOn "|" |>.filter (· != "-"),
+           memory := ← mono f "memory", group := ← mono f "group", support := ← mono f "support",
+           streamSize := ← mono f "stream_size", featureSize := ← mono f "feature_size" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
