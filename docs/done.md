@@ -366,6 +366,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.3 Frontend reach (2026-10-08):** functional LayerNorm, combined position/feature selection, packed
+  `nn.MultiheadAttention` (`need_weights=False`, positional options, causal attention and training dropout),
+  structurally indexed repeated blocks, and a Dynamo export fallback that preserves parameters, buffers and constants.
+  Combined nanoGPT-equivalent and torchvision VisionTransformer width/depth corpus tests trace with the graph/model
+  check and derive without issues; unsupported tuple outputs and attention masks fail explicitly.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

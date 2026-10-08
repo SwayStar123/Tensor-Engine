@@ -18,6 +18,93 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+@pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
+def test_functional_layer_norm_and_position_selection_execute_exactly(selection):
+    class NormLast(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.weight = nn.Parameter(torch.ones(width))
+            self.bias = nn.Parameter(torch.zeros(width))
+
+        def forward(self, x):
+            x = F.layer_norm(self.proj(x), (self.weight.shape[0],), self.weight, self.bias, 2e-5)
+            return x[:, selection, :]
+
+    traced = trace(NormLast, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["norm_kind"] == "layer"
+    assert norm.attrs["eps"] == 2e-5
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_attention_need_weights_false(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+            self.read = nn.Linear(width, 3)
+
+        def forward(self, x):
+            return self.read(self.attn(x, x, x, need_weights=False)[0])
+
+    def example(model):
+        shape = (2, 3, model.attn.embed_dim) if batch_first else (3, 2, model.attn.embed_dim)
+        return (torch.randn(shape),)
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {"x": layout})
+    assert not derive(traced.graph).issues
+
+
+def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
+    class AssertLength(nn.Module):
+        def __init__(self, width, assertion=True):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.assertion = assertion
+
+        def forward(self, x):
+            if self.assertion:
+                assert x.shape[1] <= 8
+            return self.proj(x)
+
+    example = lambda m: (torch.randn(2, 3, 4),)  # noqa: E731
+    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"})
+    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"})
+    def structure(traced):
+        return [(op.kind, tuple(x.name for x in op.inputs), op.output.name,
+                 tuple(dim.name for dim in op.output.dims), None if op.param is None else op.param.name,
+                 {key: value for key, value in op.attrs.items() if key != "parameter_map"})
+                for op in traced.graph.ops]
+
+    assert structure(exported) == structure(symbolic)
+    assert exported.aliases == symbolic.aliases
+    assert parameterize(derive(exported.graph), ADAM) == parameterize(derive(symbolic.graph), ADAM)
+
+
+def test_repeated_blocks_accepts_structurally_indexed_module_names():
+    from collections import OrderedDict
+    from tensor_engine.frontend import repeated_blocks
+
+    class Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = nn.Linear(4, 4)
+
+        def forward(self, x):
+            return x + self.linear(x)
+
+    class Stack(nn.Module):
+        def __init__(self, depth):
+            super().__init__()
+            self.layers = nn.Sequential(OrderedDict(
+                (f"encoder_layer_{i}", Block()) for i in range(depth)))
+
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
+
+
 class FunctionalNorms(nn.Module):
     def __init__(self, width, p=2, weighted=False):
         super().__init__()
@@ -1413,7 +1500,9 @@ def test_constants_added_are_offsets_whatever_their_magnitude():
     # A fixed table is intentionally retained by name only, so GraphModel cannot execute this exponent-only offset.
     t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, check=False)
     offsets = [op for op in t.graph.ops if op.kind == "offset"]
-    assert [op.attrs for op in offsets] == [{"value": 1e-6}, {"table": "table"}]
+    assert offsets[0].attrs == {"value": 1e-6}
+    assert offsets[1].attrs["table"] == "table"
+    assert torch.isfinite(torch.tensor(offsets[1].attrs["table_value"])).all()
     assert derive(t.graph).issues == []
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(lambda w: AddsConstants(w, constant=lambda width: 1 / width), lambda m: (torch.randn(4, 32),),
@@ -1612,3 +1701,99 @@ def test_probe_evaluation_exception_names_operation_and_parameter():
     with pytest.raises(FrontendError, match="operation view on parameter 'weight' is not an elementwise map: shape"):
         _parameter_operation(node, {source_node.name: torch.ones(4, 4)}, source_node,
                              torch.ones(4, 4), torch.ones(4, 4), {}, "weight")
+
+
+def test_export_fallback_preserves_buffers_with_graph_check():
+    class BufferedAssert(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.register_buffer("offset", torch.randn(width))
+
+        def forward(self, x):
+            assert x.shape[1] < 8
+            return self.proj(x) + self.offset
+
+    traced = trace(BufferedAssert, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert not derive(traced.graph).issues
+
+
+def test_unsupported_tensor_tuple_producer_is_explicit():
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+
+        def forward(self, x):
+            return torch.max(self.proj(x), dim=-1)[0]
+
+    with pytest.raises(FrontendError, match="tuple output from max is not supported"):
+        trace(Maximum, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
+def test_combined_position_and_feature_selection_checks():
+    class Selected(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.h = width // 2
+
+        def forward(self, x):
+            return self.proj(x)[:, [-1], :self.h]
+
+    traced = trace(Selected, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("positional", [False, True])
+def test_multihead_attention_dropout_and_positional_options_check(positional):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, dropout=0.3, batch_first=True)
+
+        def forward(self, x):
+            if positional:
+                return self.attn(x, x, x, None, False)[0]
+            return self.attn(x, x, x, need_weights=False)[0]
+
+    traced = trace(Attention, lambda m: (torch.randn(2, 3, m.attn.embed_dim),),
+                   (8, 16), {"x": "BTF"})
+    assert any(op.kind == "dropout" for op in traced.graph.ops)
+
+
+def test_combined_nanogpt_equivalent_corpus_checks_and_derives():
+    class TinyGPT(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.norm_weight = nn.Parameter(torch.ones(width))
+            self.head = nn.Linear(width, 32, bias=False)
+            self.head.weight = self.embed.weight
+
+        def forward(self, tokens):
+            assert tokens.shape[1] <= 8
+            x = F.layer_norm(self.embed(tokens), (self.norm_weight.shape[0],), self.norm_weight, eps=2e-5)
+            return self.head(x[:, [-1], :])
+
+    traced = trace(TinyGPT, lambda _m: (torch.randint(0, 32, (2, 4)),),
+                   (8, 16), {"tokens": "BT"}, {"head": ("width",)})
+    assert traced.aliases
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.slow
+def test_torchvision_vision_transformer_width_depth_corpus():
+    torchvision = pytest.importorskip("torchvision.models.vision_transformer")
+    VisionTransformer = torchvision.VisionTransformer
+
+    def build(width, depth):
+        return VisionTransformer(image_size=8, patch_size=4, num_layers=depth, num_heads=2,
+                                 hidden_dim=width, mlp_dim=2 * width, num_classes=3,
+                                 dropout=0.0, attention_dropout=0.0)
+
+    traced = trace(build, lambda _m: (torch.randn(2, 3, 8, 8),), None, {"x": "BCHW"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    assert traced.stacks
+    assert traced.parameter_layouts["conv_proj.weight"] == "conv"
+    assert not derive(traced.graph).issues

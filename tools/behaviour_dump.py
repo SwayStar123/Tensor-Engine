@@ -313,7 +313,7 @@ def graph_lines(graph) -> list[str]:
     out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
             for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:
-        attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(op.attrs.items()))
+        attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(op.attrs.items()) if k != "table_value")
         out.append(f"  op {op.kind} ({', '.join(t.name for t in op.inputs)}) -> {op.output.name}"
                    f"[{','.join(d.name for d in op.output.dims)}] param={op.param.name if op.param else None} {attrs}")
     out.append(f"  loss {[t.name for t in graph.loss_inputs]} unit {[t.name for t in graph.unit_tensors]}")

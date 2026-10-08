@@ -64,7 +64,7 @@ class Offset(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return xs[0] + _constant(op)
+        return xs[0] + _constant(op, xs[0])
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
@@ -97,8 +97,11 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def _constant(op) -> float:
+def _constant(op, like=None):
     """The constant an executed offset adds (a table is a buffer of the traced model, not held by the graph)."""
-    if "value" not in op.attrs:
-        raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
-    return float(op.attrs["value"])
+    if "value" in op.attrs:
+        return float(op.attrs["value"])
+    if "table_value" in op.attrs and like is not None:
+        import torch
+        return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+    raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")

@@ -452,6 +452,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
+    3. **Frontend reach.** FX tracing now falls back to a Dynamo export for shape-dependent control flow, and the
+       nanoGPT / torchvision ViT constructs are covered (`docs/done.md`). Open: corpus coverage of HF GPT-2 / Llama,
+       timm ViT and a diffusers UNet; each failure is a primitive or frontend item, never a model-specific branch.
+
     3. **Frontend reach.** Grouped/depthwise convolution, ReLU6 / hard-swish / hard-sigmoid, and functional 2-D
        pooling, including grouped optimizer and module/functional pool equivalence coverage, are done (2026-10-07;
        `docs/done.md`). The surveyed open op/control-flow list, in stable order, is:
