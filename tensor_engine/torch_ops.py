@@ -39,6 +39,43 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
+def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, int],
+                stride: tuple[int, int] = (1, 1), padding: tuple[int, int] | str = (0, 0),
+                dilation: tuple[int, int] = (1, 1), groups: int = 1) -> torch.Tensor:
+    """Execute a 2-D convolution whose engine weight has a flattened kernel dimension."""
+    weight = w.reshape(-1, w.shape[-2], *kernel_size)
+    return F.conv2d(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+
+
+class _Embedding(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, w, factor, padding_idx, scale_grad_by_freq, transpose):
+        matrix = w.T if transpose else w
+        ctx.save_for_backward(x, matrix)
+        ctx.factor, ctx.padding_idx, ctx.scale_grad_by_freq, ctx.transpose = (
+            factor, padding_idx, scale_grad_by_freq, transpose)
+        return (x @ matrix.T) * factor
+
+    @staticmethod
+    def backward(ctx, grad):
+        x, matrix = ctx.saved_tensors
+        weighted = x
+        if ctx.scale_grad_by_freq:
+            counts = x.sum(tuple(range(x.ndim - 1)), keepdim=True).clamp_min(1)
+            weighted = x / counts
+        grad_matrix = torch.einsum("...o,...i->oi", grad, weighted) * ctx.factor
+        if ctx.padding_idx is not None:
+            grad_matrix[:, ctx.padding_idx] = 0
+        grad_w = grad_matrix.T if ctx.transpose else grad_matrix
+        return grad @ matrix * ctx.factor, grad_w, None, None, None, None
+
+
+def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx: int | None = None,
+              scale_grad_by_freq: bool = False, transpose: bool = False) -> torch.Tensor:
+    """Dense one-hot embedding with PyTorch's padding and repeated-token gradient semantics."""
+    return _Embedding.apply(x, w, factor, padding_idx, scale_grad_by_freq, transpose)
+
+
 def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: int, batched: bool,
             factor: float = 1.0) -> torch.Tensor:
     """A stack of independent matrices w (*group, *out, *in): y[..., g, o] = sum_i w[g, o, i] x[..., g, i] (batched:
@@ -72,8 +109,12 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
     return out.reshape(*out.shape[:-1], *values.shape[lead + 1:])
 
 
-def bias(x: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    return x + b
+def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Tensor:
+    if axis is None:
+        return x + b
+    shape = [1] * x.dim()
+    shape[axis] = b.numel()
+    return x + b.reshape(shape)
 
 
 def act(x: torch.Tensor, fn: str) -> torch.Tensor:
