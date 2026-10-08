@@ -465,10 +465,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Then add the `torch.export` (dynamo) path and a corpus test of real community models (nanoGPT, HF GPT-2 /
        Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model, traced / unsupported op /
        frontend error. Each failure is a primitive or frontend item, never a model-specific branch.
-    4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
-       per-entry provenance is unfinished: derive it by ablation with each `Assumptions` knob / desideratum
-       flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain
-       global.
+    4. **Rules as data: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
     6. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
