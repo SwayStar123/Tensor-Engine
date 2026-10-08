@@ -5,7 +5,7 @@
 
    Scalar maps (applied elementwise by the vector statements):
    * activations (`torch_ops.ACTIVATIONS`): `relu` = max(x, 0); `tanhAct` = tanh; `sigmoid` = 1 / (1 + exp(-x))
-     and `silu` = x / (1 + exp(-x)) (ATen's formulas for both). Exact `gelu` needs the error function, which
+     and `silu` = x / (1 + exp(-x)); `hardSigmoid` = min(max(x / 6 + 1/2, 0), 1). Exact `gelu` needs the error function, which
      Lean's Float lacks; it is defined in `Ops/Gelu.lean` with its own Float erf.
    * activation backward maps (the vector-Jacobian products torch autograd computes, written in ATen's operation
      order): `reluVjp` = dy if x > 0 else 0; `tanhVjp` = dy (1 - tanh(x)^2); `sigmoidVjp` = dy (1 - s) s;
@@ -58,6 +58,10 @@ def silu [One α] [Add α] [Neg α] [Div α] [Scalar α] (x : α) : α := x / (1
 /-- Backward of `silu` (torch: `silu_backward`): dy s (1 + x (1 - s)), s = sigmoid x. -/
 def siluVjp [One α] [Add α] [Sub α] [Neg α] [Mul α] [Div α] [Scalar α] (dy x : α) : α :=
   dy * sigmoid x * (1 + x * (1 - sigmoid x))
+
+/-- `F.hardsigmoid`: clamp(x / 6 + 1/2, 0, 1). -/
+def hardSigmoid [Zero α] [One α] [Add α] [Div α] [Min α] [Max α] [Scalar α] (x : α) : α :=
+  min (max (x / Scalar.ofNat 6 + 1 / Scalar.ofNat 2) 0) 1
 
 /-! ### Sums, products, scalings -/
 

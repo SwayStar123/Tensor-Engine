@@ -499,6 +499,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
         members (each its own matrix: orthogonalised, normalised and kept on its sphere on its own; 1 for a single
         matrix), the next ``out_ndim`` are a member's rows (its fan-out)."""
+        if "member_shape" in group:
+            return group["member_shape"]
         stacked = group.get("group_ndim", 0)
         members = p.shape[:stacked].numel() if stacked else 1
         rows = p.shape[stacked:stacked + group["out_ndim"]].numel() if p.dim() > 1 else 1
@@ -513,7 +515,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 if group["weight_decay"]:
                     p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
-                if group.get("group_ndim", 0) == 0:
+                if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
                     continue
                 views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)

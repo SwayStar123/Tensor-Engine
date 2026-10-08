@@ -15,7 +15,7 @@ import torch
 
 from tensor_engine import Graph, Mono, rules
 from tensor_engine.exponents import mono_max
-from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ,
+from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
@@ -483,6 +483,21 @@ def test_sigmoid_forward_rule_matches_claim():
     """Engine finding (fixed): sigmoid(z) -> 1/2 as z -> 0, so a sigmoid's output is O(1) (claims.ACT_SIGMOID_FORWARD)."""
     x = Mono.of(width=F(-1, 3))
     assert rules.forward(_act("sigmoid"), [x], None, _Ctx()) == ACT_SIGMOID_FORWARD.exponent()
+
+
+def test_hardsigmoid_forward_rule_matches_claim():
+    x = Mono.of(width=F(-1, 3))
+    assert rules.forward(_act("hardsigmoid"), [x], None, _Ctx()) == ACT_HARDSIGMOID_FORWARD.exponent()
+
+
+def test_hardsigmoid_output_stays_nonzero_as_input_shrinks():
+    """Independent execution check: this calls torch, not the claim used by the exponent rule."""
+    gen = torch.Generator().manual_seed(19)
+    z = torch.randn(20000, generator=gen, dtype=torch.float64)
+    rms = [torch.nn.functional.hardsigmoid(scale * z).square().mean().sqrt().item()
+           for scale in (1.0, 0.1, 0.01, 0.001)]
+    assert rms[-1] == pytest.approx(0.5, abs=1e-4)
+    assert min(rms) > 0.49
 
 
 def test_sigmoid_output_is_order_one_numerically():

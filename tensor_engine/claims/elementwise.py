@@ -128,6 +128,24 @@ ACT_SIGMOID_FORWARD = Claim(
 """,
 )
 
+ACT_HARDSIGMOID_FORWARD = Claim(
+    name="act_hardsigmoid_forward",
+    used_by="rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero)",
+    statement=("Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1), and its value at zero "
+               "is 1/2. Under the explicit unit-scaling input law z ~ N(0, v), symmetry and boundedness give "
+               "1/4 <= E[hardsigmoid(z)^2] <= 1. Thus even the degenerate shrinking-input witness v = 0 has "
+               "nonzero second moment 1/4, so the forward exponent is zero."),
+    terms=((),),
+    lean_identity="""
+Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
+  ∀ (v : NNReal), 1 / 4 ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
+    ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
     used_by="rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations)",
@@ -902,7 +920,8 @@ EXPAND_FORWARD = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
+    ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,

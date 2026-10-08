@@ -34,7 +34,7 @@ NOT_MODELLED_BRANCHES = {"SPARSE_ALIGNED_SUM"}
 NOT_YET_MODELLED_KINDS = {"delta_rule", "depth_push", "depth_read", "depth_stack", "grouped", "hyper_residual",
                           "keymask", "mix", "pool", "route", "shortconv", "sink_softmax", "sinkhorn", "stop_gradient"}
 MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
-NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus"}
+NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus", "relu6", "hardsigmoid", "hardswish"}
 
 
 def test_every_kind_is_modelled_or_listed():

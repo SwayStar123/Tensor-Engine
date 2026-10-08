@@ -269,6 +269,26 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **P0.10.3:** grouped/depthwise convolution, ReLU6/hardsigmoid/hardswish, and functional 2-D pooling added, with
+  trace and activation conformance tests. The hard-sigmoid claim now bridges the executed clamp to Lean and proves
+  its zero value and Gaussian second-moment bounds; an independent shrinking-input execution test checks nondegeneracy.
+
+- **P0.10.3:** grouped/depthwise convolution, ReLU6/hardsigmoid/hardswish, and functional 2-D pooling added. Tests pin
+  fixed-group/depthwise/channel-multiplier fans and Adam rules, independent-member Muon/sphere updates, module/functional
+  pool graph equivalence, and invalid layouts or width-growing pooled axes.
+
+- **P0.10.2 conformance on the user's module** (2026-10-07): `validate.module_conformance` now runs rendered rules
+  on fresh instances of a frontend-traced `nn.Module` at three widths and every detected depth axis. It uses
+  `Traced.init_`, `apply_multipliers`, and `param_groups`, executes the descriptor through `EngineOptimizer`, records
+  FX tensors and stack copies, and shares `validate.conformance`'s fitting and comparison path. The former frontend
+  coordinate-check experiment is a thin CLI. Review fix-up made FX tensor correspondence structural across repeated
+  blocks (including function nodes after a stack), made missing tensors explicit errors, restored multi-step/device/lr
+  CLI controls, and tested depth at 4/8/16 with a 0.4 tolerance plus a deliberately wrong depth multiplier. CPU corpus
+  tests also cover a biasless MLP, a GPT depth stack, a wrong initialization exponent, and equivalence between the
+  shipped Adam executor and `torch.optim.Adam` on frontend parameter groups. The old CLI's `--param standard` mode was
+  dropped because this entry point validates the engine's rendered rules rather than maintaining a second baseline
+  implementation; ordinary PyTorch Adam equivalence is covered directly by the executor test.
+
 - **P0.10.2:** Added `validate.module_conformance` and a CLI wrapper for width/depth checks on frontend modules.
   Tests: `tests/test_module_conformance.py`.
 
