@@ -453,11 +453,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
-       models do not trace as written. Add a `torch.export` (dynamo) path, and a corpus test of real community
-       models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,
-       traced / unsupported op / frontend error. Each failure is a primitive or frontend item, never a model-specific
-       branch.
+    3. **Frontend reach.** FX tracing now falls back to a Dynamo export for shape-dependent control flow, and the
+       nanoGPT / torchvision ViT constructs are covered (`docs/done.md`). Open: corpus coverage of HF GPT-2 / Llama,
+       timm ViT and a diffusers UNet; each failure is a primitive or frontend item, never a model-specific branch.
     4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
        per-entry provenance is unfinished: derive it by ablation with each `Assumptions` knob / desideratum
        flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain

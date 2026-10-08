@@ -360,6 +360,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.3 Frontend reach (2026-10-08):** functional LayerNorm, exact position indexing, packed
+  `nn.MultiheadAttention` (`need_weights=False`, both layouts), structurally indexed repeated blocks, and a Dynamo
+  export fallback for shape-dependent control flow. All new mappings pass the trace-time graph/model check.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

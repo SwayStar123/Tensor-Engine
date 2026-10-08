@@ -18,6 +18,85 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+@pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
+def test_functional_layer_norm_and_position_selection_execute_exactly(selection):
+    class NormLast(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.weight = nn.Parameter(torch.ones(width))
+            self.bias = nn.Parameter(torch.zeros(width))
+
+        def forward(self, x):
+            x = F.layer_norm(self.proj(x), (self.weight.shape[0],), self.weight, self.bias, 2e-5)
+            return x[:, selection, :]
+
+    traced = trace(NormLast, lambda m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["norm_kind"] == "layer"
+    assert norm.attrs["eps"] == 2e-5
+    assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_attention_need_weights_false(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+            self.read = nn.Linear(width, 3)
+
+        def forward(self, x):
+            return self.read(self.attn(x, x, x, need_weights=False)[0])
+
+    def example(model):
+        shape = (2, 3, model.attn.embed_dim) if batch_first else (3, 2, model.attn.embed_dim)
+        return (torch.randn(shape),)
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {"x": layout})
+    assert not derive(traced.graph).issues
+
+
+def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
+    class AssertLength(nn.Module):
+        def __init__(self, width, assertion=True):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+            self.assertion = assertion
+
+        def forward(self, x):
+            if self.assertion:
+                assert x.shape[1] <= 8
+            return self.proj(x)
+
+    example = lambda m: (torch.randn(2, 3, 4),)  # noqa: E731
+    exported = trace(AssertLength, example, (8, 16), {"x": "BTF"})
+    symbolic = trace(lambda width: AssertLength(width, False), example, (8, 16), {"x": "BTF"})
+    assert parameterize(derive(exported.graph), ADAM) == parameterize(derive(symbolic.graph), ADAM)
+
+
+def test_repeated_blocks_accepts_structurally_indexed_module_names():
+    from collections import OrderedDict
+    from tensor_engine.frontend import repeated_blocks
+
+    class Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.linear = nn.Linear(4, 4)
+
+        def forward(self, x):
+            return x + self.linear(x)
+
+    class Stack(nn.Module):
+        def __init__(self, depth):
+            super().__init__()
+            self.layers = nn.Sequential(OrderedDict(
+                (f"encoder_layer_{i}", Block()) for i in range(depth)))
+
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
+
+
 class FunctionalNorms(nn.Module):
     def __init__(self, width, p=2, weighted=False):
         super().__init__()

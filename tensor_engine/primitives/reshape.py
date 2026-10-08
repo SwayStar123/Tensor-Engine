@@ -17,19 +17,23 @@ class Reshape(Primitive):
     builders = ("reshape", "slice")
 
     @staticmethod
-    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
-        return graph._op(Reshape.kind, (x,), dims, name)
+        attrs = {} if order is None else {"order": tuple(order)}
+        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
     @staticmethod
-    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None) -> Tensor:
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
+              position_index=None) -> Tensor:
         """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
         positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's. ``select`` (executed
         slices): {index of one of x's feature dims: (start, stop) as fractions of that dim's size}, the contiguous part of
         those dims the slice keeps (the others whole), then regrouped into ``dims``."""
         attrs = {} if select is None else {"select": dict(select)}
+        if position_index is not None:
+            attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
@@ -71,6 +75,13 @@ class Reshape(Primitive):
 
     def run(self, op, xs, w, ctx):
         sizes = [ctx.size(d) for d in op.output.dims]
+        if "order" in op.attrs:
+            return xs[0].permute(op.attrs["order"])
+        if "position_index" in op.attrs:
+            axis, index = op.attrs["position_index"]
+            kept = [slice(None)] * xs[0].ndim
+            kept[axis] = index
+            return xs[0][tuple(kept)]
         select = op.attrs.get("select")
         if select:
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
