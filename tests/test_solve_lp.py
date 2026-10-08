@@ -159,7 +159,7 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
                 return status.kUnboundedOrInfeasible
             return model.getModelStatus()
 
-    assert solve._run(Ambiguous()) == getattr(status, expected)
+    assert solve.highs_status(Ambiguous()) == getattr(status, expected)
     assert list(model.getLp().col_cost_) == [0.0, -1.0]
 
 @pytest.mark.parametrize("infeasible", [True, False])

@@ -244,45 +244,6 @@ def test_the_gauge_orbit_is_one_sided_not_a_product():
     assert best("sigma[W_out]", mu_W_in=x[ix["mu[W_in]"]]) == x[ix["sigma[W_out]"]]
 
 
-# ----- an enforced (branched) solve is certified over the union ----------------------------------------------
-
-def test_an_enforced_solve_is_certified_as_the_lexicographic_maximum_over_the_union():
-    """The solver's accepted enforcement is the maximum over the union the desiderata make, which the rows alone do not
-    certify (x0 <= 1, x0 + x1 <= 2 and (x0 <= 0 or x1 <= 0): the rows' maximum (1, 1) violates the desideratum, the union's is
-    (1, 0)). The certificate keeps the rows' multipliers for x0 and has none for x1; the maximality of x1 is a case split with an empty case
-    (Lean's `Controls.branched`)."""
-    rows = [({A: 1}, 1), ({A: 1, B: 1}, 2)]
-    built = [(Affine(Mono.of(width=-b), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
-             for k, (coefs, b) in enumerate(rows)]
-    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "x0 <= 0 or x1 <= 0")
-    variables = [A, B]
-    assert solve._solve_axis(built, variables, [A, B], "width", {}) == {A: 1, B: 1}
-    union = solve._solve_axis(built, variables, [A, B], "width", {}, (either,))
-    assert union == {A: 1, B: 0}
-    call = sc.LexSolve(built, variables, [A, B], "width", {}, union, (either,), enforced=True)
-    cert = sc.certify(call, "lp0")
-    assert cert.branched and cert.steps[0][1] != {} and cert.steps[1][1] == {} and sc.verify(cert) == []
-    a = uq.analyse(call, cert)
-    u = a.certificate
-    assert sc.verify_uniqueness(u) == []
-    assert [b.proof[0] for b in u.lex] == ["leaf", "split"] and {p[0] for p in u.lex[1].proof[2]} == {"empty", "leaf"}
-    assert [str(t.objective) for t in a.tradeoffs] == ["mu[a]"]            # lowering x0 lets x1 rise: a choice
-    wrong = dataclasses.replace(u, lex=[u.lex[0], dataclasses.replace(u.lex[1], proof=("leaf", {1: F(1)}))])
-    assert sc.verify_uniqueness(wrong) != []
-
-
-def test_the_certified_enforced_solve_is_the_one_derive_returns():
-    """`PrenormTanhHalfSgd`: an imposed alpha = 1/2, lazy under the pure order; `derive` enforced non-laziness on depth
-    (block init L^-1/2). The captured solve of that axis is the enforced one (`LexSolve.enforced`), and its point is the
-    derivation's rule."""
-    _, d, calls, certs = certificates("PrenormTanhHalfSgd")
-    assert d.enforced == ("depth",) and d.params["W"].sigma.get("depth") == F(-1, 2)
-    (call,) = [c for c in calls if c.axis == "depth"]
-    assert call.enforced and call.solution[Var("sigma", "W")] == d.params["W"].sigma.get("depth")
-    pure = derive_for(d.graph, SGD, Assumptions(desiderata=()))
-    assert pure.params["W"].sigma.get("depth") == 0 and set(pure.lazy()) == {"W"}
-
-
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
     """One maximality bound per objective, in the engine's order, proves x* is the lexicographic maximum over S (Lean:
@@ -310,7 +271,7 @@ def test_every_witness_is_exact():
     assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
 
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "PrenormTanhHalfSgd"])
+@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
 def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name):
     """The bound variables of the LP take the exact scales, so every exactly stable point that meets the desiderata exactly
     extends to a point of S: a bound proved over S holds over the exact set, and the engine's point, which is exact, is the

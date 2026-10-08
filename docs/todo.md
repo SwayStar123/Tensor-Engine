@@ -16,6 +16,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+0.8.6. **A certificate for every derivation.** Runtime-to-Lean integration and consolidation of the duplicate corpus
+   reconstruction remain open.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -299,12 +302,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         claim table), which is generous;
       - **(e)** the flags: 30 stated assumptions with no discharging theorem, 2 primitives that read no claim
         (`stream`, `stop_gradient`), 27 areas none of whose claims an engine computation reads.
-   6. **A certificate for every derivation** (2026-10-06). The LP certificates cover 11 fixed derivations; a user's
-      `derive()` on a new graph produces nothing checkable, so the solver (`solve.py`: lexicographic LP, desiderata,
-      couplings, envelopes) is trusted per call. Have every solve emit its certificate (primal exponents, the duals
-      of each lexicographic stage, the desiderata report) and check it in exact rationals before returning, so a
-      wrong solve raises instead of rendering. The Lean checker verifies the same certificate format on the
-      certified corpus, so the runtime checker and the Lean one cannot drift apart.
+   5. **P0.8.5 completed; see `done.md`.**
+
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Waits for cloud T13 / T14 (they own those files):

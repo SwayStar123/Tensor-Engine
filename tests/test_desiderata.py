@@ -2,6 +2,7 @@
 (a tensor an op reads through a saturating function has init scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
+import copy
 from fractions import Fraction
 from unittest import mock
 
@@ -12,6 +13,7 @@ from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
+from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
 
 F = Fraction
@@ -130,6 +132,126 @@ def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     got = lambda order: solve._solve_axis(rows, [A, B], order, "width", {}, (either,))
     assert got([A, B]) == {A: 1, B: 0} and got([B, A]) == {A: 0, B: 1}
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}) == {A: 1, B: 1}      # without it
+
+
+def test_certified_split_chooses_verified_branch_points(monkeypatch):
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    original = solve._lexicographic_max
+
+    def corrupted(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if result[A] <= 1 and result[B] <= 1 and (result[A] <= 0 or result[B] <= 0):
+            result[A] += F(1, 4)
+        return result
+
+    monkeypatch.setattr(solve, "_lexicographic_max", corrupted)
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        result = solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,))
+        with pytest.raises(solve.CertificateValidationError, match="certified maximum"):
+            solve._certify_branches(*solve._branch_requests.get()[0])
+        assert result == {A: F(5, 4), B: F(0)}
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
+def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    original = solve._lexicographic_max
+
+    def falsely_reject(*args, **kwargs):
+        branch_rows = args[0]
+        if branch_rows and branch_rows[-1][0] == either.alternatives[1]:
+            raise solve.Infeasible("mutated rejection")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_lexicographic_max", falsely_reject)
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,) * 4)
+        with pytest.raises(ValueError, match="infeasibility witness"):
+            solve._certify_branches(*solve._branch_requests.get()[0])
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
+def _two_branch_certificate():
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        result = solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,))
+        return solve._certify_branches(*solve._branch_requests.get()[0]), result
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
+def test_search_certificate_rejects_deleted_losing_leaf_and_substituted_winner():
+    certificate, _ = _two_branch_certificate()
+    assert isinstance(certificate, SearchCertificate) and verify_certificate(certificate) == []
+    missing = copy.deepcopy(certificate)
+    missing.tree.children.pop()
+    assert any("children" in problem for problem in verify_certificate(missing))
+    substituted = copy.deepcopy(certificate)
+    substituted.result = list(substituted.tree.children[0].leaf.point)
+    assert any("certified maximum" in problem for problem in verify_certificate(substituted))
+
+
+def test_search_certificate_rejects_a_collapsed_tree_that_ignores_a_disjunction():
+    certificate, _ = _two_branch_certificate()
+    collapsed = copy.deepcopy(certificate)
+    collapsed.tree = SearchNode(leaf=collapsed.tree.children[0].leaf)
+    collapsed.tree.leaf.point = [F(1), F(1)]
+    collapsed.result = [F(1), F(1)]
+    assert any("remaining disjunction" in problem for problem in verify_certificate(collapsed))
+
+
+def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
+    certificate, _ = _two_branch_certificate()
+    certificate.pin_values = {1: F(0)}
+    for child in certificate.tree.children:
+        child.leaf.pin_values = {1: F(0)}
+        child.leaf.pins = [1]
+        child.leaf.point[1] = F(0)
+    certificate.result[1] = F(999)
+    assert any("requested pin" in problem for problem in verify_certificate(certificate))
+
+
+def test_search_certificate_rejects_deleted_infeasible_leaf():
+    rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({A: -1}, -5)), "a <= 0 or a >= 5")
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        result = solve._solve_axis(rows, [A], [A], "width", {}, (either,))
+        certificate = solve._certify_branches(*solve._branch_requests.get()[0])
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+    assert result == {A: 0} and certificate.tree.children[1].leaf.infeasible
+    certificate.tree.children.pop()
+    assert any("children" in problem for problem in verify_certificate(certificate))
+
+
+def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
+    def falsely_reject(*args, **kwargs):
+        raise solve.Infeasible("mutated rejection")
+
+    monkeypatch.setattr(solve, "_enforce", falsely_reject)
+    with pytest.raises(solve.CertificateValidationError, match="rejected search contains a feasible leaf"):
+        derive_for(prenorm_tanh_stack(F(1, 2)), SGD)
 
 
 def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():

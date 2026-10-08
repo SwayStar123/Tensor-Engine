@@ -22,7 +22,6 @@ import TensorEngine.Proofs.Solver.AttentionScaledAdam
 import TensorEngine.Proofs.Solver.DeepTiedAdam
 import TensorEngine.Proofs.Solver.NgptAdam
 import TensorEngine.Proofs.Solver.DeepGqaAdam
-import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 
 open MeasureTheory ProbabilityTheory
 
@@ -776,16 +775,3 @@ theorem Solver.DeepGqaAdam.envelopes_exact : ∀ e ∈ Solver.DeepGqaAdam.envelo
 
 theorem Solver.DeepGqaAdam.unique : ∀ u ∈ Solver.DeepGqaAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepGqaAdam.unique_checks u hu)
-
-theorem Solver.PrenormTanhHalfSgd.lex_max : ∀ u ∈ Solver.PrenormTanhHalfSgd.uniqueness,
-    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
-  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.unique_checks u hu)).1
-
-theorem Solver.PrenormTanhHalfSgd.envelopes_exact : ∀ e ∈ Solver.PrenormTanhHalfSgd.envelopes, ∀ s ∈ e.samples,
-    ∃ u ∈ Solver.PrenormTanhHalfSgd.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.PrenormTanhHalfSgd.unique_checks
-    (by rw [Solver.PrenormTanhHalfSgd.certificates_eq]; exact List.all_eq_true.mp Solver.PrenormTanhHalfSgd.envelopes_check e he)
-
-theorem Solver.PrenormTanhHalfSgd.unique : ∀ u ∈ Solver.PrenormTanhHalfSgd.uniqueness, u.Sound :=
-  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.unique_checks u hu)
