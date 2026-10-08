@@ -94,21 +94,21 @@ def rowMax [Max α] {T : Nat} (q : Fin T) (s : Fin T → α) : α :=
 def causalExp [Zero α] [Sub α] [Max α] [Scalar α] {T : Nat} (q : Fin T) (s : Fin T → α) (k : Fin T) : α :=
   if k ≤ q then Scalar.exp (s k - rowMax q s) else 0
 
-/-- One query row of `torch_ops.causal_softmax`. -/
+/-- One query row of `primitives.softmax.causal_softmax`. -/
 def causalSoftmaxRow [Zero α] [Add α] [Sub α] [Div α] [Max α] [Scalar α] {T : Nat} (q : Fin T)
     (s : Fin T → α) : Fin T → α :=
   fun k => causalExp q s k / sumFin T (causalExp q s)
 
-/-- `torch_ops.causal_softmax` for one head: row q is softmax over keys k ≤ q. -/
+/-- `primitives.softmax.causal_softmax` for one head: row q is softmax over keys k ≤ q. -/
 def causalSoftmax [Zero α] [Add α] [Sub α] [Div α] [Max α] [Scalar α] {T : Nat}
     (s : Fin T → Fin T → α) : Fin T → Fin T → α :=
   fun q => causalSoftmaxRow q (s q)
 
-/-- One output coordinate of `torch_ops.attend`: sum_k p_k * v_k. -/
+/-- One output coordinate of `primitives.attend.attend`: sum_k p_k * v_k. -/
 def attend [Zero α] [Add α] [Mul α] {T : Nat} (p v : Fin T → α) : α :=
   sumFin T fun k => p k * v k
 
-/-- `torch_ops.attend` for one head: out_qc = sum_k p_qk * v_kc. -/
+/-- `primitives.attend.attend` for one head: out_qc = sum_k p_qk * v_kc. -/
 def attendMap [Zero α] [Add α] [Mul α] {Tq Tk d : Nat} (p : Fin Tq → Fin Tk → α)
     (v : Fin Tk → Fin d → α) : Fin Tq → Fin d → α :=
   fun q c => attend (p q) fun k => v k c

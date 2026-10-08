@@ -13,6 +13,9 @@ terms per sum that is ~1e-15..1e-14. 1e-12 leaves margin while staying far below
 differences the cases are built to expose (eps placement, causal mask, rotate-half layout, frequency
 formula, transposition, flattening of multi-dim weights).
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 import pytest
 import torch
 
@@ -79,8 +82,8 @@ def test_contract_softmax_attend(lean):
         q, k, v = _randn(g, 1, T, heads, d), _randn(g, 1, T, heads, d), _randn(g, 1, T, heads, d)
         factor = 1 / d
         scores = torch_ops.contract(q, k, 1, factor)                # (1, T, T, heads)
-        probs = torch_ops.causal_softmax(scores)
-        out = torch_ops.attend(probs, v)                            # (1, T, heads, d)
+        probs = causal_softmax(scores)
+        out = attend(probs, v)                            # (1, T, heads, d)
         for h in range(heads):
             cases.append(["contract", str(T), str(T), str(d), *floats(factor), *floats(q[0, :, h]),
                           *floats(k[0, :, h])])
@@ -88,17 +91,17 @@ def test_contract_softmax_attend(lean):
             # softmax and attend get torch's own scores / weights, so each op is compared on its own
             s = scores[0, :, :, h] * 3                              # sharper rows, still finite
             cases.append(["softmax", str(T), *floats(s)])
-            refs.append(torch_ops.causal_softmax(s.view(1, T, T))[0])
+            refs.append(causal_softmax(s.view(1, T, T))[0])
             cases.append(["attend", str(T), str(T), str(d), *floats(probs[0, :, :, h]), *floats(v[0, :, h])])
             refs.append(out[0, :, h])
     # rectangular attend (Tq != Tk) with general (non-normalised) weights
     p, v = _randn(g, 1, 3, 5), _randn(g, 1, 5, 4)
     cases.append(["attend", "3", "5", "4", *floats(p[0]), *floats(v[0])])
-    refs.append(torch_ops.attend(p, v)[0])
+    refs.append(attend(p, v)[0])
     # large score gaps: the max shift matters numerically (exp(800) overflows without it)
     s = torch.tensor([[800.0, 0.0, 0.0], [800.0, -800.0, 0.0], [1.0, 2.0, 3.0]], dtype=torch.float64)
     cases.append(["softmax", "3", *floats(s)])
-    refs.append(torch_ops.causal_softmax(s.view(1, 3, 3))[0])
+    refs.append(causal_softmax(s.view(1, 3, 3))[0])
     _check(lean(cases), refs, "contract/softmax/attend")
 
 

@@ -1,4 +1,6 @@
 """Unit-scaling constants from the assumed input distribution, and the init RMS / correlation pass."""
+from tensor_engine.primitives.attend import attend_out
+
 import math
 
 import numpy as np
@@ -6,12 +8,50 @@ import pytest
 import torch
 
 from tensor_engine import constants, derive_for, parameterize
-from tensor_engine.constants import act_corr, act_rms, attend_out
+from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from .models import deep_transformer
+
+
+def test_attention_math_is_owned_by_its_primitives():
+    from tensor_engine import torch_ops
+
+    for module in (constants, torch_ops):
+        assert not any("attend" in name or "softmax" in name for name in vars(module))
+
+
+def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
+    import weakref
+
+    from tensor_engine.primitives import softmax
+    from tensor_engine.primitives.attend import attend_moments
+
+    draws = softmax.softmax_draws
+    retained = []
+
+    def track_draws(*args):
+        weights = draws(*args)
+        retained.append(weakref.ref(weights))
+        return weights
+
+    softmax.mean_sum_p2.cache_clear()
+    attend_moments.cache_clear()
+    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
+    try:
+        energy, overlap = attend_moments(16, 1.0)
+        assert len(retained) == 15
+        assert all(weights() is None for weights in retained)
+        assert softmax.mean_sum_p2.cache_info().currsize == 16
+        repeated_energy, repeated_overlap = attend_moments(16, 1.0)
+        np.testing.assert_array_equal(repeated_energy, energy)
+        np.testing.assert_array_equal(repeated_overlap, overlap)
+        assert len(retained) == 15
+    finally:
+        softmax.mean_sum_p2.cache_clear()
+        attend_moments.cache_clear()
 
 
 def test_activation_constants_match_closed_forms():

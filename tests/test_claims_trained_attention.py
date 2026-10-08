@@ -2,8 +2,8 @@
 block (no gradient independence), validated numerically on a real block trained by the shipped Adam.
 
 Network (float64, CPU): tokens (one-hot, V of them, T positions) -> embed (a trained linear layer on the one-hot input) -> RMS
-norm with gain -> W_q, W_k, W_v -> per-head scores (`torch_ops.contract`, multiplier kappa) -> `torch_ops.causal_softmax` ->
-`torch_ops.attend` -> W_o -> residual add -> RMS norm with gain -> unembed, trained on the cross-entropy of the LAST position's
+norm with gain -> W_q, W_k, W_v -> per-head scores (`torch_ops.contract`, multiplier kappa) -> `causal_softmax` ->
+`attend` -> W_o -> residual add -> RMS norm with gain -> unembed, trained on the cross-entropy of the LAST position's
 logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive_for` finds (the two variants of
 `tests/models.py::attention_block`: heads growing at fixed head_dim, and a fixed number of heads with head_dim growing).
   * `test_claims_registered`, `test_scales_are_the_derived_rules`: the theorems' scales (init, lr, kappa, the forward
@@ -39,6 +39,10 @@ Rounds 6 and 7 (the Gaussian witness for any shape: T >= 2 distinct tokens, H >=
   * `test_probability_bound_exceeds_monte_carlo`: the bound against a Monte Carlo estimate of P(E_N^c) (3 seeds).
 """
 from __future__ import annotations
+
+
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
 
 import math
 
@@ -139,8 +143,8 @@ class Block:
         h = torch_ops.linear(self.x[None], p["embed"], 1, 1)
         xh = torch_ops.norm(h, 1, p["ln"], EPS_NORM)
         q, k, v = (torch_ops.linear(xh, p[w], 1, 1).view(1, T, H, D) for w in ("W_q", "W_k", "W_v"))
-        probs = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, self.kappa))
-        o = torch_ops.linear(torch_ops.attend(probs, v).reshape(1, T, n), p["W_o"], 1, 1)
+        probs = causal_softmax(torch_ops.contract(q, k, 1, self.kappa))
+        o = torch_ops.linear(attend(probs, v).reshape(1, T, n), p["W_o"], 1, 1)
         y = torch_ops.norm(h + o, 1, p["ln_f"], EPS_NORM)
         return torch_ops.linear(y, p["unembed"], 1, 1)[0]
 

@@ -2,6 +2,8 @@
 key restriction), sink_softmax (a learned sink slot) and stop_gradient; their rules on tiny graphs, their torch
 computations against closed forms, the executor (joint softmax over concatenated key sets, auxiliary objectives), and a
 DeepSeek-V4-style compressed-attention block traced from plain PyTorch."""
+from tensor_engine.primitives.attend import attend_moments
+
 import math
 from fractions import Fraction as F
 
@@ -368,7 +370,6 @@ def test_stop_gradient_blocks_the_gradient_only():
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
 def test_visibility_moments_reduce_to_the_plain_masks():
-    from tensor_engine.constants import attend_moments
     S0, M0 = attend_moments(6, 1.0, "causal")
     S1, M1 = Visibility("causal").moments(6, 1.0)
     assert abs(S0 - S1).max() < 1e-12 and abs(M0 - M1).max() < 1e-12

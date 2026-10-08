@@ -139,11 +139,11 @@ class Pool(Primitive):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
 
     def predict(self, op, xs, ctx):
-        from ..constants import _mean_sum_p2
+        from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
         # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
-        share = (1 - rho) * _mean_sum_p2(n, round(z_rms, 3)) + rho
+        share = (1 - rho) * mean_sum_p2(n, round(z_rms, 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):

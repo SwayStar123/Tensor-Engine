@@ -1,7 +1,7 @@
 """Area RuleBundles (tensor_engine/claims/rule_bundles.py): the rule-level per-op bundles `AttendClaims` (attention with
 random weights) and `ResidualClaims` (the residual stack over L blocks with its depth sums), derived from claims.
 
-float64, CPU, on the executed ops (`torch_ops.attend`, `causal_softmax`, `residual`, `norm`):
+float64, CPU, on the executed ops (`attend`, `causal_softmax`, `residual`, `norm`):
   * the deterministic bounds hold on every draw, for random and for trained weights: ms(attend(a, b)) <= T^2 ms(a)
     avgMs(b), ms(P) >= 1/T^2, the exact product rule of the change, ms(sum_l y_l) <= L sum_l ms(y_l), and the
     attainment of both;
@@ -12,10 +12,14 @@ float64, CPU, on the executed ops (`torch_ops.attend`, `causal_softmax`, `residu
   * the depth readings: coherent L^2 always (also for trained blocks), the incoherent L reading of the prop channel
     holds for independent random perturbations (GIA) and fails by up to the factor L for a coherent (gradient-like)
     perturbation; the engine's `sum_gains` reads the channels as the Lean `Deep.ods`;
-  * the Lean objects are the executed ops: `Ops.attend` is `torch_ops.attend`, the residual stack is
+  * the Lean objects are the executed ops: `Ops.attend` is `attend`, the residual stack is
     `torch_ops.residual` applied block by block.
 """
 from __future__ import annotations
+
+
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend as primitive_attend
 
 import math
 import re
@@ -51,11 +55,11 @@ def avg_ms(v: torch.Tensor) -> torch.Tensor:
 
 def attend(p: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """The executed attention: p (B, Tq, Tk), v (B, Tk, d) -> (B, Tq, d)."""
-    return torch_ops.attend(p, v)
+    return primitive_attend(p, v)
 
 
 def probs(scores: torch.Tensor) -> torch.Tensor:
-    return torch_ops.causal_softmax(scores)
+    return causal_softmax(scores)
 
 
 def softmax_jvp(p: torch.Tensor, ds: torch.Tensor) -> torch.Tensor:
@@ -128,7 +132,7 @@ def test_attend_product_rule_exact():
 
 
 def test_attend_lean_op_is_the_executed_attend():
-    """`Ops.attend p v` = sum_k p_k v_k per feature = torch_ops.attend (one query row, one feature)."""
+    """`Ops.attend p v` = sum_k p_k v_k per feature = attend (one query row, one feature)."""
     g = torch.Generator().manual_seed(2)
     p = torch.rand(1, 1, 6, dtype=D, generator=g)
     v = torch.randn(1, 6, 3, dtype=D, generator=g)

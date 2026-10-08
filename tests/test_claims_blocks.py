@@ -54,6 +54,10 @@ scan); this file validates what they say against executed torch programs, the TP
 """
 from __future__ import annotations
 
+
+from tensor_engine.primitives.softmax import causal_softmax, mean_sum_p2
+from tensor_engine.primitives.attend import attend
+
 import math
 from fractions import Fraction
 
@@ -255,7 +259,7 @@ def _one_head_samples(dh: int, tau: float, count: int, g: torch.Generator, group
 
 def _head_weights(q, k, tau):
     """Executed per-head attention weights: q, k (1, S, H, dh): causal softmax of the fixed-scale scores."""
-    return torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+    return causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
 
 
 @pytest.mark.parametrize("dh,tau", [(3, 1.5), (4, 0.7)])
@@ -610,8 +614,8 @@ def _heads_forward(x, wq, wk, wv, wo, g, dh, tau):
     q = (x @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh)
     k = (x @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
     v = (x @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
-    p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
-    o = torch_ops.attend(p, v)                                             # (1, S, m g, dh)
+    p = causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+    o = attend(p, v)                                             # (1, S, m g, dh)
     return o.reshape(S, n) @ wo.T / math.sqrt(n), (q, k, v)
 
 
@@ -631,7 +635,7 @@ def test_backward_program_is_the_gradient(g):
     qh = (xd @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh).requires_grad_(True)
     kh = (xd @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
     vh = (xd @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
-    o = torch_ops.attend(torch_ops.causal_softmax(torch_ops.contract(qh, kh, 1, factor=tau)), vh)
+    o = attend(causal_softmax(torch_ops.contract(qh, kh, 1, factor=tau)), vh)
     yd = o.reshape(S, n) @ wo.T / math.sqrt(n)
     do = yd.detach() @ wo / math.sqrt(n)                                   # W_O transposed on its own output
     dq, dk, dv = torch.autograd.grad(o, (qh, kh, vh), grad_outputs=do.reshape(1, S, m * g, dh))
@@ -691,8 +695,8 @@ def _executed_training(S, dh, m, tau, eta, ys, T, gen_, stream=None):
         q = (x @ w[0].T / math.sqrt(n)).reshape(1, S, m, dh)
         k = (x @ w[1].T / math.sqrt(n)).reshape(1, S, m, dh)
         v = (x @ w[2].T / math.sqrt(n)).reshape(1, S, m, dh)
-        p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
-        o = torch_ops.attend(p, v).reshape(S, n)
+        p = causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+        o = attend(p, v).reshape(S, n)
         y = o @ w[3].T / math.sqrt(n)
         f = y @ r / n
         loss = 0.5 * ((f - ys) ** 2).sum()
@@ -720,8 +724,8 @@ def _program_training(x, w0, S, dh, m, tau, eta, ys, T):
     res = []
     for t in range(T + 1):
         qq, kk, vv = q.clone().requires_grad_(True), k.clone().requires_grad_(True), v.clone().requires_grad_(True)
-        pr = torch_ops.causal_softmax(torch_ops.contract(qq[None].transpose(1, 1), kk[None], 1, factor=tau))
-        o = torch_ops.attend(pr, vv[None])[0]                                      # (S, m, dh)
+        pr = causal_softmax(torch_ops.contract(qq[None].transpose(1, 1), kk[None], 1, factor=tau))
+        o = attend(pr, vv[None])[0]                                      # (S, m, dh)
         f = torch.einsum("jc,pjc->p", u, o) / n                                    # <u, o_p>_n
         res.append(dict(f=f.detach().clone(), q=q.clone(), k=k.clone(), v=v.clone(), u=u.clone().reshape(-1)))
         lam = f - ys
@@ -937,12 +941,11 @@ def test_train_all_one_program_is_executed_step(S, dh, m):
 
 @pytest.mark.parametrize("dh, tol", [(2, 0.07), (8, 0.03), (64, 0.01)])
 def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
-    """`constants.attend_moments` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
+    """`attend_moments` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
     assume uniform attention: the weights are the softmax of O(1) scores). At fixed head_dim the true scores are
     s_k = q.k_k / sqrt(dh), iid over keys only given q (a scale mixture, excess kurtosis 6/dh): the constants E sum_k p_k^2
     differ from the engine's by a relative error that is O(1/dh) (here <= 5% at dh = 2, < 1% at dh = 64), so they are
     consistent with the block limit's Gaussian-bilinear weights up to that approximation, and exact as dh -> infinity."""
-    from tensor_engine.constants import _mean_sum_p2
     rng = np.random.default_rng(1)
     for keys in (2, 4):
         N = 150000
@@ -952,7 +955,7 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
         p = np.exp(s - s.max(1, keepdims=True))
         p /= p.sum(1, keepdims=True)
         true = (p ** 2).sum(1).mean()
-        eng = _mean_sum_p2(keys, 1.0, samples=150000)
+        eng = mean_sum_p2(keys, 1.0, samples=150000)
         assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
 
 

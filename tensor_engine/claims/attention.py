@@ -327,7 +327,7 @@ SOFTMAX_DERIVATIVE = Claim(
     name="softmax_derivative",
     used_by="rules.backward (softmax) and rules.delta (softmax)",
     statement=("The causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (v_k - "
-               "sum_j v_j P_j), torch autograd of `torch_ops.causal_softmax`) is the adjoint of the row's "
+               "sum_j v_j P_j), autograd of `primitives.softmax.causal_softmax`) is the adjoint of the row's "
                "derivative (`causalSoftmax_vjp`) and, the Jacobian being symmetric, also its Jacobian-vector "
                "product (`causalSoftmaxRow_hasDerivAt`): the same map sends a weight gradient v = dP to the "
                "score gradient and a score change v = ds to the weights' change. Every row of it sums to 0 "
@@ -439,8 +439,8 @@ SOFTMAX_DERIVATIVE = Claim(
 ATTEND_BACKWARD_VALUES = Claim(
     name="attend_backward_values",
     used_by="rules.backward (attend: gradient to the values, a sum over the queries)",
-    statement=("The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, torch "
-               "autograd of `torch_ops.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries "
+    statement=("The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, "
+               "autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries "
                "attending to key k. For output gradients g_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated "
                "over q (the independent case: corollary `attend_backward_values_independent`), "
                "mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + "
@@ -476,8 +476,8 @@ ATTEND_BACKWARD_VALUES = Claim(
 ATTEND_BACKWARD_PROBS = Claim(
     name="attend_backward_probs",
     used_by="rules.backward (attend: gradient to the weights, a sum over the value dims)",
-    statement=("The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, torch "
-               "autograd of `torch_ops.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value "
+    statement=("The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, "
+               "autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value "
                "dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c pairwise uncorrelated over c (the "
                "independent case: corollary `attend_backward_probs_independent`), mean zero, "
                "second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + "

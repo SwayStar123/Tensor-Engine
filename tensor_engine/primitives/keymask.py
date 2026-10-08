@@ -26,7 +26,6 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 
 from .. import provenance
 from ..assumptions import Stated
@@ -49,7 +48,7 @@ class Keymask(Primitive):
     kind = "keymask"
     first_step_excluded = (
         "a restricted key set (`keymask.Visibility`) reaches the softmax and attend rules, whose first-step "
-        "energies (`constants.softmax_forward_energy`, `softmax_backward_energy`, `attend_*`) are written for "
+        "energies (`softmax_forward_energy`, `softmax_backward_energy`, `attend_*`) are written for "
         "the causal and unmasked rows only; the top-k selector additionally gets no gradient through the "
         "selection")
 
@@ -288,7 +287,7 @@ def objective(x):
     return x
 
 
-# ----- init-time visibility, for unit scaling's attention constants (`constants.attend_moments`) -------------------------
+# ----- init-time visibility read by the softmax and attend primitives -----------------------------------------------
 
 @dataclass(frozen=True)
 class Visibility:
@@ -344,26 +343,12 @@ class Visibility:
         raise ValueError(f"unknown visibility {self.mode!r}")
 
     def moments(self, seq_len: int, score_rms: float):
-        """(S_t, M_tt') of `constants.attend_moments` for i.i.d. scores over each query's visible keys (and the sink
+        """(S_t, M_tt') for i.i.d. scores over each query's visible keys (and the sink
         slot): S_t = E[sum_k p_tk^2], M_tt' = sum over shared keys of the mean weights (independent queries)."""
         import numpy as np
         V = self.mask(seq_len).astype(float)
         n = V.sum(axis=1)
-        S = np.array([_mean_sum_p2_sink(int(c), score_rms, self.sink) for c in n])
+        from .sink_softmax import mean_visible_weight_energy
+        S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])
         mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
         return S, (V @ V.T) * np.outer(mean, mean)
-
-
-@lru_cache(maxsize=None)
-def _mean_sum_p2_sink(keys: int, score_rms: float, sink: float | None, samples: int = 20000) -> float:
-    """E[sum_k p_k^2] over ``keys`` i.i.d. N(0, score_rms^2) scores, with a fixed sink logit in the denominator (None:
-    none): a fixed-seed Monte Carlo integral, as `constants._mean_sum_p2`."""
-    import numpy as np
-    if keys == 0:
-        return 0.0
-    rng = np.random.default_rng(0)
-    s = rng.standard_normal((samples, keys)) * score_rms
-    top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
-    e = np.exp(s - top)
-    total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
-    return float(((e / total) ** 2).sum(axis=1).mean())

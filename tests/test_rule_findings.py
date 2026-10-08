@@ -17,6 +17,9 @@
    gradient that trains everything before the norm.
 CPU, float64, fixed seeds.
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 import math
 
 import numpy as np
@@ -38,9 +41,9 @@ def _gen(seed: int) -> torch.Generator:
 # ----- 1. softmax derivative ------------------------------------------------------------------------------------
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Backward map of torch_ops.causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
+    """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
     s = s.clone().view(1, *s.shape).requires_grad_(True)
-    (ds,) = torch.autograd.grad(torch_ops.causal_softmax(s), s, v.view(1, *v.shape))
+    (ds,) = torch.autograd.grad(causal_softmax(s), s, v.view(1, *v.shape))
     return ds[0]
 
 
@@ -54,7 +57,7 @@ def test_softmax_derivative_bounded_by_largest_weight_for_any_scores():
         s = torch.randn(T, T, generator=g, dtype=DT) * scale
         v = torch.randn(T, T, generator=g, dtype=DT) * mask
         ds = _softmax_vjp(s, v)
-        p = torch_ops.causal_softmax(s.view(1, T, T))[0]
+        p = causal_softmax(s.view(1, T, T))[0]
         count = mask.sum(1)
         total = ds.pow(2).sum(1)
         p_max = p.max(1).values
@@ -103,7 +106,7 @@ def _uniform_ds(g: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Score gradient at constant scores (uniform causal attention) for output gradient g, values v."""
     T, D = v.shape
     s = torch.zeros(1, T, T, dtype=DT, requires_grad=True)
-    out = torch_ops.attend(torch_ops.causal_softmax(s), v.view(1, T, D))
+    out = attend(causal_softmax(s), v.view(1, T, D))
     (ds,) = torch.autograd.grad(out, s, g.view(1, T, D))
     return ds[0]
 

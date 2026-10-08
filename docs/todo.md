@@ -314,8 +314,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - LC3: Coefficients' per-file controls;
      - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
      - T6: prenorm / residual test scaffolding;
-     - T2 / S7 leftovers in `test_claims_attention_limit`, `test_claims_trained_attention`, `test_claims_trained_deep`;
-     - G4: the attention mask math out of `constants` / `torch_ops` into the softmax / attend primitives.
+     - T2 / S7 leftovers in `test_claims_attention_limit`, `test_claims_trained_attention`, `test_claims_trained_deep`.
    - Needs a decision or theory:
      - G2: move the transform executors into their transforms (needs a module layout: `calculus.py` and
        `update_norms.py` are torch-free by design, and ~12 test files import executors by private name);

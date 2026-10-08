@@ -7,6 +7,9 @@ say.
     the claim (no literal of its own). These need the rule routing reported with the claims (rules.py importing and
     using the claims) and fail until it is integrated.
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 from fractions import Fraction as F
 
 import pytest
@@ -218,10 +221,9 @@ def test_mean_plus_noise_claims_need_only_uncorrelated_terms():
     """The mean-plus-noise identities (attend forward, contract / attend backward) assume pairwise uncorrelated terms,
     not independent ones: on values xi_1 = Z, xi_2 = S Z, xi_3 = T Z (Z uniform on {-2, -1, 1, 2}, S, T independent
     signs; uncorrelated but dependent) the attend identity E[(sum_k p_k (mu_k + xi_k))^2] = (sum p mu)^2 +
-    (sum p^2) s^2 holds exactly, through the executed torch_ops.attend."""
+    (sum p^2) s^2 holds exactly, through the executed attend."""
     import itertools
     import torch
-    from tensor_engine.torch_ops import attend
     outcomes = [(z, s, t) for z in (-2, -1, 1, 2) for s in (-1, 1) for t in (-1, 1)]
     p = torch.tensor([[0.5, 0.3, 0.2]], dtype=torch.float64)
     mu = torch.tensor([0.7, -1.1, 0.4], dtype=torch.float64)
@@ -238,12 +240,11 @@ def test_mean_plus_noise_claims_need_only_uncorrelated_terms():
 
 def test_softmax_spread_bounds_on_executed_softmax():
     """softmax_uniform_init (spread attention) and softmax_derivative (two-sided bounds), on the executed
-    torch_ops.causal_softmax and torch autograd of it: scores of range <= 2M on each row's unmasked keys give
+    causal_softmax and torch autograd of it: scores of range <= 2M on each row's unmasked keys give
     every unmasked weight in [e^{-2M}/K, e^{2M}/K], and sum_k dS_k^2 between e^{-4M} sum (v - mean v)^2 / K^2 and
     e^{4M} sum v^2 / K^2 (K = q + 1). Also the pmax / pmin forms with the row's own largest / smallest weight."""
     import math
     import torch
-    from tensor_engine.torch_ops import causal_softmax
     T = 40
     mask = torch.ones(T, T, dtype=torch.bool).tril()
     for seed, spread in enumerate([0.0, 0.3, 1.0, 2.5]):
@@ -349,13 +350,12 @@ def test_shared_projection_derivation():
 
 
 def test_softmax_derivative_any_scores_on_executed_softmax():
-    """softmax_derivative, any scores (round 3), on torch autograd of the executed torch_ops.causal_softmax, from spread
+    """softmax_derivative, any scores (round 3), on torch autograd of the executed causal_softmax, from spread
     to sharp rows: exact sum dS^2 = sum P^2 (v - <P, v>)^2; <= 1/4 sum v^2; <= 8 (1 - P_k0)^2 sum v^2 for every key;
     <= 32 (P_top (1 - P_top))^2 sum v^2 for the top key; a unit gradient on a key k0 gives >= (P_k0 (1 - P_k0))^2;
     two tied top keys with v = (1, -1) on them attain P_top^2 sum v^2. Sharp rows break the rule's reading
     sum dS^2 <~ sum v^2 / K^2 (the lower bound exceeds it by (K P (1 - P))^2)."""
     import torch
-    from tensor_engine.torch_ops import causal_softmax
 
     def backward(s, v):
         sr = s.clone().view(1, *s.shape).requires_grad_(True)

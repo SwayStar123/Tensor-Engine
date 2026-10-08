@@ -12,6 +12,9 @@ factor (scaled once, not twice or never), nonzero incoming gradients at masked (
 not leak into the score gradient), large score gaps (max shift), non-normalised weights for attend, and
 the softmax map used as a Jacobian-vector product (the forward-mode derivative, `rules.delta`).
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 import pytest
 import torch
 
@@ -69,7 +72,7 @@ def test_softmax_backward(lean):
     cases, refs = [], []
     for T, heads, scale in [(1, 1, 1.0), (4, 1, 1.0), (7, 2, 3.0), (16, 1, 0.0), (5, 3, 0.5)]:
         s = randn(g, 1, T, T, heads, scale=scale).requires_grad_()
-        P = torch_ops.causal_softmax(s)
+        P = causal_softmax(s)
         dP = randn(g, *P.shape)               # nonzero at the masked positions too: they must not leak
         (dS,) = _grads(P, (s,), dP)
         for h in range(heads):
@@ -78,7 +81,7 @@ def test_softmax_backward(lean):
     # large score gaps (the max shift matters numerically)
     s = torch.tensor([[[800.0, 0.0, 0.0], [800.0, -800.0, 0.0], [1.0, 2.0, 3.0]]], dtype=torch.float64,
                      requires_grad=True)
-    P = torch_ops.causal_softmax(s)
+    P = causal_softmax(s)
     dP = randn(g, *P.shape)
     (dS,) = _grads(P, (s,), dP)
     cases.append(["softmaxBack", "3", *floats(s.detach()[0]), *floats(dP[0])])
@@ -98,7 +101,7 @@ def test_softmax_jacobian_vector_product(lean):
     cases, refs = [], []
     for T, heads in [(3, 1), (6, 2), (9, 1)]:
         s, ds = randn(g, 1, T, T, heads), randn(g, 1, T, T, heads)
-        _, jvp = torch.func.jvp(torch_ops.causal_softmax, (s,), (ds,))
+        _, jvp = torch.func.jvp(causal_softmax, (s,), (ds,))
         for h in range(heads):
             cases.append(["softmaxBack", str(T), *floats(s[0, :, :, h]), *floats(ds[0, :, :, h])])
             refs.append(jvp[0, :, :, h])
@@ -110,7 +113,7 @@ def test_softmax_backward_uniform(lean):
     T = 6
     g = torch.Generator().manual_seed(13)
     s = torch.full((1, T, T), 0.7, dtype=torch.float64, requires_grad=True)
-    P = torch_ops.causal_softmax(s)
+    P = causal_softmax(s)
     dP = randn(g, *P.shape)
     (dS,) = _grads(P, (s,), dP)
     (out,) = lean([["softmaxBack", str(T), *floats(s.detach()[0]), *floats(dP[0])]])
@@ -130,7 +133,7 @@ def test_attend_backward(lean):
                                (4, 4, (3,), (2, 2))]:
         p = randn(g, 1, Tq, Tk, *lead).requires_grad_()                   # non-normalised weights
         v = randn(g, 1, Tk, *lead, *rest).requires_grad_()
-        out = torch_ops.attend(p, v)                                      # (1, Tq, *lead, *rest)
+        out = attend(p, v)                                      # (1, Tq, *lead, *rest)
         grad = randn(g, *out.shape)
         dp, dv = _grads(out, (p, v), grad)
         d = int(torch.tensor(rest).prod())

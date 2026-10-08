@@ -28,6 +28,10 @@ Round 6 (T2 part B):
 """
 from __future__ import annotations
 
+
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 import math
 import subprocess
 
@@ -308,8 +312,8 @@ def _train_torch(ap: AttnProgram, g, W, gauge, n):
         k = (H @ params[1].T) * wm
         vv = (H @ params[2].T) * wm
         sc = torch_ops.contract(q.unsqueeze(0), k.unsqueeze(0), 1, 1.0 / n)
-        P = torch_ops.causal_softmax(sc)
-        A = torch_ops.attend(P, vv.unsqueeze(0))[0]
+        P = causal_softmax(sc)
+        A = attend(P, vv.unsqueeze(0))[0]
         Y = (A @ params[3].T) * wm
         f = (Y @ params[4]) * vm
         fs.append(f.detach().clone())
@@ -495,9 +499,9 @@ def _torch_reference(H, W, v, y, eta, T):
         k = H @ params[1].T / math.sqrt(n)
         vv = H @ params[2].T / math.sqrt(n)
         sc = torch_ops.contract(q.unsqueeze(0), k.unsqueeze(0), 1, 1.0 / n)
-        P = torch_ops.causal_softmax(sc)
+        P = causal_softmax(sc)
         P.retain_grad()
-        A = torch_ops.attend(P, vv.unsqueeze(0))[0]
+        A = attend(P, vv.unsqueeze(0))[0]
         Y = A @ params[3].T / math.sqrt(n)
         f = Y @ params[4] / n
         loss = (0.5 * (f - y) ** 2).sum()

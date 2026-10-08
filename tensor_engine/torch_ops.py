@@ -6,8 +6,7 @@ against an independent reference (e.g. the executable Lean definitions in `forma
 the executed computation are the same functions. How `GraphModel` runs each op kind, initialises its parameter,
 predicts its init RMS and its base constants is the execution half of its primitive (`tensor_engine.primitives`),
 which calls these functions.
-Layouts: activations are (batch, positions, *dims); weights (*out_dims, *in_dims); attention scores
-(batch, queries, keys, *lead).
+Layouts: activations are ``(batch, positions, *dims)`` and weights are ``(*out_dims, *in_dims)``.
 """
 from __future__ import annotations
 
@@ -84,7 +83,7 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms") -> torch.Tensor:
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
-    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as F.normalize / cosine-similarity attention)."""
+    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
     dims = tuple(range(-n_over, 0))
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
@@ -104,30 +103,6 @@ def contract(q: torch.Tensor, k: torch.Tensor, n_over: int, factor: float = 1.0)
     q = q.flatten(-n_over) if n_over > 1 else q
     k = k.flatten(-n_over) if n_over > 1 else k
     return torch.einsum("bq...d,bk...d->bqk...", q, k) * factor
-
-
-def causal_softmax(scores: torch.Tensor) -> torch.Tensor:
-    """Softmax over keys (dim 2), each query attending to itself and earlier positions."""
-    T = scores.shape[1]
-    mask = torch.ones(T, T, dtype=torch.bool, device=scores.device).tril()
-    mask = mask.view(1, T, T, *([1] * (scores.dim() - 3)))
-    return torch.softmax(scores.masked_fill(~mask, float("-inf")), dim=2)
-
-
-def softmax(scores: torch.Tensor, mask: str = "causal") -> torch.Tensor:
-    """Softmax over keys (dim 2) with a `Graph.softmax` mask: "causal" (`causal_softmax`) or "none"."""
-    if mask == "causal":
-        return causal_softmax(scores)
-    if mask == "none":
-        return torch.softmax(scores, dim=2)
-    raise ValueError(f"unknown softmax mask {mask!r}")
-
-
-def attend(p: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
-    """Weighted average of values: p (B, Tq, Tk, *lead), v (B, Tk, *lead, *rest) -> (B, Tq, *lead, *rest)."""
-    extra = v.dim() - (p.dim() - 1)
-    p = p.reshape(*p.shape, *([1] * extra))
-    return (p * v.unsqueeze(1)).sum(2)
 
 
 def residual(x: torch.Tensor, branch: torch.Tensor, factor: float = 1.0) -> torch.Tensor:

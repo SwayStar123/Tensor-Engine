@@ -1,6 +1,10 @@
 """softmax: attention weights over the implicit key positions (``keys`` of them), with a ``mask``."""
 from __future__ import annotations
 
+from functools import lru_cache
+
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
@@ -70,8 +74,7 @@ class Softmax(Primitive):
         return provenance.par_generic(xs[0])
 
     def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.softmax(xs[0], _mask(op))
+        return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
         # the score RMS and the mask (or the key restriction its input's producer noted), for the attend that reads
@@ -83,7 +86,6 @@ class Softmax(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        from ..constants import softmax_backward_energy
         from dataclasses import replace
 
         from ..step_constants import StepRule, mixed_gaussian
@@ -122,3 +124,71 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
     if keys is not None:
         return keys
     return graph.seq if visible is None else visible
+
+
+def causal_softmax(scores):
+    """Softmax over keys (dim 2), each query attending to itself and earlier positions."""
+    import torch
+    positions = scores.shape[1]
+    allowed = torch.ones(positions, positions, dtype=torch.bool, device=scores.device).tril()
+    allowed = allowed.view(1, positions, positions, *([1] * (scores.dim() - 3)))
+    return torch.softmax(scores.masked_fill(~allowed, float("-inf")), dim=2)
+
+
+def softmax(scores, mask: str = "causal"):
+    """Softmax over keys (dim 2), causally masked or unmasked."""
+    import torch
+    if mask == "causal":
+        return causal_softmax(scores)
+    if mask == "none":
+        return torch.softmax(scores, dim=2)
+    raise ValueError(f"unknown softmax mask {mask!r}")
+
+
+def softmax_draws(keys: int, score_rms: float, samples: int = 20000) -> np.ndarray:
+    """Fixed-seed draws of softmax weights for i.i.d. Gaussian scores."""
+    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+@lru_cache(maxsize=None)
+def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
+    """Expected sum of squared softmax weights for i.i.d. Gaussian scores."""
+    if keys == 1:
+        return 1.0
+    return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
+
+
+def _row_mean(per_row, seq_len: int, mask) -> float:
+    if mask == "none":
+        return per_row(seq_len)
+    if mask != "causal":
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+
+
+def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
+    """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 1.0
+        if score_rms < 1e-6:
+            return 1.0 / keys
+        return mean_sum_p2(keys, score_rms)
+    return _row_mean(row, seq_len, mask)
+
+
+def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal") -> float:
+    """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 0.0
+        if score_rms < 1e-6:
+            return float(row_energy(np.full(keys, 1.0 / keys)))
+        return float(row_energy(softmax_draws(keys, score_rms)).mean())
+    return _row_mean(row, seq_len, mask)

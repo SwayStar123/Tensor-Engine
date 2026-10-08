@@ -4,7 +4,7 @@
    `PrimCheck/Attention.lean` and compared with torch_ops by `tests/test_lean_differential_attention.py`.
 
    Backward maps: the vector-Jacobian products torch autograd computes for `torch_ops.contract`,
-   `torch_ops.causal_softmax` and `torch_ops.attend`, in torch's operation order within a term:
+   `primitives.softmax.causal_softmax` and `primitives.attend.attend`, in torch's operation order within a term:
    * `contract` = einsum(a, b) * factor: autograd first scales the incoming gradient (dS * factor), then
      contracts it with the other operand (einsum backward).
    * `causal_softmax` = softmax(masked_fill(s, -inf)): torch's softmax backward is

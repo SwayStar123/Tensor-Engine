@@ -1,13 +1,16 @@
 """Area StepConstants (tensor_engine/claims/step_constants.py): the step-1 limit coefficients.
 
 The Lean theorems are exact for the Gaussian models; these tests check, in float64 on CPU with the executed ops
-(`torch_optim.orthogonalise`, `torch_ops.causal_softmax`, `torch_precond._adam`):
+(`torch_optim.orthogonalise`, `causal_softmax`, `torch_precond._adam`):
   * each claim's constants are the single objects the engine reads (patching a claim changes `step_constants`);
   * the exact gains and step sizes of SGD / sign / Muon for a rank-one gradient;
   * the expected gains of Gaussian backward signals, the function-space step of a sign update and the norm mean, by Monte
     Carlo against the closed forms;
   * the softmax backward map's second moment against torch autograd.
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.softmax import softmax_backward_energy, softmax_forward_energy
+
 import math
 from fractions import Fraction
 
@@ -200,16 +203,15 @@ def test_the_gamma_matched_root_mean():
 # ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------
 
 def test_softmax_backward_second_moment_against_autograd():
-    from tensor_engine import torch_ops
     T, sigma, N = 6, 0.7, 40_000
     g = torch.Generator().manual_seed(5)
     scores = torch.randn(1, T, T, generator=g, dtype=D)                       # one head, fixed scores
     s = scores.expand(N, T, T).clone().requires_grad_(True)
-    p = torch_ops.causal_softmax(s)
+    p = causal_softmax(s)
     dP = sigma * torch.randn(N, T, T, generator=g, dtype=D)                     # uncorrelated weight gradients
     p.backward(dP)
     dS = s.grad
-    P = torch_ops.causal_softmax(scores)[0]
+    P = causal_softmax(scores)[0]
     for q in (0, 2, T - 1):
         energy = (P[q] ** 2).sum()
         for k in range(q + 1):
@@ -220,20 +222,19 @@ def test_softmax_backward_second_moment_against_autograd():
 
 
 def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
-    from tensor_engine import constants
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
-    assert constants.softmax_backward_energy(1, 0.7, formula) == 0.0
+    assert softmax_backward_energy(1, 0.7, formula) == 0.0
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
-    assert constants.softmax_backward_energy(8, 0.0, formula, mask="none") == pytest.approx(7 / 64)
+    assert softmax_backward_energy(8, 0.0, formula, mask="none") == pytest.approx(7 / 64)
     # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert constants.softmax_backward_energy(8, 1.0, formula, mask="none") == pytest.approx(
+    assert softmax_backward_energy(8, 1.0, formula, mask="none") == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
-    assert constants.softmax_forward_energy(8, 1.0, mask="none") == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
-    assert constants.softmax_forward_energy(1, 0.7) == 1.0
+    assert softmax_forward_energy(8, 1.0, mask="none") == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
+    assert softmax_forward_energy(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module

@@ -15,6 +15,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   contraction rule by structural tensor identity, including through axis projection. Three-width shipped-path checks
   confirm the zero forward exponent for a tied GPT head and shared-QK scores; their T9 propagation exponents remain unchanged.
 
+- **P0.9 G4 (2026-10-08).** Moved attention execution, visibility, sink and moment math from shared constants / torch ops
+  into their owning primitives.
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
 - **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import

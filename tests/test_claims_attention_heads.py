@@ -22,6 +22,10 @@ acting on the concatenation of the heads (blocks W_O^h, multiplier 1/√n), read
 """
 from __future__ import annotations
 
+
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 import math
 
 import numpy as np
@@ -341,9 +345,9 @@ def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, steps=None):
         for h in range(H):
             q, k_, vv = (Hs @ WZ[kk * H + h].T * wm for kk in range(3))
             sc = torch_ops.contract(q.unsqueeze(0), k_.unsqueeze(0), 1, 1.0 / n)
-            P = torch_ops.causal_softmax(sc)
+            P = causal_softmax(sc)
             P.retain_grad()
-            As.append(torch_ops.attend(P, vv.unsqueeze(0))[0])
+            As.append(attend(P, vv.unsqueeze(0))[0])
             scs.append(sc.detach()[0].clone())
             Ps.append(P)
         Y = torch.cat(As, 1) @ WO.T * wm                                              # the concatenated heads

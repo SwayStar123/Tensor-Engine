@@ -14,6 +14,9 @@ check the new claims by Monte Carlo (float64): the deep MLP's closed form (relu)
 MLP-branch stream's exact recursion (relu, eps = 0) and depth bound (tanh), and the attention-branch stream's
 per-token recursion and |zeta|^2 <= n gamma^2.
 """
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.attend import attend
+
 from fractions import Fraction
 
 import pytest
@@ -204,7 +207,7 @@ import math  # noqa: E402
 
 import torch  # noqa: E402
 
-from tensor_engine import torch_ops  # noqa: E402
+from tensor_engine import torch_ops
 from tensor_engine.claims import DEEP_MLP_INIT, RESIDUAL_ATTENTION_STREAM, RESIDUAL_MLP_STREAM  # noqa: E402
 
 DT = torch.float64
@@ -330,10 +333,10 @@ def test_residual_attention_stream_recursion():
         WQ, WK = (torch.randn(draws, dq, n, generator=g, dtype=DT) for _ in range(2))
         WV = torch.randn(draws, d, n, generator=g, dtype=DT) * sV
         WO = torch.randn(draws, n, d, generator=g, dtype=DT) * sO
-        P = torch_ops.causal_softmax(torch_ops.contract(_blin(WQ, z, kq), _blin(WK, z, kk), 1, factor=f))
-        zeta = torch_ops.attend(P, z)
+        P = causal_softmax(torch_ops.contract(_blin(WQ, z, kq), _blin(WK, z, kk), 1, factor=f))
+        zeta = attend(P, z)
         assert ((zeta * zeta).sum(-1) <= n * gamma ** 2 * (1 + 1e-12)).all()
-        x_new = torch_ops.residual(x, _blin(WO, torch_ops.attend(P, _blin(WV, z, kv)), ko), a)
+        x_new = torch_ops.residual(x, _blin(WO, attend(P, _blin(WV, z, kv)), ko), a)
         for t in range(T):
             diff = (x_new[:, t] ** 2).mean(-1) - (x[:, t] ** 2).mean(-1) \
                 - a ** 2 * ko ** 2 * sO ** 2 * d * kv ** 2 * sV ** 2 * (zeta[:, t] ** 2).sum(-1)
