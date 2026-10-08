@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, UnitInit, derive, parameterize
+from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, parameterize
 from experiments.models.vit import ViT
 from tensor_engine.frontend import FrontendError, _build_check_graph, _parameter_operation, trace
 
@@ -784,6 +784,195 @@ def test_cnn_is_mup():
     assert r["conv1.weight"].lr == Mono()                  # fixed fan-in (3 channels x 3x3)
     assert (r["conv2.weight"].init_std, r["conv2.weight"].lr) == (n("-1/2"), n(-1))
     assert (r["fc.weight"].init_std, r["fc.weight"].lr) == (n(-1), n(-1))
+
+
+class DepthwiseSeparableCNN(nn.Module):
+    """The MobileNet pattern, kept local so the test does not depend on torchvision."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem = nn.Conv2d(3, width, 1)
+        self.depthwise = nn.Conv2d(width, width, 3, padding=1, groups=width)
+        self.pointwise = nn.Conv2d(width, 2 * width, 1)
+        self.head = nn.Linear(2 * width, 10)
+
+    def forward(self, x):
+        x = F.relu6(self.stem(x))
+        x = F.relu6(self.depthwise(x))
+        x = F.relu6(self.pointwise(x))
+        x = F.avg_pool2d(x, x.shape[-2:])
+        return self.head(x.flatten(1))
+
+
+def test_depthwise_separable_cnn_and_functional_pool_trace_and_derive():
+    traced, derivation, rules = rules_for(
+        DepthwiseSeparableCNN, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"}, check=False)
+    assert derivation.issues == [] and derivation.lazy() == {}
+    depthwise = traced.graph.params["depthwise.weight"]
+    assert depthwise.group_dims and depthwise.fan_in == Mono()
+    assert rules["depthwise.weight"].init_std == Mono()
+
+
+class GroupedCNN(nn.Module):
+    def __init__(self, width, groups, multiplier):
+        super().__init__()
+        groups = width if groups == "depthwise" else groups
+        self.conv = nn.Conv2d(width, multiplier * width, 3, groups=groups, bias=False)
+
+    def forward(self, x):
+        return self.conv(x)
+
+
+@pytest.mark.parametrize(("groups", "multiplier", "member_shape", "dimensions", "fan", "group_scale", "exponents", "concrete_fans"), [
+    (2, 2, (2, 8), (2, 32, 16, 9), n(1), Mono(), (n("-1/2"), n(-1)), (36, 8)),
+    ("depthwise", 1, (8, 1), (32, 1, 1, 9), Mono(), n(1), (Mono(), Mono()), (9, 1)),
+    ("depthwise", 2, (8, 2), (32, 2, 1, 9), Mono(), n(1), (Mono(), Mono()), (9, 2)),
+])
+def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, member_shape, dimensions, fan,
+                                                             group_scale, exponents, concrete_fans):
+    build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
+    images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
+    traced, derivation, rules = rules_for(build, images, {"x": "BCHW"}, check=False)
+    param = traced.graph.params["conv.weight"]
+    assert derivation.issues == [] and derivation.lazy() == {}
+    assert (param.fan_in, param.fan_out) == (fan, fan)
+    # Give every dimension its own axis to retain fixed factors in the fan properties.
+    concrete = replace(param,
+                       in_dims=tuple(replace(d, size=Mono.of(**{d.name: 1})) for d in param.in_dims),
+                       out_dims=tuple(replace(d, size=Mono.of(**{d.name: 1})) for d in param.out_dims))
+    sizes_at_eight = {d.name: traced.base_sizes[d.name] * d.size.value({"width": 8 / 32})
+                      for d in param.shape}
+    assert (concrete.fan_in.value(sizes_at_eight), concrete.fan_out.value(sizes_at_eight)) == concrete_fans
+    assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
+    assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
+    assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
+    group = traced.param_groups(build(8), rules, 8, 0.01, optimizer=ADAM)[0]
+    assert group["member_shape"] == member_shape
+
+
+@pytest.mark.parametrize(("groups", "multiplier", "member_shape"), [
+    (2, 2, (2, 8, 36)),
+    ("depthwise", 1, (8, 1, 9)),
+    ("depthwise", 2, (8, 2, 9)),
+])
+@pytest.mark.parametrize("descriptor", [MUON, Sphere(MUON)])
+def test_grouped_convolution_optimizer_matches_independent_member_updates(groups, multiplier, member_shape,
+                                                                         descriptor):
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    build = lambda width: GroupedCNN(width, groups, multiplier)  # noqa: E731
+    images = lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),)  # noqa: E731
+    traced = trace(build, images, (8, 16), {"x": "BCHW"}, check=False)
+    rules = parameterize(derive(traced.graph), descriptor)
+    model = build(8)
+    group = traced.param_groups(model, rules, 8, 0.1, optimizer=descriptor)[0]
+    assert group["member_shape"] == member_shape[:2]
+    expected = torch.linspace(-0.4, 0.7, model.conv.weight.numel()).reshape(member_shape)
+    with torch.no_grad():
+        model.conv.weight.copy_(expected.view_as(model.conv.weight))
+    radius = expected.norm(dim=(1, 2), keepdim=True)
+    momentum = torch.zeros_like(expected)
+    optimizer = EngineOptimizer([group], momentum=0.8, eps=1e-7)
+    coordinates = torch.arange(expected.numel()).reshape(member_shape)
+    for step in range(3):
+        gradient = torch.sin(coordinates * (0.13 + 0.07 * step) + step) + 0.2 * step
+        model.conv.weight.grad = gradient.reshape_as(model.conv.weight).clone()
+        momentum = 0.8 * momentum + gradient
+        directions = []
+        for filtered in gradient + 0.8 * momentum:
+            direction = filtered / (filtered.norm() + 1e-7)
+            for _ in range(5):
+                gram = direction @ direction.T
+                direction = 3.4445 * direction + (-4.7750 * gram + 2.0315 * gram @ gram) @ direction
+            directions.append(direction)
+        direction = torch.stack(directions)
+        if isinstance(descriptor, Sphere):
+            direction = direction * radius / direction.norm(dim=(1, 2), keepdim=True)
+        expected = expected - group["lr"] * direction
+        if isinstance(descriptor, Sphere):
+            expected = expected * radius / expected.norm(dim=(1, 2), keepdim=True)
+        optimizer.step()
+        torch.testing.assert_close(model.conv.weight, expected.reshape_as(model.conv.weight))
+
+
+def test_grouped_convolution_graph_execution_is_explicitly_unsupported():
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives.grouped import Grouped
+    g = Graph()
+    groups, out, inp, kernel = (g.dim(name) for name in ("groups", "out", "inp", "kernel"))
+    x = g.input("x", (groups, inp), encoding="dense")
+    y = g.grouped_conv(x, groups, out, inp, kernel, "weight")
+    with pytest.raises(NotImplementedError, match="grouped convolution execution"):
+        Grouped().run(y.producer, [torch.randn(1)], torch.randn(1), None)
+
+
+@pytest.mark.parametrize(("module", "functional", "argument"), [
+    (nn.AvgPool2d, F.avg_pool2d, 8),
+    (nn.MaxPool2d, F.max_pool2d, 8),
+    (nn.AdaptiveAvgPool2d, F.adaptive_avg_pool2d, (1, 1)),
+    (nn.AdaptiveMaxPool2d, F.adaptive_max_pool2d, (1, 1)),
+])
+def test_functional_pooling_has_the_same_graph_and_rules_as_module_pooling(module, functional, argument):
+    class Pool(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1)
+            self.head = nn.Linear(width, 2)
+            self.pool = module(argument)
+
+        def forward(self, x):
+            return self.head(self.pool(self.conv(x)).flatten(1))
+
+    class FunctionalPool(Pool):
+        def forward(self, x):
+            return self.head(functional(self.conv(x), argument).flatten(1))
+
+    example = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
+    module_trace = trace(Pool, example, (8, 16), {"x": "BCHW"}, check=False)
+    functional_trace = trace(FunctionalPool, example, (8, 16), {"x": "BCHW"}, check=False)
+    module_derivation = derive(module_trace.graph)
+    functional_derivation = derive(functional_trace.graph)
+    graph_signature = lambda graph: [  # noqa: E731
+        (op.kind, tuple(x.name for x in op.inputs), op.output.name,
+         op.param.name if op.param else None, op.attrs) for op in graph.ops]
+    assert graph_signature(functional_trace.graph) == graph_signature(module_trace.graph)
+    assert parameterize(functional_derivation, ADAM) == parameterize(module_derivation, ADAM)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_spatial_pooling_rejects_invalid_layout_and_growing_axes(functional):
+    class Pool(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.pool = nn.AdaptiveAvgPool2d((1, 1))
+            self.width = width
+
+        def forward(self, x):
+            return F.adaptive_avg_pool2d(x, (1, 1)) if functional else self.pool(x)
+
+    with pytest.raises(FrontendError, match="channel axis is not its one feature axis"):
+        trace(Pool, lambda m: (torch.randn(2, 8, 3, 8),), (8, 16), {"x": "BHWC"})
+    with pytest.raises(FrontendError, match="differs between builds"):
+        trace(Pool, lambda m: (torch.randn(2, 3, m.width, 8),), (8, 16), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize(("module", "pool"), [
+    (nn.AdaptiveAvgPool2d, F.adaptive_avg_pool2d),
+    (nn.AdaptiveMaxPool2d, F.adaptive_max_pool2d),
+])
+def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, module, pool):
+    class Pool(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.size = (width, 1)
+            self.pool = module(self.size)
+
+        def forward(self, x):
+            return pool(x, self.size) if functional else self.pool(x)
+
+    with pytest.raises(FrontendError, match="differs between builds"):
+        trace(Pool, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
 
 
 def test_batchnorm_is_a_norm_with_batch_statistics():

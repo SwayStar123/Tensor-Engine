@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
 - [Constant prediction follows rendered values and dtype](findings_log.md#2026-10-07--constant-prediction-follows-rendered-values-and-dtype)
 - [LayerNorm constant prediction assumes centred iid coordinates](findings_log.md#2026-10-07--layernorm-constant-prediction-assumes-centred-iid-coordinates)
 - [Recorded maps and norm epsilon are part of constant prediction](findings_log.md#2026-10-07--recorded-maps-and-norm-epsilon-are-part-of-constant-prediction)
@@ -177,6 +178,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
+
+- [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
 **2026-10-08**
 

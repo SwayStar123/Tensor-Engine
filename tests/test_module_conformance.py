@@ -175,6 +175,26 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
 
 
+@pytest.mark.parametrize("groups", [2, "depthwise"])
+def test_user_module_conformance_covers_grouped_convolution(groups):
+    class GroupedConv(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            count = width if groups == "depthwise" else groups
+            self.conv = nn.Conv2d(width, width, 3, padding=1, groups=count, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, check=False)
+    derivation = derive(traced.graph)
+    checks = module_conformance(GroupedConv, example, traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, seeds=3)
+    assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert not [check for check in checks["width"] if check.exceeds(0.4)]
+
+
 class ReluBlock(nn.Module):
     def __init__(self, width):
         super().__init__()

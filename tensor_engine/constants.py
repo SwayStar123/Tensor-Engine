@@ -100,9 +100,10 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
     r = abs(input_rms)
     if r == 0:
-        return 0.0
+        return abs(float(ACTIVATIONS[fn](np.array(0.0))))
     f = ACTIVATIONS[fn]
-    return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r))
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
 
 
 @lru_cache(maxsize=None)
@@ -254,9 +255,10 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
     E|x| / 2 = sqrt(ms / (2 pi)) exactly (claim `act_abs_mean`)."""
     r = abs(input_rms)
     if r == 0:
-        return 0.0
+        return abs(float(ACTIVATIONS[fn](np.array(0.0))))
     f = ACTIVATIONS[fn]
-    return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r)
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r, breaks=breaks)
 
 
 def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
@@ -266,9 +268,11 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
     sqrt(1/2) (the Gaussian is symmetric)."""
     r = abs(input_rms)
     if r == 0:
-        return 0.0
+        return abs(REGISTRY[fn].derivative_at_zero)
     f, h = ACTIVATIONS[fn], 1e-5
-    return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2, feature=1.0 / r))
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2,
+                                   feature=1.0 / r, breaks=breaks))
 
 
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
@@ -339,17 +343,22 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     `act_derivative_rms`): the mean |.| of a gradient passed through it is its mean |.| times this (independent factors)."""
     r = abs(input_rms)
     if r == 0:
-        return 0.0
+        return abs(REGISTRY[fn].derivative_at_zero)
     f, h = ACTIVATIONS[fn], 1e-5
-    return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)), feature=1.0 / r)
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)),
+                         feature=1.0 / r, breaks=breaks)
 
 
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
     r = abs(input_rms)
     f = ACTIVATIONS[fn]
-    m2 = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r)
-    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 3.0
+    if r == 0:
+        return 1.0 if float(f(np.array(0.0))) else 3.0
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    m2 = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks)
+    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r, breaks=breaks) / m2 ** 2 if m2 > 0 else 3.0
 
 
 def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
@@ -357,9 +366,12 @@ def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
     r = abs(input_rms)
     f, h = ACTIVATIONS[fn], 1e-5
+    if r == 0:
+        return 1.0
     d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
-    m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r)
-    return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 1.0
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r, breaks=breaks)
+    return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r, breaks=breaks) / m2 ** 2 if m2 > 0 else 1.0
 
 
 def attend_across(seq_len: int, score_rms: float, value_rho: float, mask: str = "causal") -> float:

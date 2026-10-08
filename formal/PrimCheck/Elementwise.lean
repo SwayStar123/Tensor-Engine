@@ -1,7 +1,7 @@
 /- `primcheck_elementwise`: evaluates area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) on Float,
    for `tests/test_lean_differential_elementwise.py`. Protocol: `PrimCheck/Parse.lean`. Ops (one case per line;
-   `fn` is one of relu tanh sigmoid silu gelu; every vector has n entries, a matrix is row-major):
-     act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu)
+   `fn` is one of relu tanh sigmoid silu gelu hardsigmoid; every vector has n entries, a matrix is row-major):
+     act            fn n x[n]                        -> y[n]            (relu / tanhAct / sigmoid / silu / gelu / hardSigmoid)
      act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp / geluVjp)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
@@ -34,6 +34,7 @@ def activation (fn : String) (x : Float) : Except String Float :=
   | "sigmoid" => pure (sigmoid x)
   | "silu" => pure (silu x)
   | "gelu" => pure (gelu x)
+  | "hardsigmoid" => pure (hardSigmoid x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def activationVjp (fn : String) (dy x : Float) : Except String Float :=

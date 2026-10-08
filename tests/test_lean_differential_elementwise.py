@@ -89,6 +89,13 @@ def test_activation_backward(lean):
     assert zero.tolist() == [0.0, 1.0, 0.0]
 
 
+def test_hardsigmoid_forward(lean):
+    x = torch.tensor([-4.0, -3.0000001, -3.0, -2.9999999, 0.0,
+                      2.9999999, 3.0, 3.0000001, 4.0], dtype=torch.float64)
+    (actual,) = lean([["act", "hardsigmoid", str(x.numel()), *floats(x)]])
+    _check([actual], [torch.nn.functional.hardsigmoid(x)], "hardsigmoid forward")
+
+
 def test_gelu_dense(lean):
     """Exact GELU: Lean computes erf itself (`Ops.floatErf`: Maclaurin series for |t| < 1, Laplace's continued
     fraction for erfc on 1 <= |t| < 6, +-1 beyond; Lean's Float has no erf), torch calls libm / Sleef. A dense grid

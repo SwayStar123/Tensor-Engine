@@ -213,6 +213,58 @@ theorem act_sigmoid_forward_identity_holds : act_sigmoid_forward_identity := by
     have h1 := Real.sigmoid_le_one (x i)
     nlinarith
 
+lemma hardSigmoid_bounds (z : ℝ) : 0 ≤ Ops.hardSigmoid z ∧ Ops.hardSigmoid z ≤ 1 := by
+  simp only [hardSigmoid_real]
+  exact ⟨le_min (le_max_right _ _) zero_le_one, min_le_right _ _⟩
+
+lemma hardSigmoid_add_neg (z : ℝ) : Ops.hardSigmoid z + Ops.hardSigmoid (-z) = 1 := by
+  simp only [hardSigmoid_real, min_def, max_def]
+  split_ifs
+  all_goals norm_num at *
+  all_goals linarith
+
+lemma measurable_hardSigmoid : Measurable (Ops.hardSigmoid : ℝ → ℝ) := by
+  simp only [funext hardSigmoid_real]
+  fun_prop
+
+theorem act_hardsigmoid_forward_identity_holds : act_hardsigmoid_forward_identity := by
+  refine ⟨by norm_num [Ops.hardSigmoid], fun v => ?_⟩
+  set μ := gaussianReal 0 v with hμ
+  have hs : Integrable (fun z : ℝ => (Ops.hardSigmoid z) ^ 2) μ := by
+    refine (integrable_const (μ := μ) (1 : ℝ)).mono' (measurable_hardSigmoid.pow_const 2).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun z => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg (Ops.hardSigmoid z))]
+    nlinarith [hardSigmoid_bounds z]
+  have hsn : Integrable (fun z : ℝ => (Ops.hardSigmoid (-z)) ^ 2) μ := by
+    refine (integrable_const (μ := μ) (1 : ℝ)).mono'
+      ((measurable_hardSigmoid.comp measurable_neg).pow_const 2).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun z => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg (Ops.hardSigmoid (-z)))]
+    nlinarith [hardSigmoid_bounds (-z)]
+  have hneg : ∫ z, (Ops.hardSigmoid (-z)) ^ 2 ∂μ = ∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ := by
+    have hmap := integral_map (μ := μ) (φ := fun z : ℝ => -z)
+      (f := fun z : ℝ => (Ops.hardSigmoid z) ^ 2) measurable_neg.aemeasurable
+      (measurable_hardSigmoid.pow_const 2).aestronglyMeasurable
+    rw [hμ, gaussianReal_map_neg] at hmap
+    simpa using hmap.symm
+  have hlower : (1 / 2 : ℝ) ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 + (Ops.hardSigmoid (-z)) ^ 2 ∂μ := by
+    have hc : ∫ _z : ℝ, (1 / 2 : ℝ) ∂μ = 1 / 2 := by simp
+    rw [← hc]
+    exact integral_mono (integrable_const _) (hs.add hsn) fun z => by
+      nlinarith [hardSigmoid_add_neg z,
+        sq_nonneg (Ops.hardSigmoid z - Ops.hardSigmoid (-z))]
+  have hu : ∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ ≤ 1 := by
+    have hc : ∫ _z : ℝ, (1 : ℝ) ∂μ = 1 := by simp
+    rw [← hc]
+    exact integral_mono hs (integrable_const _) fun z => by
+      nlinarith [hardSigmoid_bounds z]
+  rw [integral_add hs hsn, hneg] at hlower
+  constructor <;> linarith
+
+theorem act_hardsigmoid_forward_scaling_holds : act_hardsigmoid_forward_scaling := by
+  intro N hN
+  simp
+
 /-! ### ReLU -/
 
 theorem integral_sq_gaussianReal_zero (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := by

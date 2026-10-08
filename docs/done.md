@@ -272,8 +272,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
-- **P0.10.2:** Added `validate.module_conformance` and a CLI wrapper for width/depth checks on frontend modules.
-  Tests: `tests/test_module_conformance.py`.
+- **P0.10.3:** grouped/depthwise conv, hard activations, and functional pooling; fan, optimizer, pooling-equivalence,
+  and Gaussian hard-sigmoid checks.
+
+- **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
+  `tests/test_module_conformance.py`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

@@ -36,7 +36,7 @@ class Grouped(Linear):
     claims = ("LINEAR_BACKWARD_RANDOM",)    # and the linear map's (`Linear`), per member: its forward, change, sparse sum
     assumes = (ALIGNED_MEMBERS,)
 
-    builders = ("grouped",)
+    builders = ("grouped", "grouped_conv")
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
@@ -52,6 +52,15 @@ class Grouped(Linear):
         p = graph._param(name, out, in_dims, zero_init=zero_init, group_dims=(group,))
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
+                         positions=graph.positions if positions is None else positions)
+
+    @staticmethod
+    def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
+                     zero_init: bool = False, positions: Mono | None = None) -> Tensor:
+        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
+        p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
+        return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
+                         batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions)
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
@@ -78,6 +87,8 @@ class Grouped(Linear):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        if "kernel" in op.attrs:
+            raise NotImplementedError(f"{op.output.name}: grouped convolution execution is not implemented")
         from .. import torch_ops
         p = op.param
         return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),

@@ -9,6 +9,7 @@ from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms, attend_out
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.activations import ACTIVATIONS, resolve
 
 from .models import deep_transformer
 
@@ -28,6 +29,26 @@ def test_activation_constants_match_closed_forms():
         assert abs(act_rms("sin", s) - math.sqrt((1 - math.exp(-2 * s * s)) / 2)) < 1e-6
         ms = (1 - math.exp(-2 * s * s)) / 2
         assert abs(act_corr("sin", s, 0.5) - math.exp(-s * s) * math.sinh(0.5 * s * s) / ms) < 1e-4
+
+
+def test_hardsigmoid_zero_and_piecewise_activation_moments():
+    assert act_rms("hardsigmoid", 0.0) == 0.5
+    from scipy.integrate import quad
+    for fn, r in (("hardswish", 1.3), ("relu6", 3.7)):
+        f = constants.ACTIVATIONS[fn]
+        moment = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi),
+                      -12, 12, points=[x / r for x in constants.REGISTRY[fn].breakpoints],
+                      epsabs=1e-14, epsrel=1e-14)[0]
+        assert act_rms(fn, r) == pytest.approx(math.sqrt(moment), abs=2e-14)
+
+
+@pytest.mark.parametrize("fn", ACTIVATIONS)
+def test_zero_input_derivative_constants_match_executed_autograd(fn):
+    x = torch.zeros((), dtype=torch.float64, requires_grad=True)
+    (derivative,) = torch.autograd.grad(resolve(ACTIVATIONS[fn].torch)(x), x)
+    expected = abs(derivative.item())
+    assert constants.act_derivative_rms(fn, 0.0) == pytest.approx(expected)
+    assert constants.act_derivative_abs(fn, 0.0) == pytest.approx(expected)
 
 
 # ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------

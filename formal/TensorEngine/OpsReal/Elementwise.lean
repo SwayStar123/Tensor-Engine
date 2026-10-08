@@ -21,6 +21,9 @@ theorem sigmoid_real (x : ℝ) : sigmoid x = Real.sigmoid x := by
 theorem silu_real (x : ℝ) : silu x = x * Real.sigmoid x := by
   simp [silu, Real.sigmoid_def, div_eq_mul_inv]
 
+@[simp] theorem hardSigmoid_real (x : ℝ) :
+    hardSigmoid x = min (max (x / 6 + 1 / 2) 0) 1 := rfl
+
 theorem reluVjp_real (dy x : ℝ) : reluVjp dy x = if 0 < x then dy else 0 := rfl
 
 theorem tanhVjp_real (dy x : ℝ) : tanhVjp dy x = dy * (1 - Real.tanh x * Real.tanh x) := rfl

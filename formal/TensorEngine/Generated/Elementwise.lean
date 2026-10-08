@@ -67,6 +67,18 @@ def act_sigmoid_forward_identity : Prop :=
 def act_sigmoid_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
+/-- Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1), and its value at zero is 1/2. Under the explicit unit-scaling input law z ~ N(0, v), symmetry and boundedness give 1/4 <= E[hardsigmoid(z)^2] <= 1. Thus even the degenerate shrinking-input witness v = 0 has nonzero second moment 1/4, so the forward exponent is zero.
+    Used by: rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero).
+    Read by (generated): primitives.act.Act. -/
+def act_hardsigmoid_forward_identity : Prop :=
+  Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
+    ∀ (v : NNReal), 1 / 4 ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
+      ∫ z, (Ops.hardSigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
+
+/-- Exponent reading of `act_hardsigmoid_forward_identity` (coefficients generated from the engine). -/
+def act_hardsigmoid_forward_scaling : Prop :=
+  ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+
 /-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: constants.act_rms (unit-scaling constants of tanh / silu / sigmoid / gelu: provable brackets for the quadrature). -/
 def act_gaussian_moments_identity : Prop :=
