@@ -18,7 +18,6 @@ import itertools
 import math
 import random
 import sys
-from fractions import Fraction
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -45,11 +44,7 @@ def optimizers():
             "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon, "MlpGeluAdam": ADAM}
 
 
-# boxes narrower than the default, where the derivation needs it: the readout through a non-monotone activation bounds the
-# shifted layer's change by its first-order term minus a Taylor remainder, which is positive only for a small step
-# (silu / gelu: base lr <= 1/4; the default box goes to 10)
-BOX_OVERRIDES = {"MlpSiluSgd": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))},
-                 "MlpGeluAdam": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))}}
+BOX_OVERRIDES = {}
 
 
 def certify(name: str, run=None, optimizer=None):

@@ -443,9 +443,9 @@ def test_gelu_mlp_uses_the_mean_abs_reading():
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
     assert "activation_derivative_sups" in by["mu[W_in]"].cites
-    # the elementary suprema (also the readout's Taylor remainder, sup |gelu''| <= 4/5) are proved: no assumption left
+    # The readout now uses the global derivative-shape hypothesis rather than the local second-derivative bound.
     assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
-    assert "activation_derivative_sups" in by["sigma[W_out]"].cites
+    assert "gaussian_shift_positive" in by["sigma[W_out]"].assumptions
 
 
 def _reading(ms, law="gaussian", x=None):

@@ -299,24 +299,22 @@ def test_readout_atoms_by_case():
 
 
 @pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
-def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base_lr(name, act):
-    """silu (SGD) and gelu (Adam): first order minus a Taylor remainder (`smooth_shift_taylor`), positive only for a small
-    step, so the certificate's box has base lr <= 1/4 (the default goes to 10). Over the default box the interval of the
-    side condition contains 0 and the target is reported undetermined, never forced."""
+def test_readout_through_a_non_monotone_activation_is_certified_for_every_base_lr(name, act):
+    """The uniform derivative-shape hypothesis removes the Taylor range restriction."""
     from tools.coefficient_certificates import BOX_OVERRIDES
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
-    assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
-    assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
-    assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
-    assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
-    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4)) and BOX_OVERRIDES[name]["eta"][1] == Q(1, 4)
+    assert {"gaussian_shift_positive", "init_independence"} <= set(t.assumptions)
+    assert "smooth_shift_taylor" not in t.assumptions
+    assert all(lo > 0 for lo, hi in t.intervals)
+    assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam")
+    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(10)) and name not in BOX_OVERRIDES
     from tensor_engine.solve import derive_for
     from tests.models import mlp
     graph = mlp(act=act)
     _, tgts, _ = cc.certify_derivation(lambda: derive_for(graph, optimizers()[name]), optimizers()[name])   # default boxes
     wide = next(x for x in tgts if x.target == "sigma[W_out]")
-    assert not wide.certified and "undetermined" in wide.reason
+    assert wide.certified
 
 
 def test_certified_target_count():
@@ -458,8 +456,8 @@ def test_adam_readout_coefficient_lower_bounds_the_executed_mlp(name):
 
 
 @pytest.mark.parametrize("name", ["MlpSiluSgd", "MlpGeluAdam"])
-def test_taylor_readout_coefficient_lower_bounds_the_executed_mlp(name):
-    """silu under SGD, gelu under Adam (first order minus a Taylor remainder): the certificate's value at the typical point
+def test_global_readout_coefficient_lower_bounds_the_executed_mlp(name):
+    """silu under SGD, gelu under Adam: the certificate's value at the typical point
     (base lr 1e-2, inside the certified box) lower-bounds the measured mean square of W_out(0) (F(s + k ds) - F(s)) in the
     executed MLP (width ratio 8): silu / SGD nearly tight (measured / predicted 1.0 +- 0.04 over 24 seeds, ratios 2 / 8 / 32),
     gelu / Adam loose (about 2.8: Adam's sign step is bounded by g psi(g) >= |g| - eps, the pairing bound)."""

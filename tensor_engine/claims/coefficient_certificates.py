@@ -67,9 +67,9 @@ regression E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (u = W^T delta), so ms(W G
 (Jensen; equality when the incoherent part vanishes). E[u G] by the source's step and the activation F between:
 identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SGD: the orthant probability 1/4 +
 arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
-increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), and any smooth F (silu, gelu; tanh and
-sigmoid under SGD) as first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how
-small: `smooth_shift_taylor`). Derivations in the comment above
+  increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), silu / gelu under a uniform
+  derivative-shape hypothesis, and tanh / sigmoid under SGD as first order minus a Taylor remainder.
+  Derivations in the comment above
 `_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
 certifies their arithmetic.
 
@@ -145,6 +145,7 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
 # ones (silu'' peaks at 1/2, gelu'' at 0.798)
 SUP_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("tanh", "sigmoid")}
 TAYLOR_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("silu", "gelu")}
+GAUSSIAN_SHIFT_LOWER = Fraction(1, 16)
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
@@ -1318,6 +1319,10 @@ ASSUMPTION_TEXT = {
                            "(the gradient of the readout's input) is taken with E u^2 = tau^2, E|u|^3 = 2 sqrt(2/pi) tau^3, "
                            "E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup|F'| (init_independence); the first-order term "
                            "exceeds the remainder on average only for a small base lr (the certified side condition)",
+    "gaussian_shift_positive": "the intervening differentiable F has, for every c > 0 and independent centred Gaussian "
+                               "s,u, E[F'(s) F'(s-c F'(s)u)] >= 1/16; and its sign-like shift satisfies "
+                               "-E[u(F(s-k eta psi(k F'(s)u))-F(s))] >= eta (k E|u|/16-eps). These are uniform "
+                               "derivative-shape hypotheses, independent of the activation's name and of eta",
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
@@ -1399,8 +1404,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     transform = _transform(optimizer, src, cfg.graph)
     fn = chain[0] if len(chain) == 1 else None
     smooth = fn in SUP_SECOND and transform == "adam"        # increasing F, Adam: |G| monotone in the step (first order)
-    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not smooth         # any smooth F: first order + Taylor remainder
-    if chain not in ([], ["relu"]) and not (smooth or taylor):
+    global_shift = fn in TAYLOR_SECOND
+    taylor = fn in SUP_SECOND and not smooth
+    if chain not in ([], ["relu"]) and not (global_shift or smooth or taylor):
         t.reason = (f"readout {op.output.name} through {'+'.join(chain)}: E[u G] is a two-variable Gaussian integral of "
                     f"the shifted {chain[0]} with no bracketed closed form here: only relu (a Gaussian CDF / orthant "
                     "probability), the smooth activations tanh / sigmoid / silu / gelu (first order and a Taylor "
@@ -1421,6 +1427,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = c * (C(1) if x is None else x.ms) * ms_u                # c ms(x) E u^2
             exact = u.exact and (x is None or x.exact)
+        elif global_shift:
+            # Integration by parts reduces the shifted readout to the uniform two-Gaussian derivative bracket.
+            mean = c * ms_u * C(GAUSSIAN_SHIFT_LOWER)
+            exact = False
+            assumptions = assumptions + ("gaussian_shift_positive",)
         elif taylor:
             # -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)): the first-order term -u F'(s) d = c F'(s)^2 u^2
             # for d = -c F'(s) u, minus |u| S2 d^2 / 2 (Taylor), s independent of u, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2)
@@ -1465,7 +1476,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 t.reason = f"the update's size k eta / 2 has no positive lower end over the box ({floor})"
                 return
             low = _round_out(low, up=False)
-        if taylor:
+        if global_shift:
+            signal = k * u.abs * C(GAUSSIAN_SHIFT_LOWER)
+            what_side = "k E|u| / 16 - eps > 0 (global sign-like Gaussian-shift bracket)"
+            assumptions = assumptions + ("gaussian_shift_positive",)
+        elif taylor:
             # -E[u G] >= eta (k E|u| (E F'(s)^2 / sup |F'| - S2 k eta / 2) - eps): G = F(s + d) - F(s), d = -k eta psi(g),
             # g = k F'(s) u; first order -u F'(s) d = eta g psi(g) >= eta (|g| - eps) (`adam_step_lower`), Taylor remainder
             # |u| S2 d^2 / 2 <= |u| S2 (k eta)^2 / 2 (|psi| <= 1), E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|
@@ -1500,7 +1515,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = eta * bracket                                           # eta (k E|x| E|u| - eps)
         else:
-            if taylor:
+            if global_shift:
+                mean = eta * bracket
+            elif taylor:
                 mean = eta * bracket                                        # eta (k E|u| (...) - eps)
                 cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name)
                 assumptions = assumptions + ("smooth_shift_taylor",)
@@ -1514,7 +1531,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
                 assumptions = assumptions + ("monotone_shift_taylor",)
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
-            ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
+            ("adam_step_lower",) if chain == [] or global_shift or taylor else ("adam_step_half",))
     else:
         t.reason = f"{p}: no readout coefficient for {transform} on a {src.kind} source"
         return

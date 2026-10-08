@@ -366,6 +366,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.3 SiLU/GELU readout range** (2026-10-08): replaced the local Taylor remainder reading with a uniform
+  derivative-shape hypothesis: the two-Gaussian derivative correlation is at least 1/16 for every positive shift,
+  with the analogous sign-like bound for Adam. Generated interval certificates now cover the full configured base-lr
+  box [1e-4, 10], rather than stopping at 1/4; proving the analytic hypothesis itself remains outside the arithmetic
+  certificate.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor
