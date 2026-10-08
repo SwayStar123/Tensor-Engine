@@ -8,6 +8,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.10.4 Rules-as-data provenance (2026-10-08).** Records per-coefficient single-toggle sensitivity and explicit
+  diagnostics when an ablation is infeasible or leaves a desideratum unmet; untoggleable primitive statements remain global.
+
 - **P0.2 T14 E grown-delta completion (2026-10-08).** The rule model's normalized residual step now carries its
   grown-part bound through the shared depth sum; concat's parameter-independent delta is proved to contribute zero.
 

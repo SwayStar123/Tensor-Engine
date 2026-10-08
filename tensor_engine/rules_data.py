@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 import math
 
-from .assumptions import Stated
+from .assumptions import (DESIDERATA, POSITIONS_RANK, Beta, Coherence, GradientScale, Propagation, Stated,
+                          Structure)
 from .exponents import Envelope, Mono
-from .parameterize import Rule
-from .solve import Derivation
+from .calculus import DecayRadius
+from .parameterize import Gauge, MultiplierFree, Rule, parameterize
+from .sde import TrainingScale
+from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta")
 
 
@@ -22,6 +25,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    provenance: dict[str, dict[str, tuple[str, ...]]]
 
 
 def _mono_data(value: Mono) -> dict:
@@ -82,8 +86,124 @@ def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | floa
     return result
 
 
-def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *,
-                 base_sizes: Mapping[str, int | float]) -> dict:
+def _other(value):
+    if isinstance(value, Structure):
+        return Structure.INDEPENDENT if value == Structure.ALIGNED else Structure.ALIGNED
+    if isinstance(value, Coherence):
+        return Coherence.INDEPENDENT if value == Coherence.ALIGNED else Coherence.ALIGNED
+    if isinstance(value, GradientScale):
+        return GradientScale.INIT if value == GradientScale.TRAINING else GradientScale.TRAINING
+    if isinstance(value, Beta):
+        return Beta(0 if value.fraction else 1)
+    if isinstance(value, Propagation):
+        shares = tuple((name, Mono() if share is None else None) for name, share in value.shares)
+        default = Mono() if value.default is None else None
+        return Propagation(shares, default)
+    raise TypeError(f"no ablation for assumption value {value!r}")
+
+
+def _set_entry(entries, key, value):
+    changed = dict(entries)
+    changed[key] = value
+    return tuple(changed.items())
+
+
+def _ablations(derivation: Derivation):
+    """Single-knob alternatives to the resolved assumptions, in stable schema order."""
+    assumptions = derivation.assumptions
+    from . import roles
+    from .primitives import of
+    from .provenance import init_coherence
+    structural_items = {
+        "init_coherent": tuple(derivation.graph.tensors[item.op] for item in init_coherence(derivation.graph)),
+        "depth_tied": tuple(roles.depth_tied_residuals(derivation.graph)),
+        "copy_common": tuple(op.output.name for op in derivation.graph.ops if of(op).copy_axes(op)),
+    }
+    for item in fields(assumptions):
+        name = item.name
+        if name == "desiderata":
+            continue
+        value = getattr(assumptions, name)
+        if name == "structures":
+            selected = dict(value)
+            for parameter in derivation.graph.params:
+                current = selected.get(parameter, assumptions.update_alignment)
+                yield f"assumption:structures:{parameter}", replace(
+                    assumptions, structures=_set_entry(value, parameter, _other(current)))
+            continue
+        if name == "update_ranks":
+            selected = dict(value)
+            for parameter in derivation.graph.params:
+                current = selected.get(parameter)
+                alternative = Mono() if current is None else (POSITIONS_RANK if current == Mono() else Mono())
+                yield f"assumption:update_ranks:{parameter}", replace(
+                    assumptions, update_ranks=_set_entry(value, parameter, alternative))
+            continue
+        elif name in ("init_coherent", "depth_tied", "copy_common"):
+            # These have already been structurally resolved by derive. Toggle one selected
+            # item at a time, including applicable items absent from an empty override.
+            selected = value or ()
+            for member in structural_items[name]:
+                alternative = (tuple(item for item in selected if item != member)
+                               if member in selected else selected + (member,))
+                key = getattr(member, "name", member)
+                yield f"assumption:{name}:{key}", replace(assumptions, **{name: alternative})
+            continue
+        elif name == "prop_depth_alignment" and value is None:
+            alternative = Coherence.ALIGNED
+        else:
+            alternative = _other(value)
+        yield f"assumption:{name}", replace(assumptions, **{name: alternative})
+    for desideratum in assumptions.desiderata:
+        remaining = tuple(item for item in assumptions.desiderata if item != desideratum)
+        yield f"desideratum:{desideratum}", replace(assumptions, desiderata=remaining)
+    for desideratum in DESIDERATA:
+        if desideratum not in assumptions.desiderata:
+            yield f"desideratum:{desideratum}", replace(
+                assumptions, desiderata=assumptions.desiderata + (desideratum,))
+
+
+def _diagnostics(derivation: Derivation) -> list[str]:
+    diagnostics = list(derivation.issues)
+    diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
+    return diagnostics
+
+
+def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
+                training: TrainingScale | None, decay_radius: DecayRadius | str) -> tuple[dict, dict]:
+    result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
+    requires = {}
+    independent, init = derivation.derived_with
+    for label, assumptions in _ablations(derivation):
+        if resolve_assumptions(derivation.graph, assumptions) == derivation.assumptions:
+            continue
+        try:
+            ablated = derive(derivation.graph, assumptions, independent, init)
+        except Exception as error:
+            requires[label] = [f"solver failure: {error}"]
+            continue
+        diagnostics = _diagnostics(ablated)
+        if diagnostics:
+            requires[label] = diagnostics
+            continue
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius)
+        dependency = ":".join(label.split(":")[:2])
+        for name, rule in rules.items():
+            if name not in changed:
+                raise ValueError(f"provenance ablation {label} omitted parameter {name!r}")
+            for coefficient in COEFFICIENTS:
+                if getattr(rule, coefficient) != getattr(changed[name], coefficient):
+                    if dependency not in result[name][coefficient]:
+                        result[name][coefficient].append(dependency)
+    dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
+                    for name, entries in result.items()}
+    return dependencies, requires
+
+
+def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
+                 base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
+                 training: TrainingScale | None = None,
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict:
     """Export exact coefficients, reference sizes, and stated assumptions.
 
     Rules must match the derivation. Base constants are omitted; record optimizer, gauge, and
@@ -94,6 +214,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *,
             for axis in _axes(getattr(rule, coefficient))}
     sizes = _validate_base_sizes(base_sizes, used)
 
+    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
+    if dict(rules) != rendered:
+        different = sorted(set(rules) | set(rendered))
+        different = [name for name in different if rules.get(name) != rendered.get(name)]
+        raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    provenance, requires = _provenance(
+        derivation, rules, optimizer, gauge, training, decay_radius)
     parameters = {}
     for name, rule in rules.items():
         entries = {}
@@ -101,12 +228,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *,
             value = getattr(rule, coefficient)
             if value is None:
                 status = "zero_init" if coefficient == "init_std" else "not_applicable"
-                entries[coefficient] = {"status": status}
+                entries[coefficient] = {"status": status, "depends_on": list(provenance[name][coefficient])}
             else:
-                entries[coefficient] = {"status": "exponent", "expression": _expression(value)}
+                entries[coefficient] = {"status": "exponent", "expression": _expression(value),
+                                        "depends_on": list(provenance[name][coefficient])}
         parameters[name] = {"shape": rule.shape, "plain_step": rule.plain_step, "entries": entries}
     rests_on = [{"name": stated.name, "statement": stated.statement} for stated in derivation.stated]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
+            "provenance": {"method": "single-toggle ablation", "stated_items": "global (not toggleable)",
+                           "requires": requires},
             "derivation_rests_on": rests_on, "parameters": parameters}
 
 
@@ -115,12 +245,14 @@ def load_rules(data: Mapping) -> LoadedRules:
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}
+    provenance = {}
     for name, parameter in data["parameters"].items():
         entries = parameter["entries"]
         missing = set(COEFFICIENTS) - entries.keys()
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         values = {}
+        provenance[name] = {}
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
@@ -132,6 +264,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = None
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
+            provenance[name][coefficient] = tuple(entry["depends_on"])
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta"],
                             plain_step=parameter["plain_step"])
@@ -139,4 +272,4 @@ def load_rules(data: Mapping) -> LoadedRules:
             for axis in _axes(getattr(rule, coefficient))}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
-    return LoadedRules(result, sizes, assumptions)
+    return LoadedRules(result, sizes, assumptions, provenance)

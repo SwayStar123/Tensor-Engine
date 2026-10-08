@@ -56,12 +56,13 @@ traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
 derivation = derive(traced.graph)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))
-rule_document = export_rules(derivation, rules, base_sizes=traced.bases)
+rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
 json.dumps(rule_document)  # versioned, JSON-safe coefficients for another trainer
 ```
 
-Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable.
-The document contains the derivation's stated assumptions once at its root. It intentionally omits O(1) constants
+Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable. Each
+entry lists the assumption knobs and desiderata on which its exponents depend, computed by single-toggle re-derivation;
+untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
 `load_rules` reconstructs the rules and their reference sizes.
 

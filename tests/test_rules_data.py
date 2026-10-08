@@ -4,10 +4,11 @@ import json
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, Mono, derive, export_rules, load_rules, parameterize
+from tensor_engine import (ADAM, Assumptions, Graph, Mono, UnitInit, derive, export_rules, load_rules,
+                           parameterize)
 from tensor_engine.frontend import trace
 
-from .models import hdit_graph
+from .models import hdit_graph, transformer
 from .torch_models import GPT, MLP
 
 
@@ -25,7 +26,7 @@ def _hand_graph(hidden=True):
 def test_rules_json_round_trip_hand_graphs(graph):
     derivation = derive(graph)
     rules = parameterize(derivation, ADAM)
-    raw = json.loads(json.dumps(export_rules(derivation, rules, base_sizes={"width": 32})))
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
@@ -46,8 +47,8 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     traced = trace(build, example, (16, 32), layouts)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rules, base_sizes=traced.bases)
-    assert data["schema_version"] == 1
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
+    assert data["schema_version"] == 2
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
@@ -61,20 +62,20 @@ def test_statuses_required_sizes_and_version():
     derivation = derive(graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(ValueError, match="base_sizes.*width"):
-        export_rules(derivation, rules, base_sizes={})
-    data = export_rules(derivation, rules, base_sizes={"width": 32})
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={})
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     entries = data["parameters"]["in"]["entries"]
-    assert entries["lr"] == {"status": "not_applicable"}
+    assert entries["lr"] == {"status": "not_applicable", "depends_on": []}
     assert entries["init_std"]["status"] == "exponent"
     assert "base_value" not in str(data)
-    data["schema_version"] = 2
+    data["schema_version"] = 1
     with pytest.raises(ValueError, match="schema version"):
         load_rules(data)
 
 
 def test_malformed_rational_names_coefficient():
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"]["exponents"]["width"] = "bad"
     with pytest.raises(ValueError, match=r"out\.lr\.width: malformed rational"):
         load_rules(data)
@@ -85,7 +86,7 @@ def test_coupled_envelope_round_trip():
                         init_independent_of=("depth_outer", "depth_mid"))
     rules = parameterize(derivation, ADAM)
     bases = {"width": 32, "depth_outer": 4, "depth_mid": 4}
-    loaded = load_rules(json.loads(json.dumps(export_rules(derivation, rules, base_sizes=bases))))
+    loaded = load_rules(json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes=bases))))
     assert loaded.rules == rules
     for ratio in ({"width": 1, "depth_outer": 16, "depth_mid": 4},
                   {"width": 2, "depth_outer": 4, "depth_mid": 16},
@@ -104,7 +105,7 @@ def test_coupled_envelope_round_trip():
 ])
 def test_load_rejects_status_for_wrong_coefficient(coefficient, status):
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"][coefficient] = {"status": status}
     with pytest.raises(ValueError, match=rf"out\.{coefficient}: invalid status"):
         load_rules(data)
@@ -118,9 +119,9 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
     rules = parameterize(derivation, ADAM)
     if operation == "export":
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
-            export_rules(derivation, rules, base_sizes={"width": 32, axis: value})
+            export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, axis: value})
     else:
-        data = export_rules(derivation, rules, base_sizes={"width": 32})
+        data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
         data["base_sizes"][axis] = value
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
             load_rules(data)
@@ -128,11 +129,11 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
 
 def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["base_sizes"] = {}
     with pytest.raises(ValueError, match="missing axes.*width"):
         load_rules(data)
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
     with pytest.raises(ValueError, match="at least one term"):
         load_rules(data)
@@ -140,3 +141,55 @@ def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
     with pytest.raises(ValueError, match="expected monomial"):
         load_rules(data)
+
+
+def test_ablation_provenance_is_per_entry_for_two_presets():
+    mlp = _hand_graph()
+    mlp_derivation = derive(mlp)
+    mlp_data = export_rules(mlp_derivation, parameterize(mlp_derivation, ADAM),
+                            optimizer=ADAM, base_sizes={"width": 32})
+    mlp_dependencies = {
+        name: {coefficient: set(entry["depends_on"])
+               for coefficient, entry in parameter["entries"].items()}
+        for name, parameter in mlp_data["parameters"].items()
+    }
+    assert mlp_dependencies["in"]["eps"] == {
+        "assumption:update_alignment", "assumption:structures", "assumption:propagation"}
+    assert mlp_dependencies["in"]["lr"] == set()
+    assert mlp_dependencies["out"]["init_std"] == {"assumption:propagation"}
+    assert mlp_data["provenance"]["method"] == "single-toggle ablation"
+    assert mlp_data["provenance"]["stated_items"] == "global (not toggleable)"
+    assert any(label.startswith("assumption:init_coherent:")
+               for label in mlp_data["provenance"]["requires"])
+
+    traced = trace(lambda width: GPT(width, n_layer=1),
+                   lambda model: (torch.randint(0, 64, (2, 8)),), (16, 32), {"idx": "BT"})
+    transformer_derivation = derive(traced.graph)
+    transformer_data = export_rules(transformer_derivation, parameterize(transformer_derivation, ADAM),
+                                    optimizer=ADAM, base_sizes=traced.bases)
+    entries = transformer_data["parameters"]
+    assert set(entries["h.0.c_attn.weight"]["entries"]["lr"]["depends_on"]) == {
+        "assumption:update_alignment", "assumption:structures"}
+    assert set(entries["h.0.c_attn.bias"]["entries"]["lr"]["depends_on"]) == set()
+    assert set(entries["lm_head.weight"]["entries"]["init_std"]["depends_on"]) == {
+        "assumption:propagation"}
+
+
+def test_export_preserves_rendering_options_and_validates_rules():
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM, decay_radius="init")
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                        decay_radius="init")
+    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["weight_decay"]["depends_on"]
+    with pytest.raises(ValueError, match="rendering options"):
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=UnitInit())
+
+
+def test_unmet_ablation_is_recorded_as_required():
+    graph = transformer()
+    derivation = derive(graph, Assumptions(desiderata=()))
+    data = export_rules(derivation, parameterize(derivation, ADAM),
+                        optimizer=ADAM, base_sizes={"width": 32, "heads": 4, "depth": 2})
+    diagnostic = data["provenance"]["requires"]["desideratum:nondegenerate"]
+    assert any("unmet nondegenerate" in item and "scores0" in item and "scores1" in item
+               for item in diagnostic)
