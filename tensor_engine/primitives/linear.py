@@ -208,6 +208,8 @@ class Linear(Primitive):
         if op.attrs.get("kernel") is not None:
             # the executor has no spatial layout: the kernel window would be read off the positions axis
             raise NotImplementedError(f"convolution {op.output.name} is not executed")
+        if "embedding" in op.attrs:
+            return torch_ops.embedding(xs[0], w, ctx.factor(op), **op.attrs["embedding"])
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(op.attrs.get("transpose")))
 

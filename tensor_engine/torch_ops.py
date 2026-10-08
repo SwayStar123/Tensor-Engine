@@ -40,6 +40,32 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
+class _Embedding(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, w, factor, padding_idx, scale_grad_by_freq):
+        ctx.save_for_backward(x, w)
+        ctx.factor, ctx.padding_idx, ctx.scale_grad_by_freq = factor, padding_idx, scale_grad_by_freq
+        return (x @ w.T) * factor
+
+    @staticmethod
+    def backward(ctx, grad):
+        x, w = ctx.saved_tensors
+        weighted = x
+        if ctx.scale_grad_by_freq:
+            counts = x.sum(tuple(range(x.ndim - 1)), keepdim=True).clamp_min(1)
+            weighted = x / counts
+        grad_w = torch.einsum("...o,...i->oi", grad, weighted) * ctx.factor
+        if ctx.padding_idx is not None:
+            grad_w[:, ctx.padding_idx] = 0
+        return grad @ w * ctx.factor, grad_w, None, None, None
+
+
+def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx: int | None = None,
+              scale_grad_by_freq: bool = False) -> torch.Tensor:
+    """Dense one-hot embedding with PyTorch's padding and repeated-token gradient semantics."""
+    return _Embedding.apply(x, w, factor, padding_idx, scale_grad_by_freq)
+
+
 def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: int, batched: bool,
             factor: float = 1.0) -> torch.Tensor:
     """A stack of independent matrices w (*group, *out, *in): y[..., g, o] = sum_i w[g, o, i] x[..., g, i] (batched:
