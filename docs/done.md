@@ -1,5 +1,9 @@
 # Done
 
+- **P0.8.4(a) TP claims bridge (2026-10-08).** Width-sum and Gaussian fan-in powers in the Tensor Programs limit
+  calculator now read the proved claim coefficients; perturbation tests enforce the dependency. Numerical-analysis
+  policy that is not limit mathematics is listed explicitly beside the bridge.
+
 - P0.8.4(d–e): tightened rule-model classification and audited unconnected flags; map regeneration pending.
 
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.

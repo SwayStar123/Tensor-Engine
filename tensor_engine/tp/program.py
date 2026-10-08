@@ -48,6 +48,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
+from .claim_bridge import gaussian_weight_power, sum_power
 from .series import Saturated, Scalar, Series, Term, par_generic, source
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
@@ -309,7 +310,7 @@ class LimitModel:
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
-                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
+                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power())
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
                                      self.sample, self.update_resolution)
@@ -492,7 +493,7 @@ class LimitModel:
         best = None
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
-                e = ea + eb + Fraction(power, 2)
+                e = ea + eb + sum_power(power, zero_mean=True)
                 if best is None or e > best[0]:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best

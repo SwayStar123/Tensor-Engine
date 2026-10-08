@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- For K terms m + xi_j with xi_j pairwise uncorrelated (E[xi_i xi_j] = 0 for i != j), mean zero, second moment s^2, in L^2: E[(sum_j (m + xi_j))^2] = K^2 m^2 + K s^2 (the sum as executed: `Ops.sumFin`). Only these first and second moments are used: independence is not needed (the independent case is the corollary `sum_of_mean_plus_noise_independent`). In exponents (K = N^k, m = N^mean, s = N^noise) the sum's scale is max(k + mean, k/2 + noise).
     Used by: rules.init_gain (a sum of independent random terms: CLT); same reading as `equicorrelated_sum`.
-    Read by (generated): rules.init_gain. -/
+    Read by (generated): rules.init_gain, tp.claim_bridge.sum_power. -/
 def sum_of_mean_plus_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
