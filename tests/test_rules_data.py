@@ -1,11 +1,17 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
 import json
+from dataclasses import replace
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, Mono, derive, export_rules, load_rules, parameterize
+from tensor_engine import (ADAM, Assumptions, Graph, Mono, Propagation, Structure, UnitInit, derive, export_rules,
+                           load_rules, parameterize)
 from tensor_engine.frontend import trace
+from tensor_engine.errors import CertificateValidationError, DerivationError
+from tensor_engine.assumptions import Beta, Coherence, GradientScale
+from tensor_engine.rules_data import _ablations
+from tensor_engine.solve import resolve_assumptions
 
 from .models import hdit_graph
 from .torch_models import GPT, MLP
@@ -25,7 +31,7 @@ def _hand_graph(hidden=True):
 def test_rules_json_round_trip_hand_graphs(graph):
     derivation = derive(graph)
     rules = parameterize(derivation, ADAM)
-    raw = json.loads(json.dumps(export_rules(derivation, rules, base_sizes={"width": 32})))
+    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
@@ -46,8 +52,9 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     traced = trace(build, example, (16, 32), layouts)
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rules, base_sizes=traced.bases)
-    assert data["schema_version"] == 1
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
+    assert data["schema_version"] == 3
+    assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
@@ -61,20 +68,20 @@ def test_statuses_required_sizes_and_version():
     derivation = derive(graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(ValueError, match="base_sizes.*width"):
-        export_rules(derivation, rules, base_sizes={})
-    data = export_rules(derivation, rules, base_sizes={"width": 32})
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={})
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     entries = data["parameters"]["in"]["entries"]
-    assert entries["lr"] == {"status": "not_applicable"}
+    assert entries["lr"] == {"status": "not_applicable", "depends_on": []}
     assert entries["init_std"]["status"] == "exponent"
     assert "base_value" not in str(data)
-    data["schema_version"] = 2
+    data["schema_version"] = 1
     with pytest.raises(ValueError, match="schema version"):
         load_rules(data)
 
 
 def test_malformed_rational_names_coefficient():
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"]["exponents"]["width"] = "bad"
     with pytest.raises(ValueError, match=r"out\.lr\.width: malformed rational"):
         load_rules(data)
@@ -85,7 +92,7 @@ def test_coupled_envelope_round_trip():
                         init_independent_of=("depth_outer", "depth_mid"))
     rules = parameterize(derivation, ADAM)
     bases = {"width": 32, "depth_outer": 4, "depth_mid": 4}
-    loaded = load_rules(json.loads(json.dumps(export_rules(derivation, rules, base_sizes=bases))))
+    loaded = load_rules(json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes=bases))))
     assert loaded.rules == rules
     for ratio in ({"width": 1, "depth_outer": 16, "depth_mid": 4},
                   {"width": 2, "depth_outer": 4, "depth_mid": 16},
@@ -104,7 +111,7 @@ def test_coupled_envelope_round_trip():
 ])
 def test_load_rejects_status_for_wrong_coefficient(coefficient, status):
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"][coefficient] = {"status": status}
     with pytest.raises(ValueError, match=rf"out\.{coefficient}: invalid status"):
         load_rules(data)
@@ -118,9 +125,9 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
     rules = parameterize(derivation, ADAM)
     if operation == "export":
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
-            export_rules(derivation, rules, base_sizes={"width": 32, axis: value})
+            export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, axis: value})
     else:
-        data = export_rules(derivation, rules, base_sizes={"width": 32})
+        data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
         data["base_sizes"][axis] = value
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
             load_rules(data)
@@ -128,11 +135,11 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
 
 def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
     derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["base_sizes"] = {}
     with pytest.raises(ValueError, match="missing axes.*width"):
         load_rules(data)
-    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
     with pytest.raises(ValueError, match="at least one term"):
         load_rules(data)
@@ -140,3 +147,253 @@ def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
     with pytest.raises(ValueError, match="expected monomial"):
         load_rules(data)
+
+
+def test_mlp_entry_provenance():
+    mlp = _hand_graph()
+    mlp_derivation = derive(mlp)
+    mlp_data = export_rules(mlp_derivation, parameterize(mlp_derivation, ADAM),
+                            optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    mlp_dependencies = {
+        name: {coefficient: set(entry["depends_on"])
+               for coefficient, entry in parameter["entries"].items()}
+        for name, parameter in mlp_data["parameters"].items()
+    }
+    assert mlp_dependencies == {
+        "in": {
+            "init_std": set(), "multiplier": set(), "lr": set(),
+            "eps": {"assumption:update_alignment", "assumption:structures", "assumption:propagation"},
+            "weight_decay": set(), "one_minus_beta": set(),
+        },
+        "out": {
+            "init_std": {"assumption:propagation"}, "multiplier": set(),
+            "lr": {"assumption:update_alignment", "assumption:structures"}, "eps": set(),
+            "weight_decay": {"assumption:update_alignment", "assumption:structures"},
+            "one_minus_beta": set(),
+        },
+    }
+    loaded = load_rules(json.loads(json.dumps(mlp_data)))
+    assert {name: {coefficient: set(dependencies) for coefficient, dependencies in entries.items()}
+            for name, entries in loaded.provenance.items()} == mlp_dependencies
+    assert mlp_data["provenance"]["method"] == "single-toggle ablation"
+    assert mlp_data["provenance"]["stated_items"] == "global (not toggleable)"
+    assert any(label.startswith("assumption:init_coherent:")
+               for label in mlp_data["provenance"]["requires"])
+
+
+def test_propagation_shares_are_ablated_individually():
+    graph = Graph()
+    fixed, width = graph.dim("fixed"), graph.dim("hidden", width=1)
+    hidden = graph.linear(graph.input("x", fixed), width, "embed")
+    a = graph.linear(hidden, fixed, "a")
+    b = graph.linear(hidden, fixed, "b", shared="a")
+    graph.loss(graph.add(a, b, "sum"))
+    assumptions = Assumptions(propagation=Propagation((("a", Mono()), ("b", None)), None))
+    derivation = derive(graph, assumptions)
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                        base_sizes={"width": 32}, include_provenance=True)
+    rules = parameterize(derivation, ADAM)
+    assert rules["embed"].eps == Mono.of(width=-1)
+    assert rules["a"].init_std == Mono.of(width=-1)
+    without_a = derive(graph, Assumptions(propagation=Propagation((("b", None),), None)))
+    changed = parameterize(without_a, ADAM)
+    assert changed["embed"].eps == Mono.of(width="-1/2")
+    assert changed["a"].init_std == Mono.of(width="-1/2")
+    assert not without_a.issues
+    without_b = derive(graph, Assumptions(propagation=Propagation((("a", Mono()),), None)))
+    assert parameterize(without_b, ADAM) == rules
+    assert not without_b.issues
+    assert "assumption:propagation" in data["parameters"]["embed"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation" in data["parameters"]["a"]["entries"]["init_std"]["depends_on"]
+
+
+@pytest.mark.parametrize("propagation", [Propagation((("out", Mono.of(width=-1)),), None),
+                                         Propagation((), Mono.of(width=-1))])
+def test_nonunit_propagation_is_ablated_to_both_values(propagation):
+    derivation = derive(_hand_graph(), Assumptions(propagation=propagation))
+    rules = parameterize(derivation, ADAM)
+    assert (rules["in"].eps, rules["out"].init_std) == (Mono.of(width="-1/2"), Mono.of(width="-1/2"))
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert "assumption:propagation" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
+
+
+def test_existing_propagation_share_is_also_flipped():
+    graph = _hand_graph()
+    baseline = Assumptions(propagation=Propagation((("in", None), ("out", None)), None))
+    derivation = derive(graph, baseline)
+    rules = parameterize(derivation, ADAM)
+    flipped = parameterize(derive(graph, Assumptions(propagation=Propagation((("in", None), ("out", Mono())), None))),
+                           ADAM)
+    assert (rules["in"].eps, rules["out"].init_std) == (Mono.of(width="-1/2"), Mono.of(width="-1/2"))
+    assert (flipped["in"].eps, flipped["out"].init_std) == (Mono.of(width=-1), Mono.of(width=-1))
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert "assumption:propagation" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
+
+
+def test_depth_read_structure_override_provenance():
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
+    graph.loss(graph.depth_read(stack, "read"))
+    assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
+                              structures=(("read", Structure.ALIGNED),))
+    derivation = derive(graph, assumptions, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
+    assert rules["read"].lr == Mono.of(width=-1)
+    assert rules["read"].weight_decay == Mono.of(width=1)
+    data = export_rules(derivation, rules, optimizer=ADAM,
+                        base_sizes={"width": 32, "depth": 4}, include_provenance=True)
+    assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures"]
+    assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures"]
+
+
+@pytest.mark.parametrize("cap", [(), (("hidden", Mono()),), (("hidden", Mono.of(width=1)),)])
+def test_update_rank_collection_provenance(cap):
+    graph = Graph()
+    fixed, width = graph.dim("fixed"), graph.dim("hidden", width=1)
+    x = graph.linear(graph.input("x", fixed), width, "in")
+    hidden = graph.linear(x, width, "hidden")
+    graph.loss(graph.linear(hidden, fixed, "out"))
+    derivation = derive(graph, Assumptions(update_alignment=Structure.FLAT, update_ranks=cap))
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                        base_sizes={"width": 32}, include_provenance=True)
+    for coefficient in ("lr", "weight_decay"):
+        assert "assumption:update_ranks" in data["parameters"]["hidden"]["entries"][coefficient]["depends_on"]
+
+
+def test_explicit_depth_tied_member_is_ablated_on_untied_graph():
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
+    branch = graph.linear(hidden, width, "block")
+    graph.loss(graph.residual(hidden, branch, "res", scale=None))
+    assumptions = Assumptions(depth_alignment="independent", local_depth_alignment="independent",
+                              depth_tied=("res",))
+    derivation = derive(graph, assumptions, init_independent_of=("depth",))
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                        base_sizes={"width": 32, "depth": 4}, include_provenance=True)
+    dependencies = {coefficient: set(entry["depends_on"])
+                    for coefficient, entry in data["parameters"]["block"]["entries"].items()}
+    assert "assumption:depth_tied" in dependencies["eps"]
+
+
+def test_export_preserves_rendering_options_and_validates_rules():
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM, decay_radius="init")
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                        decay_radius="init", include_provenance=True)
+    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["weight_decay"]["depends_on"]
+    with pytest.raises(ValueError, match="rendering options"):
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=UnitInit())
+
+
+def test_failed_ablation_diagnostic_round_trip(monkeypatch):
+    graph = _hand_graph()
+    derivation = derive(graph)
+
+    def impossible(*args, **kwargs):
+        raise DerivationError("impossible alternative")
+
+    monkeypatch.setattr("tensor_engine.rules_data.derive", impossible)
+    data = export_rules(derivation, parameterize(derivation, ADAM),
+                        optimizer=ADAM, base_sizes={"width": 32},
+                        include_provenance=True)
+    diagnostic = next(iter(data["provenance"]["requires"].values()))
+    assert diagnostic == ["solver failure: impossible alternative"]
+    assert all(messages == diagnostic for messages in data["provenance"]["requires"].values())
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.provenance_computed is True
+    assert loaded.provenance_requires == {label: tuple(messages)
+                                          for label, messages in data["provenance"]["requires"].items()}
+
+
+def test_default_export_does_not_derive_again(monkeypatch):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    calls = 0
+
+    def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return derive(*args, **kwargs)
+
+    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    assert calls == 0
+    assert data["provenance"]["computed"] is False
+    assert data["provenance"]["requires"] == {}
+
+
+@pytest.mark.parametrize("error", [ValueError("implementation bug"), CertificateValidationError("bad certificate")])
+def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+
+    def broken(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("tensor_engine.rules_data.derive", broken)
+    with pytest.raises(type(error), match=str(error)):
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                     include_provenance=True)
+
+
+def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    expected = [resolve_assumptions(derivation.graph, assumptions)
+                for _, assumptions in _ablations(derivation)
+                if resolve_assumptions(derivation.graph, assumptions) != derivation.assumptions]
+    assert len(expected) == len(set(expected))
+    calls = []
+
+    def counted(graph, assumptions, *args):
+        calls.append(resolve_assumptions(graph, assumptions))
+        return derive(graph, assumptions, *args)
+
+    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                 include_provenance=True)
+    assert calls == expected
+
+
+def test_diluted_depth_alignment_reports_independent_alternative():
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    stream = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
+    branch = graph.linear(stream, width, "block")
+    graph.loss(graph.residual(stream, branch, "res", scale=None))
+    baseline = derive(graph, init_independent_of=("depth",))
+    alternative = derive(graph, replace(baseline.assumptions, depth_alignment=Coherence.INDEPENDENT),
+                         init_independent_of=("depth",))
+    assert not baseline.issues and not baseline.unmet()
+    assert not alternative.issues and not alternative.unmet()
+    rules = parameterize(baseline, ADAM)
+    assert rules["block"].eps == Mono.of(depth=-1)
+    assert parameterize(alternative, ADAM)["block"].eps == Mono.of(depth="-1/2")
+    data = export_rules(baseline, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4},
+                        include_provenance=True)
+    assert "assumption:depth_alignment" in data["parameters"]["block"]["entries"]["eps"]["depends_on"]
+
+
+BETAS = (Beta(0), Beta(1))
+
+
+@pytest.mark.parametrize("field,vocabulary", [
+    ("update_alignment", (*Structure, *BETAS)),
+    ("depth_alignment", (*Coherence, *BETAS)),
+    ("local_depth_alignment", (*Coherence, *BETAS)),
+    ("prop_depth_alignment", (*Coherence, *BETAS, None)),
+    ("activation_alignment", (Coherence.ALIGNED, Coherence.INDEPENDENT)),
+    ("gradient_scale", tuple(GradientScale)),
+])
+def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
+    derivation = derive(_hand_graph())
+    baselines = (*vocabulary, Beta("1/2")) if Beta(0) in vocabulary else vocabulary
+    for value in baselines:
+        baseline = replace(derivation, assumptions=replace(derivation.assumptions, **{field: value}))
+        alternatives = [getattr(assumptions, field) for label, assumptions in _ablations(baseline)
+                        if label.startswith(f"assumption:{field}:")]
+        assert alternatives == [member for member in vocabulary if member != value]

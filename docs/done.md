@@ -8,6 +8,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.10.4 Rules-as-data provenance (2026-10-08).** Opt-in per-coefficient ablation sensitivities and failed-alternative
+  diagnostics round-trip; default exports do no re-derivation.
+
 - **P0.11.1 (2026-10-08).** Qualified unavailable-source attributions and added audit regression checks.
 
 - **P0.2 T14 E grown-delta completion (2026-10-08).** The rule model's normalized residual step now carries its
