@@ -1,5 +1,10 @@
 # Done
 
+- **P0.3 silu / gelu all-step bracket groundwork (2026-10-09).** Added two-tolerance adaptive Gaussian quadrature
+  (no counterexample; both brackets approach 1/4 from above) and kernel-checked derivative symmetry, positive-half-line
+  bounds, Gaussian density reflection, and the reflected-pair lower-bound algebra. The iterated-integral theorem and
+  certificate wiring remain open in P0.3.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 
