@@ -225,7 +225,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       (`prenorm_init_depth_theta`);
     - one step: `prenorm_depth_incoherence`, an exact decomposition with a bound conditional on the incoherence factor κ
       and a backward bound D (numerically void at ε = 1e-12);
-    - trained, α = 1: Adam and Muon (`prenorm_muon_trained_alpha_one`, the Muon witness is the zero history) and learned
+    - trained, α = 1: Adam and Muon (`prenorm_muon_trained_alpha_one`; its Gaussian growing-depth witness now takes a
+      nonzero executed rank-one Muon step in every matrix group and at every width) and learned
       norm gains absorbed into the reading layer (`prenorm_gain_*`, Adam or Muon matrices, Adam gains);
     - ε = 0 in training under HPOS, discharged only at t = 0 (`prenorm_t_steps_eps0`);
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`

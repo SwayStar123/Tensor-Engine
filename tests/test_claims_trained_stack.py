@@ -46,7 +46,7 @@ def test_claims_registered():
     from tensor_engine.claims import trained_stack
     names = {c.name for c in trained_stack.CLAIMS}
     assert names >= {"muon_step_opbound", "prenorm_muon_trained_alpha_one", "prenorm_muon_trained_alpha_half_sym",
-                     "prenorm_muon_trained_nonvacuous"}       # the learned-gain and sublayer-stack claims are in the same area
+                     "prenorm_muon_trained_nonvacuous"}
     for c in trained_stack.CLAIMS:
         assert c.lean_identity.strip() and len(c.statement) > 200, c.name
 

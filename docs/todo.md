@@ -231,9 +231,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
           the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
           changes) is open;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; a Muon trajectory at every width with nonzero orthogonalised directions, e.g.
-          `orthogonalise_single_pos` generalised to a rank-one direction); mixed optimizers beyond Muon matrices + Adam
-          gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
+        - nonzero Muon histories for the α = ½ and learned-gain theorems (α = 1 now has nonzero rank-one
+          orthogonalised steps in every matrix group at every width);
+        - mixed optimizers beyond Muon matrices + Adam gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
