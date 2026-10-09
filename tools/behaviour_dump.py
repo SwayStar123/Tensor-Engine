@@ -90,6 +90,8 @@ def derivation() -> str:
                        f"struct={r.structure}")
         for name in ("forward", "delta", "own", "grad"):
             for t, v in getattr(d, name).items():
+                if t in {op.output.name for op in d.graph.losses.values()}:
+                    continue
                 out.append(f"  {name} {t}: {v}")
         out.append(f"  issues={d.issues}")
         out.append(f"  factors={dict(d.factors)}")
@@ -393,7 +395,7 @@ def traced_section() -> list[str]:
 def model_section(frozen) -> list[str]:
     import torch
 
-    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
     cases = _model_cases()
@@ -437,7 +439,7 @@ def model_section(frozen) -> list[str]:
                     losses = []
                     for _ in range(3):
                         (logits,), _ = model(tokens)
-                        loss = loss_fn([logits], tokens % logits.shape[-1])
+                        loss = model.objective([logits], tokens % logits.shape[-1])
                         eopt.zero_grad()
                         loss.backward()
                         eopt.step()

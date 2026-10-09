@@ -29,7 +29,6 @@ import time
 import numpy as np
 
 from experiments.anytime_eval import evaluate, scale_level, set_alpha, setup, tuned_cosine
-from tensor_engine.torch_model import loss_fn
 from tensor_engine.torch_optim import EngineOptimizer
 
 POWERS = (2.0, 4.0, 8.0, 16.0, 32.0)
@@ -46,7 +45,7 @@ def run_arm(width, depth, seed, alpha, level, checkpoints, split):
     for t in range(max(checkpoints)):
         tokens, targets = batch(split, rng, False)
         opt.zero_grad()
-        loss_fn(model(tokens)[0], targets).backward()
+        model.objective(model(tokens)[0], targets).backward()
         opt.step()
         eta_dog = scale_level(opt, level) or eta_dog
         if t + 1 in checkpoints:

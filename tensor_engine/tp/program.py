@@ -558,7 +558,7 @@ class LimitModel:
         queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
         cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
         averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
+        single one is the mean over positions (`GraphModel.objective`). ``weights`` (batch, positions), summing to 1: the loss is
         instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
         positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
         seeds = []
@@ -567,20 +567,9 @@ class LimitModel:
             lead = node.value.lead
             if lead is not None and lead > 0:
                 raise RuntimeError(f"logits {t.name} grow like r^{lead}")
-            base = node.value.coef(0)
-            base = node.zeros(self.dtype) if base is None else base
-            par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-            if len(node.shape) == 3 + len(t.dims):
-                grad = self._objective_seed(node, base)
-            elif weights is not None:
-                goal = targets[:, :node.shape[1]]
-                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
-                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
-            else:
-                goal = targets[:, :node.shape[1]]
-                norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]
-                grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
-            seeds.append((node, Series.of(grad, 0, par_generic(par))))
+            op = self.graph.losses[t]
+            nodes = [self.values[(operand.name, self._final_layer(operand))] for operand in op.inputs]
+            seeds.extend(of(op).limit_seeds(op, self, nodes, targets, weights, len(self.graph.loss_inputs) != 1))
         self.tape.backward(seeds)
 
     def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
@@ -641,6 +630,7 @@ class LimitModel:
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
+        self.objective_targets = targets
         take_unreached()
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
