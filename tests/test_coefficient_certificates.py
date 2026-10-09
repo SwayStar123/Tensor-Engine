@@ -17,11 +17,91 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
-from tools.coefficient_certificates import CERTIFIED, certify, lean_file, optimizers
+from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
-CERTS = {name: certify(name) for name in CERTIFIED}
+CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
+
+
+def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
+    from tensor_engine import Graph, MultiplierFree, SGD, UnitInit, derive_for
+
+    graph = Graph()
+    feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
+    value = graph.linear(graph.input("sample", feature), hidden, "quartz")
+    value = graph.bias(graph.act(value, "silu", name="curve"), "topaz")
+    graph.loss(graph.linear(value, output, "ember"))
+    spec = CertificateDerivation(
+        "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
+    description, derivation, targets, certificate = certify(spec)
+    assert description == "an unregistered graph"
+    assert derivation.graph is graph
+    assert certificate.coefs and cc.verify(certificate) == []
+    assert {t.target for t in targets} == {
+        "sigma[quartz]", "mu[quartz]", "mu[topaz]", "sigma[ember]", "mu[ember]"}
+    baseline_spec = CertificateDerivation(
+        "Baseline", "the same graph in another gauge", lambda: derive_for(graph, SGD), SGD, MultiplierFree())
+    _, _, baseline_targets, baseline = certify(baseline_spec)
+    assert {t.target for t in targets if t.certified} == {t.target for t in baseline_targets if t.certified}
+    assert certificate.coefs == baseline.coefs
+
+
+def test_unsupported_transform_marks_only_affected_targets_undetermined():
+    from tensor_engine import LION, UnitInit, derive_for
+    from tests.models import mlp
+
+    graph = mlp()
+    spec = CertificateDerivation("Lion", "mixed available targets", lambda: derive_for(graph, LION), LION, UnitInit())
+    _, _, targets, certificate = certify(spec)
+    assert {t.target for t in targets} == {
+        "sigma[W_in]", "mu[W_in]", "mu[b_in]", "sigma[W_h1]", "mu[W_h1]", "mu[b_h1]",
+        "sigma[W_out]", "mu[W_out]", "mu[b_out]"}
+    assert {t.target for t in targets if t.certified} == {"sigma[W_in]", "sigma[W_h1]"}
+    unavailable = [t for t in targets if "no first-step coefficient" in t.reason]
+    assert {t.target for t in unavailable} == {
+        "mu[W_in]", "mu[b_in]", "mu[W_h1]", "mu[b_h1]", "sigma[W_out]", "mu[W_out]", "mu[b_out]"}
+    assert all("parameter " in t.reason for t in unavailable)
+    assert certificate.coefs and cc.verify(certificate) == []
+
+
+def test_mixed_transforms_retain_supported_matrix_update_certificates():
+    from tensor_engine import UnitInit, derive_for
+    from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tests.models import mlp
+
+    optimizer = Assignment([
+        (is_matrix, Chain(Identity()), None),
+        (is_vector, Chain(Elementwise(damped=False)), None),
+    ], "mixed transforms")
+    graph = mlp()
+    spec = CertificateDerivation(
+        "Mixed", "supported matrices and unsupported vectors", lambda: derive_for(graph, optimizer), optimizer, UnitInit())
+    _, _, targets, certificate = certify(spec)
+    assert {t.target for t in targets if t.certified} == {
+        "sigma[W_in]", "sigma[W_h1]", "mu[W_in]", "mu[W_h1]", "mu[W_out]"}
+    assert {t.target for t in targets if not t.certified} == {
+        "mu[b_in]", "mu[b_h1]", "mu[b_out]", "sigma[W_out]"}
+    assert all("no first-step coefficient" in t.reason and "parameter " in t.reason
+               for t in targets if not t.certified)
+    assert certificate.coefs and cc.verify(certificate) == []
+
+
+def test_entirely_undetermined_derivation_renders_its_report_without_negative_controls():
+    from tensor_engine import Graph, SGD, UnitInit, derive_for
+
+    graph = Graph()
+    source, hidden, output = graph.dim("source", width=1), graph.dim("hidden", width=1), graph.dim("output", width=1)
+    value = graph.linear(graph.input("dense", source, encoding="dense"), hidden, "cedar")
+    graph.loss(graph.linear(value, output, "willow"))
+    spec = CertificateDerivation("Dense", "dense two-layer graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
+    _, _, targets, certificate = certify(spec)
+    assert {t.target for t in targets} == {"sigma[cedar]", "mu[cedar]", "sigma[willow]", "mu[willow]"}
+    assert not any(t.certified for t in targets) and certificate.coefs == []
+    rendered = cc.render_lean_file("Dense", spec.description, targets, certificate)
+    assert all(f"    {t.target}: {t.reason}" in rendered for t in targets)
+    assert "theorem checks" in rendered and "rejects_wrong_bound" not in rendered
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

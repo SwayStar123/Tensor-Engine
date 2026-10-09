@@ -20,7 +20,7 @@ from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import certify, optimizers
-from tools.coefficient_certificates import CERTIFIED
+from tools.coefficient_certificates import CERTIFIED, SHIPPED
 
 Q = Fraction
 
@@ -242,7 +242,7 @@ _CERTS = {}
 
 def _cert(name):
     if name not in _CERTS:
-        _CERTS[name] = certify(name)
+        _CERTS[name] = certify(SHIPPED[name])
     return _CERTS[name]
 
 
@@ -301,22 +301,39 @@ def test_readout_atoms_by_case():
 @pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
 def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base_lr(name, act):
     """silu (SGD) and gelu (Adam): first order minus a Taylor remainder (`smooth_shift_taylor`), positive only for a small
-    step, so the certificate's box has base lr <= 1/4 (the default goes to 10). Over the default box the interval of the
-    side condition contains 0 and the target is reported undetermined, never forced."""
-    from tools.coefficient_certificates import BOX_OVERRIDES
+    step, so the certificate declares a base-lr box and verifies its side conditions."""
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
     assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
     assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
     assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
-    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4)) and BOX_OVERRIDES[name]["eta"][1] == Q(1, 4)
-    from tensor_engine.solve import derive_for
-    from tests.models import mlp
-    graph = mlp(act=act)
-    _, tgts, _ = cc.certify_derivation(lambda: derive_for(graph, optimizers()[name]), optimizers()[name])   # default boxes
-    wide = next(x for x in tgts if x.target == "sigma[W_out]")
-    assert not wide.certified and "undetermined" in wide.reason
+    _, _, targets, certificate = _cert(name)
+    eta_box = certificate.box["eta"]
+    assert eta_box == (Q(1, 10 ** 4), Q(1, 4))
+    for target in targets:
+        for entry in target.entries:
+            if entry.side and "eta" in {cc.kind_of(theta) for theta in cc.thetas(entry.expr)}:
+                box = cc.box_of(cc.thetas(entry.expr))
+                box.update({theta: eta_box for theta in box if cc.kind_of(theta) == "eta"})
+                assert cc.interval(cc.annotate(entry.expr, box), box)[0] > 0
+
+
+@pytest.mark.parametrize("name", ["MlpSiluSgd", "MlpGeluAdam"])
+def test_declared_eta_range_rejects_nonpositive_side_condition(name):
+    from dataclasses import replace
+    with pytest.raises(ValueError, match=r"sigma\[W_out\]: side condition .*not certified positive.*eta range"):
+        certify(replace(SHIPPED[name], eta_range=(Q(1, 10 ** 4), Q(10))))
+
+
+def test_default_eta_range_certifies():
+    from dataclasses import replace
+    spec = replace(SHIPPED["MlpGeluAdam"], name="DefaultRange")
+    _, _, targets, certificate = certify(spec)
+    assert spec.eta_range == (Q(1, 10 ** 4), Q(1, 4))
+    assert certificate.box["eta"] == spec.eta_range
+    assert all(t.certified for t in targets)
+    assert cc.verify(certificate) == []
 
 
 def test_certified_target_count():

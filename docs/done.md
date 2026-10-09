@@ -17,6 +17,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.9 G1 (2026-10-10).** Coefficient certificates consume a derivation callable, optimizer descriptor and gauge
+  directly; each case declares its base-lr range (default [1e-4, 1/4]), checked against every positivity side
+  condition with an explicit error on failure. Unsupported transforms leave explicit undetermined targets; no
+  architecture-, role- or optimizer-name dispatch. Generated Lean unchanged.
+
 - **P0.10.3 frontend execution (2026-10-09).** Broadcast expansion, feature-slice selectors, singleton axes and
   generated embedding IDs execute; torchvision ViT and the Llama dump cases pass the default check.
 
