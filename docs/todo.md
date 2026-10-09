@@ -76,9 +76,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Needs (a) an LLN for same-matrix G-var Gram entries with constant inputs, (b) Gaussian conditioning of W_Oᵀ on
      W_O's forward uses (Z-dot), (c) uniqueness of limits in probability. Also the step-2 closed form for general S,
      H heads and a trained embedding (the frozen-embedding S = 2 case is done);
-   - singular-Gram batches: repeated inputs are done for Adam and Muon (T3). Open: dependent distinct inputs, B > d
-     with distinct inputs (the forward pivots at later steps), Muon with unequal multiplicities, relu (`KinksOK` fails
-     for repeated inputs), the non-output quantities (h1, h2, v) of a repeated batch, SGD with weights;
+   - singular-Gram batches: repeated inputs are done for Adam and Muon (T3), including Adam's non-output trained-network
+     observables; weighted SGD was already covered by its sample-indexed loss derivative and now has an unequal-weight
+     execution test. Open: dependent distinct inputs, B > d with distinct inputs (the forward pivots at later steps),
+     and Muon with unequal multiplicities (needs sample-indexed losses throughout MuonBatch). ReLU remains excluded:
+     `KinksOK` fails for repeated inputs;
    - a Lean statement for a rank-r CLT bottleneck feeding a zero-init matrix (LoRA's A x with r fixed; the NETSOR⊤
      development assumes every intermediate has a growing dimension; candidate claim: the width limit of the two-step
      LoRA program, hand derivation in findings 2026-10-03, T5), and the orders the engine claims for the adapter stack

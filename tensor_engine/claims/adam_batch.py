@@ -390,9 +390,10 @@ ADAM_BATCH_DEDUP = Claim(
                "is matrix 0: `aA_init`), and the smaller family of Gaussian matrices is a marginal of the larger one "
                "(`matsLaw_restrict_le`: an event that depends on the first K' + 1 matrices has at most the probability "
                "of the same event of the smaller family; the exact marginal law is the product law, for events "
-               "depending on those matrices only). The statement is about outputs; the same holds for every trained quantity "
-               "that does not involve the loss derivative (h1, act(h1), h2, v), but δh2 of c differs from that of c' by the "
-               "scalar ℓ'_b(f)/ℓ̃'_u(f) (not formalized). Not covered: dependent but distinct inputs, and B > d "
+               "depending on those matrices only); (3) more generally, convergence in probability transfers for ANY observable "
+               "F_n of the trained network (`Dedup.observable_toConst`). This formally covers empirical pseudo-Lipschitz "
+               "averages of h1, act(h1), h2, and v for repeated batches. It does not transfer δh2 unchanged because δh2 of c "
+               "differs from that of c' through the per-sample loss derivative. Not covered: dependent but distinct inputs, and B > d "
                "with distinct inputs, where the forward pivots (the nonlinearity of act) are the open point "
                "(`adam_batch_gram_pivots` needs the Gram matrix of the DISTINCT inputs nonsingular)."),
     terms=(),
@@ -403,7 +404,13 @@ ADAM_BATCH_DEDUP = Claim(
     Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + _l(""") L →
     Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
-      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + ") L)\n",
+      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + _l(""") L) ∧
+  (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, §Net n d → ℝ) (L : ℝ),
+    Programs.InProb.ToConst (M := §K c'.B d T + 1)
+      (fun n Ws => F n (§run c' (§init c' T Ws) t)) L →
+    Programs.InProb.ToConst (M := §K c.B d T + 1)
+      (fun n Ws => F n (§run c (§init c T Ws) t)) L)
+"""),
 )
 
 _CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"

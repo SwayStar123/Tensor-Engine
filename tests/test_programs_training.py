@@ -556,7 +556,7 @@ def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
     return u, v, thetas_all, (m, N)
 
 
-def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS):
+def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS, sample_weights=None):
     """Executed run: mean loss over the batch, autograd through torch_ops; SGD (lr η n) or the shipped
     `EngineOptimizer` Adam (lr η, eps ε/n)."""
     n = v.shape[0]
@@ -566,11 +566,12 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS)
     if opt == "adam":
         optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
                                  {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
+    weights = sample_weights if sample_weights is not None else [1.0] * len(XIS)
     chis = []
     for _ in range(steps):
         fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in XIS]
-        chis.append([float(f.detach()) - y for f, y in zip(fs, YS)])
-        loss = sum(0.5 * (f - y) ** 2 for f, y in zip(fs, YS)) / len(XIS)
+        chis.append([a * (float(f.detach()) - y) for a, f, y in zip(weights, fs, YS)])
+        loss = sum(a * 0.5 * (f - y) ** 2 for a, f, y in zip(weights, fs, YS)) / len(XIS)
         if optim is None:
             gU, gv = torch.autograd.grad(loss, (U, v))
             with torch.no_grad():
@@ -600,6 +601,17 @@ def test_batch_run_is_the_row_recursion(opt, act):
         u_t, v_t, _, (m, N) = _adam_rows(U, v, act, steps, ETA_T, EPS0, BETAS, thetas_given=r["chis"])
         assert torch.allclose(r["state"]["m"], m / n, rtol=1e-8, atol=1e-14)
         assert torch.allclose(r["state"]["v"], N ** 2 / n ** 2, rtol=1e-8, atol=1e-16)
+    assert torch.allclose(u_t, r["U"], rtol=1e-9, atol=1e-11)
+    assert torch.allclose(v_t, r["v"], rtol=1e-9, atol=1e-11)
+
+
+def test_weighted_sgd_batch_is_the_row_recursion():
+    """`training_batch_sgd_limit` includes arbitrary unequal fixed sample weights by taking
+    dloss b = weight_b * loss'_b; the exact executed SGD run is still `rsB`."""
+    n, steps = 200, T_STEPS
+    U, v = _draw(n, 57)
+    r = _train_batch(U, v, "tanh", steps, "sgd", sample_weights=[0.25, 1.75])
+    u_t, v_t, _ = _sgd_rows(U, v, "tanh", steps, ETA_T, thetas_given=r["chis"])
     assert torch.allclose(u_t, r["U"], rtol=1e-9, atol=1e-11)
     assert torch.allclose(v_t, r["v"], rtol=1e-9, atol=1e-11)
 

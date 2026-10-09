@@ -1503,7 +1503,10 @@ TRAINING_BATCH_SGD_LIMIT = Claim(
                "φ(⟨u,ξ_b⟩/√d)), and χ_p = ℓ'_b((1/n) Σ_i fRowB_p(χ, row i)). (2) The limit gradients `thetaStarB` "
                "satisfy χ̊_p = ℓ'_b(E fRowB_p(χ̊)) under the row law N(0, I_(d+1)). (3) Under the hypotheses on φ' "
                "below: χ_p → χ̊_p for every p; the output on any input x after t steps → E[v^t φ(⟨u^t,x⟩/√d)]; "
-               "ms(h^t(x) - h^0(x)) → E[(⟨u^t - u^0, x⟩/√d)²]. Hypotheses: φ Lipschitz, ℓ'_b continuous; " + _JUMP +
+               "ms(h^t(x) - h^0(x)) → E[(⟨u^t - u^0, x⟩/√d)²]. Per-sample weights are fully general: "
+               "for arbitrary fixed a_b, set the theorem's dloss b = a_b ℓ'_b, giving SGD on "
+               "(1/B) Σ_b a_b ℓ_b(f(ξ_b)); neither equal nor nonzero weights are required. Hypotheses: φ Lipschitz, "
+               "each weighted derivative a_b ℓ'_b continuous; " + _JUMP +
                _ROW_PROGRAM + "A learned input bias is the special case of an extra constant input coordinate (bias "
                "init N(0, 1/(d+1)) and lr in the same μP scaling, up to O(1) constants); a second readout is not "
                "formalized (same argument, row (u, v_1, v_2))."),

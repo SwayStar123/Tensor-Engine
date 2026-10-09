@@ -226,6 +226,27 @@ lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) (ε L : ℝ) :
   rw [init_resWs T hle Ws, h.run_eq, h.out_eq _ hb]
   exact hWs
 
+/-- The law of any observable of the trained network transfers from the deduplicated batch to the repeated one. -/
+lemma Dedup.observable_event_le (F : ∀ n, Net n d → ℝ) {n : ℕ} (ε L : ℝ) :
+    matsLaw (K c.B d T + 1) n {Ws | ε ≤ |F n (run c (init c T Ws) t) - L|}
+      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε ≤ |F n (run c' (init c' T Ws) t) - L|} := by
+  refine le_trans (measure_mono ?_) (matsLaw_restrict_le (K_mono d T hle) _)
+  intro Ws hWs
+  simp only [Set.mem_setOf_eq, Set.mem_preimage] at hWs ⊢
+  change ε ≤ |F n (run c' (init c' T (resWs (K_mono d T hle) Ws)) t) - L|
+  rw [init_resWs T hle Ws, h.run_eq]
+  exact hWs
+
+/-- **Convergence in probability of every trained-network observable transfers from a deduplicated batch.**
+    Taking `F` to be an empirical pseudo-Lipschitz average of `bH1`, `bH2`, or `v` gives the corresponding
+    non-output limits for a repeated batch. -/
+theorem Dedup.observable_toConst (F : ∀ n, Net n d → ℝ) {L : ℝ}
+    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (run c' (init c' T Ws) t)) L) :
+    ToConst (M := K c.B d T + 1) (fun n Ws => F n (run c (init c T Ws) t)) L := by
+  intro ε hε
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le)
+    (fun n => h.observable_event_le hle T t F ε L)
+
 /-- **Convergence in probability transfers from the deduplicated batch to the repeated one**: if the executed output of
     c' on the input of the class of sample b converges in probability to L, so does the executed output of c on x_b. -/
 theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
