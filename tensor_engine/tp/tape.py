@@ -22,6 +22,7 @@ import torch
 from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
                      par_even, par_generic, par_mul, smooth as series_smooth)
 from .nulltest import Resolution
+from .claim_bridge import sum_power
 from ..graph import Dim, Graph
 from ..provenance import OWN
 
@@ -172,9 +173,9 @@ class Tape:
             even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
             if even:
-                out.add_parts(e + power, even)
+                out.add_parts(e + sum_power(power, zero_mean=False), even)
         return out.prune()
 
     def _summed_map(self, g: Series, mapfn, dims, name: str = "") -> Series:
@@ -189,7 +190,7 @@ class Tape:
             odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
             for c, p in t.parts():
                 if not odd_product(self.layout.along(p, dims), {}):
                     self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
@@ -252,9 +253,11 @@ class Tape:
         output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead."""
         coef, power = self.layout.sum_factor(moment)
         fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
-        fluctuation = (Fraction(shift) + Fraction(power, 2), math.sqrt(coef)) \
+        fluctuation = (Fraction(shift) + sum_power(power, zero_mean=True), math.sqrt(coef)) \
             if moment and fixed_output and self.fluctuations else None
-        value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment),
+        value = series_bilinear(fn, a.value, b.value,
+                                shift=Fraction(shift) + sum_power(power, zero_mean=False), rescale=coef,
+                                moment=bool(moment),
                                 fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
@@ -291,7 +294,7 @@ class Tape:
         if power == 0:
             out.add_term(exponent, array, parity)
         elif odd_product(self.layout.along(parity, summed), {}):
-            out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
         else:
             self._split_null(out, exponent, array, second, coef, power, parity, inp.name,
                              self.layout.particles(_broadcast_dims(node.axes, inp.axes)))
@@ -308,13 +311,13 @@ class Tape:
         derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of ``terms`` particles).
         Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
         if second is None:
-            out.add_term(exponent + power, array * coef, parity)
+            out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity)
             return
         resolved = self.resolution.resolved(name, array, second, terms)
         if bool(resolved.any()):
-            out.add_term(exponent + power, array * resolved * coef, parity)
+            out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity)
         if not bool(resolved.all()):
-            out.add_term(exponent + Fraction(power, 2), array * ~resolved * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {})
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None) -> Node:

@@ -287,19 +287,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - which hypotheses could fail at Gaussian init;
       - whether the witness is nondegenerate.
    4. **Formalization map follow-ups** (the map is done 2026-10-04: `docs/formalization_map.md`, `tools/formalization_map.py`,
-      regenerate after formal changes, ~20 min; `docs/done.md`). Open, from the map:
-      - **(a)** give `tensor_engine/tp/` a claims bridge: the limit calculator reads its rules from the Limits /
-        Programs / limit-area claims. The TP bridge is 0% today; this would move most of the research share (~40k
-        lines) to TP;
+      regenerate after formal changes, ~20 min; `docs/done.md`). (a) done (`docs/done.md`).
+      Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
       - **(c)** count certificate bridges (Solver's 7.9k generated lines, Coefficients) in the map: tests already tie
         them to engine outputs;
-      - **(d)** tighten the formalization map's rule-model test to require a rule-model function, not just its data
-        types: today a theorem counts when its statement mentions any constant of the model's modules (`Exp`, the
-        claim table), which is generous;
-      - **(e)** the flags: 30 stated assumptions with no discharging theorem, 2 primitives that read no claim
-        (`stream`, `stop_gradient`), 27 areas none of whose claims an engine computation reads.
    5. **P0.8.5 completed; see `done.md`.**
 
       Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not

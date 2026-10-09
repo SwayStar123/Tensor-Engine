@@ -28,6 +28,7 @@ import torch
 from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
+from .claim_bridge import sum_power
 from .series import Scalar, Series, WINDOW, odd_product, par_merge
 
 
@@ -123,9 +124,11 @@ class FiniteRank:
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
-                    out.add_term(el + self.exp + er + ey + 1, tl.coef @ (k @ inner), tl.parity)
+                    out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
+                                 tl.coef @ (k @ inner), tl.parity)
                     if fluctuation is not None:
-                        out.add_term(el + self.exp + er + ey + Fraction(1, 2), tl.coef @ (k @ fluctuation), {})
+                        out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
+                                     tl.coef @ (k @ fluctuation), {})
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -161,7 +164,8 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
     core, from the Gram matrices (moments over growing sides, plain sums over fixed ones)."""
     a = d.T @ d * (base_out / d.shape[0] if grow_out else 1.0)
     b = x.T @ x * (base_in / x.shape[0] if grow_in else 1.0)
-    e_norm = e_d + e_x + Fraction(grow_in + grow_out, 2)          # ||G||_F's exponent
+    # ||G||_F is the square root of the sum of its squared entries.
+    e_norm = e_d + e_x + sum_power(grow_in + grow_out, zero_mean=False) / 2
     eps_c = 0.0
     if eps is not None and eps.exp > e_norm and eps.coef > 0:
         core = torch.diag(coefs)
@@ -333,9 +337,9 @@ class AdamPairs:
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
-                out.add_term(self.exp + shift + ey + 1, mean, par)
+                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par)
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + Fraction(1, 2), fluctuation, {})
+                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {})
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:

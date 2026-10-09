@@ -1,5 +1,8 @@
 # Done
 
+- **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
+  from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
+
 - P0.8.4(d–e): tightened rule-model classification and audited unconnected flags; map regeneration pending.
 
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.
