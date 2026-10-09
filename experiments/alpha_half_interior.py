@@ -16,7 +16,7 @@ import math
 import torch
 
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
 
@@ -41,7 +41,7 @@ def run(d, rules, depth, distinct, steps=10, lr=3e-3, seeds=2):
         for _ in range(steps):
             logits, _ = m(tok)
             opt.zero_grad()
-            loss_fn(logits, tgt).backward()
+            m.objective(logits, tgt).backward()
             opt.step()
         with torch.no_grad():
             _, after = m(tok, record=True)

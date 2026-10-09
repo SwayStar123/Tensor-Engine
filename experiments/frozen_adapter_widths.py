@@ -22,7 +22,7 @@ import torch
 
 from experiments.tp_frozen_order import OUT, adapters, candidates, pretraining_rules
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 BASE = {"vocab": 32, "d_model": 16, "rank": 4}
@@ -60,7 +60,7 @@ def fine_tune(d, opt, ratio: float, seed: int, steps: int, pre_steps: int, lr: f
         o = EngineOptimizer(groups)
         for _ in range(pre_steps):
             o.zero_grad()
-            loss_fn(base_model(tokens)[0], pre_targets).backward()
+            base_model.objective(base_model(tokens)[0], pre_targets).backward()
             o.step()
         with torch.no_grad():
             for key, p in model.params.items():
@@ -72,7 +72,7 @@ def fine_tune(d, opt, ratio: float, seed: int, steps: int, pre_steps: int, lr: f
         _, prev = model(tokens, record=True)
     for _ in range(steps):
         o.zero_grad()
-        loss_fn(model(tokens)[0], targets).backward()
+        model.objective(model(tokens)[0], targets).backward()
         o.step()
         with torch.no_grad():
             _, cur = model(tokens, record=True)

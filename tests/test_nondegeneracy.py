@@ -130,11 +130,11 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs) and 38 / 198 (deep transformer, depth solve)."""
+    """The plan's prototype: at most 24 / 58 rows (MLPs) and 38 / 198 (deep transformer, depth solve)."""
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 52 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 58 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
@@ -433,3 +433,37 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     on = nd.onset(conformance_graph(random_biases=random_biases))
     assert on.first_block_null == {"W_pre", "S_pre", "W_res", "S_res"}
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+def test_mse_computed_target_receives_gradient_and_updates():
+    import torch
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    prediction = graph.gain(x, "prediction", (d,))
+    target = graph.gain(x, "target", (d,))
+    graph.loss(prediction, kind="mse", target=target)
+
+    result = nd.onset(graph)
+
+    assert result.grad[prediction.name] == 1
+    assert result.grad[target.name] == 1
+    assert result.update["prediction"] == 1
+    assert result.update["target"] == 1
+
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape({"d": 2}, {}, {})).double()
+    with torch.no_grad():
+        model.params["prediction__0"].fill_(1.0)
+        model.params["target__0"].fill_(2.0)
+    before = {name: value.detach().clone() for name, value in model.params.items()}
+    outputs, _ = model(None, inputs={"x": torch.ones(1, 1, 2, dtype=torch.float64)})
+    model.objective(outputs, torch.empty(())).backward()
+    for name, value in model.params.items():
+        assert torch.isfinite(value.grad).all()
+        assert value.grad.norm() > 0
+    torch.optim.SGD(model.parameters(), lr=0.1).step()
+    assert all(not torch.equal(value, before[name]) for name, value in model.params.items())
