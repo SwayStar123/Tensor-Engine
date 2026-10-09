@@ -1,5 +1,8 @@
 # Done
 
+- **P0.7.5 delta-rule memory consistency (2026-10-09).** Derivations reject growing effective memory only when the
+  decay producer establishes a contraction gap; otherwise they report the bounded-memory premise as unresolved.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

@@ -53,6 +53,9 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
+    def contraction_gap(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].contraction_gap
+
     def carried(self, op):
         return op.inputs
 

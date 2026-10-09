@@ -101,6 +101,7 @@ class Activation:
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
+    contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -142,7 +143,7 @@ ACTIVATIONS: dict[str, Activation] = {
     "bounded_decay": Activation("bounded_input", bounded_decay, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=-1.25 * math.exp(-2.5)),
+                                derivative_at_zero=-1.25 * math.exp(-2.5), contraction_gap=True),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
     # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))

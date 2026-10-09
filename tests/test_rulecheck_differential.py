@@ -266,6 +266,9 @@ class _Context:
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
 
+    def issue(self, message):
+        pass
+
     def emit(self, channel, term):
         self.emits.append((channel, term))
 
