@@ -116,7 +116,6 @@ class Value:
     kind: str = "float"        # "float", "ids", "const" (a fixed buffer) or "param" (a parameter used directly)
     param: str | None = None   # parameter name, for kind "param"
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
-    input_name: str | None = None  # originating placeholder for integer ids
     parameter_map: ParameterMap | None = None
     detached: bool = False
     physical_axes: list[str] | None = None  # noncanonical executor order, until a physical permutation canonicalises it
@@ -174,7 +173,7 @@ class Traced:
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
-    integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX placeholder
+    integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
 
@@ -494,9 +493,9 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
                      recorded: Mapping[str, Any]):
     placeholders = [node.name for node in gm.graph.nodes if node.op == "placeholder"]
     given = dict(zip(placeholders, inputs))
-    for graph_name, placeholder in traced.integer_inputs.items():
+    for graph_name, node_name in traced.integer_inputs.items():
         graph_input = traced.graph.tensors[graph_name]
-        ids = given[placeholder]
+        ids = given[node_name] if node_name in given else recorded[node_name]
         size = engine.shape.size(traced.graph, graph_input.dims[0].name)
         given[graph_name] = torch.nn.functional.one_hot(ids, size).to(torch.float64)
     given.update({tensor.name: recorded[tensor.name] for tensor in traced.graph.tensors.values()
@@ -1368,7 +1367,7 @@ class _Builder:
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None))
         if not self.records[0][n.name].is_floating_point():
-            return Value(None, axes, "ids", input_name=n.name)
+            return Value(None, axes, "ids")
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
         roles = [axis.role for axis in axes]
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
@@ -1393,8 +1392,7 @@ class _Builder:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
             vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
             ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
-            if x.input_name is not None:
-                self.traced.integer_inputs[ids.name] = x.input_name
+            self.traced.integer_inputs[ids.name] = n.args[0].name
             out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
             embedding = {}
@@ -1717,8 +1715,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
-            if ids.input_name is not None:
-                self.traced.integer_inputs[encoded.name] = ids.input_name
+            self.traced.integer_inputs[encoded.name] = n1.args[0].name
             out = self.dim(*self.sizes(n1, -1))
             y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n1.name,
                                   transpose_storage=True)
@@ -1936,9 +1933,6 @@ class _Builder:
         return tables
 
     def executor_table(self, n, x: Value, table: torch.Tensor) -> torch.Tensor:
-        source = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is x)
-        if self.shapes(source) != self.shapes(n):
-            raise FrontendError(f"{n.name}: broadcast expansion is not supported")
         if table.ndim > len(x.axes):
             raise FrontendError(f"{n.name}: fixed table adds physical axes")
         if table.numel() == 1:
@@ -1948,6 +1942,60 @@ class _Builder:
             order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
             table = table.permute(order)
         return table
+
+    def physical_token_order(self, n, x: Value) -> list[int]:
+        roles = [axis.role for axis in x.axes]
+        if roles.count("batch") != 1 or roles.count("pos") != 1:
+            raise FrontendError(f"{n.name}: physical layout requires one batch and one position axis")
+        return [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
+
+    def broadcast(self, n, x: Value, source) -> Value:
+        """Materialise feature-axis broadcasting as an expand op in the engine graph."""
+        source_shapes = self.shapes(source)
+        output_shapes = self.shapes(n)
+        if source_shapes == output_shapes:
+            return x
+        if any(len(before) != len(after) for before, after in zip(source_shapes, output_shapes)):
+            raise FrontendError(f"{n.name}: broadcast expansion that adds axes is not supported")
+        axes = list(x.axes)
+        for k, axis in enumerate(axes):
+            before = tuple(shape[k] for shape in source_shapes)
+            after = tuple(shape[k] for shape in output_shapes)
+            if before == after:
+                continue
+            if any(a != 1 for a in before):
+                raise FrontendError(f"{n.name}: broadcast expansion from {source_shapes} to {output_shapes} is invalid")
+            if axis.role != "feat":
+                raise FrontendError(f"{n.name}: broadcast expansion along {axis.role} axis {k} is not modelled")
+            axes[k] = Axis("feat", self.dim(*after))
+        tensor = x.tensor
+        order = None
+        if x.physical_axes is not None:
+            order = self.physical_token_order(n, x)
+            tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_expand_canonical", order=order)
+        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand")
+        if order is not None:
+            tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
+                                    order=[order.index(k) for k in range(len(order))])
+        return replace(x, tensor=tensor, axes=axes)
+
+    def materialize_layout(self, n, x: Value, source) -> Value:
+        """Execute metadata-only singleton axes before a fixed table observes them."""
+        roles = [axis.role for axis in x.axes]
+        if (x.physical_axes is not None or len(x.axes) == len(x.tensor.dims) + 2
+                or roles == ["batch"] + ["feat"] * len(x.tensor.dims)):
+            return x
+        output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_layout")
+        order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
+        output.producer.attrs["source_batch_axis"] = 0
+        shape = tuple(
+            "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(source, k)[0]
+            for k, axis in enumerate(x.axes))
+        output.producer.attrs["physical_shape"] = tuple(shape[k] for k in order)
+        if order != list(range(len(order))):
+            output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_layout_permute",
+                                    order=tuple(order.index(k) for k in range(len(order))))
+        return replace(x, tensor=output, physical_axes=[axis.role for axis in x.axes])
 
     def add_table(self, n, x: Value, x_node, table_node) -> Value:
         """x + T for a fixed table T of O(1) entries (a buffer, or computed from buffers only): an offset like
@@ -1989,6 +2037,10 @@ class _Builder:
                     raise FrontendError(f"{n.name}: fixed table multiplier has non-finite entries")
                 if table.ndim > len(x.axes):
                     raise FrontendError(f"{n.name}: fixed table multiplier adds physical axes")
+                source = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is x)
+                if table.numel() != 1:
+                    x = self.materialize_layout(n, x, source)
+                x = self.broadcast(n, x, source)
                 table = self.executor_table(n, x, table)
                 output = self.g.scale(x.tensor, Mono(), n.name)
                 output.producer.attrs["table_value"] = table.detach().cpu().tolist()
@@ -2000,12 +2052,19 @@ class _Builder:
                 if divide:
                     raise FrontendError(f"{n.name}: division involving a parameter is not supported")
                 source = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is x)
-                if self.shapes(source) != self.shapes(n):
-                    raise FrontendError(f"{n.name}: broadcast expansion of parameter {c.param!r} is not supported")
+                x = self.broadcast(n, x, source)
                 dims = self.broadcast_dims(n, x, c)
                 self.traced.parameter_layouts[c.param] = "broadcast"
-                output = self.g.gain(x.tensor, n.name, dims, param_name=c.param)
-                return replace(x, tensor=self.parameter_use(output, c))
+                tensor = x.tensor
+                order = None
+                if x.physical_axes is not None and dims:
+                    order = self.physical_token_order(n, x)
+                    tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
+                output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
+                if order is not None:
+                    output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_gain_restore",
+                                            order=[order.index(k) for k in range(len(order))])
+                return replace(x, tensor=output)
         if isinstance(a, Value) and isinstance(b, Value):
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
@@ -2045,9 +2104,8 @@ class _Builder:
     def broadcast_dims(self, n, x: Value, p: Value) -> tuple[Dim, ...]:
         """The feature dims of x a broadcast parameter varies along (torch broadcasting, from the right)."""
         p_node = next(a for a in n.args if isinstance(a, fx.Node) and self.values.get(a.name) is p)
-        x_node = next(a for a in n.args if isinstance(a, fx.Node) and self.values.get(a.name) is x)
         p_shape = tuple(self.records[0][p_node.name].shape)
-        x_rank = len(self.records[0][x_node.name].shape)
+        x_rank = len(x.axes)
         dims = []
         for k, size in enumerate(p_shape):
             axis = x.axes[x_rank - len(p_shape) + k]
@@ -2168,20 +2226,25 @@ class _Builder:
         return self.regroup(n, x, axes)
 
     def regroup(self, n, x: Value, axes: list[Axis], select: dict | None = None) -> Value:
+        if (x.tensor is not None and x.physical_axes is None and select is None and axes != x.axes
+                and next(k for k, axis in enumerate(axes) if axis.role == "batch") != 0):
+            x = self.materialize_layout(n, x, n.args[0])
         new = self.feat_dims(axes)
         positions = sum(axis.role == "pos" for axis in axes)
         source_positions = sum(axis.role == "pos" for axis in x.axes)
         split_positions = (self.standard_layout(x) and positions > 1
                            and sum(self.sizes(n, k)[0] > 1 for k, axis in enumerate(axes) if axis.role == "pos") > 1)
         physical = x.physical_axes is not None or source_positions == 0 or split_positions
-        spatial = x.tensor is not None and select is None and physical and positions and (source_positions > 1 or positions > 1)
+        spatial = (x.tensor is not None and select is None and physical and positions
+                   and (source_positions != 1 or positions > 1))
         same_features = new == self.feat_dims(x.axes)
         physical_change = (same_features and x.physical_axes is not None
                            and tuple(self.shapes(n)[0]) != tuple(self.shapes(n.args[0])[0]))
         if spatial or physical_change:
             self.fixed_count(n, [k for k, axis in enumerate(axes) if axis.role == "pos"], n.name)
             output = self.g.reshape(x.tensor, new, n.name)
-            output.producer.attrs["source_batch_axis"] = next(k for k, axis in enumerate(x.axes) if axis.role == "batch")
+            output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
+                if x.physical_axes is not None else 0)
             output.producer.attrs["physical_shape"] = tuple(
                 "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(n, k)[0]
                 for k, axis in enumerate(axes))
@@ -2387,12 +2450,13 @@ class _Builder:
                     if position_index is not None or i != 1:
                         raise FrontendError(f"{n.name}: selection on multiple or nonstandard position axes")
                     position_index = (i, it)
-                if x.axes[i].role == "feat" and self.standard_layout(x) and it != slice(None):
+                if x.axes[i].role == "feat" and it != slice(None):
                     bounds = [b[j].indices(size) for b, size in zip(per_build, self.sizes(n.args[0], i))]
                     if any(step != 1 for _, _, step in bounds):
                         raise FrontendError(f"{n.name}: a strided slice of a feature axis is not supported")
-                    select[i - 2] = self.kept_fraction(n, n.args[0], i, tuple(a for a, _, _ in bounds),
-                                                      tuple(b for _, b, _ in bounds))
+                    executor_axis = sum(axis.role == "feat" for axis in x.axes[:i])
+                    select[executor_axis] = self.kept_fraction(
+                        n, n.args[0], i, tuple(a for a, _, _ in bounds), tuple(b for _, b, _ in bounds))
                 i += 1
             else:
                 if x.axes[i].role == "feat":

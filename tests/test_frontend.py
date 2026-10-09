@@ -1157,6 +1157,7 @@ def test_a_parameter_added_is_a_position_table_or_a_bias():
     table = reference["pos_embed.weight"]
     assert (r["pos"].init_std, r["pos"].lr) == (table.init_std, table.lr)
     assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["dense", "position_index"]
+    assert t.generated_inputs == {"add_pos_ids": ("transpose", (0, 1))}
     assert "pos" in t.transposed
     (shift,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "shift"]
     assert shift.kind == "bias" and shift.param.zero_init
@@ -1251,8 +1252,7 @@ def test_llama_with_fixed_gqa_ratio_is_mup():
     repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor
     for K/V is a constant, below the engine's exponent resolution.)"""
     from .torch_models import Llama
-    # Fixed tables are erased (exponent-level identity), including rotate_half's sign, and slices carry no indices.
-    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"}, check=False)
+    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
     assert d.issues == [] and d.lazy() == {}
     for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
         rule = r[f"blocks.0.{name}.weight"]
@@ -1264,8 +1264,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     to a fixed size, so they get readout rules (init and lr 1/width). GQA-muP's formula with r ~ n
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from .torch_models import Llama
-    # Fixed tables are erased (exponent-level identity), including rotate_half's sign, and slices carry no indices.
-    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"}, check=False)
+    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
     assert d.issues == [] and d.lazy() == {}
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
@@ -2601,6 +2600,67 @@ def test_fixed_table_position_multiplier_executes():
     trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
 
 
+def test_singleton_axis_is_inserted_before_fixed_table_multiplication():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.register_buffer("table", torch.tensor([[[1.]], [[2.]], [[3.]]]))
+
+        def forward(self, x):
+            return self.proj(x).unsqueeze(2) * self.table
+
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_metadata_layout_materialization_uses_executor_batch_axis(transpose):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(3, width)
+            self.register_buffer("scalar", torch.tensor(2.0))
+
+        def forward(self, x):
+            x = self.proj(x)
+            if transpose:
+                x = x.transpose(0, 1)
+            x = x.unsqueeze(0) * self.scalar
+            return x.reshape(3, 2, self.width) if transpose else x.reshape(2, 3, self.width)
+
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("expanded", [False, True])
+def test_generated_embedding_position_inputs_execute(functional, expanded):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.embedding = nn.Embedding(7, width)
+
+        def forward(self, x):
+            ids = torch.arange(x.shape[1], device=x.device) + 1
+            if expanded:
+                ids = ids.unsqueeze(0).expand(x.shape[0], -1)
+            positions = F.embedding(ids, self.embedding.weight) if functional else self.embedding(ids)
+            return self.proj(x) + positions
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    assert len(traced.integer_inputs) == 1
+
+
+@pytest.mark.slow
+def test_golden_vit_position_inputs_reach_unexecuted_mean_pool():
+    build = lambda width: ViT(width, n_layer=1)
+    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=False)
+    assert "pos_embed_ids" in traced.integer_inputs
+    with pytest.raises(FrontendError, match=r"graph check output differs.*module shape \(2, 10\), graph shape \(2, 64, 10\)"):
+        trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+
+
 @pytest.mark.parametrize("check", [False, True])
 def test_spatial_position_permutation_executes(check):
     class Model(nn.Module):
@@ -2797,6 +2857,188 @@ def _assert_traced_input_gradient(traced, model, inputs):
 
 
 @pytest.mark.parametrize("check", [False, True])
+def test_scalar_buffer_matrix_product_then_cat(check):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.register_buffer("scalar_buffer", torch.tensor(2.5))
+
+        def forward(self, x):
+            y = self.proj(x) * self.scalar_buffer
+            return torch.cat((y, y), dim=-1)
+
+    inputs = (torch.randn(2, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BF"}, check=check)
+    model = Model(4)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    _assert_traced_input_gradient(traced, model, inputs)
+    assert not any("physical_shape" in op.attrs for op in traced.graph.ops)
+
+
+@pytest.mark.parametrize("scalar_shape", [(), (1,), (1, 1, 1, 1)])
+def test_scalar_buffer_unsqueeze_cat_reshape_outputs_and_gradients(scalar_shape):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(3, width)
+            self.register_buffer("scalar_buffer", torch.full(scalar_shape, 2.5))
+
+        def forward(self, x):
+            y = self.proj(x).unsqueeze(2) * self.scalar_buffer
+            return torch.cat((y, y), dim=-1).reshape(2, 3, 2 * self.width)
+
+    inputs = (torch.randn(2, 3, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
+    _assert_traced_input_gradient(traced, Model(4), inputs)
+    assert not any("physical_shape" in op.attrs for op in traced.graph.ops)
+
+
+_SCALAR_LAYOUT_CONSTRUCTS = {
+    "module_linear": lambda m, y: m.inner(y),
+    "functional_linear": lambda m, y: F.linear(y, m.inner.weight, m.inner.bias),
+    "layer_norm": lambda m, y: m.layer_norm(y),
+    "rms_norm": lambda m, y: m.rms_norm(y),
+    "functional_layer_norm": lambda m, y: F.layer_norm(y, (m.width,)),
+    "functional_rms_norm": lambda m, y: F.rms_norm(y, (m.width,)),
+    "normalize": lambda m, y: F.normalize(y, dim=-1),
+    "relu": lambda m, y: F.relu(y),
+    "gelu": lambda m, y: F.gelu(y),
+    "silu": lambda m, y: F.silu(y),
+    "module_activation": lambda m, y: m.activation(y),
+    "tanh": lambda m, y: y.tanh(),
+    "sigmoid": lambda m, y: y.sigmoid(),
+    "sin": lambda m, y: torch.sin(y),
+    "cos": lambda m, y: torch.cos(y),
+    "neg": lambda m, y: -y,
+    "clone": lambda m, y: y.clone(),
+    "detach": lambda m, y: y + y.detach(),
+    "add": lambda m, y: y + y,
+    "offset": lambda m, y: y + 0.5,
+    "table_offset": lambda m, y: y + m.scalar_buffer,
+    "multiply": lambda m, y: y * y,
+    "literal_scale": lambda m, y: y * 0.5,
+    "divide": lambda m, y: y / m.scalar_buffer,
+    "gain": lambda m, y: y * m.gain,
+    "mapped_gain": lambda m, y: y * m.gain.sigmoid(),
+    "detached_gain": lambda m, y: y * m.gain.detach(),
+    "bias": lambda m, y: y + m.bias,
+    "lerp": lambda m, y: torch.lerp(y, y * 0.5, m.gain),
+    "cat": lambda m, y: torch.cat((y, y), dim=-1),
+    "slice": lambda m, y: y[..., :m.width // 2],
+    "chunk": lambda m, y: y.chunk(2, dim=-1)[0],
+    "split": lambda m, y: y.split(m.width // 2, dim=-1)[0],
+    "tensor_split": lambda m, y: torch.tensor_split(y, 2, dim=-1)[0],
+    "repeat_interleave": lambda m, y: y.repeat_interleave(2, dim=-1),
+    "transpose": lambda m, y: y.transpose(0, 1),
+    "expand": lambda m, y: y.unsqueeze(-1).expand(*y.shape, 2).flatten(-2),
+    "repeat": lambda m, y: y.unsqueeze(-2).repeat(*([1] * (y.ndim - 1)), 2, 1).flatten(-2),
+    "sdpa": lambda m, y: m.attend(y, fused=True),
+    "attention_matmul": lambda m, y: m.attend(y, fused=False),
+    "embedding": lambda m, y: y + m.embedding(torch.arange(5)).reshape(1, 5, *([1] * (y.ndim - 3)), m.width),
+    "functional_embedding": lambda m, y: y + F.embedding(torch.arange(5), m.embedding.weight).reshape(
+        1, 5, *([1] * (y.ndim - 3)), m.width),
+    "position_slice": lambda m, y: y[:, 1:4],
+    "position_list": lambda m, y: y[:, [0, 3]],
+}
+
+
+@pytest.mark.parametrize("construct", _SCALAR_LAYOUT_CONSTRUCTS)
+@pytest.mark.parametrize("order", ["before", "after"])
+@pytest.mark.parametrize("unsqueeze", [False, True])
+def test_frontend_constructs_scalar_buffer_layout_composition(construct, order, unsqueeze, request):
+    if construct in {"embedding", "functional_embedding"}:
+        request.node.add_marker(pytest.mark.xfail(
+            strict=True, raises=StopIteration,
+            reason="frontend.regroup loses the batch axis when reshaping a position embedding"))
+    if unsqueeze and order == "after" and construct in {"chunk", "split", "tensor_split"}:
+        request.node.add_marker(pytest.mark.xfail(
+            strict=True, raises=FrontendError,
+            reason="frontend split selectors after scalar multiplication omit physical slice execution"))
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(3, width)
+            self.inner = nn.Linear(width, width)
+            self.head_proj = nn.Linear(width, 3 * width)
+            self.layer_norm = nn.LayerNorm(width)
+            self.rms_norm = nn.RMSNorm(width)
+            self.activation = nn.GELU()
+            self.embedding = nn.Embedding(5, width)
+            self.gain = nn.Parameter(torch.tensor(0.7))
+            self.bias = nn.Parameter(torch.randn(width))
+            self.register_buffer("scalar_buffer", torch.tensor([2.5]))
+            factor = (3 if construct in {"sdpa", "attention_matmul"} else
+                      2 if construct in {"cat", "repeat_interleave", "expand", "repeat"} else 1)
+            divisor = 2 if construct in {"slice", "chunk", "split", "tensor_split"} else 1
+            self.out = nn.Linear(factor * width // divisor, 2)
+
+        def attend(self, y, fused):
+            heads = self.head_proj(y).reshape(2, 5, 3, self.width).transpose(1, 2)
+            if fused:
+                attended = F.scaled_dot_product_attention(heads, heads, heads)
+            else:
+                scores = (heads @ heads.transpose(-1, -2)) / self.width ** 0.5
+                attended = scores.softmax(dim=-1) @ heads
+            return attended.transpose(1, 2).reshape(2, 5, 3 * self.width)
+
+        def forward(self, x):
+            y = self.proj(x)
+            if order == "before":
+                y = _SCALAR_LAYOUT_CONSTRUCTS[construct](self, y)
+            if unsqueeze:
+                y = y.unsqueeze(-2)
+            y = y * self.scalar_buffer
+            if order == "after":
+                y = _SCALAR_LAYOUT_CONSTRUCTS[construct](self, y)
+            y = self.out(y)
+            if construct == "transpose":
+                y = y.transpose(0, 1)
+            return y.reshape(2, -1, 2)
+
+    inputs = (torch.randn(2, 5, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
+    model = Model(4)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    _assert_traced_input_gradient(traced, model, inputs)
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("parameter", [False, True])
+def test_physical_feature_broadcast_expansion_outputs_and_gradients(check, parameter):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.gain = nn.Parameter(torch.ones(()))
+            table = torch.arange(1., 4.).reshape(1, 3, 1, 1)
+            if parameter:
+                self.table = nn.Parameter(table)
+            else:
+                self.register_buffer("table", table)
+
+        def forward(self, x):
+            return x * self.table * self.gain
+
+    inputs = (torch.randn(2, 1, 5, 4),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BFTF"}, check=check)
+    model = Model(4)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    _assert_traced_input_gradient(traced, model, inputs)
+
+
+@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("tokens", [3, 5])
 @pytest.mark.parametrize("operation", ["mul", "add", "div"])
 def test_table_after_metadata_transpose(check, tokens, operation):
@@ -2829,7 +3071,7 @@ def test_table_after_metadata_transpose(check, tokens, operation):
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("parameter", [False, True])
-def test_broadcast_expansion_rejects_before_graph_return(check, parameter):
+def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parameter):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -2842,8 +3084,19 @@ def test_broadcast_expansion_rejects_before_graph_return(check, parameter):
         def forward(self, x):
             return x * self.table * self.gain
 
-    with pytest.raises(FrontendError, match="mul:.*broadcast expansion"):
-        trace(Model, lambda _: (torch.randn(2, 1),), (4, 8), {"x": "BF"}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(2, 1),), (4, 8), {"x": "BF"}, check=check)
+    expand = next(op for op in traced.graph.ops if op.kind == "expand")
+    assert [traced.base_sizes[d.name] for d in expand.inputs[0].dims] == [1]
+    assert [traced.base_sizes[d.name] for d in expand.output.dims] == [3]
+    gain = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
+    assert traced.graph.fans(gain) == (Mono(), Mono())
+    model = Model(4)
+    inputs = (torch.randn(2, 1),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    _assert_traced_input_gradient(traced, model, inputs)
 
 
 @pytest.mark.parametrize("check", [False, True])

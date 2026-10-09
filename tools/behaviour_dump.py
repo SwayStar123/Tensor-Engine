@@ -349,17 +349,16 @@ def traced_section() -> list[str]:
         "gpt_stack": lambda: trace(lambda w: GPT(w, n_layer=1), tokens, (32, 64), {"idx": "BT"}, stacks={"h": "depth"}),
         # BatchNorm and pooling lack execution.
         "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False),
-        # RoPE slicing remains incomplete.
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
-                                    {"idx": "BT"}, check=False),
-        "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}, check=False),
+                                    {"idx": "BT"}),
+        "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
         "hdit": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False),
         "hdit_stacks": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"},
                                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False),
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT position-input generation remains incomplete; ResNet requires BatchNorm execution.
+        # ViT requires mean-pool execution; ResNet requires BatchNorm execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
                              stacks={"blocks": "depth"}, check=False),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},

@@ -456,14 +456,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Frontend reach.** Corpus test of HF GPT-2 / Llama, timm ViT, torchvision ResNet and a diffusers UNet; each
        failure is a primitive or frontend item, never a model-specific branch. Rejected with a `FrontendError` today
        (each an open item): width-dependent fixed tables, unsupported physical-layout transitions (including
-       physical QKV slices), reordered feature axes, broadcast expansion, scalar skip-parameter storage,
+       physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
+       scalar-buffer multiplication preserves metadata-only singleton axes),
+       reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
-       - Implement broadcast expansion; test dimensions, downstream fans, outputs, and gradients.
-       - Record Llama/GQA feature-slice selectors in executor order.
-       - Register generated position inputs for ViT position embeddings.
-       - Execute singleton-axis insertion before fixed-table multiplication.
+       Golden ViT default execution remains open: embedding IDs are registered, but position mean pooling is not executed.
+       Embedding outputs regrouped after a scalar multiply crash with StopIteration in `regroup` (must execute or raise
+       FrontendError); chunk / split / tensor_split after unsqueeze + scalar multiply reject (strict xfails in
+       `test_frontend_constructs_scalar_buffer_layout_composition`).
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).

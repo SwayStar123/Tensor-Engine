@@ -8,6 +8,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.10.3 frontend execution (2026-10-09).** Broadcast expansion, feature-slice selectors, singleton axes and
+  generated embedding IDs execute; torchvision ViT and the Llama dump cases pass the default check.
+
 - **P0.10.4 Rules-as-data provenance (2026-10-08).** Opt-in per-coefficient ablation sensitivities and failed-alternative
   diagnostics round-trip; default exports do no re-derivation.
 
