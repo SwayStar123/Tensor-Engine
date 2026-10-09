@@ -9,6 +9,12 @@ Completed todo items, moved out of `docs/todo.md` so it lists only open work. Ne
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.
 
+- **P0.3 attention-backward groundwork (2026-10-09).** Added a Gaussian damped-Adam lower bound, retaining Adam ε
+  and its positivity side condition. The shipped update is tested against a summed-outer-product
+  reference. The exact centred softmax derivative was already proved and tested, including its zero derivative for a one-key row. This does
+  not certify the 7 attention coefficients: their softmax-dependent backward signals still need the quantitative
+  joint-law lower bound recorded in `docs/todo.md`.
+
 ## Maintenance
 
 - **P0.10.3 frontend execution (2026-10-09).** Broadcast expansion, feature-slice selectors, singleton axes and

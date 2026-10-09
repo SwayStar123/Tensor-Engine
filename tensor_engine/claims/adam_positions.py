@@ -107,32 +107,35 @@ POSITIONS_SIGN_ACTION = Claim(
 
 POSITIONS_STEP_BOUND = Claim(
     name="positions_step_bound",
-    used_by=("Adam with ε > 0 (bias-corrected first step g/(|g| + ε)) and any bounded elementwise step: the sign is the "
-             "maximally coherent case, so the sign law bounds them; `sign_coherent_actions` (bG, bmu bounds)"),
+    used_by="Supporting Gaussian model lemma for bounded steps, including damped Adam; no computational reader",
     statement=(_MODEL + "A step dW_ij = s(G_ij) with s measurable, |s| ≤ 1 (the sign; Adam's first step with damping "
                "`adamFirst ε` x = x/(|x| + ε), ε > 0; the entry bound 1 stands for the O(1) step size of the engine's "
                "rule): (1) exact, E (Sum_j x_qj s(G_j))² = n (n − 1) ((γ/w) m_s)² + Sum_j E (x_qj s(G_j))², where "
                "m_s = `coherentMean s w` = ∫ x s(x) dN(0, w) (Stein: E x_qj s(G_j) = (γ/w) m_s for every j); "
                "(2) |m_s| ≤ E|G| = sqrt(2/π) sqrt(w) (since |x s(x)| ≤ |x|) and E (x_qj s(G_j))² ≤ S_qq, so "
                "E (Sum_j x_qj s(G_j))² ≤ n (n − 1) (2/π) γ²/w + n S_qq, the sign's value: damping, momentum "
-               "averaging that keeps |s| ≤ 1 and any other bounded step can only dilute the coherence; (3) for Adam's "
-               "damped first step the coherent mean is nonnegative (it has the sign of γ) and the exponent of the "
-               "dilution is the sign's: the ratio of the coherent part to the entry size is γ/sqrt(w) = 1/sqrt(P_eff) "
-               "(up to the constant sqrt(2/π) × a function of ε/sqrt(w), O(1) in the engine's ε rule). In the linear "
-               "regime (ε >> sqrt(w), the step is G/ε, SGD-like) the same ratio holds (E x_q G = γ against entry "
-               "size sqrt(w)): the dilution law does not depend on which side of the ε crossover the optimizer is on "
-               "(argued here, not a Lean theorem: s = x/ε is unbounded)."),
+               "averaging that keeps |s| ≤ 1 and any other bounded step can only dilute the coherence; (3) pointwise, "
+               "|x| - epsilon <= x adamFirst(epsilon,x), so its actual Gaussian coherent mean is at least "
+               "sqrt(2/pi) sqrt(w) - epsilon; for Adam's "
+               "damped first step the gradient coherent mean is nonnegative; the tested-use mean is (γ/w) m_s. "
+               "Its coherence magnitude is |γ|/sqrt(w) = sqrt(S_qq)/sqrt(P_eff) when γ ≠ 0. "
+               "The Gaussian lower bound is positive when ε < sqrt(2/π) sqrt(w)."),
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
-  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 →
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 → 0 < n →
   (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
     (∫ ω, (∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
         = n * (n - 1) * ((§posGamma A g q / §posVar A g) * §coherentMean s (§posVar A g)) ^ 2
           + ∑ j, ∫ ω, (§lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2) ∧
     (∫ ω, (∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
         ≤ n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q)) ∧
-  (∀ ε : ℝ, 0 < ε → 0 ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
+  (∀ ε : ℝ, 0 < ε → (∀ x, |x| - ε ≤ x * §adamFirst ε x) ∧
+    Real.sqrt (2 / Real.pi) * Real.sqrt (§posVar A g) - ε
+      ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
+    (ε < Real.sqrt (2 / Real.pi) * Real.sqrt (§posVar A g) →
+      0 < §coherentMean (§adamFirst ε) (§posVar A g)) ∧
+    0 ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
     ∫ ω, (∑ j, §lin (A q) (Z j) ω * §adamFirst ε (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
       ≤ n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q)
 """),

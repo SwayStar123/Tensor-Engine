@@ -147,7 +147,37 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
         ratios.append((acts ** 2).mean() / want)
         assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
+        assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
     assert abs(np.mean(ratios) - 1) < 0.06, ratios
+
+
+@pytest.mark.parametrize("input_scale", [1.0, 3.0])
+def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
+    A = input_scale * np.eye(2)
+    g, q = np.array([-1.0, 1.0]), 0
+    w, gam = pos_var(A, g), pos_gamma(A, g, q)
+    m_s = coherent_mean(0.1, w)
+    assert m_s > 0
+    assert gam / w * m_s < 0
+    assert abs(gam) / math.sqrt(w) == pytest.approx(math.sqrt(gram(A)[q, q]) / math.sqrt(peff(A, g, q)))
+    claim = AREAS["AdamPositions"].POSITIONS_STEP_BOUND
+    assert "tested-use mean is (γ/w) m_s" in claim.statement
+    assert "|γ|/sqrt(w) = sqrt(S_qq)/sqrt(P_eff)" in claim.statement
+    assert "sign_coherent_actions" not in claim.used_by
+
+
+def test_shipped_adam_action_matches_summed_outer_product_reference():
+    gen = torch.Generator().manual_seed(7)
+    K, m, n = 5, 3, 11
+    delta = torch.randn(K, m, generator=gen, dtype=D)
+    x = torch.randn(K, n, generator=gen, dtype=D)
+    eps = 0.4
+    shipped_step = _adam(delta.T @ x, {}, 1, BETAS, eps)
+    shipped_action = shipped_step @ x[2]
+
+    outer_gradient = sum((torch.outer(delta[k], x[k]) for k in range(K)), torch.zeros(m, n, dtype=D))
+    reference_action = (outer_gradient / (outer_gradient.abs() + eps)) @ x[2]
+    torch.testing.assert_close(shipped_action, reference_action)
 
 
 # ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------
