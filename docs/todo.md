@@ -16,8 +16,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-0.8.6. Render retained runtime search certificates in Lean and restore the enforced union corpus case.
-
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour

@@ -47,6 +47,20 @@ def test_every_certified_derivation_is_proved_in_lean():
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
 
 
+def test_retained_runtime_searches_are_kernel_checked():
+    """The enforced union case retains both runtime searches and renders their complete trees, including empty leaves."""
+    _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
+    searches = [certificate for certificate in derivation.certificates
+                if isinstance(certificate, sc.SearchCertificate)]
+    text = lean_file("PrenormTanhHalfSgd")
+    union_text = lean_file("TransformerAdam")
+    assert len(searches) == 2
+    assert all(sc.verify(certificate) == [] for certificate in searches)
+    assert "theorem search_checks : searches.all searchCheck = true := by native_decide" in text
+    assert "SearchTree.leaf" in text
+    assert "SearchTree.split" in union_text and "infeasible :=" in union_text
+
+
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificates_verify_exactly(name):
     _, _, calls, certs = CERTS[name]

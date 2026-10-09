@@ -58,6 +58,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.6 runtime search certificates (2026-10-08).** Exact verification reconstructs each leaf request from its split
   path, checks feasible leaves and infeasibility witnesses, and checks the returned point's pins, root feasibility,
   disjunctions, and objective coordinates against the best verified leaf.
+- **P0.8.6 Lean runtime search certificates (2026-10-09).** The generator renders retained exhaustive split trees,
+  feasible LP leaves and Farkas-empty leaves for kernel evaluation; the enforced pre-norm union case is again in the
+  solver corpus, whose existing uniqueness theorem bounds the returned objectives over the full desiderata union.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14. PyPI release remains open.
