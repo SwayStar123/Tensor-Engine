@@ -53,6 +53,7 @@ from . import adam_positions
 from . import blocks
 # T11
 from . import step_constants
+from . import lora_limit
 # frontier architectures
 from . import compression, routing, streammix, update_norms
 from .act_lower import *         # noqa: F401,F403
@@ -103,6 +104,7 @@ from .trained_deep import *  # noqa: F401,F403
 from .trained_stack import *  # noqa: F401,F403
 from .adam_positions import *  # noqa: F401,F403
 from .step_constants import *  # noqa: F401,F403
+from .lora_limit import *  # noqa: F401,F403
 from .streammix import *  # noqa: F401,F403
 from .routing import *  # noqa: F401,F403
 from .update_norms import *  # noqa: F401,F403
@@ -118,7 +120,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
-                             blocks, step_constants)}
+                             blocks, step_constants, lora_limit)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

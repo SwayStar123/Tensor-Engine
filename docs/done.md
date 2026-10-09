@@ -316,6 +316,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     P3.19a (done, above).
   - **Review fixes:** envelope sums are Cartesian per kind (a fix for Adam with `positions=`); `sde.regime` rejects
     NaN / non-positive inputs and breaks ties explicitly; one `DecayRadius` beside the calculus; one `Traced.init_plan`.
+- **P0.4, fixed-rank zero-init bottleneck:** a single-source Lean claim proves the executed first sign/Adam-limit
+  update after a fixed-rank CLT bottleneck, its coordinatewise width limit, and the zero downstream matrix's exact
+  first-step block of the upstream update. A nonzero rank-one witness and a test tying the delay to
+  `provenance.first_steps` prevent vacuity. The full adapter-stack step-2 orders remain open.
 - **Cloud wave 1, engine results** (2026-10-03, PR #2):
   - **T3, Muon's rank regime as an option** (engine side of P0.5): `Orthogonal(rank="auto")` takes R from
     `ParamGeometry.uses` and the regime follows from min(R, fan_in, fan_out); the default stays "full" (decision open).
