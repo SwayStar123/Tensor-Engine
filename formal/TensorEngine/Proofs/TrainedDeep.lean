@@ -7,6 +7,7 @@ import TensorEngine.Proofs.TrainedDeep.Witness5
 import TensorEngine.Proofs.TrainedDeep.Uniform
 import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
 import TensorEngine.Proofs.TrainedDeep.Witness6
+import TensorEngine.Proofs.TrainedDeep.Counterexample
 
 open MeasureTheory ProbabilityTheory
 
@@ -67,5 +68,8 @@ theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained
       fun hc _ hN => Rules.TrainedDeep.Witness.histHalf_nonzero hb1 hb hb2 hε ht hc hN,
       fun N l hl => Rules.TrainedDeep.Witness.wnet_bsym _ _ N l hl,
       (Rules.TrainedDeep.Witness.witness_half_hist hb1 hb hb2 hε ht c).1⟩
+
+theorem gradient_hdepth_counterexample_identity_holds : gradient_hdepth_counterexample_identity :=
+  Rules.TrainedDeep.gradient_hdepth_counterexample_core
 
 end TensorEngine

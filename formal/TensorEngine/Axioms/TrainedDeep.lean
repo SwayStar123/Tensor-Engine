@@ -16,6 +16,7 @@ namespace TensorEngine
 #print axioms prenorm_hdepth_from_symmetry_identity_holds
 #print axioms prenorm_adam_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_trained_nonvacuous_history_half_identity_holds
+#print axioms gradient_hdepth_counterexample_identity_holds
 #print axioms Rules.PreNorm.evaluate_half_ne
 #print axioms Rules.TrainedDeep.prenorm_trained_one
 #print axioms Rules.TrainedDeep.prenorm_trained_half

@@ -978,13 +978,15 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_depth_incoherence`: one SGD step, an exact decomposition Δ_j = Δ_0 + c Σ_l P_l + Σ_l own_l plus a depth-uniform bound conditional on the
     incoherence hypothesis INC_κ (α = 1 needs none, by Cauchy-Schwarz) and on a backward bound D (a hypothesis at α = 1 too); the constant
     exp(128 κ0 c0² A² 4γ²/ε) is numerically void at the default ε = 1e-12; ray corollary.
-- [x] Area `TrainedDeep`, 3 new claims (`Proofs/TrainedDeep/{Sym,ThmHalfSym,Witness6}.lean`):
+- [x] Area `TrainedDeep`, 4 new claims (`Proofs/TrainedDeep/{Sym,ThmHalfSym,Witness6,Counterexample}.lean`):
   - `prenorm_hdepth_from_symmetry`: HORTH (exact orthogonality `E_ms_Sw`) and an aggregate bound (`agg_bound_at`) under `BSym`, a measure-preserving
     flip that negates W0_B,l and fixes the event, the input and every step and grown part. HDEPTH / HORTH hold for weight-independent histories; every
     gradient-based history violates the symmetry at step 1, so for gradient-based training HDEPTH remains a hypothesis (measured κ ≈ 1.0-1.5);
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
-    theorems.
+    theorems;
+  - `gradient_hdepth_counterexample`: the coupled quadratic gradient objective has identical block directions and exact
+    aggregate/diagonal ratio L, refuting loss-unrestricted HDEPTH but not the standard-loss pre-norm case.
 - [x] New area `TrainedStack` (11 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,MixedStack,SubWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;

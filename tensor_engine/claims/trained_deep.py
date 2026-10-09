@@ -476,10 +476,40 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
       Rules.PreNorm.valsHalf[i])""",
 )
 
+GRADIENT_HDEPTH_COUNTEREXAMPLE = Claim(
+    name="gradient_hdepth_counterexample",
+    used_by=("the engine's `prop_depth_alignment` assumption and `PNHalf0.hdepth`: gradient-based histories do not "
+             "imply an O(1) HDEPTH constant without a restriction on the objective or block coupling"),
+    statement=("Exact finite-dimensional counterexample, for every block count L > 0 and channel count n > 0. "
+               "Let J(w) = (sum_l w_l)^2 / 2. Changing any coordinate w_l by t changes J by "
+               "t * sum_l w_l + t^2 / 2, so every coordinate has the same gradient sum_l w_l. Thus a first "
+               "sign/Adam directions at any nonstationary point are identical; taking the corresponding propagated "
+               "vector g identically across blocks gives ms(sum_l g) = L^2 ms(g), whereas the diagonal sum is "
+               "L ms(g); consequently every kappa in the exact inequality used by `PNHalf0.hdepth` satisfies "
+               "kappa >= L. This refutes an architecture- and loss-unrestricted O(1) HDEPTH theorem, rather than "
+               "the narrower empirical claim for independently initialised pre-norm MLPs. The witness grows with "
+               "L and is nondegenerate whenever sum_l w_l != 0 and ms(g) != 0. For iid nondegenerate centred "
+               "Gaussian coordinates the excluded hyperplane has probability zero, so the counterexample is "
+               "nonstationary almost surely; independence does not prevent the loss from coupling the gradients. "
+               "What is bounded: the exact finite-dimensional mean-square aggregate appearing in HDEPTH, not an "
+               "asymptotic surrogate or the full trained pre-norm network. A Gaussian init can fail only the stated "
+               "nonstationarity hypothesis, on its zero-probability sum-zero event."),
+    terms=(),
+    lean_identity="""∀ (L n : ℕ), 0 < L → 0 < n →
+  (∀ (w : Fin L → ℝ) (l : Fin L) (t : ℝ),
+    ((∑ j, (Function.update w l (w l + t)) j) ^ 2) / 2 - ((∑ j, w j) ^ 2) / 2 =
+      t * (∑ j, w j) + t ^ 2 / 2) ∧
+  ∀ (g : Fin n → ℝ), Rules.ms n g ≠ 0 →
+    Rules.ms n (fun i ⇒ ∑ _l : Fin L, g i) = (L : ℝ) ^ 2 * Rules.ms n g ∧
+    (∑ _l : Fin L, Rules.ms n g) = (L : ℝ) * Rules.ms n g ∧
+    ∀ κ : ℝ, Rules.ms n (fun i ⇒ ∑ _l : Fin L, g i) ≤ κ * (∑ _l : Fin L, Rules.ms n g) →
+      (L : ℝ) ≤ κ""",
+)
+
 CLAIMS: tuple[Claim, ...] = (PRENORM_PROP_ALPHA, PRENORM_ADAM_TRAINED_ALPHA_ONE, PRENORM_ADAM_TRAINED_ALPHA_HALF,
                              PRENORM_STREAM_UNIFORM_ALPHA_ONE, PRENORM_STREAM_UNIFORM_ALPHA_HALF,
                              PRENORM_TRAINED_NONVACUOUS, PRENORM_TRAINED_NONVACUOUS_HISTORY,
                              PRENORM_HDEPTH_FROM_SYMMETRY, PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM,
-                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF)
+                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF, GRADIENT_HDEPTH_COUNTEREXAMPLE)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

@@ -1,5 +1,10 @@
 # Done
 
+- **P0.7.4 HDEPTH for unrestricted gradient histories (2026-10-09).** A generated, engine-linked Lean claim proves a
+  coupled quadratic objective has identical nonzero block gradients and exact coherence κ = L, so graph and optimizer
+  structure alone cannot imply HDEPTH. A stronger differentiable pre-norm adversary search found no held-out growth
+  through L = 32; the standard-loss question remains open.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

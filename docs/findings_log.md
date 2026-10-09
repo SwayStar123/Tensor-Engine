@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Gradient-based histories do not imply HDEPTH without loss restrictions
+
+**Theory.** For the genuine gradient objective $J(w)=\frac12(\sum_l w_l)^2$, every block coordinate has the same
+gradient. At every nonstationary point a first sign/Adam direction can therefore supply the same nonzero propagated
+vector to all $L$ blocks. Its HDEPTH aggregate is $L^2\operatorname{ms}(g)$ while the diagonal is
+$L\operatorname{ms}(g)$, forcing $\kappa\ge L$. The Lean theorem proves these exact finite-dimensional identities and
+the generated claim ties them to `prop_depth_alignment` / `PNHalf0.hdepth`. Independent Gaussian coordinates are
+nonstationary almost surely, but the theorem bounds the HDEPTH statistic, not an executed pre-norm network. Thus it
+refutes only an architecture- and loss-unrestricted derivation; a standard-loss pre-norm theorem remains open.
+
+**Numerics.** A differentiable CPU adversary unrolled three real Adam steps through independently Gaussian pre-norm
+ReLU stacks at width 12 and optimized one fixed linear loss probe and input (two restarts, 20 epochs). Best in-sample
+$\kappa$ at depths 4, 8, 16, 32 was 1.57, 2.46, 1.91, 2.03; on three untouched initializations it was respectively
+$0.73\pm0.17$, $0.95\pm0.10$, $1.26\pm0.34$, $0.99\pm0.03$. This stronger search found no transferable growth, not a
+proof of HDEPTH for standard losses. Results are in the ignored `results/hdepth_adversary_final.json`.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

@@ -233,4 +233,17 @@ def prenorm_trained_nonvacuous_history_half_identity : Prop :=
         ((Rules.TrainedDeep.Witness.histNetH b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent Rules.TrainedDeep.Witness.Lb Rules.TrainedDeep.Witness.Ze Rules.TrainedDeep.Witness.Za Rules.TrainedDeep.Witness.Zb Rules.TrainedDeep.Witness.Zo) Rules.TrainedDeep.Witness.Lb i)
         Rules.PreNorm.valsHalf[i])
 
+/-- Exact finite-dimensional counterexample, for every block count L > 0 and channel count n > 0. Let J(w) = (sum_l w_l)^2 / 2. Changing any coordinate w_l by t changes J by t * sum_l w_l + t^2 / 2, so every coordinate has the same gradient sum_l w_l. Thus a first sign/Adam directions at any nonstationary point are identical; taking the corresponding propagated vector g identically across blocks gives ms(sum_l g) = L^2 ms(g), whereas the diagonal sum is L ms(g); consequently every kappa in the exact inequality used by `PNHalf0.hdepth` satisfies kappa >= L. This refutes an architecture- and loss-unrestricted O(1) HDEPTH theorem, rather than the narrower empirical claim for independently initialised pre-norm MLPs. The witness grows with L and is nondegenerate whenever sum_l w_l != 0 and ms(g) != 0. For iid nondegenerate centred Gaussian coordinates the excluded hyperplane has probability zero, so the counterexample is nonstationary almost surely; independence does not prevent the loss from coupling the gradients. What is bounded: the exact finite-dimensional mean-square aggregate appearing in HDEPTH, not an asymptotic surrogate or the full trained pre-norm network. A Gaussian init can fail only the stated nonstationarity hypothesis, on its zero-probability sum-zero event.
+    Used by: the engine's `prop_depth_alignment` assumption and `PNHalf0.hdepth`: gradient-based histories do not imply an O(1) HDEPTH constant without a restriction on the objective or block coupling. -/
+def gradient_hdepth_counterexample_identity : Prop :=
+  ∀ (L n : ℕ), 0 < L → 0 < n →
+    (∀ (w : Fin L → ℝ) (l : Fin L) (t : ℝ),
+      ((∑ j, (Function.update w l (w l + t)) j) ^ 2) / 2 - ((∑ j, w j) ^ 2) / 2 =
+        t * (∑ j, w j) + t ^ 2 / 2) ∧
+    ∀ (g : Fin n → ℝ), Rules.ms n g ≠ 0 →
+      Rules.ms n (fun i ⇒ ∑ _l : Fin L, g i) = (L : ℝ) ^ 2 * Rules.ms n g ∧
+      (∑ _l : Fin L, Rules.ms n g) = (L : ℝ) * Rules.ms n g ∧
+      ∀ κ : ℝ, Rules.ms n (fun i ⇒ ∑ _l : Fin L, g i) ≤ κ * (∑ _l : Fin L, Rules.ms n g) →
+        (L : ℝ) ≤ κ
+
 end TensorEngine
