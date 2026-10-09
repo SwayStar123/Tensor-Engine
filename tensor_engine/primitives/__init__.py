@@ -25,6 +25,7 @@ from .hyper_residual import HyperResidual
 from .keymask import Keymask
 from .lerp import Lerp
 from .linear import Linear
+from .loss import Loss
 from .mix import Mix
 from .mul import Mul
 from .norm import Norm
@@ -43,11 +44,11 @@ from .stop_gradient import StopGradient
 from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
-    Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
+    Linear(), Loss(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead())}
-KINDS = frozenset(PRIMITIVES)
+KINDS = frozenset(kind for kind, primitive in PRIMITIVES.items() if primitive.graph_op)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
                         if type(p).param_activation is not Primitive.param_activation)

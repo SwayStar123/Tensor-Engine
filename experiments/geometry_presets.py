@@ -20,7 +20,7 @@ import torch
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
 from experiments.lr_transfer import fit_optimum
@@ -75,7 +75,7 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split, mu
         for g, b in zip(opt.param_groups, base):
             g["lr"] = b * min(1.0, (step + 1) / warmup)
         tokens, targets = batch(split, rng, False)
-        loss = loss_fn(model(tokens)[0], targets)
+        loss = model.objective(model(tokens)[0], targets)
         if not torch.isfinite(loss):
             return float("nan")
         opt.zero_grad()
@@ -83,7 +83,7 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split, mu
         opt.step()
     eval_rng = np.random.default_rng(123)
     with torch.no_grad():
-        return float(np.mean([loss_fn(model(t)[0], y).item() for t, y in (batch(split, eval_rng, True) for _ in range(8))]))
+        return float(np.mean([model.objective(model(t)[0], y).item() for t, y in (batch(split, eval_rng, True) for _ in range(8))]))
 
 
 def main():

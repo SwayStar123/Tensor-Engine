@@ -10,7 +10,7 @@ import torch
 from tensor_engine import derive_for, parameterize, sampled_map
 from tensor_engine.exponents import Mono
 from tensor_engine.geometry import HYPERP
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import deep_transformer
@@ -37,7 +37,7 @@ class Transformer:
     def run(self, start, stop):
         for tokens in self.data[start:stop]:
             self.optimizer.zero_grad()
-            loss_fn(self.model(tokens)[0], tokens).backward()
+            self.model.objective(self.model(tokens)[0], tokens).backward()
             self.optimizer.step()
 
 

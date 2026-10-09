@@ -18,6 +18,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 0.8.6. Render retained runtime search certificates in Lean and restore the enforced union corpus case.
 
+0.9. **UD10 loss primitive.** Open: model loss rules in Lean (P0.8.1), and implement MSE first-step constants and
+coefficient certificates; both coefficient paths currently reject MSE explicitly rather than applying cross-entropy.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -272,10 +275,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
    second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
-   Coverage is voluntary: the model has 24 modelled kinds; ten frontier kinds remain explicitly excluded.
+   Coverage is voluntary: the model has 24 modelled kinds; eleven frontier kinds remain explicitly excluded.
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list). Open: model the listed
-      frontier kinds (10) and activations (3) and the linear's routed branch, with differential-test queries, and
+      frontier kinds (11) and activations (3) and the linear's routed branch, with differential-test queries, and
       extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model).
    2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
       arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
@@ -323,9 +326,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
-   - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
-     dim. Deferred: implementing it requires changing frontend tracing and dispatch beyond the single `Graph.loss` call
-     site, while another branch is rewriting `frontend.py`.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's

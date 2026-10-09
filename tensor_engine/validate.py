@@ -23,7 +23,6 @@ from typing import Callable, Mapping, Sequence
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from .assumptions import GradientScale
 from .exponents import ONE, Mono
@@ -140,7 +139,8 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
 
 def _classes(graph, shape: Shape) -> int:
     """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
-    (logits,) = graph.loss_inputs
+    (loss,) = graph.loss_inputs
+    logits = graph.losses[loss].inputs[0]
     if len(logits.dims) != 1:
         raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
     return shape.size(graph, logits.dims[0].name)
@@ -152,19 +152,18 @@ def _objective(t, y, targets, batch: int):
     None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
     *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
     uniform random visible (finite) key per row (rows without one are left out)."""
+    op = t.loss
+    if op.attrs["loss"] == "mse":
+        target = torch.randn_like(y) if targets is None else targets[:, :y.shape[1]]
+        return of(op).objective(op, y, target, reduction="sum") / batch
     if y.dim() == 3 + len(t.dims):
-        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
-        finite = torch.isfinite(rows)
-        keep = finite.any(dim=1)
-        rows, finite = rows[keep], finite[keep]
-        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
-        return F.cross_entropy(rows, chosen, reduction="sum") / batch
+        return of(op).objective(op, y, targets, reduction="sum") / batch
     if len(t.dims) != 1:
         raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
     targets = targets[:, :y.shape[1]]
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
+    return of(op).objective(op, y, targets, reduction="sum") / batch
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
@@ -195,7 +194,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, batch, T)
             # one loss input: its targets drawn before the forward pass (as always); several: each drawn after it
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+            single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+                      and graph.losses[graph.loss_inputs[0]].attrs["loss"] == "cross_entropy")
             targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
@@ -523,7 +523,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
                 or (op.param is not None and op.param.trainable and param_zero is False))
 
     tracks = forward_sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
-    outputs = [t for t in graph.tensors.values() if t.producer is not None]
+    outputs = [t for t in graph.tensors.values() if t.producer is not None and of(t.producer).measured]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
                   | {("grad", t.name) for t in outputs if tracks[t.name]}

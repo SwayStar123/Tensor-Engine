@@ -89,6 +89,7 @@ class Tensor:
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+    loss: "Op | None" = field(default=None, repr=False)
 
     @property
     def size(self) -> Mono:
@@ -167,6 +168,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.losses: dict[Tensor, Op] = {}
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -247,10 +249,6 @@ class Graph:
                 self.params[n].pretrained = pretrained or None
             if n in multipliers and pretrained:
                 multipliers[n].attrs["pretrained"] = pretrained
-
-    def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
-        self.loss_inputs.append(logits)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod

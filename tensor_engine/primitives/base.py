@@ -78,6 +78,8 @@ class Primitive:
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+    graph_op: bool = True                   # whether it is an interior tensor operation rather than a boundary
+    measured: bool = True                   # whether its output is an executable activation statistic
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when

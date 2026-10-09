@@ -900,6 +900,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     from .torch_ops import ENCODINGS
 
     graph = model.graph
+    unsupported = [op for op in graph.losses.values() if op.attrs["loss"] != "cross_entropy"]
+    if unsupported:
+        op = unsupported[0]
+        raise NotImplementedError(f"{op.output.name}: first-step constants for {op.attrs['loss']} loss")
     if graph.depth_tied:
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})

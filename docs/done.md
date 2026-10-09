@@ -1,5 +1,9 @@
 # Done
 
+- **P0.9 UD10 round 2 (2026-10-09).** Made objectives distinct graph ops; derivation and TP dispatch their gradient
+  rules, MSE carries an explicit target input and scale, frontend mappings preserve predictions, and validation no
+  longer measures objectives as activations. Fixed the two migrated experiment callers; remaining work is in todo.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

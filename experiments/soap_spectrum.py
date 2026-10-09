@@ -21,7 +21,6 @@ import torch
 
 from experiments.geometry_presets import BASE, batch, data
 from experiments.update_gain import TUNED_128, build
-from tensor_engine.torch_model import loss_fn
 
 
 def participation(x: torch.Tensor) -> float:
@@ -40,11 +39,11 @@ def run(width: float, steps: int, split, seed: int = 0):
             g["lr"] = b * min(1.0, (step + 1) / warmup)
         tokens, targets = batch(split, rng, False)
         opt.zero_grad()
-        loss_fn(model(tokens)[0], targets).backward()
+        model.objective(model(tokens)[0], targets).backward()
         opt.step()
     tokens, targets = batch(split, np.random.default_rng(999), True)
     opt.zero_grad()
-    loss_fn(model(tokens)[0], targets).backward()
+    model.objective(model(tokens)[0], targets).backward()
     out = {"L": [], "R": [], "g_left": [], "g_right": []}
     for group in opt.param_groups:
         if group["name"] not in hidden:

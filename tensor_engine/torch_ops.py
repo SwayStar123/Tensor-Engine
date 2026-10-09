@@ -24,6 +24,16 @@ from .primitives.base import Moments
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
 
+def cross_entropy(prediction: torch.Tensor, target: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
+    """Cross-entropy over the trailing prediction dimension."""
+    return F.cross_entropy(prediction.reshape(-1, prediction.shape[-1]), target.reshape(-1), reduction=reduction)
+
+
+def mse_loss(prediction: torch.Tensor, target: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
+    """Mean-squared error with PyTorch's ordinary broadcasting semantics."""
+    return F.mse_loss(prediction, target, reduction=reduction)
+
+
 def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: float = 1.0,
            transpose: bool = False) -> torch.Tensor:
     """y = factor * W x over the trailing ``n_in`` dims of x (``transpose``: W^T x over ``n_out``)."""

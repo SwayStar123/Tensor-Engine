@@ -960,6 +960,9 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
 def _loss_gradient(t, fwd, cfg: Config):
+    op = cfg.graph.losses[t]
+    if op.attrs["loss"] != "cross_entropy":
+        return Unavailable(f"{op.output.name}: coefficient certificate for {op.attrs['loss']} loss is not implemented")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")

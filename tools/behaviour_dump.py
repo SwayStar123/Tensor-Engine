@@ -393,7 +393,7 @@ def traced_section() -> list[str]:
 def model_section(frozen) -> list[str]:
     import torch
 
-    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
     cases = _model_cases()
@@ -437,7 +437,7 @@ def model_section(frozen) -> list[str]:
                     losses = []
                     for _ in range(3):
                         (logits,), _ = model(tokens)
-                        loss = loss_fn([logits], tokens % logits.shape[-1])
+                        loss = model.objective([logits], tokens % logits.shape[-1])
                         eopt.zero_grad()
                         loss.backward()
                         eopt.step()
