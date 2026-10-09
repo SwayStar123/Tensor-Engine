@@ -7,10 +7,12 @@ import pytest
 ROOT = Path(__file__).parents[1]
 # None means the attribution is unchecked: every mention needs a file notice.
 SOURCES = {
-    "DeepSeek": None, "DeepSeek-V3.2": None, "DeepSeek-V4": None,
-    "DeepSeek-V4.1-Flash": None, "V4.1": None, "V4.1-Flash": None,
-    "Kimi": None, "Kimi K2": None, "Kimi K3": None, "AttnRes": None,
-    "StreamingLLM": None, "GPT-OSS": None, "McCandlish": None,
+    "DeepSeek": "deepseek_v4.md", "DeepSeek-V3.2": "deepseek_v32.md",
+    "DeepSeek-V4": "deepseek_v4.md", "DeepSeek-V4.1-Flash": "deepseek_v41_flash.md",
+    "V4.1": "deepseek_v41_flash.md", "V4.1-Flash": "deepseek_v41_flash.md",
+    "Kimi": "kimi_k3.md", "Kimi K2": "kimi_k2.md", "Kimi K3": "kimi_k3.md",
+    "AttnRes": "attnres.md", "StreamingLLM": "streamingllm.md", "GPT-OSS": "gpt_oss.md",
+    "McCandlish": "mccandlish.md",
     "nGPT": "ngpt.md", "Moonlight": "muon_scalable.md",
 }
 AUDITED = (
@@ -59,12 +61,12 @@ def _mentions(source, text):
     return re.search(r"(?<![\w-])" + re.escape(source) + r"(?![\w-]|\.\d)", text)
 
 
-def _provenance_violations(files):
+def _provenance_violations(files, sources=SOURCES):
     violations = set()
     for path, text in files.items():
         notices = [line for line in text.splitlines() if "unchecked" in line.lower()
                    and re.search(r"absent|unavailable", line, re.I)]
-        for source, paper in SOURCES.items():
+        for source, paper in sources.items():
             if paper is None and _mentions(source, text):
                 if not any(_mentions(source, notice) for notice in notices):
                     violations.add((path, source))
@@ -92,22 +94,31 @@ def test_reviewed_paper_attributions_stay_qualified():
     assert "extending them to other s is our derivation" in (ROOT / "docs/findings_log.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("source", [s for s, paper in SOURCES.items() if paper is None])
-def test_notice_must_name_each_unchecked_source(source):
-    assertion = f"{source} requires an unreviewed rule."
-    assert ("probe", source) in _provenance_violations({"probe": assertion})
-    notice = f"{source}: unchecked; source absent."
-    assert not _provenance_violations({"probe": notice + "\n" + assertion})
-
-
 @pytest.mark.parametrize("assertion, source", [
     ("Executed exactly as DeepSeek's mHC kernel: a softmax along the columns' dim (each row) "
      "plus eps, then normalising UNREVIEWED RULE.", "DeepSeek"),
-    ("StreamingLLM uses a learned sink logit per head.", "StreamingLLM"),
+    ("StreamingLLM Zero Sink uses a fixed denominator contribution.", "StreamingLLM"),
     ("GPT-OSS uses a learned sink logit per head.", "GPT-OSS"),
 ])
-def test_reported_bypasses_require_matching_notice(assertion, source):
-    assert ("probe", source) in _provenance_violations({"probe": "Kimi K3: unchecked; source absent.\n" + assertion})
+def test_checked_source_mentions_need_no_notice(assertion, source):
+    assert ("probe", source) not in _provenance_violations({"probe": assertion})
+
+
+def test_synthetic_unchecked_source_requires_notice():
+    sources = {**SOURCES, "UncheckedPaper": None}
+    assertion = "UncheckedPaper specifies this rule."
+    assert ("probe", "UncheckedPaper") in _provenance_violations({"probe": assertion}, sources)
+    notice = assertion + "\nUncheckedPaper source unavailable; attribution unchecked."
+    assert ("probe", "UncheckedPaper") not in _provenance_violations({"probe": notice}, sources)
+
+
+def test_corrected_streamingllm_and_mhc_attributions_are_preserved():
+    streaming = (ROOT / "docs/papers/streamingllm.md").read_text(encoding="utf-8")
+    assert "fixed Zero Sink, not the learned Sink Token [method:44-52]" in streaming
+    assert "learned per-head denominator bias" in streaming
+    mhc = " ".join((ROOT / "docs/papers/deepseek_v4.md").read_text(encoding="utf-8").split())
+    assert "gated dynamic projection plus an ungated learned static bias" in mhc
+    assert "does not claim the finite iterate is exactly doubly stochastic" in mhc
 
 
 @pytest.mark.parametrize("text", ["NotStreamingLLM", "StreamingLLM_extra", "GPT-OSS-derived", "AttnResGPT"])

@@ -9,7 +9,6 @@ half (DeepSeek-V4's CSA compressor; the first block's previous entries are empty
 input's. Executed (batch, T, *d) -> (batch, T // r, *d): causal at block granularity (output i reads blocks i and
 i - 1 only; a consumer sees it once the block is complete, `keymask` mode "blocks").
 
-V4.1, DeepSeek-V4/V4.1-Flash: unchecked; sources absent.
 
 General: DeepSeek-V4's compressed KV (CSA r = 4 overlapped, HCA r = 128) and V4.1's CSA2 (r = 2, 1, no overlap, no
 bias); attention pooling over fixed windows of tokens, patches or frames (learned per-channel pooling, Set-Transformer

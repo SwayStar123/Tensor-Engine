@@ -1,8 +1,7 @@
 """sinkhorn: the Sinkhorn-Knopp projection of exp(logits) onto doubly-stochastic matrices over two fixed dims.
 
-DeepSeek mHC attributions are unchecked; paper sources absent.
 
-Executed exactly as DeepSeek's mHC kernel: a softmax along the columns' dim (each row) plus eps, then normalising
+DeepSeek-style finite mHC projection: a softmax along the columns' dim (each row) plus eps, then normalising
 each column (dividing by its sum + eps), then ``iters - 1`` more (row, column) rounds, so it ends with a column
 normalisation: every column sums to 1 (up to eps), every row approximately. Uses: mHC's residual mixing (a
 doubly-stochastic matrix is an l2 contraction closed under products, `primitives.hyper_residual`), optimal-transport

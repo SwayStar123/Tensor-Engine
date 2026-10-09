@@ -1,6 +1,5 @@
 """Depth mixing (Block Attention Residuals) and tensors read by every block of a stream.
 
-DeepSeek-V4.1-Flash, DeepSeek-V4, V4.1-Flash, Kimi K3, AttnRes attributions are unchecked; paper sources absent.
 
 * the depth_stack / depth_push / depth_read primitives: rules on small graphs, the executor against closed forms,
   the derivation of a Block AttnRes decoder (no depth factor under either depth coherence), the frontend tracing a

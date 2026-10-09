@@ -1,6 +1,5 @@
 """delta_rule: the gated delta-rule scan, a causal recurrence over positions with a matrix state per head.
 
-Kimi K3 attributions are unchecked; paper sources absent.
 
 Per head, keys / queries in R^dk, values in R^dv, a decay alpha (per key channel, or one per head), a write strength
 beta (one per head) and an erasure switch e:

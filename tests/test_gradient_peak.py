@@ -1,6 +1,5 @@
 """An update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`).
 
-Kimi attributions are unchecked; paper sources absent.
 
 A normaliser divides its gradient by the size of its input, which is smaller at init than after training has grown it
 (a projection whose output feeds the normaliser starts at its init scale, n^-1/2, and its first update makes it Theta(1)).
