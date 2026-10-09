@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms trained_attention_adam_entries_identity_holds
 #print axioms trained_attention_score_consts_identity_holds
+#print axioms trained_attention_head_concentration_identity_holds
 #print axioms trained_attention_heads_finding_identity_holds
 #print axioms rule_model_attn_hd_adam_trained_identity_holds
 #print axioms rule_model_attn_hd_adam_trained_natural_identity_holds
@@ -21,6 +22,8 @@ namespace TensorEngine
 #print axioms trained_attention_lower_event_identity_holds
 #print axioms Rules.TrainedAttn.attnHd_trained_core
 #print axioms Rules.TrainedAttn.attn_plain_trained_core
+#print axioms Rules.TrainedAttn.head_energy_concentration
+#print axioms Rules.TrainedAttn.headSq_concentration
 #print axioms Rules.TrainedAttn.realised_of
 #print axioms Rules.TrainedAttn.baseFwd_of
 #print axioms Rules.TrainedAttn.cond_of_natural

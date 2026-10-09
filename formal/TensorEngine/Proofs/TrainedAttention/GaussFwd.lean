@@ -1,6 +1,6 @@
 /- The Gaussian attention witness, part 7: `BaseOnly` -- the base point's forward claims (scores, attention output,
    logits) and the integrability of the downstream mean squares -- for the Gaussian witness network. -/
-import TensorEngine.Proofs.TrainedAttention.GaussZ
+import TensorEngine.Proofs.TrainedAttention.GaussZHfree
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -223,11 +223,87 @@ theorem fZ_ok (N : ℝ) (hN : 1 ≤ N) :
     · rw [Set.indicator_of_notMem hω]; positivity
   · simp
 
+/-- The Gaussian row independence removes the factor H lost by the pointwise W_v operator bound. -/
+theorem fZ_ok_hfree_of (N : ℝ) (hN : 1 ≤ N) (ht : (Cfg.Tn : ℝ) ≤ N) :
+    Zf V H D T net Ev N ≤ 8 * (q5 A r p V H D).1 N / T N := by
+  have hN0 : 0 < N := by linarith
+  have hn : (0 : ℝ) < nn N := by exact_mod_cast nn_pos N
+  have hT : (0 : ℝ) < T N := by exact_mod_cast T_pos N
+  have hsub : Ev N ⊆ ZGood N := by
+    intro ω hω
+    exact ⟨(ev_gaussAll N ω hω).1.1.1.1.1, ev_scEv N ω hω⟩
+  have hcoord : ∀ i : Fin (nn N),
+      ∫ ω, (Ev N).indicator (fun ω => ((net N ω).Z i) ^ 2) ω ∂(gaussPi (Idx N)) ≤
+        N⁻¹ * (64 * ((V N : ℝ) + nn N) * (Real.exp 2 / (T N : ℝ))) := by
+    intro i
+    exact (integral_mono_of_nonneg
+      (ae_of_all _ fun ω => Set.indicator_nonneg (fun _ _ => sq_nonneg _) ω)
+      (Z_coord_good N hN0 i).1
+      (ae_of_all _ fun ω => by
+        by_cases hω : ω ∈ Ev N
+        · rw [Set.indicator_of_mem hω, Set.indicator_of_mem (hsub hω)]
+        · rw [Set.indicator_of_notMem hω]
+          exact Set.indicator_nonneg (fun _ _ => sq_nonneg _) ω)).trans (Z_coord_good N hN0 i).2
+  unfold Zf tE
+  simp_rw [meanSquare_eq]
+  rw [show (Ev N).indicator (fun ω => (∑ i, (net N ω).Z i ^ 2) / nn N) =
+      fun ω => (nn N : ℝ)⁻¹ * ∑ i, (Ev N).indicator (fun ω => ((net N ω).Z i) ^ 2) ω by
+    funext ω
+    by_cases hω : ω ∈ Ev N
+    · rw [Set.indicator_of_mem hω]
+      simp_rw [Set.indicator_of_mem hω]
+      rw [div_eq_mul_inv]
+      ring
+    · simp [hω]]
+  rw [integral_const_mul, integral_finset_sum]
+  · calc
+      (nn N : ℝ)⁻¹ * ∑ i, ∫ ω, (Ev N).indicator (fun ω => ((net N ω).Z i) ^ 2) ω ∂gaussPi (Idx N)
+          ≤ (nn N : ℝ)⁻¹ * ∑ _i : Fin (nn N),
+              N⁻¹ * (64 * ((V N : ℝ) + nn N) * (Real.exp 2 / (T N : ℝ))) := by gcongr; exact hcoord _
+      _ = N⁻¹ * (64 * ((V N : ℝ) + nn N) * (Real.exp 2 / (T N : ℝ))) := by
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        field_simp
+      _ ≤ 8 * (q5 A r p V H D).1 N / T N := by
+        have hVn : (V N : ℝ) ≤ nn N := by
+          have h1 : (V N : ℝ) = Cfg.Tn := rfl
+          rw [h1]
+          linarith [nn_ge N hN]
+        have he := exp_two_le
+        have hq := q5_ge N hN
+        calc
+          N⁻¹ * (64 * ((V N : ℝ) + nn N) * (Real.exp 2 / (T N : ℝ)))
+              ≤ N⁻¹ * (64 * (2 * nn N) * (8 / (T N : ℝ))) := by gcongr <;> linarith
+          _ = 8 * (128 * (nn N : ℝ) / N) / T N := by field_simp; ring
+          _ ≤ 8 * (q5 A r p V H D).1 N / T N := by gcongr
+  · intro i _
+    refine Integrable.mono' (Z_coord_good N hN0 i).1
+      ((meas_Z N i).pow_const 2 |>.indicator (measurableSet_Ev N) |>.aestronglyMeasurable)
+      (ae_of_all _ fun ω => ?_)
+    rw [Real.norm_eq_abs]
+    by_cases hω : ω ∈ Ev N
+    · rw [Set.indicator_of_mem hω, Set.indicator_of_mem (hsub hω)]
+      exact le_of_eq (abs_of_nonneg (sq_nonneg _))
+    · rw [Set.indicator_of_notMem hω]
+      by_cases hg : ω ∈ ZGood N
+      · rw [Set.indicator_of_mem hg]
+        positivity
+      · rw [Set.indicator_of_notMem hg]
+
+theorem fZ_ok_hfree (N : ℝ) (hN : 1 ≤ N) :
+    Zf V H D T net Ev N ≤ 8 * (q5 A r p V H D).1 N / T N := by
+  by_cases ht : (Cfg.Tn : ℝ) ≤ N
+  · exact fZ_ok_hfree_of N hN ht
+  · have he : Ev N = ∅ := by ext ω; simp [Ev, ht]
+    rw [show Zf V H D T net Ev N = 0 by simp [Zf, tE, he]]
+    have hq := q5_nonneg' N hN
+    have hT : (0 : ℝ) < T N := by exact_mod_cast T_pos N
+    positivity
+
 /-- **`BaseOnly`**: the base point's forward claims and the integrability, for the Gaussian witness. -/
-theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 (1024 * (Cfg.Hn : ℝ)) 1 := by
+theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 8 1 := by
   obtain ⟨M0, M1, hM⟩ := score_bounds_ex
   have hH0 := hH_pos
-  refine ⟨fun N hN => fS_ok N hN, fun N hN => fZ_ok N hN, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
+  refine ⟨fun N hN => fS_ok N hN, fun N hN => fZ_ok_hfree N hN, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
     by positivity, by norm_num, by positivity, by norm_num⟩
   · exact integrable_ev _ (fun N => meas_ms _ (meas_Z N)) (fun N ω => meanSquare_nonneg _ _) (fun N hN =>
       ⟨1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ), fun ω hω => Z_ms_le N hN ω hω⟩)

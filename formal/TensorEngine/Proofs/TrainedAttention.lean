@@ -34,6 +34,11 @@ theorem trained_attention_adam_entries_identity_holds : trained_attention_adam_e
 theorem trained_attention_score_consts_identity_holds : trained_attention_score_consts_identity :=
   fun _ _ hr _ _ _ _ _ _ _ S β hβ => Rules.TrainedAttn.score_consts hr S β hβ
 
+theorem trained_attention_head_concentration_identity_holds : trained_attention_head_concentration_identity :=
+  ⟨fun μ f B β hB hβ hf0 hfI hf2 =>
+      Rules.TrainedAttn.head_energy_concentration f B β hB hβ hf0 hfI hf2,
+    fun μ H D x B β hB hβ hI h2 => Rules.TrainedAttn.headSq_concentration H D x B β hB hβ hI h2⟩
+
 theorem trained_attention_heads_finding_identity_holds : trained_attention_heads_finding_identity :=
   fun _ _ hH hD s hs => Rules.TrainedAttn.heads_concentration hH hD s hs
 

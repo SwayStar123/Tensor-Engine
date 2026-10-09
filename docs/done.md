@@ -1,5 +1,12 @@
 # Done
 
+- **P0.2 Gaussian attention H-free value constant (2026-10-09).** Conditioning away from the independent Gaussian
+  value rows removes the operator-norm head factor: the witness now proves `K_Z = 8`, independent of heads and tokens.
+
+- **P0.2 growing-head concentration, mathematical step (2026-10-09).** A fourth-moment Markov/union theorem now bounds
+  the maximum of the engine's `headSq` energies without assuming independent heads. Arbitrary trained Adam changes do
+  not supply its moment premise, so integration into the exact-exponent trained-attention theorem remains open.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

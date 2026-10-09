@@ -1,0 +1,44 @@
+/- A fourth-moment route to per-head concentration.  It applies equally to base projections and trained changes, but
+   the fourth-moment hypothesis for a trained change is additional information: arbitrary Adam histories do not imply
+   it (the counterexample in `Finding` remains). -/
+import TensorEngine.Proofs.TrainedAttention.GaussRes
+
+open Finset MeasureTheory
+
+namespace TensorEngine.Rules.TrainedAttn
+
+/-- A finite family of nonnegative head energies with uniformly bounded second moments has a sublinear maximum
+    outside an explicit event.  No independence between heads is required. -/
+theorem head_energy_concentration {Ω α : Type*} [MeasurableSpace Ω] [Fintype α] {μ : Measure Ω}
+    (f : α → Ω → ℝ) (B β : ℝ) (hB : 0 < B) (hβ : 0 < β)
+    (hf0 : ∀ a ω, 0 ≤ f a ω) (hfI : ∀ a, Integrable (fun ω => (f a ω) ^ 2) μ)
+    (hf2 : ∀ a, ∫ ω, (f a ω) ^ 2 ∂μ ≤ B ^ 2) :
+    μ.real {ω | ∃ a, β * B < f a ω} ≤ Fintype.card α / β ^ 2 := by
+  have hsub : {ω | ∃ a, β * B < f a ω} ⊆ ⋃ a, {ω | (β * B) ^ 2 ≤ (f a ω) ^ 2} := by
+    rintro ω ⟨a, ha⟩
+    simp only [Set.mem_iUnion, Set.mem_setOf_eq]
+    refine ⟨a, ?_⟩
+    nlinarith [hf0 a ω, mul_pos hβ hB]
+  refine (measureReal_mono hsub).trans ((measureReal_iUnion_fintype_le _).trans ?_)
+  calc
+    ∑ a, μ.real {ω | (β * B) ^ 2 ≤ (f a ω) ^ 2}
+        ≤ ∑ _a : α, B ^ 2 / (β * B) ^ 2 := by
+          apply Finset.sum_le_sum
+          intro a _
+          exact (markov_real (fun ω => sq_nonneg (f a ω)) (hfI a)
+            (sq_pos_of_pos (mul_pos hβ hB))).trans (div_le_div_of_nonneg_right (hf2 a) (sq_nonneg _))
+    _ = Fintype.card α / β ^ 2 := by
+      simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+      field_simp
+
+/-- The engine-linked form: `headSq` is exactly the per-head energy used by `HeadSup`.  Thus a fourth-moment bound
+    for any executed projection or channel change gives a simultaneous bound over its growing set of heads. -/
+theorem headSq_concentration {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} (H D : ℕ)
+    (x : Ω → Fin (H * D) → ℝ) (B β : ℝ) (hB : 0 < B) (hβ : 0 < β)
+    (hI : ∀ hd, Integrable (fun ω => (headSq (x ω) hd) ^ 2) μ)
+    (h2 : ∀ hd, ∫ ω, (headSq (x ω) hd) ^ 2 ∂μ ≤ B ^ 2) :
+    μ.real {ω | ∃ hd, β * B < headSq (x ω) hd} ≤ H / β ^ 2 := by
+  simpa using head_energy_concentration (μ := μ) (fun hd ω => headSq (x ω) hd) B β hB hβ
+    (fun _ _ => headSq_nonneg _ _) hI h2
+
+end TensorEngine.Rules.TrainedAttn
