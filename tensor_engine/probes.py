@@ -20,7 +20,7 @@ from .calculus import Elementwise, Identity, group_transform
 
 Gradient = Mapping[nn.Parameter, Tensor]
 
-# McCandlish attribution unchecked; paper reference unavailable.
+# McCandlish two-batch simplified-noise-scale estimator (main.tex:415-428).
 
 
 def _groups(model: nn.Module, param_groups=None) -> list[dict]:

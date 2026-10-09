@@ -85,10 +85,18 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | hyperp | 2603.28743v2 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization |
 | rotational_equilibrium | 2305.17212v4 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks |
 
+## Architecture reports and attention
+
+| slug | arXiv | paper |
+|---|---|---|
+| streamingllm | 2309.17453v4 | Efficient Streaming Language Models with Attention Sinks |
+| gpt_oss | 2508.10925v1 | gpt-oss-120b & gpt-oss-20b Model Card |
+
 ## Batch size, duration and weight decay
 
 | slug | arXiv | paper |
 |---|---|---|
+| mccandlish | 1812.06162v1 | An Empirical Model of Large-Batch Training |
 | adaptive_sde | 2205.10287v3 | On the SDEs and Scaling Rules for Adaptive Gradient Algorithms |
 | adamw_wd | 2405.13698v3 | How to set AdamW's weight decay as you scale model and dataset size |
 | power_lines | 2505.13738v2 | Power Lines: Scaling Laws for Weight Decay and Batch Size in LLM Pre-training |
@@ -103,6 +111,17 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_moe | 2508.09752v2 | μ-Parametrization for Mixture of Experts |
 | complete_mue | 2605.23893v2 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models |
 | moe_mss | 2605.14200v1 | How to Scale Mixture-of-Experts: From muP to the Maximally Scale-Stable Parameterization |
+
+## Frontier architectures
+
+| slug | arXiv | paper |
+|---|---|---|
+| deepseek_v32 | 2512.02556v1 | DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models |
+| deepseek_v4 | 2606.19348v1 | DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence |
+| deepseek_v41_flash | 2609.19969v1 | DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression |
+| kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
+| kimi_k3 | official report | Kimi K3: Open Frontier Intelligence |
+| attnres | 2603.15031v1 | Attention Residuals |
 
 ## Parameter-free optimization and schedules
 

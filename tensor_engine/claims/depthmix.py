@@ -1,6 +1,5 @@
 """Depth mixing: a learned softmax mixture over depth sources (Block Attention Residuals, AttnRes).
 
-AttnRes attributions are unchecked; paper sources absent.
 
 A read mixes n sources v_s (a depth stack's entries: an embedding and the completed block sums, plus possibly the
 current block's partial sum) with weights alpha_s = softmax_s(w . u_s) over its sources, u_s = RMSNorm(v_s) and w a

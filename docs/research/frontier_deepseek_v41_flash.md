@@ -1,16 +1,15 @@
 # DeepSeek-V4.1-Flash — what is architecturally new vs DeepSeek-V4
 
 ## Citation and provenance
-- **Not checked against `docs/papers/`: no reference file exists for this paper or the ancillary sources below.**
+- **Checked against `docs/papers/deepseek_v41_flash.md` and `docs/papers/deepseek_v4.md`.**
 - Title: *DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression*. DeepSeek-AI (591 authors listed).
   arXiv 2609.19969v1 (submitted 17 Sep 2026). Release note: api-docs.deepseek.com/news/news260910.
   Weights/code (MIT): huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash — `config.json`, `inference/{model,kernel,engram,vision,generate}.py`,
   `DeepSeek_V41_Tech_Report.pdf` (same report).
 - Comparison base: *DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence*, arXiv 2606.19348 (26 Apr 2026);
   HF `deepseek-ai/DeepSeek-V4-Flash` and `-V4-Pro` `config.json`. (A separate note covers V4 itself.)
-- Provenance warning: every fact below was read through a summarising fetch tool (arXiv HTML, HF raw files), not from the PDF
-  text itself. Config values were returned as verbatim JSON and are the most reliable; paper equations/sentences are the
-  tool's quotes. Items tagged **[verify]** should be re-read in the PDF / `model.py` before an engine rule depends on them.
+- Paper claims below were checked against the arXiv TeX source; configuration and implementation details use the HF raw
+  files. Items tagged **[verify]** still require checking in `model.py` before an engine rule depends on them.
   Items tagged **[my analysis]** are mine, not the paper's. UNKNOWN = not obtainable from the sources fetched.
   Section numbers below are the paper's (2.1 overview, 2.1.1 multimodal, 2.2 CED, 2.3 CSA2, 2.4 extensions, 2.5 optimisation, 4 pre-training).
 - Builds on: V4 (CSA/HCA hybrid attention, mHC, Muon, FP4 experts, sqrt-softplus noaux_tc MoE), Engram (conditional memory,

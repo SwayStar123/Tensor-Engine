@@ -1,7 +1,6 @@
 """keymask: restrict which keys each query sees, passing the visible scores through and setting the others to -inf, so
 that a following ``softmax(mask="none")`` (or `sink_softmax`) and `attend` normalise over the visible keys only.
 
-V4.1, DeepSeek-V3.2, DeepSeek-V4, V4.1-Flash attributions are unchecked; paper sources absent.
 
 Modes (the key restriction of sliding-window, block-sparse and selected-key attention):
 

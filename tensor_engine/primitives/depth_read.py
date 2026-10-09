@@ -1,6 +1,5 @@
 """depth_read: a learned softmax mixture over the entries of a depth stack (Block Attention Residuals, AttnRes).
 
-Kimi K3, AttnRes attributions are unchecked; paper sources absent.
 
     h = sum_s alpha_s v_s,   alpha_s = softmax_s(w . RMSNorm(v_s))
 

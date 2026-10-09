@@ -54,3 +54,12 @@ d_adaptation 2301.07733v5
 schedule_free 2405.15682v4
 adamg 2405.04376v3
 convex_schedules 2501.18965v2
+deepseek_v32 2512.02556v1
+deepseek_v4 2606.19348v1
+deepseek_v41_flash 2609.19969v1
+streamingllm 2309.17453v4
+gpt_oss 2508.10925v1
+kimi_k2 2507.20534v1
+kimi_k3 2607.24653v1
+attnres 2603.15031v1
+mccandlish 1812.06162v1

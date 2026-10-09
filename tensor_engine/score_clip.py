@@ -1,6 +1,5 @@
-"""QK-Clip (Kimi K2's MuonClip) for any bilinear score of an engine graph, found from the graph's structure.
+"""Engine generalization of Kimi K2's signed-maximum QK-Clip to maximum-absolute bilinear scores.
 
-Kimi K2 attributions are unchecked; paper sources absent.
 
 After an optimizer step, for every bilinear score (`Primitive.bilinear_score`: attention's q . k, a cosine-similarity
 head, an indexer) and every coordinate of its feature dims (a head), with S_max its largest |score| in the step's

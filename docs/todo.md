@@ -478,8 +478,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    1. **Reverse audit: unchecked sources.** Add `docs/papers/` files for DeepSeek-V3.2 / V4 / V4.1-Flash, Kimi K2 / K3,
-       AttnRes, StreamingLLM, GPT-OSS and McCandlish, then check the attributions carrying an "unchecked" notice.
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
     4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done

@@ -1,5 +1,9 @@
 # Done
 
+- **P0.11.1 Reverse audit (2026-10-09).** Added source-anchored references for DeepSeek-V3.2/V4/V4.1-Flash,
+  Kimi K2/K3, AttnRes, StreamingLLM, GPT-OSS and McCandlish; checked every guarded attribution and recorded the
+  StreamingLLM, mHC normalization-order and full-run noise-scale corrections in findings. Recorded attribution corrections and added mutation-tested audit regressions.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

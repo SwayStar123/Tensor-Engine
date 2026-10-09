@@ -1,6 +1,5 @@
 """Geometry presets: unit scaling, hypersphere optimizers (HyperP), nGPT, and their synthesis.
 
-DeepSeek-V4, V4.1-Flash, Kimi K3, Kimi K2 attributions are unchecked; paper sources absent.
 
 The three are independent choices, and any combination is derived by the engine:
 

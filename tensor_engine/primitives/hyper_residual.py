@@ -1,6 +1,5 @@
 """hyper_residual: a multi-stream residual update X' = mix(M, X) + scale * c (x) b, repeated in every block.
 
-V4.1, DeepSeek, DeepSeek-V4, V4.1-Flash attributions are unchecked; paper sources absent.
 
 The stream X has n parallel copies of the model's features (dims (n, *d)); each block mixes them with a
 doubly-stochastic matrix M (n, n), indexed [source, target] as DeepSeek's mHC kernel does (X'_k = sum_j M_jk X_j), and

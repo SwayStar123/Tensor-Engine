@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [DeepSeek-V4's finite mHC projection ends with row normalization](findings_log.md#2026-10-09--deepseek-v4s-finite-mhc-projection-ends-with-row-normalization)
+- [StreamingLLM's learned sink is a token, not a denominator logit](findings_log.md#2026-10-09--streamingllms-learned-sink-is-a-token-not-a-denominator-logit)
+- [McCandlish averages a varying noise scale over training](findings_log.md#2026-10-09--mccandlish-averages-a-varying-noise-scale-over-training)
+
 - [The reflected smooth-readout bracket is SGD-specific](findings_log.md#2026-10-10--the-reflected-smooth-readout-bracket-is-sgd-specific)
 - [Adam coherence laws remain declared; covariance probes are diagnostics](findings_log.md#2026-10-09--adam-coherence-laws-remain-declared-covariance-probes-are-diagnostics)
 - [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
@@ -47,7 +51,7 @@ before they are relied on.
     claims the engine reads (26% of the claims), 27% are the rule model and the theorems about it, 33% in all are
     engine-related, 34% research. The rule-model share is tied to `rules.py` by a sampled differential test, not
     proved, and its classification by statement evidence is generous.
-  - **Noise scale (SGD):** McCandlish's quadratic-model result (paper reference unavailable; not checked) is a claim;
+  - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
     regime from it. A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The

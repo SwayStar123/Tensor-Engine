@@ -7,10 +7,12 @@ import pytest
 ROOT = Path(__file__).parents[1]
 # None means the attribution is unchecked: every mention needs a file notice.
 SOURCES = {
-    "DeepSeek": None, "DeepSeek-V3.2": None, "DeepSeek-V4": None,
-    "DeepSeek-V4.1-Flash": None, "V4.1": None, "V4.1-Flash": None,
-    "Kimi": None, "Kimi K2": None, "Kimi K3": None, "AttnRes": None,
-    "StreamingLLM": None, "GPT-OSS": None, "McCandlish": None,
+    "DeepSeek": "deepseek_v4.md", "DeepSeek-V3.2": "deepseek_v32.md",
+    "DeepSeek-V4": "deepseek_v4.md", "DeepSeek-V4.1-Flash": "deepseek_v41_flash.md",
+    "V4.1": "deepseek_v41_flash.md", "V4.1-Flash": "deepseek_v41_flash.md",
+    "Kimi": "kimi_k3.md", "Kimi K2": "kimi_k2.md", "Kimi K3": "kimi_k3.md",
+    "AttnRes": "attnres.md", "StreamingLLM": "streamingllm.md", "GPT-OSS": "gpt_oss.md",
+    "McCandlish": "mccandlish.md",
     "nGPT": "ngpt.md", "Moonlight": "muon_scalable.md",
 }
 AUDITED = (
@@ -59,12 +61,12 @@ def _mentions(source, text):
     return re.search(r"(?<![\w-])" + re.escape(source) + r"(?![\w-]|\.\d)", text)
 
 
-def _provenance_violations(files):
+def _provenance_violations(files, sources=SOURCES):
     violations = set()
     for path, text in files.items():
         notices = [line for line in text.splitlines() if "unchecked" in line.lower()
                    and re.search(r"absent|unavailable", line, re.I)]
-        for source, paper in SOURCES.items():
+        for source, paper in sources.items():
             if paper is None and _mentions(source, text):
                 if not any(_mentions(source, notice) for notice in notices):
                     violations.add((path, source))
@@ -92,37 +94,80 @@ def test_reviewed_paper_attributions_stay_qualified():
     assert "extending them to other s is our derivation" in (ROOT / "docs/findings_log.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("source", [s for s, paper in SOURCES.items() if paper is None])
-def test_notice_must_name_each_unchecked_source(source):
-    assertion = f"{source} requires an unreviewed rule."
-    assert ("probe", source) in _provenance_violations({"probe": assertion})
-    notice = f"{source}: unchecked; source absent."
-    assert not _provenance_violations({"probe": notice + "\n" + assertion})
-
-
 @pytest.mark.parametrize("assertion, source", [
     ("Executed exactly as DeepSeek's mHC kernel: a softmax along the columns' dim (each row) "
      "plus eps, then normalising UNREVIEWED RULE.", "DeepSeek"),
-    ("StreamingLLM uses a learned sink logit per head.", "StreamingLLM"),
+    ("StreamingLLM Zero Sink uses a fixed denominator contribution.", "StreamingLLM"),
     ("GPT-OSS uses a learned sink logit per head.", "GPT-OSS"),
 ])
-def test_reported_bypasses_require_matching_notice(assertion, source):
-    assert ("probe", source) in _provenance_violations({"probe": "Kimi K3: unchecked; source absent.\n" + assertion})
+def test_checked_source_mentions_need_no_notice(assertion, source):
+    assert ("probe", source) not in _provenance_violations({"probe": assertion})
 
 
-@pytest.mark.parametrize("text", ["NotStreamingLLM", "StreamingLLM_extra", "GPT-OSS-derived", "AttnResGPT"])
-def test_source_boundaries(text):
-    assert not _provenance_violations({"probe": text})
+def test_synthetic_unchecked_source_requires_notice():
+    sources = {"UncheckedPaper": None, "OtherSource": None}
+    files = {
+        "first": "UncheckedPaper specifies this rule.",
+        "second": "OtherSource uses this transform.",
+    }
+    assert _provenance_violations(files, sources) == {
+        ("first", "UncheckedPaper"),
+        ("second", "OtherSource"),
+    }
+    notices = {
+        path: text + f"\n{source} source unavailable; attribution unchecked."
+        for (path, text), source in zip(files.items(), sources)
+    }
+    assert not _provenance_violations(notices, sources)
+
+    stripped = {path: text.splitlines()[0] for path, text in notices.items()}
+    assert _provenance_violations(stripped, sources) == {
+        ("first", "UncheckedPaper"),
+        ("second", "OtherSource"),
+    }
 
 
-@pytest.mark.parametrize("path", AUDITED)
-def test_removing_notices_exposes_unchecked_mentions(path):
-    text = _audited_files()[path]
-    sources = [s for s, paper in SOURCES.items() if paper is None and _mentions(s, text)]
-    stripped = "\n".join(line for line in text.splitlines() if "unchecked" not in line.lower())
-    stripped += "\n" + " / ".join(sources)
-    for source in sources:
-        assert (path, source) in _provenance_violations({path: stripped})
+def _assert_streamingllm_correction(streaming):
+    assert "fixed Zero Sink, not the learned Sink Token [method:44-52]" in streaming
+    correction = "The paper does not propose a learned per-head denominator bias."
+    assert correction in streaming
+
+
+def _assert_mhc_correction(mhc):
+    assert "gated dynamic projection plus an ungated learned static bias" in mhc
+    ambiguity = ("The report identifies the constrained matrix with the 20th iterate, although its doubly stochastic "
+                 "wording describes the converged limit; it does not resolve this finite-versus-limit ambiguity.")
+    assert ambiguity in mhc
+
+
+def test_corrected_streamingllm_and_mhc_attributions_are_preserved():
+    streaming = (ROOT / "docs/papers/streamingllm.md").read_text(encoding="utf-8")
+    _assert_streamingllm_correction(streaming)
+    reversed_streaming = streaming.replace(
+        "The paper does not propose a learned per-head denominator bias.",
+        "The paper proposes a learned per-head denominator bias.",
+    )
+    with pytest.raises(AssertionError):
+        _assert_streamingllm_correction(reversed_streaming)
+
+    mhc = " ".join((ROOT / "docs/papers/deepseek_v4.md").read_text(encoding="utf-8").split())
+    _assert_mhc_correction(mhc)
+    reversed_mhc = mhc.replace(
+        "The report identifies the constrained matrix with the 20th iterate, although its doubly stochastic wording "
+        "describes the converged limit; it does not resolve this finite-versus-limit ambiguity.",
+        "The report proves that the 20th iterate is doubly stochastic.",
+    )
+    with pytest.raises(AssertionError):
+        _assert_mhc_correction(reversed_mhc)
+
+
+def test_unchecked_source_boundaries_have_positive_controls():
+    sources = {"UncheckedPaper": None}
+    assert _provenance_violations({"probe": "UncheckedPaper states a rule."}, sources) == {
+        ("probe", "UncheckedPaper")
+    }
+    for text in ("NotUncheckedPaper", "UncheckedPaper_extra", "UncheckedPaper-derived", "UncheckedPaper2"):
+        assert not _provenance_violations({"probe": text}, sources)
 
 
 @pytest.mark.parametrize("assertion", ["nGPT: every matrix row on the unit sphere", "per row (nGPT)"])

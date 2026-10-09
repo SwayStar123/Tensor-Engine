@@ -3,6 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — DeepSeek-V4's finite mHC projection ends with row normalization
+
+The report specifies exponentiation followed by column and then row normalization. The engine's general Sinkhorn
+primitive permits either finite order, so its behavior is unchanged, but the row-first/column-last variant is only a
+DeepSeek-style projection rather than an exact transcription of the published finite iteration.
+
+## 2026-10-09 — StreamingLLM's learned sink is a token, not a denominator logit
+
+StreamingLLM normally retains initial-token keys and values; its learnable sink experiment prepends a placeholder
+token. Only its fixed Zero Sink experiment adds a constant one to the softmax denominator, matching `sink_softmax`
+at a fixed zero logit. GPT-OSS does specify a learned denominator bias per head. The engine primitive remains general;
+only the StreamingLLM attribution was narrowed.
+
+## 2026-10-09 — McCandlish averages a varying noise scale over training
+
+McCandlish et al. derive the local SGD rule from a quadratic Taylor approximation, then obtain the full-run
+steps/examples hyperbola by averaging a noise scale that may vary along the trajectory. The engine proves the same
+hyperbola under the stronger sufficient condition that noise scale and best-step progress are constant. This does not
+change the regime boundary, but the constant premise is an engine construction rather than the paper's premise.
+
 ## 2026-10-10 — The reflected smooth-readout bracket is SGD-specific
 
 The all-lr readout bracket B(c) = E[F'(s)F'(s − cF'(s)u)] (SiLU, exact GELU) describes the SGD readout step. Adam
@@ -1006,7 +1026,7 @@ PR #3 has five parts: a proved gradient-noise-scale claim, the formalization map
 principle, codegen, and a TorchLean / FloatLib spike. The pre-merge review's corrections are applied below. Lean: only
 propext / Classical.choice / Quot.sound.
 
-**A. McCandlish's quadratic-model result (source unavailable; attribution not checked) is a proved claim; the noise /
+**A. McCandlish's quadratic-model result is a proved claim; the noise /
 signal boundary is derived from it** (todo P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/schedules.py`; proof
 `formal/TensorEngine/Proofs/SchedulesNoise.lean`).
 - **What is proved.** One minibatch SGD step on an exactly quadratic loss, θ1 = θ0 − ε g with g = (1/B) Σ_b (G + ξ_b),
@@ -1015,8 +1035,7 @@ signal boundary is derived from it** (todo P1.9a, formal item 1). New claim `gra
   - (a) E[L(θ1)] − L(θ0) = −ε|G|² + (ε²/2)(GᵀHG + tr(HΣ)/B), exactly.
   - (b) If GᵀHG > 0 and tr(HΣ) ≥ 0, the expected change has a unique minimiser ε* = ε_max/(1 + B_noise/B), and its
     minimum is ΔL_max/(1 + B_noise/B), with B_noise = tr(HΣ)/(GᵀHG). Every other ε is strictly worse.
-  - (c) If B_noise and the best step's progress are constant and step counts are real numbers (the unavailable
-    source's continuum reading, not checked), then (S/S_min − 1)(E/E_min − 1) = 1, with S > S_min and E > E_min. Also S → S_min as
+  - (c) If B_noise and the best step's progress are constant and step counts are real numbers (the engine's constant-noise sufficient condition), then (S/S_min − 1)(E/E_min − 1) = 1, with S > S_min and E > E_min. Also S → S_min as
     B → ∞ and E → E_min as B → 0⁺, so S_min and E_min are the infima.
   - Exponent reading: max(1, B_noise/B) ≤ 1 + B_noise/B ≤ 2 max(1, B_noise/B).
 - **Scope (review correction).** The claim covers SGD on a local quadratic. A metric-weighted B_noise for Adam (the
