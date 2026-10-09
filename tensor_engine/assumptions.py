@@ -156,6 +156,14 @@ SIMPLE_GIA_CHECK = Stated(
     "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
 )
 
+ADAM_EPS_ABOVE_NOISE = Stated(
+    "adam_eps_above_noise",
+    "When a parameter's infinite-width gradient is zero, Adam's damping is assumed larger than its finite-width "
+    "gradient fluctuation (typically width^-1/2 relative to the gradient scale). The reported limit therefore delays "
+    "that parameter's update until its limit gradient is nonzero; it does not model sign amplification of the "
+    "finite-width fluctuation when damping is smaller.",
+)
+
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")

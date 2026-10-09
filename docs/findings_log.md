@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — TP Adam checks now exercise engine-scaled damping
+
+The TP engine check previously used a base epsilon of 1e-12. For parameters whose
+infinite-width gradient is zero, that put finite widths in the sign-amplification regime while the limit necessarily
+reported a delayed update. It now passes the O(1) base constant 1, multiplied by each parameter's derived epsilon scale.
+`finite_trace` accepts that value explicitly but retains its 1e-12 default so existing numerical checks do not change;
+its documentation identifies that default as the sign regime. Adam derivations state that the limit's delay assumes
+damping above the finite-width gradient noise; the TP limit does not model sign amplification below it.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

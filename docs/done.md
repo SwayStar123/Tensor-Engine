@@ -22,6 +22,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.2 T14 E grown-delta completion (2026-10-08).** The rule model's normalized residual step now carries its
   grown-part bound through the shared depth sum; concat's parameter-independent delta is proved to contribute zero.
 
+- **P0.5 Adam zero-limit gradients (2026-10-09).** Adam states `adam_eps_above_noise`: when a parameter's limit
+  gradient is zero, its damping exceeds the finite-width gradient noise; sign amplification below that regime remains
+  outside the TP limit. The TP engine check now uses an O(1) base epsilon scaled by the engine's rule; `finite_trace`
+  documents that its legacy default is the sign regime and accepts the same engine-scale epsilon explicitly.
 - **P0.5 Init coherence under unit scaling (2026-10-08).** `provenance.init_coherence` now reaches each forward
   contraction rule by structural tensor identity, including through axis projection. Three-width shipped-path checks
   confirm the zero forward exponent for a tied GPT head and shared-QK scores; their T9 propagation exponents remain unchanged.

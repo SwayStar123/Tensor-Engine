@@ -22,7 +22,11 @@ class _Ones(dict):
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
                  base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None) -> dict:
-    """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`."""
+    """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
+
+    ``base_eps`` is multiplied by the engine-derived scale. Its legacy 1e-12 default is the sign regime; pass an O(1)
+    value (as ``tp_engine_check`` does) to test the ``adam_eps_above_noise`` regime described by Adam's assumptions.
+    """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)

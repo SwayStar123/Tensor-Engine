@@ -106,14 +106,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - longer-horizon depth checks in the limit.
    - `unit_scores`: resolved (findings 2026-10-03, T2). The limit says r^0 from step 2 for SGD / Adam, never r^1/2;
      r^1/2 is the symptom of an uncompensated lr on W_q, W_k; finite width converges to the plateau slowly from above.
-     New items from it:
-     (a) `adam_eps_above_noise`: add a stated assumption to the Adam transform for layers whose limit gradient is 0
-     (attention's W_q, W_k at step 0, zero-init readout). With eps below the n^-1/2 fluctuation such a layer learns at
-     step 1 by sign amplification; decide whether the engine should report the delay conditional on eps;
-     (b) make `tp_engine_check` / `finite_trace` take an engine-scale eps (they use base_eps = 1e-12), or document that
-     the Adam step-1 rows of the TP check describe the eps-above-noise regime only;
-     (c) the TP limit with a zero limit gradient cannot see sign amplification: model it (a gradient with a noise term
-     of size n^-1/2 through the Adam nonlinearity) or declare it.
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
      - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the

@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
+from tensor_engine.assumptions import ADAM_EPS_ABOVE_NOISE, SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -342,18 +342,20 @@ def test_executability_is_the_transforms_own_answer():
 
 def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
-    transforms its trained parameters run (Adam's vectors under Muon add none), once each."""
+    transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
+    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
+    assert Elementwise(damped=False).assumes == ()
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (FLAT_SPECTRUM,)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (FLAT_SPECTRUM,)
-    assert transforms(ADAM) == () and transforms(Chain(Kronecker())) == ()
+    assert transforms(MUON) == (FLAT_SPECTRUM, ADAM_EPS_ABOVE_NOISE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
+    assert transforms(ADAM) == (ADAM_EPS_ABOVE_NOISE,)
+    assert transforms(Chain(Kronecker())) == (ADAM_EPS_ABOVE_NOISE,)  # Adam vector fallback
 
 
 @pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])

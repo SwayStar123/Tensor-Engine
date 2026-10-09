@@ -22,6 +22,7 @@ from tests.tp_models import attention_graph, mlp_autoencoder_tied, mlp_looped, m
 
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
 LR = {"sgd": 0.5, "adam": 0.02, "muon": 0.02}
+BASE_EPS = 1.0
 TRANSFORMER_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
@@ -70,7 +71,7 @@ def check(name: str, opt: str, steps: int, virtual: int, sample: int, robust: bo
     rules = parameterize(d, o)
     tokens, targets = data(g, base)
     rows = compare(g, d, rules, o, base, tokens, targets, steps, base_depth=base_depth, robust=robust,
-                   base_lr=LR[opt], virtual=virtual, sample=sample)
+                   base_lr=LR[opt], base_eps=BASE_EPS, virtual=virtual, sample=sample)
     return d, rows
 
 
