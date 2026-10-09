@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
@@ -78,6 +78,71 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     d = evaluate(g, scales)
     assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
     assert derive_for(g, ADAM).degenerate() == {}
+
+
+def test_derive_reports_a_nonlinearity_linearised_by_a_fixed_scale():
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.scale(x, Mono.of(width=-1), "small")
+    h = g.act(small, "gelu", "gelu")
+    g.loss(g.linear(h, fixed, "W_out"))
+
+    d = derive_for(g, ADAM)
+
+    assert d.forward["small"] == Mono.of(width=-1)
+    assert "degenerate: input small of act gelu vanishes along width (exponent -1)" in d.issues[0]
+
+
+def test_nonlinearity_scale_audit_uses_the_primitive_rule():
+    def scaled(act):
+        g = Graph()
+        fixed, width = g.dim("fixed"), g.dim("width", width=1, depth=1)
+        x = g.scale(g.input("x", width), Mono.of(width=-1, depth=1), "scaled")
+        h = g.act(x, act, "activation")
+        g.loss(g.linear(h, fixed, "readout"))
+        return g
+
+    bounded_graph = scaled("gelu")
+    homogeneous_graph = scaled("relu")
+    scale = ParamScales(-bounded_graph.params["readout"].fan_in / 2, ONE)
+    bounded = evaluate(bounded_graph, {"readout": scale})
+    homogeneous = evaluate(homogeneous_graph, {"readout": scale})
+
+    assert [issue for issue in bounded.issues if issue.startswith("degenerate:")] == [
+        "degenerate: input scaled of act activation diverges along depth (exponent 1); "
+        "its rule assumes Theta(1) input",
+        "degenerate: input scaled of act activation vanishes along width (exponent -1); "
+        "its rule assumes Theta(1) input",
+    ]
+    assert not any(issue.startswith("degenerate:") for issue in homogeneous.issues)
+
+
+def test_pool_audits_logits_after_adding_its_bias():
+    g = Graph()
+    width = g.dim("width", width=1)
+    block = g.dim("block")
+    values = g.input("values", width)
+    logits = g.scale(g.input("logits", width), Mono.of(width=-1), "small_logits")
+    pooled = g.pool(values, logits, block, "pooled", zero_init=False)
+    g.loss(pooled)
+
+    d = evaluate(g, {"pooled_bias": ParamScales(ONE, ONE)})
+
+    assert d.forward["small_logits"] == Mono.of(width=-1)
+    assert d.issues == []
+    assert d.degenerate() == {}
+    assert d.unmet() == {}
+    assert not solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+
+
+def test_evaluate_reports_a_nonlinearity_input_that_diverges():
+    g = mlp(depth=1, biases=False, act="gelu")
+    scales = {name: ParamScales(Mono.of(width=1), Mono()) for name in g.params}
+
+    d = evaluate(g, scales)
+
+    assert any("input W_in of act h0 diverges along width (exponent 1)" in issue for issue in d.issues)
 
 
 def test_a_forced_laziness_is_derived_and_reported():

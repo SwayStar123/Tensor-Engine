@@ -59,11 +59,22 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def degenerate(self) -> dict[str, Mono]:
-        """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose init scale
-        is below Theta(1) on some axis: the nonlinearity is linearised there. Entries: the init scale. Empty for a
-        derived parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        """Complete nonlinear inputs that are not Theta(1), keyed by their diagnostic subject."""
         self._structure()
-        return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+        return {requirement.subject: requirement.scale for requirement in self.active_nonlinear_requirements()
+                if requirement.scale != ONE}
+
+    def active_nonlinear_requirements(self):
+        """Requirements whose primitive rules rest only on attained claims."""
+        self._structure()
+        return tuple(requirement for requirement in self.nonlinear_requirements
+                     if requirement.output not in self.exempt)
+
+    def nonlinear_violations(self) -> set[tuple[str, str, str, str, Fraction]]:
+        """Exact primitive requirements and axes that are not Theta(1)."""
+        return {(requirement.op, requirement.output, requirement.what, axis, exponent)
+                for requirement in self.active_nonlinear_requirements()
+                for axis, exponent in requirement.scale.powers if exponent}
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
@@ -165,7 +176,9 @@ def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dic
     def at(m: Mono) -> Fraction:
         return sum((w * m.get(axis) for axis, w in weights.items()), Fraction(0))
 
-    if "nondegenerate" in a.desiderata and any(at(d.forward[t]) < 0 for t in reads):
+    if "nondegenerate" in a.desiderata and any(
+            at(requirement.scale) != 0 for requirement in d.nonlinear_requirements
+            if requirement.output not in exempt):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

@@ -130,6 +130,28 @@ class ParamResult:
         return self.grad.max(self.grad_init)
 
 
+@dataclass(frozen=True)
+class NonlinearRequirement:
+    """One primitive's complete Theta(1)-input requirement."""
+    op: str
+    output: str
+    what: str
+    subject: str
+    alternatives: tuple
+
+    @property
+    def scale(self):
+        return mono_max(self.alternatives)
+
+    def violations(self) -> dict[str, Mono]:
+        return {axis: Mono.from_dict({axis: exponent}) for axis, exponent in self.scale.powers if exponent}
+
+    def issue(self, axis: str, exponent: Fraction) -> str:
+        direction = "vanishes" if exponent < 0 else "diverges"
+        return (f"degenerate: {self.what} {self.subject} of {self.op} {self.output} {direction} along {axis} "
+                f"(exponent {exponent}); its rule assumes Theta(1) input")
+
+
 @dataclass
 class Derivation(DesiderataReport):
     graph: Graph
@@ -140,6 +162,8 @@ class Derivation(DesiderataReport):
     own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
     grad: dict[str, Mono | None]
     issues: list[str] = field(default_factory=list)       # violated checks after solving
+    nonlinear_requirements: tuple[NonlinearRequirement, ...] = ()
+    requirement_issues: tuple[str, ...] = ()
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
     # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
@@ -241,6 +265,7 @@ class _LPContext(_Channels):
         # to be O(1) (it passes the input's own scale object to `require_le`: a saturating op, `rules._bounded`)
         self.operands: dict[int, Tensor] = {}
         self.reads: list[Tensor] = []
+        self.nonlinear: list[NonlinearRequirement] = []
         self.used_known = False        # the rule being built read `exact` (the previous solve's scales)
         self.frozen = False            # rows being added come from such rules
 
@@ -252,6 +277,12 @@ class _LPContext(_Channels):
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
     require_le = le
+
+    def require_nondegenerate(self, op: Op, terms: list, what: str) -> None:
+        names = [self.operands[id(term)].name for term in terms if id(term) in self.operands]
+        subject = names[0] if len(terms) == 1 and names else what
+        self.nonlinear.append(NonlinearRequirement(op.kind, op.output.name, what, subject, tuple(terms)))
+        self.reads.extend(self.operands[id(term)] for term in terms if id(term) in self.operands)
 
     def exact(self, op: Op, x):
         # Only an upper bound is known while building the LP; use the scale found by the
@@ -317,9 +348,12 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.operands, ctx.reads = {id(x): t for t, x in zip(op.inputs, xs)}, []
         claims = ExitStack()
         used = claims.enter_context(claims_used())          # the claims this op's rules read
+        ctx.nonlinear = []
         forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        nonlinear = ctx.nonlinear
         forward_terms_of[out] = forward_terms
         exact_inputs = [exact[t] for t in op.inputs]
+        ctx.nonlinear = []
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
         exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
         if out in graph.unit_tensors:
@@ -347,10 +381,18 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
             reads.append(t.name)
-            init = [exact[t]] if exact[t] is not None else forward_terms_of[t]
-            if with_desiderata and "nondegenerate" in a.desiderata and init:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in init),
-                                              f"{t.name} is Theta(1) at init (read by {out.name})"))
+        if with_desiderata and "nondegenerate" in a.desiderata and attained:
+            for requirement in nonlinear:
+                nonlinear_terms = []
+                for contribution in requirement.alternatives:
+                    tensor = ctx.operands.get(id(contribution))
+                    nonlinear_terms.extend(([exact[tensor]] if exact[tensor] is not None else forward_terms_of[tensor])
+                                           if tensor is not None else [contribution])
+                if nonlinear_terms:
+                    desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term
+                                                                          for term in nonlinear_terms),
+                                                  f"{requirement.what} of {requirement.op} "
+                                                  f"{requirement.output} is Theta(1) at init"))
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             scratch = _LPContext(a, known)
             at_exact = terms if None in exact_inputs else _delta_terms(
@@ -1413,10 +1455,22 @@ class _EvalContext(_Channels):
         self.assumptions = assumptions
         self.factors = factors
         self.issues: list[str] = []
+        self.nonlinear: list[NonlinearRequirement] = []
+        self.operands: dict[int, Tensor] = {}
+        self.op: Op | None = None
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
+
+    def require_nondegenerate(self, op: Op, terms: list[Mono], what: str) -> None:
+        names = [self.operands[id(term)].name for term in terms if id(term) in self.operands]
+        subject = names[0] if len(terms) == 1 and names else what
+        requirement = NonlinearRequirement(op.kind, op.output.name, what, subject, tuple(terms))
+        self.nonlinear.append(requirement)
+        for axis, exponent in requirement.scale.powers:
+            if exponent:
+                self.issues.append(requirement.issue(axis, exponent))
 
     def exact(self, op: Op, x: Mono) -> Mono:
         return x
@@ -1567,12 +1621,21 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
+    requirements = tuple(dict.fromkeys(ctx.nonlinear))
+    requirement_issues = tuple(dict.fromkeys(
+        requirement.issue(axis, exponent)
+        for requirement in requirements
+        for axis, exponent in requirement.scale.powers
+        if exponent
+    ))
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=list(dict.fromkeys(ctx.issues)), nonlinear_requirements=requirements,
+                      requirement_issues=requirement_issues, factors=factors,
+                      stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
@@ -1684,7 +1747,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
+        ctx.operands = {id(x): t for t, x in zip(op.inputs, xs)}
+        ctx.op = op
         fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
+        ctx.operands = {}
+        ctx.op = None
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")

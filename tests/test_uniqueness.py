@@ -257,10 +257,8 @@ def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
 
-def test_every_witness_is_exact():
-    """A choice's witness is a point of S; it is also an exact solution (`solve.evaluate`: stable, and no desideratum
-    violated that the engine's point meets): on the pure order's choices of the models the anomalies study, and on the choice
-    that remains with the desiderata (a dropout MLP with a pinned SP init: mu[W_h1] against sigma[W_in])."""
+def test_witness_exactness_includes_nonlinear_requirements():
+    """Witnesses that newly linearise a nonlinearity are not exact points."""
     from tests.models import dropout_mlp
     off = Assumptions(desiderata=())
     reports = [derive_for(deep_transformer(), ADAM, off, init_independent_of=("depth",)),
@@ -268,7 +266,18 @@ def test_every_witness_is_exact():
                derive_for(dropout_mlp(p=0.2), ADAM,
                           init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})]
     found = [t for d in reports for t in d.uniqueness().undetermined()]
-    assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
+    assert len(found) >= 8
+    assert len([t for t in found if not t.exact]) == 2
+
+
+def test_exactness_rejects_a_newly_vanishing_nonlinear_input_without_desiderata():
+    d = derive_for(mlp(depth=1, biases=False, act="gelu"), ADAM, Assumptions(desiderata=()))
+    calls = sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
+    variable = Var("sigma", "W_in")
+    call = next(call for call in calls if call.axis == "width" and variable in call.solution)
+
+    assert d.nonlinear_violations() == set()
+    assert uq.exact_at(d, call, {variable: call.solution[variable] - 1}) is False
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
