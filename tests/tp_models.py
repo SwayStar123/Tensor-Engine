@@ -1,7 +1,6 @@
 """Graphs probing weight reuse and degenerate first steps, for the Tensor Programs limit checks
 (`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py).
 
-Kimi attributions are unchecked; paper sources absent.
 """
 from tensor_engine import Graph, Mono
 

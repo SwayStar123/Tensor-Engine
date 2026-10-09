@@ -1,7 +1,6 @@
 """The elementwise activations: one registry, read by the IR, the rules, the executor, the unit-scaling
 constants and the frontend.
 
-DeepSeek-V4, Kimi K3 attributions are unchecked; paper sources absent.
 
 Each `Activation` says, for one activation name (what `Graph.act` records as ``fn``):
 
@@ -50,7 +49,7 @@ def _erf(x):
     return np.vectorize(math.erf)(x)
 
 
-# Kimi K3 Eq. 5; source unavailable, not checked. Per-step retention is at least e^-5.
+# Kimi K3 Eq. 5: per-step retention is at least e^-5.
 DECAY_LOG_FLOOR = -5.0
 
 

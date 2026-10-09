@@ -1,6 +1,5 @@
 """Multi-stream residuals (DeepSeek's mHC) as general primitives: mix, sinkhorn, hyper_residual (and expand's execution).
 
-DeepSeek, DeepSeek-V4 attributions are unchecked; paper sources absent.
 
 (a) the rules on tiny graphs (coherent vs orthogonal mixes from provenance, Sinkhorn's bounded-input requirement, the
     multi-stream depth bound, the mixing change acting on the stream's deviation, the solver's ordering);

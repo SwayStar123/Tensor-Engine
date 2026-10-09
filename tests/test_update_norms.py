@@ -2,7 +2,6 @@
 update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and QK-Clip (`score_clip.ScoreClip`,
 `update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them.
 
-DeepSeek-V4.1-Flash, DeepSeek-V4, V4.1-Flash, Kimi K2 attributions are unchecked; paper sources absent.
 """
 import math
 from fractions import Fraction

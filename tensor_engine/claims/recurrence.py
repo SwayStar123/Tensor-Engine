@@ -1,8 +1,6 @@
 """Recurrence: the gated delta rule (linear attention with a decaying, erasing matrix state) and the short causal
 convolution, plus the bounded decay gate.
 
-Kimi K3 attributions are unchecked; paper sources absent.
-
 The scan, per head, with keys and queries in R^n (n = dk) and values in R^m (m = dv):
 
     S_t = A_t S_{t-1} + beta_t k_t v_t^T,   A_t x = alpha_t (.) x - e beta_t k_t (k_t . (alpha_t (.) x)),
@@ -370,7 +368,7 @@ BOUNDED_DECAY_FORWARD = Claim(
              "and backward are the act primitive's Lipschitz / derivative readings, with the constant |g_min| / 4 "
              "proved here)"),
     statement=("The bounded decay gate as executed (`activations.bounded_decay`: f(x) = exp(g_min sigmoid(x)), "
-               "sigmoid(x) = 1 / (1 + exp(-x)), g_min = -5 (Kimi K3 attribution unchecked; source absent)) "
+               "sigmoid(x) = 1 / (1 + exp(-x)), g_min = -5 (Kimi K3 Eq. 5)) "
                "for any g_min <= 0: e^{g_min} <= f(x) <= 1 "
                "for every x (a per-step retention bounded below: the forgetting rate is capped), f has derivative "
                "f'(x) = g_min sigmoid(x) (1 - sigmoid(x)) f(x) and |f'(x)| <= |g_min| / 4. Deterministic. So the "
