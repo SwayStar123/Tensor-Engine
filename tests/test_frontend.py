@@ -1,6 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import math
-from contextlib import nullcontext
 from dataclasses import replace
 
 import pytest
@@ -868,12 +867,9 @@ def test_gpt_heads_scaling_is_mup():
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_cnn_channel_normalization_requires_execution_opt_out(check):
-    if check:
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
-        return
-    trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=check)
+def test_cnn_channel_normalization_is_unconditionally_rejected(check):
+    with pytest.raises(FrontendError, match="spatial pooling is not executable"):
+        trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=check)
 
 
 class DepthwiseSeparableCNN(nn.Module):
@@ -895,12 +891,9 @@ class DepthwiseSeparableCNN(nn.Module):
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_depthwise_separable_cnn_pooling_requires_execution_opt_out(check):
-    if check:
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-        return
-    trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16),
+def test_depthwise_separable_cnn_pooling_is_unconditionally_rejected(check):
+    with pytest.raises(FrontendError, match="avg_pool2d: spatial pooling is not executable"):
+        trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16),
               {"x": "BCHW"}, check=check)
 
 
@@ -1003,7 +996,7 @@ def test_hand_built_grouped_convolution_requires_spatial_attributes():
     (nn.AdaptiveAvgPool2d, F.adaptive_avg_pool2d, (1, 1)),
     (nn.AdaptiveMaxPool2d, F.adaptive_max_pool2d, (1, 1)),
 ])
-def test_spatial_pooling_requires_execution_opt_out(module, functional, argument):
+def test_spatial_pooling_is_unconditionally_rejected(module, functional, argument):
     class Pool(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1019,19 +1012,10 @@ def test_spatial_pooling_requires_execution_opt_out(module, functional, argument
             return self.head(functional(self.conv(x), argument).flatten(1))
 
     example = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
-    module_trace = trace(Pool, example, (8, 16), {"x": "BCHW"}, check=False)
-    functional_trace = trace(FunctionalPool, example, (8, 16), {"x": "BCHW"}, check=False)
-    def structure(traced):
-        return [(op.kind, tuple(x.dims for x in op.inputs), op.output.dims,
-                 None if op.param is None else (op.param.name, op.param.out_dims, op.param.in_dims),
-                 {key: value for key, value in op.attrs.items() if key != "parameter_map"})
-                for op in traced.graph.ops]
-
-    assert structure(module_trace) == structure(functional_trace)
-    assert parameterize(derive(module_trace.graph), ADAM) == parameterize(derive(functional_trace.graph), ADAM)
     for build in (Pool, FunctionalPool):
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(build, example, (8, 16), {"x": "BCHW"})
+        for check in (False, True):
+            with pytest.raises(FrontendError, match="spatial pooling is not executable"):
+                trace(build, example, (8, 16), {"x": "BCHW"}, check=check)
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -1073,7 +1057,7 @@ def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, mo
 def test_batchnorm_channel_layout_requires_execution_opt_out():
     for check in (False, True):
         for training in (False, True):
-            with pytest.raises(FrontendError, match="BatchNorm in eval|graph check") if not training or check else nullcontext():
+            with pytest.raises(FrontendError, match="BatchNorm in eval|spatial pooling"):
                 trace(lambda width: CNN(width).train(training), lambda _: (torch.randn(2, 3, 8, 8),),
                       (8, 16), {"x": "BCHW"}, check=check)
 
@@ -1093,8 +1077,9 @@ def test_pooling_needs_a_fixed_number_of_pooled_positions():
     with pytest.raises(FrontendError, match="pools over positions"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
-    # Position means are exponent-only: the fixed pooled count is not retained for execution.
-    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=False)
+    for check in (False, True):
+        with pytest.raises(FrontendError, match="mean.*not executable"):
+            trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=check)
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
 
@@ -1124,13 +1109,24 @@ class FlattenViT(ViT):
         x = x + self.pos_embed(torch.arange(0, x.shape[1], device=x.device))
         for block in self.blocks:
             x = block(x)
-        return self.head(self.ln_f(x).mean(dim=1))
+        return self.head(self.ln_f(x)[:, 0])
+
+
+class SelectedViT(ViT):
+    def forward(self, x):
+        x = self.patch_embed(x)
+        batch, channels, height, width = x.shape
+        x = x.reshape(batch, channels, height * width).transpose(1, 2)
+        x = x + self.pos_embed(torch.arange(0, x.shape[1], device=x.device))
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.ln_f(x)[:, 0])
 
 
 def test_flattening_position_axes_gives_one_position_axis():
-    _, reference = vit_rules(ViT)
-    _, r = vit_rules(FlattenViT)
-    same_rules(r, reference)
+    _, reference = vit_rules(SelectedViT)
+    _, rules = vit_rules(FlattenViT)
+    same_rules(rules, reference)
 
 
 class TableViT(FlattenViT):
@@ -1145,22 +1141,36 @@ class TableViT(FlattenViT):
         x = self.patch_embed(x).flatten(2).transpose(1, 2) + self.pos + self.shift
         for block in self.blocks:
             x = block(x)
-        return self.head(self.ln_f(x).mean(dim=1))
+        return self.head(self.ln_f(x)[:, 0])
 
 
 def test_a_parameter_added_is_a_position_table_or_a_bias():
     """x + P: varying along positions, P is an embedding of the position ids (the rules of the nn.Embedding
     table it replaces); constant along them, a bias."""
     _, reference = vit_rules(FlattenViT)
-    t, r = vit_rules(TableViT)
-    same_rules(r, reference, [k for k in reference if k != "pos_embed.weight"])
+    traced, rules = vit_rules(TableViT)
+    same_rules(rules, reference, [name for name in reference if name != "pos_embed.weight"])
     table = reference["pos_embed.weight"]
-    assert (r["pos"].init_std, r["pos"].lr) == (table.init_std, table.lr)
-    assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["dense", "position_index"]
-    assert t.generated_inputs == {"add_pos_ids": ("transpose", (0, 1))}
-    assert "pos" in t.transposed
-    (shift,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "shift"]
+    assert (rules["pos"].init_std, rules["pos"].lr) == (table.init_std, table.lr)
+    assert sorted(x.encoding for x in traced.graph.tensors.values() if x.producer is None) == ["dense", "position_index"]
+    assert traced.generated_inputs == {"add_pos_ids": ("transpose", (0, 1))}
+    assert "pos" in traced.transposed
+    (shift,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "shift"]
     assert shift.kind == "bias" and shift.param.zero_init
+
+
+def test_flatten_and_position_table_execute_with_matching_outputs_and_gradients():
+    class Positions(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.pos = nn.Parameter(torch.randn(1, 4, width))
+
+        def forward(self, x):
+            x = self.proj(x).reshape(x.shape[0], 2, 2, -1).flatten(1, 2)
+            return (x + self.pos)[:, 0]
+
+    trace(Positions, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
 
 
 class ClsViT(TableViT):
@@ -1180,15 +1190,13 @@ class ClsViT(TableViT):
 
 
 def test_a_cls_token_is_an_embedding_of_one_constant_id():
-    _, reference = vit_rules(TableViT)
     t, r = vit_rules(ClsViT)
-    same_rules(r, reference, [k for k in reference if k != "shift"])
     (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
     assert cat.attrs["along"] == "positions"
     (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]
     assert cls.kind == "linear" and cls.inputs[0].encoding == "one_hot" and cls.param.zero_init
     assert [d.size for d in cls.param.in_dims] == [Mono()]          # one id
-    assert r["cls"].lr == reference["pos"].lr                        # a fixed-fan-in embedding, like the table
+    assert r["cls"].lr == r["pos"].lr                                # both are fixed-fan-in embeddings
 
 
 class TokenMixer(nn.Module):
@@ -1361,8 +1369,8 @@ def test_sdpa_softmax_mask_follows_is_causal():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
-    # Full HDiT execution still rejects scalar skip storage and physical QKV slices.
-    assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
+    with pytest.raises(FrontendError, match="matmul.*fixed table.*not executable"):
+        trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     with pytest.raises(FrontendError, match="attn_mask"):
         trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
 
@@ -1734,6 +1742,21 @@ def test_unsupported_tensor_tuple_producer_is_explicit():
 
     with pytest.raises(FrontendError, match="tuple output from max is not supported"):
         trace(Maximum, lambda _m: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_fixed_table_matmul_rejects_before_returning_a_disconnected_graph(check):
+    class FixedProjection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Sequential(nn.Linear(3, width), nn.Linear(width, 5))
+            self.register_buffer("table", torch.randn(5, 4))
+
+        def forward(self, x):
+            return self.proj(x) @ self.table
+
+    with pytest.raises(FrontendError, match="matmul.*fixed table.*not executable"):
+        trace(FixedProjection, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"}, check=check)
 
 
 @pytest.mark.parametrize("selector", [-1, [-1], slice(1, 3)])
@@ -2655,10 +2678,9 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
 @pytest.mark.slow
 def test_golden_vit_position_inputs_reach_unexecuted_mean_pool():
     build = lambda width: ViT(width, n_layer=1)
-    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=False)
-    assert "pos_embed_ids" in traced.integer_inputs
-    with pytest.raises(FrontendError, match=r"graph check output differs.*module shape \(2, 10\), graph shape \(2, 64, 10\)"):
-        trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+    for check in (False, True):
+        with pytest.raises(FrontendError, match="mean.*not executable"):
+            trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=check)
 
 
 @pytest.mark.parametrize("check", [False, True])

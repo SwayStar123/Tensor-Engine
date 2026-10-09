@@ -446,9 +446,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** Corpus test of HF GPT-2 / Llama, timm ViT, torchvision ResNet and a diffusers UNet; each
-       failure is a primitive or frontend item, never a model-specific branch. Rejected with a `FrontendError` today
-       (each an open item): width-dependent fixed tables, unsupported physical-layout transitions (including
+    3. **Frontend reach.** The community-model corpus is in place. Its remaining failures (one line each):
+       - HF GPT-2: comparison op `le` for the generated attention mask.
+       - HF Llama: comparison op `le` for the generated attention mask.
+       - timm ViT: tuple output from `unbind`.
+       - torchvision ResNet: executable spatial pooling.
+       - diffusers UNet: `sym_size.int` on a non-token physical layout.
+       Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
        physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
        scalar-buffer multiplication preserves metadata-only singleton axes),
        reordered feature axes, scalar skip-parameter storage,
