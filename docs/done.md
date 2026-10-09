@@ -251,7 +251,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       P_eff = S_qq w / γ² derived, the engine's law holds exactly in that model (near-definitional; a trained network's
       P_eff is not addressed);
     - rank-capped Muon (`muon_rank_cap`);
-    - repeated inputs in singular-Gram batches for Adam and Muon (`adam_batch_dedup`, `muon_batch_repeated`).
+    - repeated-input outputs in singular-Gram batches for Adam and Muon (`adam_batch_dedup`, `muon_batch_repeated`),
+      plus Adam's conditional convergence transfer for arbitrary trained-network observables;
+    - arbitrary fixed per-sample weights in the batch SGD limit, via its existing sample-indexed loss derivative, with
+      an unequal-weight exact execution test.
   - **T4, coefficient certificates 74 → 83 of 92**: kernel-checked interval certificates under stated readings (not
     "nonzero for the network"; some lower enclosures are tiny); new Lean claims `fixed_norm_output_lower`,
     `smooth_shift_lower`; 9 left (todo P0.3).

@@ -521,12 +521,14 @@ def _batch_grads(u, v, thetas, act):
     return gu, gv
 
 
-def _sgd_rows(u, v, act, steps, eta, w=None, thetas_given=None):
+def _sgd_rows(u, v, act, steps, eta, w=None, thetas_given=None, sample_weights=None):
     """`rsB`: the per-row recursion. Limit mode (w given): θ_(t,b) = E[v φ(h_b)] - y_b (`thetaStarB`)."""
     thetas_all = []
     for t in range(steps):
         if thetas_given is None:
-            thetas = [float((w * v * PHI[act](_hu(u, xi))).sum()) - y for xi, y in zip(XIS, YS)]
+            weights = sample_weights if sample_weights is not None else [1.0] * len(XIS)
+            thetas = [a * (float((w * v * PHI[act](_hu(u, xi))).sum()) - y)
+                      for a, xi, y in zip(weights, XIS, YS)]
         else:
             thetas = thetas_given[t]
         thetas_all.append(thetas)
@@ -556,7 +558,7 @@ def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
     return u, v, thetas_all, (m, N)
 
 
-def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS):
+def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS, sample_weights=None):
     """Executed run: mean loss over the batch, autograd through torch_ops; SGD (lr η n) or the shipped
     `EngineOptimizer` Adam (lr η, eps ε/n)."""
     n = v.shape[0]
@@ -566,11 +568,12 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS)
     if opt == "adam":
         optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
                                  {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
+    weights = sample_weights if sample_weights is not None else [1.0] * len(XIS)
     chis = []
     for _ in range(steps):
         fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in XIS]
-        chis.append([float(f.detach()) - y for f, y in zip(fs, YS)])
-        loss = sum(0.5 * (f - y) ** 2 for f, y in zip(fs, YS)) / len(XIS)
+        chis.append([a * (float(f.detach()) - y) for a, f, y in zip(weights, fs, YS)])
+        loss = sum(a * 0.5 * (f - y) ** 2 for a, f, y in zip(weights, fs, YS)) / len(XIS)
         if optim is None:
             gU, gv = torch.autograd.grad(loss, (U, v))
             with torch.no_grad():
@@ -602,6 +605,22 @@ def test_batch_run_is_the_row_recursion(opt, act):
         assert torch.allclose(r["state"]["v"], N ** 2 / n ** 2, rtol=1e-8, atol=1e-16)
     assert torch.allclose(u_t, r["U"], rtol=1e-9, atol=1e-11)
     assert torch.allclose(v_t, r["v"], rtol=1e-9, atol=1e-11)
+
+
+def test_weighted_sgd_batch_is_the_row_recursion():
+    """`training_batch_sgd_limit` includes arbitrary unequal fixed sample weights by taking
+    dloss b = weight_b * loss'_b; the exact executed SGD run is still `rsB`."""
+    n, steps = 200, T_STEPS
+    U, v = _draw(n, 57)
+    weights = [0.25, 1.75]
+    r = _train_batch(U, v, "tanh", steps, "sgd", sample_weights=weights)
+    u_t, v_t, _ = _sgd_rows(U, v, "tanh", steps, ETA_T, w=torch.ones(n, dtype=U.dtype) / n,
+                            sample_weights=weights)
+    unweighted = _train_batch(U, v, "tanh", steps, "sgd")
+    assert torch.allclose(u_t, r["U"], rtol=1e-9, atol=1e-11)
+    assert torch.allclose(v_t, r["v"], rtol=1e-9, atol=1e-11)
+    assert not torch.allclose(r["U"], unweighted["U"], rtol=1e-6, atol=1e-8)
+    assert not torch.allclose(r["v"], unweighted["v"], rtol=1e-6, atol=1e-8)
 
 
 @pytest.mark.parametrize("opt", ["sgd", "adam"])

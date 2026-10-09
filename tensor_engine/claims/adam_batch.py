@@ -374,27 +374,9 @@ ADAM_BATCH_DEDUP = Claim(
     name="adam_batch_dedup",
     used_by=("repeated inputs in a batch (a singular input Gram matrix): `adam_batch_tanh_repeated`; transfers the "
              "limit of a batch of distinct inputs to the batch with repeats"),
-    statement=("Exact, every width n, every initial network. Let c' be the DEDUPLICATION of c along σ (`AdamBatch.Dedup c c' σ`): "
-               "the same activation, learning rate and Adam constants; the sample b < B of c has the input x'_(σ b) of c' "
-               "(σ maps into the B' samples of c'); and the loss derivative of the class u of c' is the aggregate "
-               "ℓ̃'_u = (B'/B) Σ_(b : σ b = u) ℓ'_b (the sum over the samples of the class). Then (1) the batch-mean "
-               "gradients of c' and c at every weight value coincide (`Dedup.gradV_eq`, `gradW_eq`, `gradU_eq`: each sample's "
-               "term depends on the sample only through its input and, LINEARLY, through its loss derivative at the output "
-               "-- δh2 = ℓ'(f) v act'(h2), δx1 = Wᵀδh2/√n -- so the samples of a class add up to one of aggregated loss "
-               "derivative), hence the executed Adam runs from the same initial network are equal at every step "
-               "(`run c' S0 t = run c S0 t`, Adam being a function of the gradient history); (2) if c' has at most as "
-               "many samples as c and the executed output of c' on the input x'_(σ b) of the class of sample b "
-               "converges in probability to L after t steps (`InProb.ToConst`, as in `adam_batch_limit` (1)), so does "
-               "the executed output of c on x_b: the initial network read from the program's arrays is the same for "
-               "both (the first d + 1 columns of the program are row sums of the matrices 1..d + 1 and the hidden matrix "
-               "is matrix 0: `aA_init`), and the smaller family of Gaussian matrices is a marginal of the larger one "
-               "(`matsLaw_restrict_le`: an event that depends on the first K' + 1 matrices has at most the probability "
-               "of the same event of the smaller family; the exact marginal law is the product law, for events "
-               "depending on those matrices only). The statement is about outputs; the same holds for every trained quantity "
-               "that does not involve the loss derivative (h1, act(h1), h2, v), but δh2 of c differs from that of c' by the "
-               "scalar ℓ'_b(f)/ℓ̃'_u(f) (not formalized). Not covered: dependent but distinct inputs, and B > d "
-               "with distinct inputs, where the forward pivots (the nonlinearity of act) are the open point "
-               "(`adam_batch_gram_pivots` needs the Gram matrix of the DISTINCT inputs nonsingular)."),
+    statement=("Deduplicating equal inputs with aggregated loss derivatives preserves every Adam run. If B′ ≤ B, "
+               "convergence of any trained-network observable transfers from the deduplicated batch. Dependent "
+               "distinct inputs and B > d with distinct inputs remain open."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ →
@@ -403,7 +385,13 @@ ADAM_BATCH_DEDUP = Claim(
     Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + _l(""") L →
     Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
-      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + ") L)\n",
+      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + _l(""") L) ∧
+  (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, §Net n d → ℝ) (L : ℝ),
+    Programs.InProb.ToConst (M := §K c'.B d T + 1)
+      (fun n Ws => F n (§run c' (§init c' T Ws) t)) L →
+    Programs.InProb.ToConst (M := §K c.B d T + 1)
+      (fun n Ws => F n (§run c (§init c T Ws) t)) L)
+"""),
 )
 
 _CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"

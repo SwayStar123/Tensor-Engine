@@ -91,7 +91,8 @@ theorem adam_batch_tanh_gram_identity_holds : adam_batch_tanh_gram_identity := b
 
 theorem adam_batch_dedup_identity_holds : adam_batch_dedup_identity := by
   intro d c c' σ h
-  exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hL => h.toConst hle T t hb hL⟩
+  exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hL => h.toConst hle T t hb hL,
+    fun hle T t F L hL => h.observable_toConst hle T t F hL⟩
 
 theorem adam_batch_tanh_repeated_identity_holds : adam_batch_tanh_repeated_identity := by
   refine ⟨?_, fun B' hB' => Programs.AdamBatch.gram_witness_det hB'⟩
