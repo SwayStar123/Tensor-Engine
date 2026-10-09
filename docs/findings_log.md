@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Calibrated small-width search does not resolve HDEPTH
+
+The adversary used the three-channel `PNNet.state` recurrence and an exact differentiable copy of the shipped Adam
+transform, checked stepwise against `EngineOptimizer`, with three independent searches per depth. At width 12 and
+three training steps, matched unoptimized κ means for depths 4, 8, 16, 32 were 0.94, 1.00, 1.02, 1.01; optimized
+probes on nine untouched initializations gave 1.07, 1.20, 1.16, 1.10 (standard deviations 0.40, 0.30, 0.50, 0.42).
+The statistic returns κ = L on repeated-vector controls at every tested history length. This small-width search found
+no growth beyond its null, but neither proves HDEPTH nor supplies a network counterexample. Individual seeds,
+diagonals and selected probes are in the ignored `results/hdepth_adversary_final.json`.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,
