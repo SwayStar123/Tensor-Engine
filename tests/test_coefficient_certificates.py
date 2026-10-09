@@ -31,8 +31,21 @@ def test_certificate_files_are_current(name):
         f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
+def test_shift_bracket_groundwork_is_registered_for_axiom_audit():
+    from tensor_engine.claims import coefficients
+
+    assert "shift_bracket_groundwork" in {claim.name for claim in coefficients.CLAIMS}
+    expected = {
+        "Coefficients.siluD_neg", "Coefficients.siluD_ge_half", "Coefficients.siluD_le_five_quarters",
+        "Coefficients.geluD_neg", "Coefficients.geluD_ge_half", "Coefficients.geluD_le_five_quarters",
+        "Coefficients.gaussianPDFReal_reflect_le", "Coefficients.reflected_shift_pair_lower",
+    }
+    assert expected <= set(coefficients.EXTRA_THEOREMS)
+
+
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean",
+                "ShiftBracket.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 

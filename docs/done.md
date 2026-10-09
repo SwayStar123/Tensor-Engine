@@ -1,5 +1,10 @@
 # Done
 
+- **P0.3 silu / gelu all-step bracket groundwork (2026-10-09).** Resolved the quadrature transitions and checked
+  logarithmic scales through c = 10^6; numerical probes suggest positivity and a 1/4 limit. Registered and
+  kernel-checked the pointwise derivative, density, and reflected-pair groundwork. The integral theorem and certificate
+  wiring remain open in P0.3.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 
