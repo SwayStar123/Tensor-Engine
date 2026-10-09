@@ -381,6 +381,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.7.3 structural Adam coherence input** (2026-10-09): dense linear uses derive the scaling law of their summed
+  positions from executed leading-axis shapes. An optional scalar-loss probe reports forward and transposed P_eff
+  values as diagnostics; it never fits an exponent. Shared weights are rejected pending a joint-gradient probe.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

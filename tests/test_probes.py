@@ -229,6 +229,23 @@ def test_effective_positions_of_one_use_follows_its_definition():
     assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
 
 
+def test_linear_effective_positions_swaps_action_roles():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.ones(8, 3)
+    signals = torch.eye(8)
+    assert linear_effective_positions(values, signals) == pytest.approx(1.0)
+    assert linear_effective_positions(signals, values) == pytest.approx(8.0)
+
+
+def test_linear_effective_positions_averages_zero_coherence_entries():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.eye(2)
+    signals = torch.tensor([[1.0], [0.0]])
+    assert linear_effective_positions(values, signals) == pytest.approx(2.0)
+
+
 def test_uniform_attention_has_all_keys_effective_per_head():
     probabilities = torch.full((2, 3, 5, 7), 1 / 7)
     assert torch.allclose(attention_effective_keys(probabilities), torch.full((3,), 7.0, dtype=torch.float64))

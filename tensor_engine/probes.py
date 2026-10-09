@@ -293,6 +293,35 @@ def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = 
     return torch.stack(values).mean()
 
 
+def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:
+    """Measure the effective uses for ``dW @ values`` from activations and output cotangents.
+
+    Leading dimensions are uses and the last dimension is the operator coordinate.  The
+    returned functional averages the coherent fraction ``gamma² / (S_qq w)`` appearing in
+    the action's second moment and then inverts it.  Swapping the arguments therefore gives
+    the distinct functional for the transposed action ``dW.T @ signals``.
+    """
+    if values.shape[:-1] != signals.shape[:-1]:
+        raise ValueError(f"linear probe use shapes differ: {tuple(values.shape)} and {tuple(signals.shape)}")
+    x = values.detach().double().reshape(-1, values.shape[-1])
+    g = signals.detach().double().reshape(-1, signals.shape[-1])
+    if len(x) == 0:
+        raise ValueError("linear probe has no uses")
+    covariance = x @ x.T / x.shape[1]
+    sqq = covariance.diag()[:, None]
+    gamma = covariance @ g
+    w = (g * gamma).sum(0)[None, :]
+    denominator = sqq * w
+    valid = denominator > 0
+    if not bool(valid.all()):
+        raise ValueError("linear probe has a zero-variance activation or backward signal")
+    coherence = gamma.square() / denominator
+    aggregate = coherence.mean()
+    if not bool(aggregate > 0):
+        raise ValueError("linear probe has zero input-gradient covariance (infinite P_eff)")
+    return aggregate.reciprocal()
+
+
 def attention_effective_keys(probabilities: Tensor, *, head_dim: int = -3) -> Tensor:
     """Return mean ``1/sum_k p_k²`` for every head.
 

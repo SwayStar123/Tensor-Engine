@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, parameterize
+from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
@@ -18,6 +18,104 @@ from .torch_models import CNN, GPT, MLP
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def test_probe_reports_effective_positions_without_fitting_an_exponent():
+    class RepeatedPositions(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    def example(model):
+        width = model.proj.in_features
+        row = torch.arange(1, width + 1, dtype=torch.float32)
+        return (row.repeat(1, width, 1),)
+
+    def loss(output):
+        return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
+
+    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"][1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["positions"] == Mono.of(width=1)
+    assert "action_positions" not in op.attrs
+    assert "backward_action_positions" not in op.attrs
+    assert op.attrs["probed_effective_positions"][0][0] != example(RepeatedPositions(4))[0].shape[1]
+    assert any("representative examples" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+
+    assert parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"].lr == Mono.of(width="-1/2")
+
+
+def test_probe_handles_a_biased_linear_executed_output():
+    class Biased(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+                   probe_loss=lambda y: y.sum())
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
+
+
+def test_probe_accepts_finite_non_power_law_diagnostics():
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    torch.manual_seed(7)
+    traced = trace(Projection, lambda m: (torch.randn(2, 5, m.proj.in_features),), (8, 16), {"x": "BTF"},
+                   probe_loss=lambda y: y.square().sum())
+    measured = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    assert all(math.isfinite(value) for action in measured for value in action)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_probe_rejects_shared_parameters_until_it_uses_the_joint_gradient(sign):
+    class Shared(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x) + sign * self.proj(x)
+
+    with pytest.raises(FrontendError, match=r"shared parameters without joint gradients: proj\.weight \(2 uses\)"):
+        trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+              probe_loss=lambda y: y.sum())
+
+
+def test_backward_action_positions_changes_the_transposed_derivation():
+    from tensor_engine import rules
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda m: (torch.ones(1, m.proj.in_features, m.proj.in_features),),
+                   (4, 8), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    baseline = derive_for(traced.graph, ADAM)
+    grown = rules.ParamScales(None, None, Mono())
+    expected = rules.backward(op, [Mono()], Mono(), grown, Mono(), baseline.assumptions)
+    op.attrs["backward_action_positions"] = Mono()
+    changed = rules.backward(op, [Mono()], Mono(), grown, Mono(), baseline.assumptions)
+    assert expected == [Mono.of(width="1/2")]
+    assert changed == [Mono.of(width=1)]
 
 
 @pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
