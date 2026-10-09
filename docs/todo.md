@@ -230,8 +230,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
           the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two Codex attempts (2026-10-09) bounded only the attend kernel under assumed score/value
-          bounds; first assemble the pre-norm sublayer (Q/K/V/O, channel differences) on the recursion ball;
+          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
+          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
+          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; a Muon trajectory at every width with nonzero orthogonalised directions, e.g.
           `orthogonalise_single_pos` generalised to a rank-one direction); mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
