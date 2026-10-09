@@ -58,7 +58,8 @@ def test_derived_predictions_are_frozen(key):
         got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
     else:
         got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
-    assert got == DERIVED[key]["engine"]
+    expected = DERIVED[key]["engine"]
+    assert got == expected
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))

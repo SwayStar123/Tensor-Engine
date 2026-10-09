@@ -513,7 +513,8 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     except (solve.DerivationError, KeyError):
         return None
     worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
-    return not moved.issues and not any(worse.values())
+    stability_issues = [issue for issue in moved.issues if not issue.startswith("degenerate:")]
+    return not stability_issues and not any(worse.values())
 
 
 def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:

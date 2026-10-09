@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Some frontier nonlinearities are asymptotically degenerate
+
+The solved DeepSeek-V4 and V4.1 replica exponents send some Sinkhorn and pooling inputs to zero along depth or width.
+The fixed-kv-head Llama trace likewise sends its attention scores to zero as width grows. These parameterizations are
+stable but use nonlinear rules outside their assumed Theta(1)-input regime; their coefficient predictions are unchanged
+and derivation issues now expose the affected operation and axis.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,
