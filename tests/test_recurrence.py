@@ -220,6 +220,14 @@ def test_memory_is_an_axis():
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
 
 
+def test_growing_memory_with_decay_is_flagged_but_consistent_replicas_are_not():
+    bad = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
+    assert bad.issues == ["o: delta_rule declares growing memory seq next to a decay gate, but its effective-memory "
+                          "rule requires bounded memory"]
+    assert derive_for(_kda_graph(erase=False), ADAM).issues == []
+    assert derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM).issues == []
+
+
 def test_erasure_requires_beta_k_squared_bounded():
     """Without the key's L2 norm the erasing delta rule needs beta ||k||^2 = O(1) (claims.DELTA_RULE_CONTRACTION): the
     engine shrinks the key projection to keys of entries dk^-1/2, and a free key multiplier is derived as dk^-1/2,

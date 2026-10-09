@@ -126,6 +126,9 @@ class DeltaRule(Primitive):
         b = x.get("beta", ONE)
         if "decay" in x:
             rules._bounded(ctx, op, x["decay"], "decay")
+            if not memory.le(ONE):
+                ctx.issue(f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate, "
+                          "but its effective-memory rule requires bounded memory")
         if op.attrs["erase"]:
             (stability,) = DELTA_RULE_CONTRACTION.exponent(beta=b, k=x["k"], size=key_size)
             ctx.require_le(stability, ONE, f"{op.output.name}: beta ||k||^2 = O(1) keeps the delta rule's transition "

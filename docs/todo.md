@@ -366,10 +366,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - refuse (or flag) a delta-rule graph that declares a growing memory next to a decay gate (an inconsistent model: no
-    derivation conforms);
-  - mark further unattained claims where conformance shows them (`Claim.unattained`; only `SINKHORN_STEP_DERIVATIVE` today);
-    per-term rather than per-claim granularity;
+  - refine attainment from per-claim to per-term granularity (`SINKHORN_STEP_DERIVATIVE` remains the only wholly
+    unattained claim after the 2026-10-09 conformance audit);
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the

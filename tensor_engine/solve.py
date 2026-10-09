@@ -253,6 +253,10 @@ class _LPContext(_Channels):
 
     require_le = le
 
+    def issue(self, message: str) -> None:
+        # Structural diagnostics belong to the concrete derivation, not each intermediate LP build.
+        return None
+
     def exact(self, op: Op, x):
         # Only an upper bound is known while building the LP; use the scale found by the
         # previous solve (unit at first). derive() iterates this to a fixed point.
@@ -1417,6 +1421,10 @@ class _EvalContext(_Channels):
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
+
+    def issue(self, message: str) -> None:
+        if message not in self.issues:
+            self.issues.append(message)
 
     def exact(self, op: Op, x: Mono) -> Mono:
         return x
