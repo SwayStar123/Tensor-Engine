@@ -10,14 +10,23 @@ solver certificates' derivations, tools/solver_certificates.py), so it lives her
 prints (or writes) formal/TensorEngine/Proofs/Coefficients/<Name>.lean for every derivation in `CERTIFIED`; --report
 prints the per-target report; --tightness compares every certified lower end with the smallest value the same
 expression takes at sampled points of its box (the box corners where there are few constants, log-uniform points).
+`CertificateDerivation` is the same entry point for any graph derivation, optimizer descriptor and gauge; the
+shipped cases below are data, not generation branches.
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import itertools
 import math
 import random
 import sys
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from tensor_engine.calculus import Optimizer
+    from tensor_engine.parameterize import Gauge
+    from tensor_engine.solve import Derivation
 from fractions import Fraction
 from pathlib import Path
 
@@ -28,55 +37,58 @@ if str(REPO) not in sys.path:
 from tensor_engine.claims.coefficient_certificates import (  # noqa: E402
     CERT_DIR, certify_derivation, format_report, render_lean_file)
 
-CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",
-             "MlpGeluAdam")
-# MLPs with a bounded activation (Gaussian-moment atoms), not among the solver certificates' derivations
-ACTIVATION_MLPS = {"MlpTanhAdam": "tanh", "MlpSiluSgd": "silu", "MlpSigmoidMuon": "sigmoid", "MlpGeluAdam": "gelu"}
+@dataclass(frozen=True)
+class CertificateDerivation:
+    """All inputs needed to certify one derivation; names only label generated files."""
+    name: str
+    description: str
+    run: Callable[[], Derivation]
+    optimizer: Optimizer
+    gauge: Gauge
+
+
+def derivations() -> tuple[CertificateDerivation, ...]:
+    """The shipped reference derivations, expressed as data for the general certificate entry point."""
+    from tensor_engine import ADAM, SGD, MultiplierFree, derive_for
+    from tensor_engine.calculus import Chain, Orthogonal
+    from tests.models import deep_transformer, mlp
+
+    gauge = MultiplierFree()
+    muon = Chain(Orthogonal(rank="one"), "muon")
+    def case(name, description, graph, optimizer, **derive_args):
+        return CertificateDerivation(
+            name, description, lambda: derive_for(graph, optimizer, **derive_args), optimizer, gauge)
+
+    return (
+        case("MlpSgd", "derive_for(mlp(), SGD)", mlp(), SGD),
+        case("MlpAdam", "derive_for(mlp(), ADAM)", mlp(), ADAM),
+        case("MlpMuon", "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))", mlp(), muon),
+        case("DeepTransformerAdam", "derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))",
+             deep_transformer(), ADAM, init_independent_of=("depth",)),
+        case("MlpTanhAdam", "derive_for(mlp(act='tanh'), adam)", mlp(act="tanh"), ADAM),
+        case("MlpSiluSgd", "derive_for(mlp(act='silu'), sgd)", mlp(act="silu"), SGD),
+        case("MlpSigmoidMuon", "derive_for(mlp(act='sigmoid'), muon, rank one)", mlp(act="sigmoid"), muon),
+        case("MlpGeluAdam", "derive_for(mlp(act='gelu'), adam)", mlp(act="gelu"), ADAM),
+    )
+
+
+SHIPPED = {d.name: d for d in derivations()}
+CERTIFIED = tuple(SHIPPED)
 
 
 def optimizers():
-    """The optimizer descriptor of each certified derivation. Muon is the rank-one one (`Orthogonal(rank="one")`):
-    the certificates' configuration is one sample and one position, a rank-one gradient (finding R1: full-rank Muon's
-    entry scale is not attained there, its action is; the lr is the same)."""
-    from tensor_engine import ADAM, SGD
-    from tensor_engine.calculus import Chain, Orthogonal
-    muon = Chain(Orthogonal(rank="one"), "muon")
-    return {"MlpSgd": SGD, "MlpAdam": ADAM, "MlpMuon": muon, "DeepTransformerAdam": ADAM, "MlpTanhAdam": ADAM,
-            "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon, "MlpGeluAdam": ADAM}
+    """Optimizer descriptors of the shipped data set (kept for validation helpers)."""
+    return {name: d.optimizer for name, d in SHIPPED.items()}
 
 
-# boxes narrower than the default, where the derivation needs it: the readout through a non-monotone activation bounds the
-# shifted layer's change by its first-order term minus a Taylor remainder, which is positive only for a small step
-# (silu / gelu: base lr <= 1/4; the default box goes to 10)
-BOX_OVERRIDES = {"MlpSiluSgd": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))},
-                 "MlpGeluAdam": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))}}
-
-
-def certify(name: str, run=None, optimizer=None):
-    """(description, derivation, targets, certificate) for one derivation. ``run`` / ``optimizer`` default to the
-    solver certificates' derivation of that name (`tools.solver_certificates.derivations`), re-derived with this
-    module's optimizer descriptor where it differs (Muon: rank one)."""
-    from tensor_engine.solve import derive_for
-    from tools.solver_certificates import derivations
-    description = name
-    optimizer = optimizer or optimizers()[name]
-    if run is None and name in ACTIVATION_MLPS:
-        from tests.models import mlp
-        graph = mlp(act=ACTIVATION_MLPS[name])
-        description = f"derive_for(mlp(act={ACTIVATION_MLPS[name]!r}), {optimizer.name}" + (
-            ", rank one)" if optimizer.name == "muon" else ")")
-        run = lambda: derive_for(graph, optimizer)    # noqa: E731
-    if run is None:
-        description, run = derivations()[name]
-        if name == "MlpMuon":
-            graph = run().graph
-            description = "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))"
-            run = lambda: derive_for(graph, optimizer)    # noqa: E731
-    return (description, *certify_derivation(run, optimizer, BOX_OVERRIDES.get(name)))
+def certify(spec: CertificateDerivation):
+    """Return the rendered inputs and certificate for any fully specified derivation."""
+    return (spec.description,
+            *certify_derivation(spec.run, spec.optimizer, spec.gauge))
 
 
 def lean_file(name: str) -> str:
-    description, _, tgts, cert = certify(name)
+    description, _, tgts, cert = certify(SHIPPED[name])
     return render_lean_file(name, description, tgts, cert)
 
 
@@ -110,7 +122,7 @@ def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> floa
 def tightness(name: str, samples: int = 200):
     """[(label, certified lower end, sampled minimum, sampled minimum / lower end)] for the coefficients of one certificate
     (>= 1 up to sampling: how much the interval arithmetic gave away; 1 is tight)."""
-    _, _, _, cert = certify(name)
+    _, _, _, cert = certify(SHIPPED[name])
     rows = []
     for label, expr, bound in cert.coefs:
         low = float(bound[0])
@@ -134,7 +146,7 @@ def main():
         return
     if args.report:
         for name in CERTIFIED:
-            _, _, tgts, cert = certify(name)
+            _, _, tgts, cert = certify(SHIPPED[name])
             print(format_report(name, tgts, cert))
         return
     for path, text in files().items():

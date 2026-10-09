@@ -706,18 +706,21 @@ class Config:
         return out
 
     def std(self, op: Op) -> Q:
-        """Effective init std of an op's parameter at the executed default (`torch_ops.weight_std`): a relative
+        """Stored init std of an op's parameter at the executed default (`torch_ops.weight_std`): a relative
         constant std[p] (`base_std` / its executed default 1) times the op's base gain (a linear's 1/sqrt(base
-        fan-in) for dense inputs, 1 for a one-hot input; a norm gain starts at its scale: gain[p]) times N^sigma
-        (base multiplier 1)."""
+        fan-in) for dense inputs, 1 for a one-hot input; a norm gain starts at its scale: gain[p])."""
         p = op.param.name
-        sigma = self.d.params[p].sigma
+        sigma = self.rules[p].init_std
         if op.kind == "norm":
             return Q(theta(f"gain[{p}]"), sigma)
         base = C(1)
         if op.kind == "linear" and not (op.inputs[0].producer is None and op.inputs[0].encoding in ONE_HOT):
             base = Q(self.size(op.param.in_dims).e).sqrt().inv()
         return Q(theta(f"std[{p}]"), sigma) * base
+
+    def init(self, op: Op) -> Q:
+        """Effective parameter at init: the stored value times its gauge multiplier."""
+        return self.std(op) * self.mult(op.param.name)
 
     def mult(self, param: str) -> Q:
         return Q(ONE_E, self.rules[param].multiplier)
@@ -753,7 +756,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
             return Unavailable(f"{op.output.name}: coherent init (the input carries this weight's own row: "
                                "linear_init_coherent), no Gaussian (CLT) reading")
         x = xs[0]
-        gain = cfg.std(op).sq() * cfg.size(op.inputs[0].dims)
+        gain = cfg.init(op).sq() * cfg.size(op.inputs[0].dims)
         exact_law = x.law in ("one_hot", "deterministic")
         cites, assumptions = _merge(x)
         return _reading(gain * x.ms, None if x.ms_hi is None else gain * x.ms_hi, "gaussian",
@@ -804,7 +807,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         m = _norm_ratio(x)
         if isinstance(m, Unavailable):
             return Unavailable(f"{op.output.name}: {m.reason}")
-        g2 = cfg.std(op).sq() if p is not None else C(1)
+        g2 = cfg.init(op).sq() if p is not None else C(1)
         cites, assumptions = _merge(x)
         law = "gaussian" if x.law == "gaussian" else "other"
         return _reading(g2 * m, g2, law, cites + ("rms_norm_output", "rms_norm_output_lower"), assumptions)
@@ -881,7 +884,7 @@ def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
     t = mul(lit(FIXED_NORM_T), theta("eps_norm"))
     miss = sqrt(mul(lit(2), d.e, t, inv(PI), inv(x.ms.e)))         # P(r <= t) <= sqrt(2 d t / (pi v))
     lower = Q(mul(lit(1 - FIXED_NORM_DELTA), sub(ONE_E, miss)))
-    g2 = cfg.std(op).sq() if op.param is not None else C(1)
+    g2 = cfg.init(op).sq() if op.param is not None else C(1)
     cites, assumptions = _merge(x)
     return Reading(g2 * lower, g2, None, "other", cites + ("rms_norm_output", "fixed_norm_output_lower"), assumptions)
 
@@ -979,7 +982,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
-        gain = cfg.std(op).sq() * cfg.size(op.output.dims)
+        gain = cfg.init(op).sq() * cfg.size(op.output.dims)
         return _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
                         g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
                         exact=g.exact)
@@ -1050,7 +1053,7 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
         return Unavailable(f"backward through {op.output.name}: the input's mean square needs lower and upper bounds at "
                            f"the Theta(1) scale (lower {x.ms.x}, upper {None if x.ms_hi is None else x.ms_hi.x})")
     eps = Q(theta("eps_norm"))
-    gain2 = cfg.std(op).sq() if op.param is not None else C(1)
+    gain2 = cfg.init(op).sq() if op.param is not None else C(1)
     lo_denominator, hi_denominator = Q(add(x.ms_hi.e, eps.e)), Q(add(x.ms.e, eps.e))
     ms = gain2 * g.ms * lo_denominator.inv()
     ms_hi = gain2 * g.ms_hi * hi_denominator.inv()
@@ -1412,7 +1415,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                     "Gaussian input")
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
-    s2, n = cfg.std(op).sq(), cfg.size(op.inputs[0].dims)
+    s2, n = cfg.init(op).sq(), cfg.size(op.inputs[0].dims)
     cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
     side = []
     ms_u = u.ms_hi
@@ -1718,15 +1721,24 @@ def boxes_override(overrides: dict | None):
         BOXES.update(saved)
 
 
-def certify_derivation(run, optimizer, boxes: dict | None = None):
-    """(derivation, targets, certificate) for the derivation ``run()`` (a call of derive) under ``optimizer``, over the
-    default boxes with those of ``boxes`` (constant kind -> (lo, hi)) replaced."""
+def _claim_boxes(tgts: list[Target]) -> dict[str, tuple[Fraction, Fraction]]:
+    """Configuration restrictions required by claims actually composed into these targets."""
+    if any("smooth_shift_lower" in target.cites for target in tgts):
+        return {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))}
+    return {}
+
+
+def certify_derivation(run, optimizer, gauge):
+    """Certify a derivation callable under an optimizer and gauge.
+
+    The callable is rerun because nondegeneracy records the solver's witness paths while deriving.
+    """
     from .. import nondegeneracy as nd
     from ..parameterize import parameterize
-    with boxes_override(boxes):
-        derivation, onset, _, reports = nd.nondegeneracy(run)
-        rules = parameterize(derivation, optimizer)
-        tgts = targets(derivation, rules, optimizer, reports, onset)
+    derivation, onset, _, reports = nd.nondegeneracy(run)
+    rules = parameterize(derivation, optimizer, gauge)
+    tgts = targets(derivation, rules, optimizer, reports, onset)
+    with boxes_override(_claim_boxes(tgts)):
         return derivation, tgts, build(tgts)
 
 

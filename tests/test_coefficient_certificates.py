@@ -17,11 +17,30 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
-from tools.coefficient_certificates import CERTIFIED, certify, lean_file, optimizers
+from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
-CERTS = {name: certify(name) for name in CERTIFIED}
+CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
+
+
+def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
+    from tensor_engine import MultiplierFree, SGD, UnitInit, derive_for
+    from tests.models import mlp
+
+    graph = mlp(act="tanh")
+    spec = CertificateDerivation(
+        "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
+    description, derivation, targets, certificate = certify(spec)
+    assert description == "an unregistered graph"
+    assert derivation.graph is graph
+    assert certificate.coefs and cc.verify(certificate) == []
+    assert {t.target.split("[", 1)[1][:-1] for t in targets} <= set(graph.params)
+    baseline_spec = CertificateDerivation(
+        "Baseline", "the same graph in another gauge", lambda: derive_for(graph, SGD), SGD, MultiplierFree())
+    _, _, baseline_targets, baseline = certify(baseline_spec)
+    assert {t.target for t in targets if t.certified} == {t.target for t in baseline_targets if t.certified}
+    assert certificate.coefs == baseline.coefs
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

@@ -11,6 +11,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.9 G1 (2026-10-09).** Coefficient certificates now consume a derivation callable, optimizer descriptor and gauge
+  directly. Shipped cases are declarative data, claim-required domains come from graph primitives, generation has no
+  architecture-, role- or optimizer-name dispatch, and its Lean output is unchanged.
+
 - **P0.10.3 frontend execution (2026-10-09).** Broadcast expansion, feature-slice selectors, singleton axes and
   generated embedding IDs execute; torchvision ViT and the Llama dump cases pass the default check.
 

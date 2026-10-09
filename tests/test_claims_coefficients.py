@@ -20,7 +20,7 @@ from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import certify, optimizers
-from tools.coefficient_certificates import CERTIFIED
+from tools.coefficient_certificates import CERTIFIED, SHIPPED
 
 Q = Fraction
 
@@ -242,7 +242,7 @@ _CERTS = {}
 
 def _cert(name):
     if name not in _CERTS:
-        _CERTS[name] = certify(name)
+        _CERTS[name] = certify(SHIPPED[name])
     return _CERTS[name]
 
 
@@ -301,22 +301,15 @@ def test_readout_atoms_by_case():
 @pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
 def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base_lr(name, act):
     """silu (SGD) and gelu (Adam): first order minus a Taylor remainder (`smooth_shift_taylor`), positive only for a small
-    step, so the certificate's box has base lr <= 1/4 (the default goes to 10). Over the default box the interval of the
-    side condition contains 0 and the target is reported undetermined, never forced."""
-    from tools.coefficient_certificates import BOX_OVERRIDES
+    step, so the composed claim restricts the certificate's base-lr box to <= 1/4 (the default goes to 10)."""
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
     assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
     assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
     assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
-    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4)) and BOX_OVERRIDES[name]["eta"][1] == Q(1, 4)
-    from tensor_engine.solve import derive_for
-    from tests.models import mlp
-    graph = mlp(act=act)
-    _, tgts, _ = cc.certify_derivation(lambda: derive_for(graph, optimizers()[name]), optimizers()[name])   # default boxes
-    wide = next(x for x in tgts if x.target == "sigma[W_out]")
-    assert not wide.certified and "undetermined" in wide.reason
+    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4))
+    assert cc._claim_boxes(_cert(name)[2])["eta"] == (Q(1, 10 ** 4), Q(1, 4))
 
 
 def test_certified_target_count():

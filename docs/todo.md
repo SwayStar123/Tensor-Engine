@@ -313,7 +313,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - G5: manifold `StrEnum`s (~26 sites in 8 files; enum values would leak into param groups / `state_dict` and break
        `weights_only` loading);
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
-     - G1: generality of `coefficient_certificates` (its own task);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
      - UD7: the model zoo (`tests/models.py`, `torch_models`, `hdit.py`, `walk_simulation.py`) out of `tests/`;
