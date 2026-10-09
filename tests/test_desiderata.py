@@ -80,6 +80,37 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     assert derive_for(g, ADAM).degenerate() == {}
 
 
+def test_derive_reports_a_nonlinearity_linearised_by_a_fixed_scale():
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.scale(x, Mono.of(width=-1), "small")
+    h = g.act(small, "gelu", "gelu")
+    g.loss(g.linear(h, fixed, "W_out"))
+
+    d = derive_for(g, ADAM)
+
+    assert d.forward["small"] == Mono.of(width=-1)
+    assert "degenerate: input small of act gelu vanishes along width (exponent -1)" in d.issues[0]
+
+
+def test_nonlinearity_scale_audit_uses_the_primitive_rule():
+    bounded = mlp(depth=1, biases=False, act="gelu")
+    homogeneous = mlp(depth=1, biases=False, act="relu")
+
+    assert not any(issue.startswith("degenerate:") for issue in derive_for(bounded, ADAM).issues)
+    assert not any(issue.startswith("degenerate:") for issue in derive_for(homogeneous, ADAM).issues)
+
+
+def test_evaluate_reports_a_nonlinearity_input_that_diverges():
+    g = mlp(depth=1, biases=False, act="gelu")
+    scales = {name: ParamScales(Mono.of(width=1), Mono()) for name in g.params}
+
+    d = evaluate(g, scales)
+
+    assert any("input W_in of act h0 diverges along width (exponent 1)" in issue for issue in d.issues)
+
+
 def test_a_forced_laziness_is_derived_and_reported():
     """Imposing alpha = 1/2 makes every block lazy (nothing stable avoids it): the solver derives it, as before, and
     `unmet` says which desideratum fails; the derivation is the order's."""

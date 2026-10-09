@@ -1413,10 +1413,22 @@ class _EvalContext(_Channels):
         self.assumptions = assumptions
         self.factors = factors
         self.issues: list[str] = []
+        self.operands: dict[int, Tensor] = {}
+        self.op: Op | None = None
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
+        tensor = self.operands.get(id(expr))
+        if tensor is None or bound != ONE or self.op is None:
+            return
+        for axis, exponent in expr.powers:
+            if exponent:
+                direction = "vanishes" if exponent < 0 else "diverges"
+                self.issues.append(
+                    f"degenerate: input {tensor.name} of {self.op.kind} {self.op.output.name} {direction} "
+                    f"along {axis} (exponent {exponent}); its rule assumes Theta(1) input"
+                )
 
     def exact(self, op: Op, x: Mono) -> Mono:
         return x
@@ -1572,7 +1584,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=list(dict.fromkeys(ctx.issues)), factors=factors,
+                      stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
@@ -1684,7 +1697,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
+        ctx.operands = {id(x): t for t, x in zip(op.inputs, xs)}
+        ctx.op = op
         fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
+        ctx.operands = {}
+        ctx.op = None
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
