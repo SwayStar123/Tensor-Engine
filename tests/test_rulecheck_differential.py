@@ -55,6 +55,9 @@ from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.depth_stack import stack_start, stack_depth
+from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -77,6 +80,54 @@ def random_bias_pool_graph() -> Graph:
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), block, "pooled", zero_init=False)
     g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    return g
+
+
+def random_query_depth_read_graph() -> Graph:
+    """A depth read with a random query, complementing AttnRes's zero-initialised queries."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    stack = g.depth_stack(g.input("x", d), "stack", depth=Mono.of(depth=1))
+    g.loss(g.depth_read(stack, "read", zero_init=False))
+    return g
+
+
+def keyed_mix_graph() -> Graph:
+    """A mix whose coefficient gradient also sums over broadcast key positions."""
+    g = Graph()
+    n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
+    weights = g.input("weights", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
+    return g
+
+
+def growing_mix_graph() -> Graph:
+    """A mix whose summation dimension has a nonzero exponent."""
+    g = Graph()
+    n, d = g.dim("terms", heads=1), g.dim("hidden", width=1)
+    weights = g.input("weights", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    g.loss(g.mix(weights, values, n, "mix"))
+    return g
+
+
+def diluted_depth_graph() -> Graph:
+    """A depth push with independently growing depth and dilution."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1),
+                          dilution=Mono.of(positions=1))
+    g.loss(g.depth_push(stack, g.input("entry", d), "push"))
+    return g
+
+
+def partial_depth_read_graph() -> Graph:
+    """A two-input depth read, used to isolate its stack and partial contributions."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
+    g.loss(g.depth_read(stack, "read", partial=g.input("partial", d), zero_init=False))
     return g
 
 
@@ -105,6 +156,10 @@ GRAPHS = {
     "frontier_keymask": keymask_graph,
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
+    "frontier_attnres": attnres_graph,
+    "frontier_depth_read_random": random_query_depth_read_graph,
+    "frontier_mix": mix_graph,
+    "frontier_mix_keyed": keyed_mix_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -171,7 +226,7 @@ ASSUME = {
 }
 # also run with every assumption set
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
-        "lookup_growing", "frontier_pool", "frontier_pool_random_bias"}
+        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced")
@@ -240,6 +295,13 @@ def _op_fields(op) -> dict:
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
+    if op.kind == "depth_push":
+        start = stack_start(op.inputs[0])
+        f["depth"] = _m(start.attrs["depth"])
+        f["dilution"] = _o(start.attrs.get("dilution"))
+    elif op.kind == "depth_read":
+        f["depth"] = _m(stack_depth(op.inputs[0]))
+    f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
     return f
 
 
@@ -552,6 +614,11 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                 _record(args, queries)
                 q, expected = _sweep_query(args)
                 assert queries.setdefault(q, expected) == expected, q
+    if graphs is None or "frontier_mix" in graphs:
+        graph = mix_graph()
+        mixed = next(op.output for op in graph.ops if op.kind == "mix")
+        args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
+        _record(args, queries)
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -799,13 +866,16 @@ NEW_KIND_GRAPHS = {
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,
+    "depth_push": attnres_graph,
+    "depth_read": attnres_graph,
+    "mix": mix_graph,
 }
 
 
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind == "pool"
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
                       else ("forward", "delta", "backward"))
 ])
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
@@ -918,6 +988,163 @@ def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, mon
 
     monkeypatch.setattr(rules, "delta", requires_values_change)
     assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
+
+
+def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared") -> dict:
+    """One nondegenerate primitive query, without relying on the solver's selected scales."""
+    op = next(op for op in graph.ops if op.kind == kind)
+    a = assumptions or Assumptions()
+    q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
+                        Mono.of(depth=Fraction(-1, 11)), None, a, channel)
+    assert expected != ERROR
+    return {q: expected}
+
+
+@pytest.mark.parametrize(("coherent", "alignment"), [(False, "independent"), (True, "aligned")])
+def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
+    """A growing sum distinguishes coherent/orthogonal forward and aligned/independent changes."""
+    graph = growing_mix_graph()
+    op = next(op for op in graph.ops if op.kind == "mix")
+    assumptions = Assumptions(init_coherent=(op.output,) if coherent else (), activation_alignment=alignment)
+    xs = [Mono.of(width=Fraction(-1, 5)), Mono.of(depth=Fraction(2, 7))]
+    forward = _direct_query(graph, "mix", "forward", xs, p=None, assumptions=assumptions)
+    delta = _direct_query(graph, "mix", "delta", xs,
+                          dxs=[Mono.of(width=Fraction(3, 8)), None], assumptions=assumptions)
+    assert not _mismatches({**forward, **delta})
+
+    real_forward = rules.forward
+    real_delta = rules.delta
+
+    def swapped_forward(current, values, scales, ctx):
+        if current.kind == "mix":
+            marked = () if coherent else (current.output,)
+            ctx.assumptions = replace(ctx.assumptions, init_coherent=marked)
+        return real_forward(current, values, scales, ctx)
+
+    def swapped_delta(current, values, changes, scales, ctx):
+        if current.kind == "mix":
+            other = "aligned" if alignment == "independent" else "independent"
+            ctx.assumptions = replace(ctx.assumptions, activation_alignment=other)
+        return real_delta(current, values, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "forward", swapped_forward)
+    assert _mismatches(_direct_query(graph, "mix", "forward", xs, p=None, assumptions=assumptions))
+    monkeypatch.setattr(rules, "forward", real_forward)
+    monkeypatch.setattr(rules, "delta", swapped_delta)
+    assert _mismatches(_direct_query(graph, "mix", "delta", xs,
+                                     dxs=[Mono.of(width=Fraction(3, 8)), None], assumptions=assumptions))
+
+
+@pytest.mark.parametrize("changed", (0, 1))
+def test_mix_delta_isolates_each_input(changed, monkeypatch):
+    """Each mix operand changes alone with a distinct exponent, and dropping either contribution is detected."""
+    graph = growing_mix_graph()
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/3")
+    xs = [Mono.of(width=Fraction(-2, 5)), Mono.of(depth=Fraction(3, 7))]
+    dxs = [None, None]
+    dxs[changed] = Mono.of(batch=Fraction(changed + 1, 5), width=Fraction(changed + 2, 9))
+    queries = _direct_query(graph, "mix", "delta", xs, dxs=dxs, assumptions=assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def dropped(op, values, changes, scales, ctx):
+        if op.kind == "mix":
+            changes = list(changes)
+            changes[changed] = None
+        return real(op, values, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "delta", dropped)
+    assert _mismatches(_direct_query(graph, "mix", "delta", xs, dxs=dxs, assumptions=assumptions))
+
+
+@pytest.mark.parametrize("changed", (0, 1))
+def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
+    """The stack and partial changes each contribute alone, under nondefault alignment assumptions."""
+    graph = partial_depth_read_graph()
+    assumptions = Assumptions(activation_alignment="independent", update_alignment="flat")
+    xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
+    dxs = [None, None]
+    dxs[changed] = Mono.of(batch=Fraction(changed + 1, 6), width=Fraction(changed + 2, 11))
+    queries = _direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=None, assumptions=assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def dropped(op, values, changes, scales, ctx):
+        if op.kind == "depth_read":
+            changes = list(changes)
+            changes[changed] = None
+        return real(op, values, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "delta", dropped)
+    assert _mismatches(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=None,
+                                     assumptions=assumptions))
+
+
+@pytest.mark.parametrize("contribution", ("query_update", "grown_query"))
+def test_depth_read_delta_separates_query_contributions(contribution, monkeypatch):
+    """Learned-query update and grown-query-on-changed-keys are independently observable."""
+    graph = partial_depth_read_graph()
+    assumptions = Assumptions(activation_alignment="independent", update_alignment="flat")
+    xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
+    if contribution == "query_update":
+        dxs = [None, None]
+        p = rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)
+    else:
+        dxs = [Mono.of(width=Fraction(2, 9)), None]
+        p = rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9)))
+    queries = _direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p, assumptions=assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def dropped(op, values, changes, scales, ctx):
+        if op.kind == "depth_read":
+            scales = replace(scales, mu=None) if contribution == "query_update" else replace(scales, grown=None)
+        return real(op, values, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "delta", dropped)
+    assert _mismatches(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
+                                     assumptions=assumptions))
+
+
+def test_depth_push_delta_uses_growing_dilution(monkeypatch):
+    """Diluted depth alignment reads the stack's independently growing dilution exponent."""
+    graph = diluted_depth_graph()
+    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="aligned")
+    xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
+    dxs = [None, Mono.of(batch=Fraction(1, 7), width=Fraction(3, 10))]
+    queries = _direct_query(graph, "depth_push", "delta", xs, dxs=dxs, assumptions=assumptions)
+    assert not _mismatches(queries)
+    real = rules.sum_gains
+
+    def undiluted(size, how, diluted_by=Mono()):
+        return real(size, how, Mono())
+
+    monkeypatch.setattr(rules, "sum_gains", undiluted)
+    assert _mismatches(_direct_query(graph, "depth_push", "delta", xs, dxs=dxs,
+                                     assumptions=assumptions))
+
+
+@pytest.mark.parametrize("changed", (0, 1))
+def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
+    """The inherited stack and pushed entry changes are each observable alone."""
+    graph = diluted_depth_graph()
+    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="independent")
+    xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
+    dxs = [None, None]
+    dxs[changed] = Mono.of(batch=Fraction(changed + 1, 7), width=Fraction(changed + 3, 10))
+    queries = _direct_query(graph, "depth_push", "delta", xs, dxs=dxs, assumptions=assumptions)
+    assert not _mismatches(queries)
+    real = rules.delta
+
+    def dropped(op, values, changes, scales, ctx):
+        if op.kind == "depth_push":
+            changes = list(changes)
+            changes[changed] = None
+        return real(op, values, changes, scales, ctx)
+
+    monkeypatch.setattr(rules, "delta", dropped)
+    assert _mismatches(_direct_query(graph, "depth_push", "delta", xs, dxs=dxs,
+                                     assumptions=assumptions))
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
