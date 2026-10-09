@@ -143,6 +143,14 @@ theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
+theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
+    KR (depthReadLogitChanges op ds p a) := by
+  unfold depthReadLogitChanges
+  have := kr_structureOf
+  have := kr_rankOf
+  have := kr_updateGains
+  kr_tac
+
 /-- The delta rule of every op kind only appends `require_le` checks. -/
 theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     KR (delta op xs ds p ctx) := by
@@ -162,8 +170,9 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h13 := kr_rankOf
   have h14 := kr_updateGains
   have h15 := kr_propagationGain
+  have h16 := kr_depthReadLogitChanges
   kr_tac
-  all_goals first | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _
+  all_goals first | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/
 theorem get_maxList_le_of {ts : List Exp} {m t : Exp} (h : maxList ts = some m)

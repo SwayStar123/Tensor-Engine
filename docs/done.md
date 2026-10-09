@@ -430,3 +430,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
+- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled every rule direction of `depth_push`,
+  `depth_read`, and `mix`, with claim-driven differential queries and deliberate mutation checks.

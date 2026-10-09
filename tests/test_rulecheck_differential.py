@@ -55,6 +55,9 @@ from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.depth_stack import stack_start, stack_depth
+from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -77,6 +80,25 @@ def random_bias_pool_graph() -> Graph:
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
     pooled = g.pool(h, g.linear(h, d, "W_logits", zero_init=True), block, "pooled", zero_init=False)
     g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
+    return g
+
+
+def random_query_depth_read_graph() -> Graph:
+    """A depth read with a random query, complementing AttnRes's zero-initialised queries."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    stack = g.depth_stack(g.input("x", d), "stack", depth=Mono.of(depth=1))
+    g.loss(g.depth_read(stack, "read", zero_init=False))
+    return g
+
+
+def keyed_mix_graph() -> Graph:
+    """A mix whose coefficient gradient also sums over broadcast key positions."""
+    g = Graph()
+    n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
+    weights = g.input("weights", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
     return g
 
 
@@ -105,6 +127,10 @@ GRAPHS = {
     "frontier_keymask": keymask_graph,
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
+    "frontier_attnres": attnres_graph,
+    "frontier_depth_read_random": random_query_depth_read_graph,
+    "frontier_mix": mix_graph,
+    "frontier_mix_keyed": keyed_mix_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -171,7 +197,7 @@ ASSUME = {
 }
 # also run with every assumption set
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
-        "lookup_growing", "frontier_pool", "frontier_pool_random_bias"}
+        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced")
@@ -240,6 +266,13 @@ def _op_fields(op) -> dict:
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
+    if op.kind == "depth_push":
+        start = stack_start(op.inputs[0])
+        f["depth"] = _m(start.attrs["depth"])
+        f["dilution"] = _o(start.attrs.get("dilution"))
+    elif op.kind == "depth_read":
+        f["depth"] = _m(stack_depth(op.inputs[0]))
+    f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
     return f
 
 
@@ -552,6 +585,11 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                 _record(args, queries)
                 q, expected = _sweep_query(args)
                 assert queries.setdefault(q, expected) == expected, q
+    if graphs is None or "frontier_mix" in graphs:
+        graph = mix_graph()
+        mixed = next(op.output for op in graph.ops if op.kind == "mix")
+        args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
+        _record(args, queries)
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -799,13 +837,16 @@ NEW_KIND_GRAPHS = {
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,
+    "depth_push": attnres_graph,
+    "depth_read": attnres_graph,
+    "mix": mix_graph,
 }
 
 
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind == "pool"
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
                       else ("forward", "delta", "backward"))
 ])
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):

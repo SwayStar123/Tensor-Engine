@@ -65,6 +65,7 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
+  summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
   normalized : Bool := false         -- attrs.get("normalized")
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
@@ -168,6 +169,16 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   let name ← need op.paramName "op.param"
   if a.positionsRank.contains name then return some (positionsOf op)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
+
+/-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
+def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
+    RuleM (List Exp) := do
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op) (← rankOf op a)
+  let mut out := []
+  if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
+  if let some grown := p.bind (·.grown) then
+    if dxs.any Option.isSome then out := out ++ gains.map (grown.add ·)
+  return out
 
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
@@ -379,6 +390,22 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let size ← need op.block "attrs[block].size"
     let common := (← effectiveCount size ctx.assumptions.valueIndependence).neg.smul (1 / 2)
     return prune (← CONVEX_MEAN_PLUS_NOISE.exponent [("size", size), ("mean", x.add common), ("noise", x)])
+  if kind == "depth_push" then
+    requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
+    return [x]
+  if kind == "depth_read" then
+    let n ← need op.depth "the depth stack's sources"
+    let p ← need p "op.param"
+    match p.sigma with
+    | none => return ← DEPTHMIX_MEAN.present [("x", some x), ("sources", some n), ("p", xs[1]?)]
+    | some sigma =>
+      requireLe (sigma.add (initGain op.outputSize)) Exp.one
+      let terms ← xs.mapM fun value => DEPTHMIX_CONVEX_BOUND.exponent [("x", value)]
+      return terms.flatten
+  if kind == "mix" then
+    let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
+    return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
+      ("x", ← nth xs 1 "xs[1]"), ("factor", ← ctxFactor ctx)]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -493,6 +520,28 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let mut out := []
     for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
     return out
+  if kind == "depth_push" then
+    let depth ← need op.depth "the depth stack's sources"
+    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
+    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
+      a.localDepthAlignment else "independent"
+    let gains ← sumGains depth how (op.dilution.getD Exp.one)
+    let entry ← nth dxs 1 "dxs[1]"
+    return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
+  if kind == "depth_read" then
+    let n ← need op.depth "the depth stack's sources"
+    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
+    let partialChange := (dxs[1]?).join
+    let mut terms := keep [dx, partialChange.map (·.add weight)]
+    for dl in ← depthReadLogitChanges op dxs p a do
+      requireLe dl Exp.one
+      let dw ← nth (← DEPTHMIX_SPREAD_WEIGHTS.exponent [("dl", dl), ("sources", n)]) 0 "weight"
+      terms := terms ++ [((dw.add x).add (← alignedGain n a.activationAlignment))]
+      if let some part := xs[1]? then terms := terms ++ [dw.add part]
+    return terms
+  if kind == "mix" then
+    let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
+    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -626,6 +675,20 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dLogits ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", g.add (← nth xs 0 "xs[0]")), ("size", size)]) 0 "d_logits"
     return [some (g.add weight), some dLogits]
+  if kind == "depth_push" then return [some g, some g]
+  if kind == "depth_read" then
+    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent
+      [("sources", ← need op.depth "the depth stack's sources")]) 0 "weight"
+    return xs.map fun _ => some (g.add weight)
+  if kind == "mix" then
+    let count ← need op.summed "the mix gradient's summed coordinates"
+    let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
+    let dWeights ← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
+      ("mean", (← nth xs 1 "xs[1]").add common), ("noise", ← nth xs 1 "xs[1]"),
+      ("factor", ← need factor "factor")]
+    let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
+      ("factor", ← need factor "factor")]
+    return [Exp.maxList dWeights, Exp.maxList dValues]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
@@ -648,6 +711,13 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"
+  if op.kind == "depth_read" then
+    let n ← need op.depth "the depth stack's sources"
+    let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
+    let values ← maxOf xs
+    let training := (values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")
+    let init := (values.add (← alignedGain op.outputSize "independent")).add (← alignedGain n "independent")
+    return (← pick [training.add weight, init.add weight] a)
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules
