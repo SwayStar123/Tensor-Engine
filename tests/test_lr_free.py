@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 
 from .models import deep_transformer
@@ -48,7 +48,7 @@ def test_lr_free_trains_and_sets_its_own_angle():
     losses = []
     for _ in range(40):
         (logits,), _ = model(tokens)
-        loss = loss_fn([logits], tokens)
+        loss = model.objective([logits], tokens)
         opt.zero_grad()
         loss.backward()
         opt.step()
@@ -118,7 +118,7 @@ def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
     for _ in range(600):
         (logits,), _ = model(tokens)
         opt.zero_grad()
-        loss_fn([logits], tokens).backward()
+        model.objective([logits], tokens).backward()
         opt.step()
     assert opt.t0 is not None and opt.window < opt.t0 < 600
     assert opt.angle == pytest.approx(opt.eta0 * (601 / opt.t0) ** -0.5)
@@ -188,7 +188,7 @@ def test_anytime_fires_at_different_steps_across_conditions():
             tokens = fixed if mode == "fixed" else torch.randint(0, 32, (4, 16), generator=gen)
             (logits,), _ = model(tokens)
             opt.zero_grad()
-            loss_fn([logits], tokens).backward()
+            model.objective([logits], tokens).backward()
             opt.step()
             if opt.t0 is not None:
                 break

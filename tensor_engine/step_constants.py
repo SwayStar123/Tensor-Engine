@@ -954,13 +954,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
     classes = ctx.numel(t.dims)
-    raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
-    loss_ms = raw / batch ** 2
-    # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
+    seed, iid, loss_ms, energy = of(graph.losses[t]).first_step_seeds(
+        graph.losses[t], logits, sc, data.targets)
     sc.loss = seed.uses
-    sc.loss_energy = classes * raw
+    sc.loss_energy = energy
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -980,11 +978,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
-    loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
+    loss_unit = energy / batch ** 2
     groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]

@@ -294,6 +294,7 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "loss": "tests/test_tp_limit.py (the boundary preserves its prediction series)",
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {}

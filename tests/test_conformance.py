@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from tensor_engine import Graph, Mono
+from tensor_engine import Graph, Mono, derive
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
@@ -157,8 +157,50 @@ def _case_ids():
 def test_primitive_case(kind, axis, opt):
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()[kind]
-    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    graph = case.graph()
+    assert kind in {op.kind for op in graph.ops} | {op.kind for op in graph.losses.values()}, \
+        f"{kind}'s conformance graph does not use it"
     assert case.run(axis, _optimizer(opt)) == []
+
+
+def test_mse_derivation_dispatches_through_loss_backward(monkeypatch):
+    from tensor_engine.primitives.loss import Loss
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(width=-1), "prediction")
+    target = graph.scale(graph.input("target", d, encoding="dense"), Mono.of(width=-1), "target_scaled")
+    objective = graph.loss(prediction, kind="mse", target=target)
+    expected = derive(graph).grad[prediction.name]
+    assert expected == Mono.of(width=-1)
+
+    monkeypatch.setattr(Loss, "backward", lambda self, op, xs, g, p, factor, a: [g, g])
+    assert derive(graph).grad[prediction.name] != expected
+    assert objective.producer in graph.ops
+
+
+def test_loss_value_scale_and_automatic_target_assumption():
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(width=-1), "prediction")
+    objective = graph.loss(prediction, kind="mse")
+    derivation = derive(graph)
+    assert derivation.forward[objective.name] == Mono.of(width=-2)
+    assert any(statement.name == "MSE target scale" for statement in derivation.stated)
+
+
+def test_cross_entropy_preserves_supplied_targets_for_ordinary_logits():
+    import torch
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    classes = graph.dim("classes")
+    prediction = graph.input("prediction", classes, encoding="dense")
+    objective = graph.loss(prediction)
+    logits = torch.tensor([[[8.0, -8.0, -8.0]]])
+    target = torch.tensor([[0]])
+    value = of(objective.producer).objective(objective.producer, logits, target)
+    assert value.item() < 1e-6
 
 
 # Kinds measured only through the reference models above or not at all yet (`docs/todo.md`: give each a case).

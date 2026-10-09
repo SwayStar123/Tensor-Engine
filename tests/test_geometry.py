@@ -4,7 +4,7 @@ import torch
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import deep_transformer
@@ -71,7 +71,7 @@ def test_every_preset_trains_and_keeps_its_spheres(preset):
     losses = []
     for _ in range(5):
         (logits,), _ = model(tokens)
-        loss = loss_fn([logits], tokens)
+        loss = model.objective([logits], tokens)
         opt.zero_grad()
         loss.backward()
         opt.step()

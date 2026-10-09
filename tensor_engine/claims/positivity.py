@@ -500,6 +500,13 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
+    ("loss", "forward", "passthrough", 0, "x0"): "exact",
+    ("loss", "delta", "passthrough", 0, "dx0"): "exact",
+    ("loss", "backward", "passthrough", 0, "in0: g"): "exact",
+    ("loss", "backward", "passthrough", 0, "in0: g+x0+x1"):
+        "upper_only: prediction and target can cancel in the MSE derivative",
+    ("loss", "backward", "passthrough", 0, "in1: g+x0+x1"):
+        "upper_only: prediction and target can cancel in the MSE derivative",
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not

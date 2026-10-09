@@ -1775,7 +1775,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
+        seeds = {graph.losses[t].output: [ONE] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
     grad: dict[Tensor, Mono | None] = {}

@@ -97,6 +97,7 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
     text = "\n".join(fm.flags(fm.claim_readers()))
     assert "primitive `stop_gradient`" in text and fm.INTENTIONAL_RULE_GAPS["stop_gradient"] in text
     assert "primitive `stream`" in text and fm.INTENTIONAL_RULE_GAPS["stream"] in text
+    assert "primitive `loss`" in text and fm.INTENTIONAL_RULE_GAPS["loss"] in text
     for area, reason in fm.RESEARCH_AREA_REASONS.items():
         if f"- **{area}**" in text:
             assert reason in text
