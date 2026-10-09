@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Adam coherence uses probed data covariance, not the position count
+
+The frontend's optional scalar-loss forward/backward probe derives the two action-specific
+P_eff = S_qq w / gamma² functionals from example activations and backward signals. Repeated correlated positions can
+therefore give P_eff near one while their literal count grows, changing the Adam derivation; the transposed action
+uses the roles-swapped functional. This is a measured structural assumption, not a fitted constant, and is
+conditional on the supplied examples and loss representing the intended scaling family.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

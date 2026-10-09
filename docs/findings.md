@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Adam coherence uses probed data covariance, not the position count](findings_log.md#2026-10-09--adam-coherence-uses-probed-data-covariance-not-the-position-count)
 - [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
 - [Constant prediction follows rendered values and dtype](findings_log.md#2026-10-07--constant-prediction-follows-rendered-values-and-dtype)
 - [LayerNorm constant prediction assumes centred iid coordinates](findings_log.md#2026-10-07--layernorm-constant-prediction-assumes-centred-iid-coordinates)
@@ -23,9 +24,15 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-06)
+## Current beliefs (summary; updated 2026-10-09)
 
-PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
+Adam sign-action coherence may be supplied by the frontend's example forward/backward probe: it measures the
+structural data-covariance functional P_eff, separately for the forward and transposed actions, rather than fitting a
+constant. Its prediction is conditional on the example distribution and scalar loss representing the scaling family.
+PR #4 review corrections still apply: TP depth ties share parameters and summed gradients; first-step constants reject
+depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates, not fading rates.
+Probe-conditioned constants remain validation diagnostics, group constants use unprobed theory, dense input moments
+default to a stated Gaussian law, and desiderata enforcement remains all-or-nothing with unmet requirements reported.
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
 Where a log entry disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e

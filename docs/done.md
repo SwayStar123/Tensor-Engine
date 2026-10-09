@@ -381,6 +381,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.7.3 probed Adam coherence** (2026-10-09): the frontend can run a scalar-loss forward/backward probe on its
+  examples and derive P_eff = S_qq w / gamma² for each dense linear action. The transposed action uses the
+  roles-swapped functional. This measures a stated structural assumption; it does not fit constants.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

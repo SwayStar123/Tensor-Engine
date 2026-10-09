@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, parameterize
+from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
@@ -18,6 +18,40 @@ from .torch_models import CNN, GPT, MLP
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def test_probe_derives_effective_positions_instead_of_counting_them():
+    class RepeatedPositions(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    def example(model):
+        width = model.proj.in_features
+        row = torch.arange(1, width + 1, dtype=torch.float32)
+        return (row.repeat(1, width, 1),)
+
+    def loss(output):
+        return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
+
+    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"][1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["action_positions"] == Mono()
+    assert op.attrs["backward_action_positions"] == Mono.of(width=1)
+    assert op.attrs["probed_effective_positions"][0][0] != example(RepeatedPositions(4))[0].shape[1]
+    assert any("not a fitted constant" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+
+    counted = __import__("copy").deepcopy(traced.graph)
+    next(op for op in counted.ops if op.kind == "linear").attrs["action_positions"] = Mono.of(width=1)
+    probed_lr = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"].lr
+    counted_lr = parameterize(derive_for(counted, ADAM), ADAM)["proj.weight"].lr
+    assert probed_lr == Mono.of(width=-1)
+    assert counted_lr == Mono.of(width="-1/2")
 
 
 @pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])

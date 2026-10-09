@@ -202,12 +202,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         assumption for a backprop-trained network beyond the TP step.
       - Open:
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
-        - the same for the transposed (backward) action, whose P_eff is the roles-swapped functional (the engine uses
-          the one `positions` for both);
         - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are not in the model (its
           uses share one covariance); the same machinery with stacked uses;
-        - make P_eff a derived or measured frontend input (it is S_qq w / γ², a property of the data covariance and the
-          backward signals);
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - the linear regime (unbounded step x / ε) as a Lean theorem (`positions_step_bound` covers |s| ≤ 1; needs

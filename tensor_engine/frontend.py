@@ -312,7 +312,8 @@ class Traced:
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
-          pretrained: object = None, check: bool = True, use_export: bool = False) -> Traced:
+          pretrained: object = None, check: bool = True, use_export: bool = False,
+          probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
@@ -330,6 +331,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced.
+
+    ``probe_loss``, when supplied, maps the model output to the scalar training loss.  The frontend runs its
+    forward/backward probe at every traced size and derives each dense linear use's two action-specific P_eff laws.
+    This measures a structural input to the theory from the examples; it does not fit a rule constant.
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -381,6 +386,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
+    if probe_loss is not None:
+        _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         if prefix not in stack_members:
             members = dict.fromkeys(name[len(prefix) + 1:].split(".")[0]
@@ -394,6 +401,59 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
     return builder.result
+
+
+def _probe_effective_positions(builder, examples, loss_fn) -> None:
+    """Attach measured forward and roles-swapped P_eff exponents to dense linear uses."""
+    from .probes import linear_effective_positions
+
+    measured = []
+    for gm, inputs in zip(builder.gms, examples):
+        recorder = _Recorder(gm)
+        with torch.enable_grad():
+            output = recorder.run(*inputs)
+            for value in recorder.values.values():
+                if isinstance(value, torch.Tensor) and value.requires_grad:
+                    value.retain_grad()
+            loss = loss_fn(output)
+            if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
+                raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
+            loss.backward()
+        measured.append(recorder.values)
+
+    for op in builder.g.ops:
+        if op.kind != "linear":
+            continue
+        if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1 or "embedding" in op.attrs:
+            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): this linear layout is unsupported")
+        output_node = builder.traced.tensor_nodes.get(op.output.name)
+        input_node = builder.traced.tensor_nodes.get(op.inputs[0].name)
+        if output_node is None or input_node is None:
+            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): no traced activation node")
+        forward, backward = [], []
+        for values in measured:
+            x, y = values[input_node], values[output_node]
+            if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
+                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
+            try:
+                forward.append(float(linear_effective_positions(x, y.grad)))
+                backward.append(float(linear_effective_positions(y.grad, x)))
+            except ValueError as exc:
+                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
+        try:
+            op.attrs["action_positions"] = Mono.from_dict(builder.exponents(forward))
+            op.attrs["backward_action_positions"] = Mono.from_dict(builder.exponents(backward))
+        except FrontendError as exc:
+            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
+        op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
+        assumption = Stated(
+            "probed effective positions",
+            "P_eff = S_qq w / gamma^2 for this linear action is measured from the example data covariance and "
+            "backward signals by a frontend forward/backward probe. It is a structural input of the sign-action "
+            "assumption, not a fitted constant; the examples and loss must represent the scaling family.",
+        )
+        if assumption not in builder.g.stated:
+            builder.g.stated.append(assumption)
 
 
 def _stack_layer(traced: Traced, name: str, members: Mapping[str, tuple[str, ...]] | None = None) -> int:
