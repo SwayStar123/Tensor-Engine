@@ -61,10 +61,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
        G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff coherence assumption stated and ideally derived (P0.7.3);
-     - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4: for larger steps the
-       first-order term does not control the sign; a global argument would need the two-variable Gaussian integral
-       E[F'(s)F'(s − cF'(s)u)] bracketed, e.g. by a 2-D version of the Φ atom; two Codex rounds on 2026-10-08 assumed the
-       bound instead of proving it, so prove the 2-D bracket in Lean first);
+     - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4). SGD target: prove
+       B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
+       reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
+       gap), with error-controlled quadrature past c = 10⁴. The Adam target is a different integral (findings
+       2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);

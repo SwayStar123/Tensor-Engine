@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — The reflected smooth-readout bracket is SGD-specific
+
+The all-lr readout bracket B(c) = E[F'(s)F'(s − cF'(s)u)] (SiLU, exact GELU) describes the SGD readout step. Adam
+shifts by its normalized first-step direction, not by cF'(s)u, so a bound on B does not certify the GELU/Adam target.
+The tempting conditional bound (F'(s+a) + F'(s−a))/2 ≥ 1/2 is false for both activations; quadrature suggests B > 0
+with limit 1/4 (unproved).
+
 ## 2026-10-09 — Adam coherence laws remain declared; covariance probes are diagnostics
 
 P_eff coherence remains a declared graph input: tensor shapes and finite samples do not establish its covariance law.
