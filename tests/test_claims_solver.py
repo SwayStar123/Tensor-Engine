@@ -38,13 +38,29 @@ def test_no_stale_certificate_files():
 def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    assert solver.EXTRA_THEOREMS == tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
-                                          for theorem in ("lex_max", "envelopes_exact", "unique"))
+    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
+                     for theorem in ("lex_max", "envelopes_exact", "unique"))
+    expected += ("Solver.TransformerAdam.search_checks", "Solver.PrenormTanhHalfSgd.search_checks")
+    assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
+
+
+def test_retained_runtime_searches_are_kernel_checked():
+    """The enforced union case retains both runtime searches and renders their complete trees, including empty leaves."""
+    _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
+    searches = [certificate for certificate in derivation.certificates
+                if isinstance(certificate, sc.SearchCertificate)]
+    text = lean_file("PrenormTanhHalfSgd")
+    union_text = lean_file("TransformerAdam")
+    assert len(searches) == 2
+    assert all(sc.verify(certificate) == [] for certificate in searches)
+    assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
+    assert "SearchTree.leaf" in text
+    assert "SearchTree.split" in union_text and "infeasible :=" in union_text
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

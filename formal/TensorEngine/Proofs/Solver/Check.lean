@@ -21,6 +21,7 @@ abbrev Form := List (Nat × Rat)
 structure Row where
   form : Form
   bound : Rat
+deriving BEq
 
 /-- One lexicographic step: maximise `target`, certified by dual multipliers (row index, `y_r ≥ 0`). -/
 structure Step where
@@ -41,6 +42,8 @@ structure Certificate where
   frozen : List Nat := []
   /-- The bound variables of the tensors the loss reads: a symmetry of the derivation does not move them. -/
   loss : List Nat := []
+  /-- Farkas multipliers for an infeasible leaf of a retained case search. Ordinary LP certificates leave this empty. -/
+  infeasible : List (Nat × Rat) := []
 
 /-- `x*` as a function of the variable index. -/
 def Certificate.at (c : Certificate) (i : Nat) : Rat := c.point.getD i 0
@@ -100,7 +103,89 @@ def stepsOk (rows : List Row) (x : Nat → Rat) : List Nat → List Step → Boo
 
 /-- `x*` satisfies every row, and every step is certified. -/
 def check (c : Certificate) : Bool :=
-  c.rows.all (fun r => decide (eval r.form c.at ≤ r.bound)) && stepsOk c.rows c.at c.pins c.steps
+  c.infeasible.isEmpty &&
+    c.rows.all (fun r => decide (eval r.form c.at ≤ r.bound)) && stepsOk c.rows c.at c.pins c.steps
+
+/-! ### Retained exhaustive searches
+
+An enforced desideratum is a union of polyhedra.  The runtime retains the adaptive split tree: each leaf is either
+an ordinary lexicographic certificate for the rows on its path, or a Farkas certificate that the path is empty. -/
+
+inductive SearchTree where
+  | leaf (certificate : Certificate)
+  | split (disjunction : Nat) (children : List SearchTree)
+
+structure SearchCertificate where
+  rows : List Row
+  pins : List Nat
+  pinValues : List (Nat × Rat)
+  objectives : List Nat
+  disjunctions : List (List Row)
+  tree : SearchTree
+  result : Option (List Rat)
+
+def SearchCertificate.at (s : SearchCertificate) (i : Nat) : Rat := (s.result.getD []).getD i 0
+
+/-- A nonnegative combination of the path rows gives `0 ≤ b` with `b < 0`, after pinned coordinates are moved
+to the right-hand side. -/
+def infeasibleOk (rows : List Row) (pins : List Nat) (x : Nat → Rat)
+    (dual : List (Nat × Rat)) : Bool :=
+  let f := normalize (combine rows dual)
+  dual.all (fun d => decide (0 ≤ d.2)) &&
+    f.all (fun e => pins.contains e.1 || e.2 == 0) &&
+    decide (dualBound rows dual - eval f x < 0)
+
+def lexLE (order : List Nat) (x y : Nat → Rat) : Bool :=
+  match order with
+  | [] => true
+  | i :: rest => x i < y i || (x i == y i && lexLE rest x y)
+
+def rowsEq (a b : List Row) : Bool := a.length == b.length &&
+  (List.zip a b).all fun pair => pair.1.form == pair.2.form && pair.1.bound == pair.2.bound
+
+/-- Check the shape of every split and reconstruct every leaf's rows from its root-to-leaf path. -/
+def searchTreeOk (ds : List (List Row)) (pins : List Nat) (pinValues : List (Nat × Rat))
+    (objectives : List Nat) :
+    Nat → List Nat → List Row → SearchTree → Bool
+  | 0, _, _, _ => false
+  | _ + 1, _, rows, .leaf c =>
+      rowsEq c.rows rows && c.pins == pins && c.pins == pinValues.map (·.1) &&
+        pinValues.all (fun p => c.at p.1 == p.2) &&
+        if c.infeasible.isEmpty then c.order == objectives && check c
+        else c.steps.isEmpty && infeasibleOk rows pins c.at c.infeasible
+  | fuel + 1, remaining, rows, .split d children =>
+      remaining.contains d &&
+        match ds[d]? with
+        | none => false
+        | some alternatives => children.length == alternatives.length &&
+            (List.range alternatives.length).all fun i =>
+              match alternatives[i]?, children[i]? with
+              | some alternative, some child =>
+                  searchTreeOk ds pins pinValues objectives fuel (remaining.erase d) (rows ++ [alternative]) child
+              | _, _ => false
+
+def feasibleLeaves : SearchTree → List Certificate
+  | .leaf c => if c.infeasible.isEmpty then [c] else []
+  | .split _ children => children.flatMap feasibleLeaves
+
+def searchHoldsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x ≤ r.bound)
+
+def searchDisjOk (ds : List (List Row)) (x : Nat → Rat) : Bool :=
+  ds.all fun d => d.any (searchHoldsAt · x)
+
+/-- Kernel checker for an exhaustive union search: the result is in the requested union and is lexicographically
+at least every feasible leaf optimum. -/
+def searchCheck (s : SearchCertificate) : Bool :=
+  s.pins == s.pinValues.map (·.1) &&
+    searchTreeOk s.disjunctions s.pins s.pinValues s.objectives 1000
+      (List.range s.disjunctions.length) s.rows s.tree &&
+    match s.result with
+    | none => (feasibleLeaves s.tree).isEmpty
+    | some result =>
+        s.rows.all (searchHoldsAt · (result.getD · 0)) &&
+        searchDisjOk s.disjunctions (result.getD · 0) &&
+        s.pinValues.all (fun p => result.getD p.1 0 == p.2) &&
+        (feasibleLeaves s.tree).all fun c => lexLE s.objectives c.at (result.getD · 0)
 
 /-! ### Envelope rules (`solve._couplings`)
 
@@ -500,6 +585,41 @@ theorem rejects_non_maximum :
 /-- `x*` as a trade-off point does not raise its partner. -/
 theorem rejects_self_tradeoff :
     uniqueOk { gauged with tradeoffs := [⟨0, 1, chain.point⟩] } = false := by decide +kernel
+
+/- The search root pins `p = 1`.  These adversarial leaves instead carry `p = 0`; checking only their pin
+indices would let a certificate for a different LP request pass. -/
+def wrongPinnedFeasibleSearch : SearchCertificate where
+  rows := [⟨[(0, 1), (1, -1)], 0⟩]
+  pins := [1]
+  pinValues := [(1, 1)]
+  objectives := [0]
+  disjunctions := []
+  tree := .leaf {
+    names := ["x", "p"]
+    rows := [⟨[(0, 1), (1, -1)], 0⟩]
+    pins := [1]
+    point := [0, 0]
+    steps := [⟨0, [(0, 1)]⟩] }
+  result := some [0, 1]
+
+theorem rejects_feasible_leaf_with_wrong_pin : searchCheck wrongPinnedFeasibleSearch = false := by decide +kernel
+
+def wrongPinnedInfeasibleSearch : SearchCertificate where
+  rows := [⟨[(1, 1)], -1⟩]
+  pins := [1]
+  pinValues := [(1, 1)]
+  objectives := [0]
+  disjunctions := []
+  tree := .leaf {
+    names := ["x", "p"]
+    rows := [⟨[(1, 1)], -1⟩]
+    pins := [1]
+    point := [0, 0]
+    steps := []
+    infeasible := [(0, 1)] }
+  result := none
+
+theorem rejects_infeasible_leaf_with_wrong_pin : searchCheck wrongPinnedInfeasibleSearch = false := by decide +kernel
 
 end Controls
 
