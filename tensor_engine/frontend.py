@@ -2142,9 +2142,7 @@ class _Builder:
             raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
                                 "feature map should be an nn.Linear")
         if isinstance(b, Value) and b.kind == "const":
-            # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
-            out = self.dim(*self.sizes(n, -1))
-            return Value(self.g.input(n.name, (out,), encoding="dense"), a.axes[:-1] + [Axis("feat", out)])
+            raise FrontendError(f"{n.name}: matmul with a fixed table is not executable")
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
@@ -2325,9 +2323,7 @@ class _Builder:
         if any(x.axes[d].role == "feat" for d in dims):
             raise FrontendError(f"{n.name}: mean over features is not supported")
         self.fixed_count(n.args[0], [d % len(x.axes) for d in dims], n.name)
-        keep = n.kwargs.get("keepdim", False)
-        axes = [a for k, a in enumerate(x.axes) if keep or k not in [d % len(x.axes) for d in dims]]
-        return replace(x, axes=axes)
+        raise FrontendError(f"{n.name}: mean over positions is not executable")
 
     def fixed_count(self, node, axes, what: str) -> None:
         """Averaging or pooling over non-feature axes is scale-preserving (the identity on exponents) only when
@@ -2346,7 +2342,7 @@ class _Builder:
         spatial = range(2, len(self.shapes(node)[0]))
         self.fixed_count(node.args[0], spatial, what)
         self.fixed_count(node, spatial, what)
-        return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in spatial])
+        raise FrontendError(f"{what}: spatial pooling is not executable")
 
     def concat(self, n, nodes, dim: int) -> Value:
         """torch.cat. Along features: a concat op over new feature dims. Along positions (implicit): every part

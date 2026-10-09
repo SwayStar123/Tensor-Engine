@@ -430,3 +430,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
+
+- **P0.10.3 community-model corpus** (2026-10-09): slow, dependency-optional CPU traces of small random-init HF GPT-2 / Llama, timm ViT, torchvision ResNet and diffusers UNet record traced, unsupported-op or frontend-error outcomes. Position means, spatial pools and fixed-table matmuls now reject before returning the previously disconnected or non-equivalent executable graph; remaining corpus failures are P0.10.3 in `docs/todo.md`.
