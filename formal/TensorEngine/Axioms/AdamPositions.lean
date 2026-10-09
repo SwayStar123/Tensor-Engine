@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms positions_stein_identity_holds
 #print axioms positions_sign_action_identity_holds
 #print axioms positions_step_bound_identity_holds
+#print axioms positions_outer_action_identity_holds
 #print axioms positions_effective_identity_holds
 #print axioms positions_witness_identity_holds
 #print axioms AdamPositions.stein_lin

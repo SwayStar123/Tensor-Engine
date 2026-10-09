@@ -147,7 +147,20 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
         ratios.append((acts ** 2).mean() / want)
         assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
+        assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
     assert abs(np.mean(ratios) - 1) < 0.06, ratios
+
+
+def test_summed_outer_product_action_is_the_tested_action():
+    """The implementation used above is literally G=Σ_k delta_k x_kᵀ followed by s(G)x_q."""
+    gen = torch.Generator().manual_seed(7)
+    K, m, n = 5, 3, 11
+    delta = torch.randn(K, m, generator=gen, dtype=D)
+    x = torch.randn(K, n, generator=gen, dtype=D)
+    G = delta.T @ x
+    eps = 0.4
+    step = G / (G.abs() + eps)
+    torch.testing.assert_close(step @ x[2], (x[2, None, :] * step).sum(1))
 
 
 # ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------
@@ -218,4 +231,4 @@ def test_size_certificate_and_independent_positions():
 def test_area_is_registered_with_its_theorems():
     area = AREAS["AdamPositions"]
     assert [c.name for c in area.CLAIMS] == ["positions_stein", "positions_sign_action", "positions_step_bound",
-                                             "positions_effective", "positions_witness"]
+                                             "positions_outer_action", "positions_effective", "positions_witness"]

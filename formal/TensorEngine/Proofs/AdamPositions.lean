@@ -25,10 +25,25 @@ theorem positions_sign_action_identity_holds : positions_sign_action_identity :=
     fun hn => sign_positions_lln A g q Z hZ hind hw hn⟩
 
 theorem positions_step_bound_identity_holds : positions_step_bound_identity := by
-  intro Ω _ _ n R K A g q Z hZ hind hw
+  intro Ω _ _ n R K A g q Z hZ hind hw hn
   refine ⟨fun s hs hb => ⟨positions_second_moment A g q Z hZ hind hw s hs hb,
-    positions_second_moment_le A g q Z hZ hind hw s hs hb⟩, fun ε hε => ⟨coherentMean_adamFirst_nonneg hε _, ?_⟩⟩
+    positions_second_moment_le A g q Z hZ hind hw s hs hb⟩, fun ε hε =>
+      ⟨abs_sub_eps_le_mul_adamFirst hε, by
+        have hw' : ∑ l, gradVec A g l * gradVec A g l ≠ 0 := by rw [dot_gradVec_self]; exact hw
+        simpa [dot_gradVec_self] using coherentMean_adamFirst_lower (hZ ⟨0, hn⟩) (gradVec A g) hw' hε,
+        fun hside => lt_of_lt_of_le (sub_pos.mpr hside) (by
+          have hw' : ∑ l, gradVec A g l * gradVec A g l ≠ 0 := by rw [dot_gradVec_self]; exact hw
+          simpa [dot_gradVec_self] using coherentMean_adamFirst_lower (hZ ⟨0, hn⟩) (gradVec A g) hw' hε),
+        coherentMean_adamFirst_nonneg hε _, ?_⟩⟩
   exact positions_second_moment_le A g q Z hZ hind hw (adamFirst ε) (measurable_adamFirst ε) (abs_adamFirst_le hε)
+
+theorem positions_outer_action_identity_holds : positions_outer_action_identity := by
+  intro Ω _ _ n R K A g q Z hZ hind hw
+  constructor
+  · intro s ω
+    exact testedAction_eq s (fun k _ => g k) (fun k j => lin (A k) (Z j) ω) q
+  · simp_rw [testedAction_eq]
+    exact sign_positions_second_moment A g q Z hZ hind hw
 
 theorem positions_effective_identity_holds : positions_effective_identity := by
   refine ⟨fun A g q => posGamma_sq_le A g q, fun K g q => ⟨posGamma_idMat K g q, posVar_idMat K g, ?_⟩,

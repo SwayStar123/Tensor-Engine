@@ -40,6 +40,20 @@ def posGamma (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) : ℝ
 /-- w = Var G = Sum_kk' g_k g_k' S_kk'. -/
 def posVar (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) : ℝ := ∑ k, ∑ k', g k * g k' * gram A k k'
 
+/-- The gradient of a matrix reused at `K` positions, written as the actual summed outer product. -/
+def outerGrad {m n : ℕ} (delta : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ)
+    (i : Fin m) (j : Fin n) : ℝ := ∑ k, delta k i * x k j
+
+/-- One row of an elementwise update to a summed outer-product gradient, tested on use `q`. -/
+def testedAction {m n : ℕ} (s : ℝ → ℝ) (delta : Fin K → Fin m → ℝ)
+    (x : Fin K → Fin n → ℝ) (i : Fin m) (q : Fin K) : ℝ :=
+  ∑ j, x q j * s (outerGrad delta x i j)
+
+theorem testedAction_eq (s : ℝ → ℝ) (delta : Fin K → Fin 1 → ℝ)
+    (x : Fin K → Fin R → ℝ) (q : Fin K) :
+    testedAction s delta x 0 q = ∑ j, x q j * s (∑ k, delta k 0 * x k j) := by
+  rfl
+
 end Gram
 
 end AdamPositions

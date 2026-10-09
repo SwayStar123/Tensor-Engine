@@ -9,6 +9,12 @@ Completed todo items, moved out of `docs/todo.md` so it lists only open work. Ne
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.
 
+- **P0.3 attention-backward groundwork (2026-10-09).** Strengthened the Adam-positions result from a scalar proxy to
+  the tested-use action of the actual summed outer product under explicit covariance and energy-share hypotheses,
+  retaining Adam ε and its positivity side condition. The exact centred softmax derivative was already proved and
+  tested, including its zero derivative for a one-key row. This does not certify the 7 attention coefficients: their
+  softmax-dependent backward signals still need the quantitative joint-law lower bound recorded in `docs/todo.md`.
+
 ## Maintenance
 
 - **P0.10.3 frontend execution (2026-10-09).** Broadcast expansion, feature-slice selectors, singleton axes and

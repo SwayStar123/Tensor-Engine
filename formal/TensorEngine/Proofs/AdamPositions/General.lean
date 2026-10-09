@@ -29,6 +29,15 @@ lemma abs_adamFirst_le {ε : ℝ} (hε : 0 < ε) (x : ℝ) : |adamFirst ε x| �
   rw [abs_div, abs_of_pos (by positivity : 0 < |x| + ε), div_le_one (by positivity)]
   linarith
 
+/-- Damping retains a quantitative lower bound: its signed energy loses at most `ε` from the sign energy. -/
+lemma abs_sub_eps_le_mul_adamFirst {ε : ℝ} (hε : 0 < ε) (x : ℝ) :
+    |x| - ε ≤ x * adamFirst ε x := by
+  unfold adamFirst
+  rw [← mul_div_assoc]
+  have hd : 0 < |x| + ε := by positivity
+  rw [le_div_iff₀ hd]
+  nlinarith [sq_abs x, abs_nonneg x]
+
 lemma StdNoise.integral_lin_mul {Z : Fin R → Ω → ℝ} (hZ : StdNoise Z) (a : Fin R → ℝ) (_hw : ∑ l, a l * a l ≠ 0)
     (s : ℝ → ℝ) (hs : Measurable s) :
     ∫ ω, lin a Z ω * s (lin a Z ω) = coherentMean s (∑ l, a l * a l) := by
@@ -50,6 +59,23 @@ lemma abs_coherentMean_le {Z : Fin R → Ω → ℝ} (hZ : StdNoise Z) (a : Fin 
   · exact (hA2.integrable one_le_two).abs
   · simp only [abs_mul]
     exact mul_le_of_le_one_right (abs_nonneg _) (hb _)
+
+/-- The exact Gaussian `L1` moment gives a non-vacuous lower bound for damped Adam. -/
+lemma coherentMean_adamFirst_lower {Z : Fin R → Ω → ℝ} (hZ : StdNoise Z) (a : Fin R → ℝ)
+    (hw : ∑ l, a l * a l ≠ 0) {ε : ℝ} (hε : 0 < ε) :
+    Real.sqrt (2 / Real.pi) * Real.sqrt (∑ l, a l * a l) - ε
+      ≤ coherentMean (adamFirst ε) (∑ l, a l * a l) := by
+  rw [← hZ.integral_abs_lin a hw, ← hZ.integral_lin_mul a hw (adamFirst ε) (measurable_adamFirst ε)]
+  have habs : Integrable (fun ω => |lin a Z ω|) := ((hZ.memLp_lin a).integrable one_le_two).norm
+  calc
+    (∫ ω, |lin a Z ω|) - ε = ∫ ω, |lin a Z ω| - ε := by
+      rw [integral_sub habs (integrable_const ε)]
+      simp
+    _ ≤ ∫ ω, lin a Z ω * adamFirst ε (lin a Z ω) := by
+      refine integral_mono (habs.sub (integrable_const ε)) ?_ fun ω =>
+        abs_sub_eps_le_mul_adamFirst hε (lin a Z ω)
+      exact integrable_mul_bdd (hZ.memLp_lin a) (adamFirst ε) (measurable_adamFirst ε)
+        (abs_adamFirst_le hε) (lin a Z) (hZ.memLp_lin a).aemeasurable
 
 
 lemma indep_terms_s (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ)

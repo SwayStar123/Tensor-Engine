@@ -115,7 +115,9 @@ POSITIONS_STEP_BOUND = Claim(
                "m_s = `coherentMean s w` = ∫ x s(x) dN(0, w) (Stein: E x_qj s(G_j) = (γ/w) m_s for every j); "
                "(2) |m_s| ≤ E|G| = sqrt(2/π) sqrt(w) (since |x s(x)| ≤ |x|) and E (x_qj s(G_j))² ≤ S_qq, so "
                "E (Sum_j x_qj s(G_j))² ≤ n (n − 1) (2/π) γ²/w + n S_qq, the sign's value: damping, momentum "
-               "averaging that keeps |s| ≤ 1 and any other bounded step can only dilute the coherence; (3) for Adam's "
+               "averaging that keeps |s| ≤ 1 and any other bounded step can only dilute the coherence; (3) pointwise, "
+               "|x| - epsilon <= x adamFirst(epsilon,x), so its actual Gaussian coherent mean is at least "
+               "sqrt(2/pi) sqrt(w) - epsilon; for Adam's "
                "damped first step the coherent mean is nonnegative (it has the sign of γ) and the exponent of the "
                "dilution is the sign's: the ratio of the coherent part to the entry size is γ/sqrt(w) = 1/sqrt(P_eff) "
                "(up to the constant sqrt(2/π) × a function of ε/sqrt(w), O(1) in the engine's ε rule). In the linear "
@@ -125,16 +127,46 @@ POSITIONS_STEP_BOUND = Claim(
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
-  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 →
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 → 0 < n →
   (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
     (∫ ω, (∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
         = n * (n - 1) * ((§posGamma A g q / §posVar A g) * §coherentMean s (§posVar A g)) ^ 2
           + ∑ j, ∫ ω, (§lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2) ∧
     (∫ ω, (∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
         ≤ n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q)) ∧
-  (∀ ε : ℝ, 0 < ε → 0 ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
+  (∀ ε : ℝ, 0 < ε → (∀ x, |x| - ε ≤ x * §adamFirst ε x) ∧
+    Real.sqrt (2 / Real.pi) * Real.sqrt (§posVar A g) - ε
+      ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
+    (ε < Real.sqrt (2 / Real.pi) * Real.sqrt (§posVar A g) →
+      0 < §coherentMean (§adamFirst ε) (§posVar A g)) ∧
+    0 ≤ §coherentMean (§adamFirst ε) (§posVar A g) ∧
     ∫ ω, (∑ j, §lin (A q) (Z j) ω * §adamFirst ε (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
       ≤ n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q)
+"""),
+)
+
+POSITIONS_OUTER_ACTION = Claim(
+    name="positions_outer_action",
+    used_by=("attention and every other reused matrix parameter: identifies the tested action of the actual summed "
+             "outer-product gradient with the random variable certified by `positions_sign_action` / "
+             "`positions_step_bound`"),
+    statement=(_MODEL + "Let delta_k be the row's backward signal g_k, x_kj the Gaussian position input above, and "
+               "G = Sum_k delta_k x_k^T the actual parameter gradient (`outerGrad`). For every elementwise update s, "
+               "the action of s(G) on tested use q (`testedAction`) is exactly Sum_j x_qj s(Sum_k g_k x_kj), not an "
+               "assumed single-use or unsummed action. For sign, under the explicit Gaussian covariance hypotheses and "
+               "w != 0, its second moment is exactly n(n-1)(2/pi) gamma^2/w + n S_qq. Thus the energy share "
+               "gamma^2/(S_qq w) = 1/P_eff used by the engine is attached to the tested action of the summed outer "
+               "product. The hypotheses are satisfiable by `positions_witness`; fixed position counts are represented "
+               "by K itself. This does not assert that a network has a particular covariance or P_eff."),
+    terms=(),
+    lean_identity=PROBABILITY + _l("""
+  {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → §posVar A g ≠ 0 →
+  (∀ (s : ℝ → ℝ) (ω : Ω),
+    §testedAction s (fun k (_ : Fin 1) => g k) (fun k j => §lin (A k) (Z j) ω) 0 q
+      = ∑ j, §lin (A q) (Z j) ω * s (∑ k, g k * §lin (A k) (Z j) ω)) ∧
+  ∫ ω, (§testedAction Real.sign (fun k (_ : Fin 1) => g k) (fun k j => §lin (A k) (Z j) ω) 0 q) ^ 2
+    = n * (n - 1) * ((2 / Real.pi) * §posGamma A g q ^ 2 / §posVar A g) + n * §gram A q q
 """),
 )
 
@@ -199,4 +231,4 @@ POSITIONS_WITNESS = Claim(
 """),
 )
 
-CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_EFFECTIVE, POSITIONS_WITNESS)
+CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_OUTER_ACTION, POSITIONS_EFFECTIVE, POSITIONS_WITNESS)
