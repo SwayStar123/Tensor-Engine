@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Contracting decay conflicts with growing delta-rule memory
+
+The delta-rule rule treats its declared memory as the effective number of retained positions. Conformance showed that
+a decay gate bounded away from one instead keeps this memory fixed, so a graph declaring both cannot match any derived
+scaling. The engine now reports that structural contradiction while accepting the gated fixed-memory and ungated
+growing-memory replicas.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

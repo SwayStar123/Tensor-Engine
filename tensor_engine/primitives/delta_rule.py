@@ -126,6 +126,16 @@ class DeltaRule(Primitive):
         b = x.get("beta", ONE)
         if "decay" in x:
             rules._bounded(ctx, op, x["decay"], "decay")
+            if not memory.le(ONE):
+                from . import of
+                gate = op.inputs[op.attrs["slots"].index("decay")]
+                gap = gate.producer is not None and of(gate.producer).contraction_gap(gate.producer)
+                if gap:
+                    ctx.issue(f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
+                              "whose primitive rule establishes a contraction gap")
+                else:
+                    ctx.issue(f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
+                              "primitive rule does not establish a contraction gap")
         if op.attrs["erase"]:
             (stability,) = DELTA_RULE_CONTRACTION.exponent(beta=b, k=x["k"], size=key_size)
             ctx.require_le(stability, ONE, f"{op.output.name}: beta ||k||^2 = O(1) keeps the delta rule's transition "
