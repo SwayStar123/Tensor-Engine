@@ -53,7 +53,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `depth_alignment` assumption, the depth-coherence question of P0.7.4, not a per-op constant). Next:
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
-       G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff assumption stated and ideally derived (P0.7.3);
+       G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff coherence assumption stated and ideally derived (P0.7.3);
      - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4: for larger steps the
        first-order term does not control the sign; a global argument would need the two-variable Gaussian integral
        E[F'(s)F'(s − cF'(s)u)] bracketed, e.g. by a 2-D version of the Φ atom; two Codex rounds on 2026-10-08 assumed the
@@ -201,13 +201,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
+        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
+        - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
+          explicit assumptions; shape counts and finite-size probes do not determine them;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
-        - the same for the transposed (backward) action, whose P_eff is the roles-swapped functional (the engine uses
-          the one `positions` for both);
         - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are not in the model (its
           uses share one covariance); the same machinery with stacked uses;
-        - make P_eff a derived or measured frontend input (it is S_qq w / γ², a property of the data covariance and the
-          backward signals);
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - the linear regime (unbounded step x / ε) as a Lean theorem (`positions_step_bound` covers |s| ≤ 1; needs

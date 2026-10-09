@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Adam coherence laws remain declared; covariance probes are diagnostics
+
+P_eff coherence remains a declared graph input: tensor shapes and finite samples do not establish its covariance law.
+The optional forward/backward probe reports finite-size diagnostics for supplied examples and loss; the transposed
+diagnostic swaps activations and cotangents. A shared weight needs the joint gradient of all uses, including
+cancellation, so probing it is rejected until that calculation exists.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

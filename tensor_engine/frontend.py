@@ -171,6 +171,7 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
+    linear_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)  # output -> executed (input, output) nodes
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
@@ -312,7 +313,8 @@ class Traced:
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
-          pretrained: object = None, check: bool = True, use_export: bool = False) -> Traced:
+          pretrained: object = None, check: bool = True, use_export: bool = False,
+          probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
@@ -330,6 +332,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced.
+
+    ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -381,6 +385,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
+    if probe_loss is not None:
+        _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         if prefix not in stack_members:
             members = dict.fromkeys(name[len(prefix) + 1:].split(".")[0]
@@ -394,6 +400,61 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
     return builder.result
+
+
+def _probe_effective_positions(builder, examples, loss_fn) -> None:
+    """Attach diagnostic forward and roles-swapped P_eff measurements to dense linear uses."""
+    from .probes import linear_effective_positions
+
+    measured = []
+    for gm, inputs in zip(builder.gms, examples):
+        recorder = _Recorder(gm)
+        with torch.enable_grad():
+            output = recorder.run(*inputs)
+            for value in recorder.values.values():
+                if isinstance(value, torch.Tensor) and value.requires_grad:
+                    value.retain_grad()
+            loss = loss_fn(output)
+            if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
+                raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
+            loss.backward()
+        measured.append(recorder.values)
+
+    linear_uses = {}
+    for op in builder.g.ops:
+        if op.kind == "linear":
+            linear_uses.setdefault(op.param.name, []).append(op)
+    shared = {name: uses for name, uses in linear_uses.items() if len(uses) > 1}
+    if shared:
+        names = ", ".join(f"{name} ({len(uses)} uses)" for name, uses in shared.items())
+        raise FrontendError(f"P_eff probe does not support shared parameters without joint gradients: {names}")
+
+    for op in builder.g.ops:
+        if op.kind != "linear":
+            continue
+        if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1 or "embedding" in op.attrs:
+            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): this linear layout is unsupported")
+        nodes = builder.traced.linear_nodes.get(op.output.name)
+        if nodes is None:
+            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): no traced activation node")
+        input_node, output_node = nodes
+        forward, backward = [], []
+        for values in measured:
+            x, y = values[input_node], values[output_node]
+            if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
+                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
+            try:
+                forward.append(float(linear_effective_positions(x, y.grad)))
+                backward.append(float(linear_effective_positions(y.grad, x)))
+            except ValueError as exc:
+                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
+        op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
+        assumption = Stated(
+            "probed effective positions",
+            "Finite-size P_eff diagnostics for the supplied examples and loss.",
+        )
+        if assumption not in builder.g.stated:
+            builder.g.stated.append(assumption)
 
 
 def _stack_layer(traced: Traced, name: str, members: Mapping[str, tuple[str, ...]] | None = None) -> int:
@@ -1596,13 +1657,22 @@ class _Builder:
             self.record_param(name, weight)
             if transpose_storage:
                 self.traced.transposed.add(name)
-            return self.g.linear(x, out, name, zero_init=self.is_zero(name), over=over)
+            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), over=over)
+            input_node = self.traced.tensor_nodes.get(x.name)
+            if input_node is not None:
+                self.traced.linear_nodes[y.name] = (input_node, node)
+            return y
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         alias = f"{module}.{name.rsplit('.', 1)[-1]}" if use_module is not None else name
         self.traced.aliases[alias] = owner
         if free is not None:
             self.traced.free_modules.append(module)
-        return self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE, free_axes=free, over=over)
+        y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
+                          free_axes=free, over=over)
+        input_node = self.traced.tensor_nodes.get(x.name)
+        if input_node is not None:
+            self.traced.linear_nodes[y.name] = (input_node, node)
+        return y
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
         self.record_param(name, bias)

@@ -229,6 +229,52 @@ def test_effective_positions_of_one_use_follows_its_definition():
     assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
 
 
+def test_linear_effective_positions_swaps_action_roles():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.ones(8, 3)
+    signals = torch.eye(8)
+    assert linear_effective_positions(values, signals) == pytest.approx(1.0)
+    assert linear_effective_positions(signals, values) == pytest.approx(8.0)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+@pytest.mark.parametrize("values, signals, expected", [
+    (torch.eye(2), torch.tensor([[1.0], [0.0]]), (2.0, 4.0)),
+    (torch.eye(2), torch.tensor([[1.0, 0.0], [1.0, 0.0]]), (4.0, 1.0)),
+    (torch.tensor([[1.0, 0.0], [0.0, 0.0]]), torch.eye(2), (4.0, 4.0)),
+])
+def test_linear_effective_positions_averages_zero_coherence_entries(swap, values, signals, expected):
+    from tensor_engine import linear_effective_positions
+
+    if swap:
+        values, signals = signals, values
+    assert linear_effective_positions(values, signals) == pytest.approx(expected[swap])
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_linear_effective_positions_matches_full_covariance(swap):
+    from tensor_engine import linear_effective_positions
+
+    values = torch.tensor([[1.0, 2.0], [-2.0, 3.0], [4.0, 1.0]], dtype=torch.float64)
+    signals = torch.tensor([[2.0, -1.0, 3.0], [1.0, 4.0, -2.0], [3.0, 2.0, 1.0]], dtype=torch.float64)
+    if swap:
+        values, signals = signals, values
+    covariance = values @ values.T / values.shape[1]
+    gamma = covariance @ signals
+    denominator = covariance.diag()[:, None] * (signals * gamma).sum(0)[None, :]
+    expected = (gamma.square() / denominator).mean().reciprocal()
+    assert linear_effective_positions(values, signals) == pytest.approx(float(expected), rel=1e-12)
+
+
+@pytest.mark.parametrize("signals", [torch.zeros(2, 2), torch.tensor([[1.0, 0.0], [-1.0, 0.0]])])
+def test_linear_effective_positions_rejects_zero_aggregate(signals):
+    from tensor_engine import linear_effective_positions
+
+    with pytest.raises(ValueError, match="linear probe has zero input-gradient covariance"):
+        linear_effective_positions(torch.ones(2, 2), signals)
+
+
 def test_uniform_attention_has_all_keys_effective_per_head():
     probabilities = torch.full((2, 3, 5, 7), 1 / 7)
     assert torch.allclose(attention_effective_keys(probabilities), torch.full((3,), 7.0, dtype=torch.float64))

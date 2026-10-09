@@ -141,7 +141,7 @@ class Linear(Primitive):
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
             else:
                 terms += [g + factor + p.grown + gain
-                          for gain in rules.update_gains(fo, fi, structure, _positions(op), _rank(op, a))]
+                          for gain in rules.update_gains(fo, fi, structure, _backward_positions(op), _rank(op, a))]
         return [mono_max(terms)]
 
     def param_activation(self, op, xs, a, factor=ONE):
@@ -278,7 +278,7 @@ def sparse_grown(op, g, p, factor, a, fi, block_fo, blocks, active) -> list:
     contributions add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM): (active + blocks) / 2, not
     blocks, over g's RMS."""
     summed = SPARSE_ALIGNED_SUM.exponent(active=active, total=blocks, x=g)
-    gains = rules.update_gains(block_fo, fi, _structure(op, a), _positions(op), _rank(op, a))
+    gains = rules.update_gains(block_fo, fi, _structure(op, a), _backward_positions(op), _rank(op, a))
     return [s + p.grown + factor + gain for s in summed for gain in gains]
 
 
@@ -317,11 +317,16 @@ def _structure(op, a):
 
 def _positions(op):
     """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    return op.attrs.get("positions", ONE)
+    return op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+
+
+def _backward_positions(op):
+    """Declared P_eff for the transposed action."""
+    return op.attrs.get("backward_action_positions", _positions(op))
 
 
 def _rank(op, a):
     """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `POSITIONS_RANK`: this use's
     positions, the rank of a gradient summed over them)."""
     cap = dict(a.update_ranks).get(op.param.name)
-    return _positions(op) if cap == POSITIONS_RANK else cap
+    return op.attrs.get("positions", ONE) if cap == POSITIONS_RANK else cap
