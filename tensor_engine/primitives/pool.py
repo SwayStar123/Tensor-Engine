@@ -83,8 +83,12 @@ class Pool(Primitive):
     def forward(self, op, xs, p, ctx):
         x, z = xs
         rules._bounded(ctx, op, z, "logits")
+        logits = [z]
         if p is not None:
-            rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "positional bias")
+            bias = p.grown if p.sigma is None else p.sigma
+            rules._bounded(ctx, op, bias, "positional bias")
+            logits.append(bias)
+        ctx.require_nondegenerate(op, logits, "input")
         size = _size(op)
         # a convex combination of the block's values: their common part (relative size n^-beta/2,
         # value_independence) is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
