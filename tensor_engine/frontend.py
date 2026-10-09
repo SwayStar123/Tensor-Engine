@@ -518,7 +518,12 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     engine_outputs = []
     for tensor in traced.graph.return_inputs:
         if tensor in traced.graph.loss_inputs:
-            engine_outputs.append(outputs[traced.graph.loss_inputs.index(tensor)])
+            prediction = outputs[traced.graph.loss_inputs.index(tensor)]
+            op = tensor.loss
+            if "target_node" in op.attrs:
+                engine_outputs.append(of(op).objective(op, prediction, recorded[op.attrs["target_node"]]))
+            else:
+                engine_outputs.append(prediction)
         elif tensor.producer is None:
             engine_outputs.append(given[tensor.name])
         else:
@@ -1281,11 +1286,12 @@ class _Builder:
                 raise FrontendError("module outputs must be tensors")
             for value in values:
                 roles = [axis.role for axis in value.axes]
-                if value.physical_axes is None and roles not in (["batch", "feat"], ["batch", "pos"] +
+                if value.physical_axes is None and roles not in ([], ["batch", "feat"], ["batch", "pos"] +
                                                                ["feat"] * (len(roles) - 2)):
                     raise FrontendError(f"{n1.name}: output permutation has no physical execution")
             self.g.return_inputs.extend(value.tensor for value in values)
-            self.g.loss(values[0].tensor)
+            if not any(value.tensor.loss is not None for value in values):
+                self.g.loss(values[0].tensor)
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
@@ -1381,6 +1387,13 @@ class _Builder:
         path = n.target
         if isinstance(mod, nn.MultiheadAttention):
             return self.multihead_attention(n, mod)
+        if isinstance(mod, nn.CrossEntropyLoss):
+            if mod.weight is not None or mod.ignore_index != -100 or mod.reduction != "mean" or mod.label_smoothing:
+                raise FrontendError(f"{n.name}: CrossEntropyLoss supports only its unweighted mean defaults")
+            prediction, target = (self.val(arg) for arg in n.args[:2])
+            out = self.g.loss(prediction.tensor, kind="cross_entropy", name=n.name)
+            self.g.losses[out].attrs["target_node"] = n.args[1].name
+            return Value(out, [])
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]

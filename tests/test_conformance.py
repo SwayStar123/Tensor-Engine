@@ -157,7 +157,9 @@ def _case_ids():
 def test_primitive_case(kind, axis, opt):
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()[kind]
-    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    graph = case.graph()
+    assert kind in {op.kind for op in graph.ops} | {op.kind for op in graph.losses.values()}, \
+        f"{kind}'s conformance graph does not use it"
     assert case.run(axis, _optimizer(opt)) == []
 
 

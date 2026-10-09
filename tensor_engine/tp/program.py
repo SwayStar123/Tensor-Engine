@@ -558,7 +558,7 @@ class LimitModel:
         queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
         cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
         averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
+        single one is the mean over positions (`GraphModel.objective`). ``weights`` (batch, positions), summing to 1: the loss is
         instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
         positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
         seeds = []

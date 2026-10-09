@@ -13,7 +13,7 @@ from __future__ import annotations
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 from experiments.block_coherence import BASE, BASE_DEPTH, LAYERS, VOCAB
 
@@ -27,7 +27,7 @@ def run(batch: int, seq: int, depth: float, width: float = 4.0, steps: int = 5, 
     tokens = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)
     targets = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)
     logits, before = model(tokens, record=True, retain_grad=True)
-    loss_fn(logits, targets).backward()
+    model.objective(logits, targets).backward()
     grads = {w: [y.grad.flatten() for y in before[w]] for w in LAYERS}
     model.zero_grad()
     weights = {k: p.detach().clone() for k, p in model.params.items()}
@@ -35,7 +35,7 @@ def run(batch: int, seq: int, depth: float, width: float = 4.0, steps: int = 5, 
     for _ in range(steps):
         logits, _ = model(tokens)
         opt.zero_grad()
-        loss_fn(logits, targets).backward()
+        model.objective(logits, targets).backward()
         opt.step()
     with torch.no_grad():
         _, after = model(tokens, record=True)

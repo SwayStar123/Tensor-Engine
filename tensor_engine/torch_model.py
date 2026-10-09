@@ -24,7 +24,6 @@ from dataclasses import dataclass, replace
 from typing import Mapping
 
 import torch
-import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
 from .parameterize import Rule
@@ -305,6 +304,18 @@ class GraphModel(torch.nn.Module):
                 out.retain_grad()
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
 
+    def objective(self, predictions: list[torch.Tensor], targets, reduction: str = "mean") -> torch.Tensor:
+        """Evaluate every registered loss primitive against its corresponding target."""
+        if not isinstance(targets, (tuple, list)):
+            targets = [targets] * len(predictions)
+        if len(predictions) != len(self.graph.loss_inputs) or len(targets) != len(predictions):
+            raise ValueError("predictions, targets, and graph losses must have equal lengths")
+        if reduction == "mean" and len(predictions) > 1:
+            return sum(of(self.graph.losses[t]).objective(self.graph.losses[t], prediction, target, "sum") / prediction.shape[0]
+                       for t, prediction, target in zip(self.graph.loss_inputs, predictions, targets))
+        return sum(of(self.graph.losses[t]).objective(self.graph.losses[t], prediction, target, reduction)
+                   for t, prediction, target in zip(self.graph.loss_inputs, predictions, targets))
+
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None) -> list[dict]:
@@ -314,8 +325,3 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay)
-
-
-def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
-    (y,) = logits
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten())

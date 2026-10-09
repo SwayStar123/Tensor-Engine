@@ -323,9 +323,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
-   - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
-     dim. Deferred: implementing it requires changing frontend tracing and dispatch beyond the single `Graph.loss` call
-     site, while another branch is rewriting `frontend.py`.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's
