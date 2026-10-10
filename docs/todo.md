@@ -24,7 +24,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    rule model with the propagation share, tied residuals and copy sums. Open:
    - per-head concentration for growing heads: the fourth-moment/union bound is proved and linked to the engine's
      `headSq`; open is a fourth-moment or stronger tail bound for the executed trained changes, and integration with
-     the exact-exponent `Upper` theorem. The explicit `H=k^4`, threshold `k^3 B` corollary has failure at most `k^-2`;
+     the exact-exponent `Upper` theorem. The explicit `H=k^4`, threshold `k^3 B` corollary has failure at most `k^-2`. Parked 2026-10-10 after two astra
+     rounds: an H-uniform bound for iid Gaussian rows is easy, but no executed growing-head witness exists. Missing: a
+     growing-H attention witness whose per-head projection is proved equal to the bounded row (init and registered
+     history);
    - the Gaussian attention witness (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270, with
      H-free K_Z; conditional network-output checks done, `docs/done.md`). Open: exponential tails for the residual /
      score terms; a draw-dependent Adam history; T growing with N (a growing vocabulary); non-uniform attention
