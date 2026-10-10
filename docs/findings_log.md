@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Calibrated small-width search does not resolve HDEPTH
+
+The adversary used the three-channel `PNNet.state` recurrence and the shipped Adam transform's forward expression,
+checked stepwise against `EngineOptimizer`; its square root uses the finite derivative at a zero second moment and
+nonfinite values now stop the run. Three independent width-12 searches with three training steps gave matched held-out
+null / optimized κ means of 0.98/0.97, 1.10/1.13, 1.08/1.04 and 1.22/1.21 at depths 4, 8, 16 and 32. Paired mean
+differences were -0.008, 0.025, -0.038 and -0.010 (standard deviations 0.138, 0.167, 0.229 and 0.238). A tied-block
+positive control passed through the same history, propagation and search code at one, two and three steps, recovered
+κ growing with depth (28.1, 25.6 and 23.6 at depth 32), and improved over its matched null. Thus this finite search
+found no evidence of depth growth for independent blocks, but neither proves HDEPTH nor supplies a counterexample.
+Individual seeds, both diagonals and probes are in the ignored result JSON.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,
