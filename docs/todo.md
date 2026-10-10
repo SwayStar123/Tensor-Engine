@@ -231,7 +231,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         the depths tested (no growth to L = 32), so both exponents transfer there; nothing in the engine's rules determines κ.
       - Open from T1:
         - **HDEPTH for gradient-based histories**: prove depth-uniform κ for gradient-based histories or construct a
-          diverging witness.
+          diverging witness. Parked 2026-10-10 after three astra rounds (the shared-block audit merged; the proof round
+          reached only scalar radial Adam parity). Missing: a gradient-trained `PNNet` instance satisfying `BSym` /
+          `PNBase0` (the sign symmetry must survive one weight-dependent step at the network level).
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
