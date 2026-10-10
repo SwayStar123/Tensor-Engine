@@ -385,13 +385,13 @@
   input x: (f3) dense
   op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
   op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias channel_axis=1
-  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight eps=1e-05 norm_kind=rms over=(n32) stats=batch_positions
-  op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias 
+  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n32) stats=batch_positions
+  op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias channel_axis=1
   op act (bn1.bias) -> relu[n32] param=None fn=relu
   op linear (relu) -> conv2.weight[n64] param=conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
   op bias (conv2.weight) -> conv2.bias[n64] param=conv2.bias channel_axis=1
-  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight eps=1e-05 norm_kind=rms over=(n64) stats=batch_positions
-  op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias 
+  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n64) stats=batch_positions
+  op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias channel_axis=1
   op act (bn2.bias) -> relu_1[n64] param=None fn=relu
   op linear (relu_1) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (fc.weight) -> fc.bias[f10] param=fc.bias 
@@ -1656,17 +1656,17 @@
   input x: (f3) dense
   op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
   op stream (stem.weight) -> blocks.stream[n16] param=None depth=L
-  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight eps=1e-05 norm_kind=rms over=(n16) stats=batch_positions
-  op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias 
+  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
+  op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias channel_axis=1
   op act (blocks.0.bn1.bias) -> relu[n16] param=None fn=relu
   op linear (relu) -> blocks.0.conv1.weight[n16] param=blocks.0.conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight eps=1e-05 norm_kind=rms over=(n16) stats=batch_positions
-  op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias 
+  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
+  op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias channel_axis=1
   op act (blocks.0.bn2.bias) -> relu_1[n16] param=None fn=relu
   op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
   op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
-  op norm (add) -> bn_f.weight[n16] param=bn_f.weight eps=1e-05 norm_kind=rms over=(n16) stats=batch_positions
-  op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias 
+  op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
+  op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1
   op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
   op linear (relu_2) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (head.weight) -> head.bias[f10] param=head.bias 

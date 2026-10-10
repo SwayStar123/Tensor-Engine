@@ -3,6 +3,35 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Fixed-axis selections also require sparse first-step statistics
+
+Selecting one of three coordinates gives executor input-gradient RMS `1/sqrt(3)`, not the incoming RMS 1.
+First-step coefficients now reject reshape selections by op name, including fixed-axis unbind and indexing.
+
+## 2026-10-10 — Growing-axis selection requires sparse backward rules
+
+Selecting one coordinate with `unbind` gives input-gradient RMS `width^-1/2`, while the reshape
+backward rule preserves the incoming exponent. Growing-axis unbind now rejects before graph construction;
+position indexing also rejects growing axes. Fixed-axis unbind and fixed-fraction feature slices remain supported.
+
+## 2026-10-10 — Constant folding must inspect keyword dependencies
+
+Generated-position `torch.le(positions, other=ids)` was frozen to the trace inputs because dependency
+classification inspected only positional operands. Buffer comparisons also bypassed rejection through the
+generic constant-folding path. Dependency checks now include nested positional and keyword arguments; runtime comparisons reject.
+
+## 2026-10-10 — Batch-position L2 requires reduction-size rules
+
+Batch-position L2 rejects because the IR lacks reduction-size rules. Feature L2 scaling is tested;
+batch-position RMS/LayerNorm execution is supported, but constant prediction and first-step coefficients reject.
+
+## 2026-10-10 — Cross-build selectors and batch-position feature axes
+
+The base graph check cannot detect a selector frozen from a build's configuration: `unbind(-1)[width // 2]`
+selected feature 4 at width 16 instead of feature 8. Tuple slices now validate dimensions and selectors across
+builds; unbind also validates resolved negative selectors. Varying unbind selection remains unsupported.
+Batch-position normalization now preserves feature axes and gain broadcasting; BatchNorm2d uses its channel axis.
+
 ## 2026-10-10 — Aggregate Adam pairing does not imply a tested-use action
 
 The damped first-step identity controls the aggregate pairing of a gradient with its Adam direction, but not the

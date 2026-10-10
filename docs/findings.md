@@ -9,6 +9,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
+- [Growing-axis selection requires sparse backward rules](findings_log.md#2026-10-10--growing-axis-selection-requires-sparse-backward-rules)
+- [Constant folding must inspect keyword dependencies](findings_log.md#2026-10-10--constant-folding-must-inspect-keyword-dependencies)
+- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules)
+- [Cross-build selectors and batch-position feature axes](findings_log.md#2026-10-10--cross-build-selectors-and-batch-position-feature-axes)
+
 - [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
 
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)
@@ -48,6 +54,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-10)
 
+First-step coefficients reject reshape selections until sparse gradient moments are supported.
+
+Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
+
 PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
@@ -56,6 +66,10 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
+- Growing-axis unbind and position indexing reject pending sparse backward rules.
+- Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
+  Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
+  placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.

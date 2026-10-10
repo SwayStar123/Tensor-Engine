@@ -1309,18 +1309,21 @@ class _Builder:
         tensors = [value for value in physical if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
-        allowed = {"reshape", "view", "flatten", "permute", "transpose", "movedim", "size", "getattr", "get_attribute"}
+        allowed = {"reshape", "view", "flatten", "permute", "transpose", "movedim", "size", "sym_size.int",
+                   "getattr", "get_attribute"}
         entrywise = n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
         handles_layout = handles_layout or n1.target in POOL_FUNCTIONS
+        handles_layout = handles_layout or n1.target in (operator.mul, torch.mul, operator.truediv, torch.div)
         trailing = physical and all(value.axes[-1].role == "feat" for value in physical)
         if trailing:
             handles_layout = handles_layout or n1.target in (F.layer_norm, F.rms_norm, F.normalize, F.linear,
                                                             operator.add, torch.add, operator.mul, torch.mul,
                                                             operator.truediv, torch.div,
-                                                            torch.lerp) or target in {"chunk", "split", "tensor_split"}
+                                                            torch.lerp) or target in {"chunk", "split", "tensor_split",
+                                                                                   "unbind"}
         handles_layout = handles_layout or n1.target in (operator.add, torch.add) and len(tensors) == 2 and physical and all(
             value.axes == physical[0].axes for value in tensors)
         if physical and not handles_layout and not entrywise:
@@ -1356,7 +1359,14 @@ class _Builder:
         if op == "call_module":
             return self.call_module(n1)
         r1 = self.records[0][n1.name]
-        tensor_args = [self.val(a) for a in n1.args if isinstance(a, fx.Node)]
+        operand_nodes = []
+        fx.map_arg((n1.args, n1.kwargs), operand_nodes.append)
+        tensor_args = [self.val(node) for node in operand_nodes]
+        if n1.target in (operator.le, torch.le) and tensor_args and all(
+                isinstance(value, Value) and (value.kind == "const" or
+                                              value.kind == "ids" and value.encoding == "position_index")
+                for value in tensor_args):
+            return Value(None, [], "const")
         if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
             return Value(None, [], "const")
         values = [v for v in tensor_args if isinstance(v, Value)]
@@ -1370,7 +1380,7 @@ class _Builder:
             if len(params) > 1:
                 raise FrontendError(f"{n1.name}: arithmetic between parameters {params} is not modelled")
             p = next(v for v in values if v.kind == "param")
-            source_node = next(a for a in n1.args if isinstance(a, fx.Node) and self.val(a).kind == "param")
+            source_node = next(node for node in operand_nodes if self.val(node).kind == "param")
             target_name = getattr(n1.target, "__name__", str(n1.target))
             sources = [r[source_node.name] for r in self.records]
             outputs = [r[n1.name] for r in self.records]
@@ -1545,15 +1555,19 @@ class _Builder:
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
-            kind = "layer" if isinstance(mod, nn.LayerNorm) else "rms"
+            kind = "layer" if isinstance(mod, (nn.LayerNorm, nn.BatchNorm2d)) else "rms"
             eps = mod.eps
             default_eps = eps is None
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
             y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over, stats=stats,
                             kind=kind, eps=eps, default_eps=default_eps)
+            if isinstance(mod, nn.BatchNorm2d):
+                y.producer.attrs["channel_axis"] = 1
             if getattr(mod, "bias", None) is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
+                if isinstance(mod, nn.BatchNorm2d):
+                    y.producer.attrs["channel_axis"] = 1
             return replace(x, tensor=y)
         if type(mod) in ACTIVATION_MODULES:
             return replace(x, tensor=self.g.act(x.tensor, ACTIVATION_MODULES[type(mod)], n.name))
@@ -2049,10 +2063,10 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
-    def materialize_layout(self, n, x: Value, source) -> Value:
-        """Execute metadata-only singleton axes before a fixed table observes them."""
+    def materialize_layout(self, n, x: Value, source, *, force: bool = False) -> Value:
+        """Materialize metadata-only axes and permutations."""
         roles = [axis.role for axis in x.axes]
-        if (x.physical_axes is not None or len(x.axes) == len(x.tensor.dims) + 2
+        if not force and (x.physical_axes is not None or len(x.axes) == len(x.tensor.dims) + 2
                 or roles == ["batch"] + ["feat"] * len(x.tensor.dims)):
             return x
         output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_layout")
@@ -2512,6 +2526,9 @@ class _Builder:
                 selectors = [build[j] for build in per_build]
                 if any(value != selectors[0] for value in selectors[1:]):
                     raise FrontendError(f"{n.name}: position selector differs between builds")
+            if it is not None and i < rank and x.axes[i].role == "pos" and it != slice(None):
+                if len(set(self.sizes(n.args[0], i))) != 1:
+                    raise FrontendError(f"{n.name}: indexing selection from a growing position axis is not supported")
             if it is None:
                 axes.append(Axis("pos"))
             elif isinstance(it, slice):
@@ -2553,28 +2570,58 @@ class _Builder:
 
     def tuple_value(self, n):
         target = getattr(n.target, "__name__", str(n.target))
-        if target not in {"split", "chunk", "tensor_split"}:
+        if target not in {"split", "chunk", "tensor_split", "unbind"}:
             raise FrontendError(f"{n.name}: tuple output from {target} is not supported")
-        return ("split", n)
+        return (target, n)
 
     def getitem(self, n, args):
         container, index = args
-        if isinstance(container, tuple) and container and container[0] == "split":
+        if isinstance(container, tuple) and container and isinstance(container[0], str) \
+                and container[0] in {"split", "chunk", "tensor_split", "unbind"}:
             split_node = container[1]
-            src = self.val(split_node.args[0])
-            dim = split_node.kwargs.get("dim", split_node.args[2] if len(split_node.args) > 2 else -1)
-            dim %= len(src.axes)
+            source = split_node.args[0] if split_node.args else split_node.kwargs.get("input")
+            if source is None:
+                raise FrontendError(f"{split_node.name}: {container[0]} requires an input tensor")
+            src = self.val(source)
+            dimensions = tuple(d % len(src.axes) for d in self.literal(
+                split_node, 1 if container[0] == "unbind" else 2, "dim", 0))
+            if len(set(dimensions)) != 1:
+                raise FrontendError(f"{n.name}: {container[0]} dimension varies across builds: {dimensions}")
+            dim = dimensions[0]
+            indices = self.literal(n, 1)
+            if len(set(indices)) != 1:
+                raise FrontendError(f"{n.name}: {container[0]} selector varies across builds: {indices}")
+            if container[0] == "unbind":
+                selectors = tuple(i % size for i, size in zip(indices, self.sizes(source, dim)))
+                if len(set(selectors)) != 1:
+                    raise FrontendError(f"{n.name}: unbind selector varies across builds: {selectors}")
+                if len(set(self.sizes(source, dim))) != 1:
+                    raise FrontendError(f"{n.name}: unbind selection from a growing axis is not supported")
+                index = selectors[0]
+            if container[0] == "unbind" and src.physical_axes is None and not self.standard_layout(src):
+                src = self.materialize_layout(n, src, source, force=True)
             if src.axes[dim].role != "feat":
                 raise FrontendError(f"{n.name}: splitting along positions is not supported")
             axes = list(src.axes)
-            axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
+            if container[0] == "unbind":
+                axes.pop(dim)
+            else:
+                axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
             select = None
-            if self.standard_layout(src):
+            if container[0] == "unbind":
+                physical_index = (dim, index)
+            elif self.standard_layout(src):
                 parts = [r[split_node.name] for r in self.records]            # each build's tuple of pieces
                 starts = tuple(sum(o.shape[dim] for o in outs[:index]) for outs in parts)
                 stops = tuple(start + outs[index].shape[dim] for start, outs in zip(starts, parts))
-                select = {dim - 2: self.kept_fraction(n, split_node.args[0], dim, starts, stops)}
-            return replace(src, tensor=self.g.slice(src.tensor, self.feat_dims(axes), n.name, select), axes=axes)
+                select = {dim - 2: self.kept_fraction(n, source, dim, starts, stops)}
+            output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
+            if container[0] == "unbind":
+                output.producer.attrs["physical_index"] = physical_index
+            result = replace(src, tensor=output, axes=axes)
+            if result.physical_axes is not None and container[0] == "unbind":
+                result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]
+            return result
         if isinstance(container, Value):
             return self.index(n, container, index)
         if isinstance(container, tuple):

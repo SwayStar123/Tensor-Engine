@@ -454,26 +454,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
+       BatchNorm running statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
+       Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
+       Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus is in place. Its remaining failures (one line each):
-       - HF GPT-2: comparison op `le` for the generated attention mask.
-       - HF Llama: comparison op `le` for the generated attention mask.
-       - timm ViT: tuple output from `unbind`.
-       - torchvision ResNet: graph-check execution of `norm bn1.weight` with `batch_positions` statistics.
-       - diffusers UNet: `sym_size.int` on a non-token physical layout.
+    3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
+       Keyword tuple inputs are supported (P0.10.3; `docs/done.md`). Open:
        Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
        physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
-       scalar-buffer multiplication preserves metadata-only singleton axes),
-       reordered feature axes, scalar skip-parameter storage,
+       scalar-buffer multiplication preserves metadata-only singleton axes), runtime-ID comparison execution,
+       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.

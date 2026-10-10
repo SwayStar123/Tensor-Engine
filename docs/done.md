@@ -1,5 +1,23 @@
 # Done
 
+- **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
+  by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
+
+- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Reject growing-axis unbind and position
+  indexing; gradient dilution and rejection regressions added. Fixed-axis corpus selectors remain supported.
+
+- **P0.10.3 keyword tuple inputs (2026-10-10):** Fixed keyword-only unbind, chunk, and tensor_split
+  source resolution; all four tuple operations have keyword-input execution coverage.
+
+- **P0.10.1 L2 reduction review (2026-10-10):** Reject batch-position L2 before
+  creating gains; feature L2 output and backward scaling checked against execution.
+
+- **P0.10.1 / P0.10.3 execution review (2026-10-10):** Fixed cross-build tuple selectors and
+  multidimensional batch-position normalization; output and gradient regressions added.
+
+- **P0.10.1 / P0.10.3 community corpus (2026-10-10):** Five community models have trace expectations;
+  ResNet records its graph-execution failure. Dependency-free regressions cover the added operations. Runtime-ID comparisons remain explicitly rejected.
+
 - **P0.3 tested-use Adam obstruction (2026-10-10).** Proved finite-entry pairing and a cancellation witness; sign-like
   linear and depth-query derivations report noncancellation. The diagnostic uses the diluted scale. Attention backward
   remains open.
@@ -510,6 +528,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
 
-- **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes recorded with exact diagnostics; verified ResNet's `frontend error`: `graph check could not run an engine op: norm bn1.weight with batch_positions statistics`. Remaining failures: `docs/todo.md`.
+- **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
+  diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.

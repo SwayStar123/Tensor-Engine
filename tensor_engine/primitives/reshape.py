@@ -85,6 +85,9 @@ class Reshape(Primitive):
             shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
             return xs[0].reshape(*shape)
         value = xs[0]
+        if "physical_index" in op.attrs:
+            axis, index = op.attrs["physical_index"]
+            return value.select(axis, index)
         select = op.attrs.get("select")
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
@@ -110,6 +113,8 @@ class Reshape(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
+            raise NotImplementedError(f"{op.output.name}: reshape selection requires sparse first-step gradient statistics")
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 

@@ -20,6 +20,246 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+def test_generated_position_comparison_is_an_exact_fixed_table():
+    """Transformers builds causal masks by comparing position indices (modeling_attn_mask_utils.py:362)."""
+    class CausalTable(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            positions = torch.arange(x.shape[1], device=x.device)
+            causal = positions[:, None] <= positions[None, :]
+            scores = self.proj(x) @ self.proj(x).transpose(-1, -2)
+            return scores * causal
+
+    trace(CausalTable, lambda m: (torch.randn(2, 4, m.proj.in_features),), (8, 16), {"x": "BTF"})
+
+
+def test_unbind_fixed_feature_axis_executes_exactly():
+    """timm's ViT separates packed QKV with unbind (vision_transformer.py:251)."""
+    class Packed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.num_heads = 2
+            self.qkv = nn.Linear(width, 3 * width, bias=False)
+
+        def forward(self, x):
+            batch, tokens, width = x.shape
+            packed = self.qkv(x).reshape(batch, tokens, 3, self.num_heads, width // self.num_heads)
+            q, k, v = packed.permute(2, 0, 3, 1, 4).unbind(0)
+            return (q + k + v).transpose(1, 2).reshape(batch, tokens, width)
+
+    trace(Packed, lambda m: (torch.randn(2, 4, m.qkv.in_features),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("dim", [2, -1])
+def test_unbind_last_feature_axis_executes_exactly(dim):
+    class LastAxis(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x.unbind(dim)[0]
+
+    trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature", "position"])
+def test_selection_first_step_rejects_sparse_executor_gradients(operation):
+    from types import SimpleNamespace
+    from tensor_engine.primitives.reshape import Reshape
+    from tensor_engine.step_constants import Stat
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if operation == "unbind":
+                return x.unbind(-1)[0]
+            if operation == "split":
+                return x.split(1, -1)[0]
+            if operation == "chunk":
+                return x.chunk(3, -1)[0]
+            if operation == "tensor_split":
+                return x.tensor_split(3, -1)[0]
+            if operation == "feature":
+                return x[..., :1]
+            return x[:, :1, :]
+
+    traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
+    x = torch.ones(2, 3, 3, dtype=torch.float64, requires_grad=True)
+    output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
+    gradient, = torch.autograd.grad(output.sum(), x)
+    assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
+    with pytest.raises(NotImplementedError, match=rf"{op.output.name}.*selection.*first-step"):
+        Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
+
+
+@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
+def test_tuple_slice_keyword_input_executes_exactly(operation):
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if operation == "unbind":
+                pieces = torch.unbind(input=x, dim=-1)
+            elif operation == "split":
+                pieces = torch.split(tensor=x, split_size_or_sections=1, dim=-1)
+            elif operation == "chunk":
+                pieces = torch.chunk(input=x, chunks=3, dim=-1)
+            else:
+                pieces = torch.tensor_split(input=x, sections=3, dim=-1)
+            return pieces[0]
+
+    trace(Selection, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("selector", ["middle", "last", "dimension", "default_dimension"])
+def test_unbind_varying_selection_is_rejected(selector):
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            if selector == "default_dimension":
+                return x.unbind(2)[0] if self.width == 8 else x.unbind()[0]
+            dim = (2 if self.width == 8 else 3) if selector == "dimension" else -1
+            index = self.width // 2 if selector == "middle" else -1
+            return x.unbind(dim)[index]
+
+    example = lambda m: (torch.arange(m.width ** 2, dtype=torch.float64).reshape(1, 1, m.width, m.width),)
+    with pytest.raises(FrontendError, match=r"getitem.*unbind (selector|dimension) varies across builds"):
+        trace(Selection, example, (8, 16), {"x": "BTFF"})
+
+
+@pytest.mark.parametrize("operation", ["split", "chunk", "tensor_split"])
+@pytest.mark.parametrize("vary", ["selector", "dimension"])
+def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            dim = (2 if self.width == 8 else 3) if vary == "dimension" else -1
+            index = self.width // 8 - 1 if vary == "selector" else 0
+            if operation == "split":
+                pieces = x.split(self.width // 2, dim)
+            elif operation == "chunk":
+                pieces = x.chunk(2, dim)
+            else:
+                pieces = x.tensor_split(2, dim)
+            return pieces[index]
+
+    example = lambda m: (torch.arange(m.width ** 2, dtype=torch.float64).reshape(1, 1, m.width, m.width),)
+    with pytest.raises(FrontendError, match=rf"getitem.*{operation} {vary} varies across builds"):
+        trace(Selection, example, (8, 16), {"x": "BTFF"}, check=False)
+
+
+@pytest.mark.parametrize("dim", [2, -1])
+@pytest.mark.parametrize("check", [False, True])
+def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return x.unbind(dim)[4]
+
+    gradients = []
+    for width in (8, 16):
+        x = torch.ones(2, 4, width, dtype=torch.float64, requires_grad=True)
+        Selection(width)(x).sum().backward()
+        gradients.append(x.grad.square().mean().sqrt())
+    torch.testing.assert_close(torch.stack(gradients), torch.tensor(
+        [8 ** -0.5, 16 ** -0.5], dtype=torch.float64))
+    example = lambda m: (torch.ones(2, 4, m.width, dtype=torch.float64),)
+    with pytest.raises(FrontendError, match="getitem.*unbind selection from a growing axis"):
+        trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+
+
+@pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
+@pytest.mark.parametrize("check", [False, True])
+def test_growing_position_selection_is_rejected(selection, check):
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return x[:, selection, :]
+
+    with pytest.raises(FrontendError, match="getitem.*indexing selection from a growing position axis"):
+        trace(Selection, lambda m: (torch.ones(2, m.width, 3),),
+              (8, 16), {"x": "BTF"}, check=check)
+
+
+def test_runtime_id_comparison_is_rejected():
+    class RuntimeMask(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(64, width)
+
+        def forward(self, ids):
+            return self.embed(ids) * (ids <= 2).unsqueeze(-1)
+
+    examples = iter((torch.zeros(2, 4, dtype=torch.long), torch.full((2, 4), 3, dtype=torch.long)))
+    with pytest.raises(FrontendError, match=r"unsupported op.*le"):
+        trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
+
+
+@pytest.mark.parametrize("operation", ["le", "eq"])
+@pytest.mark.parametrize("operand", ["positions", "buffer"])
+@pytest.mark.parametrize("all_keywords", [False, True])
+def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywords):
+    class RuntimeMask(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(64, width)
+            self.register_buffer("positions", torch.arange(4))
+
+        def forward(self, ids):
+            positions = torch.arange(ids.shape[1], device=ids.device) if operand == "positions" else self.positions
+            compare = getattr(torch, operation)
+            mask = compare(input=positions, other=ids) if all_keywords else compare(positions, other=ids)
+            return self.embed(ids) * mask.unsqueeze(-1)
+
+    with pytest.raises(FrontendError, match=rf"unsupported op.*{operation}"):
+        trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
+
+
+def test_sym_size_on_physical_layout_is_metadata_only():
+    """Diffusers reads spatial dimensions with sym_size.int (unet_2d_blocks.py:2527)."""
+    class SpatialSize(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            height = torch.ops.aten.sym_size.int(x, 2)
+            return x * height
+
+    trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
+def test_batch_norm_training_statistics_execute_exactly():
+    """BatchNorm2d uses per-channel batch and spatial statistics (torch/nn/modules/batchnorm.py:378)."""
+    class BatchNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm2d(width, track_running_stats=False)
+
+        def forward(self, x):
+            return self.norm(x)
+
+    trace(BatchNorm, lambda m: (torch.randn(2, m.norm.num_features, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
 def test_probe_reports_effective_positions_without_fitting_an_exponent():
     class RepeatedPositions(nn.Module):
         def __init__(self, width):
@@ -2266,7 +2506,7 @@ def test_torchvision_vision_transformer_width_depth_corpus():
 
 
 @pytest.mark.parametrize("check", [False, True])
-@pytest.mark.parametrize("operation", ["dropout", "add", "multiply"])
+@pytest.mark.parametrize("operation", ["dropout", "add"])
 def test_non_token_layout_operations_reject_before_return(check, operation):
     class Model(nn.Module):
         def __init__(self, width):
@@ -2279,13 +2519,23 @@ def test_non_token_layout_operations_reject_before_return(check, operation):
                 x = torch.nn.functional.dropout(x, p=0.2)
             elif operation == "add":
                 x = x + 1
-            elif operation == "multiply":
-                x = x * 2
             x = x.flatten(2)
             return x.transpose(1, 2)
 
     with pytest.raises(FrontendError, match="non-token physical layout"):
         trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+
+
+def test_non_token_layout_scalar_multiplication_executes_exactly():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1)
+
+        def forward(self, x):
+            return (self.conv(x) * 2).flatten(2).transpose(1, 2)
+
+    trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
 
 
 @pytest.mark.parametrize("check", [False, True])

@@ -126,22 +126,22 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 CASES = (
     CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"},
-               "unsupported op", "unsupported op <built-in function le> at attention_mask"),
+               "traced", None),
     CorpusCase("hf_llama", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"},
-               "unsupported op", "unsupported op <built-in function le> at attention_mask"),
+               "traced", None),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"},
-               "frontend error", "unbind: tuple output from unbind is not supported"),
+               "traced", None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"},
                "frontend error",
-               "graph check could not run an engine op: norm bn1.weight with batch_positions statistics"),
+               "graph check could not run an engine op: mat1 and mat2 shapes cannot be multiplied (4096x1 and 2048x3)"),
     CorpusCase(
         "diffusers_unet",
         "diffusers",
         _diffusers_unet,
         DIFFUSION_INPUT,
         {"sample": "BCHW", "timestep": ""},
-        "frontend error",
-        "sym_size_int: operation sym_size.int does not handle non-token physical layout",
+        "traced",
+        None,
     ),
 )
 
