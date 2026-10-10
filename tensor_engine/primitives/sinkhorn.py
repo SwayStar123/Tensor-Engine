@@ -78,6 +78,7 @@ class Sinkhorn(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
+        ctx.require_nondegenerate(op, [xs[0]], "input")
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
 

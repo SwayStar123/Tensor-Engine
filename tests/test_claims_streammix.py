@@ -48,6 +48,9 @@ class _Ctx:
     def require_le(self, expr, bound, why):
         self.required.append(expr)
 
+    def require_nondegenerate(self, op, terms, what):
+        pass
+
 
 # ----- (a) readings ------------------------------------------------------------------------------------------------
 

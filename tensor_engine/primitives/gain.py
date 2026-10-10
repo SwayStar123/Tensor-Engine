@@ -42,6 +42,12 @@ class Gain(Primitive):
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
 
+    def additive_alternatives(self, op, xs, p, ctx):
+        gains = [p.sigma] if p.sigma is not None else [p.grown]
+        if p.sigma is not None and p.mu is None and p.grown is not None:
+            gains.append(p.grown)
+        return tuple(x + gain for x in xs[0] for gain in gains)
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0], grown=p.grown)
 

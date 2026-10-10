@@ -186,3 +186,19 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
     assert len(shared) == 3          # the primitive's term and the grown step's two (one per depth-sum term)
     assert d.assumptions.depth_alignment != d.assumptions.prop_depth_alignment    # the channels do differ here
     assert terms(rules.Channel.LOCAL) == shared and terms(rules.Channel.PROP) == shared
+
+
+def test_python_rulecheck_context_records_valid_nonlinear_forward_requirements():
+    from tensor_engine import Assumptions, Graph, Mono, rules
+    from tests.test_rulecheck_differential import ERROR, _Context, _call
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    op = g.act(g.input("x", width), "gelu", "gelu").producer
+    context = _Context(Assumptions())
+
+    assert rules.forward(op, [Mono()], None, context) == [Mono()]
+    assert context.nonlinear == [("act", "gelu", "input", (Mono(),))]
+    _, expected = _call({"forward": rules.forward}, "forward", op, [Mono()], (), None, None, None, None,
+                        Assumptions(), "shared")
+    assert expected != ERROR

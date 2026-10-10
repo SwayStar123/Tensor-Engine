@@ -261,13 +261,16 @@ class _Context:
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
-        self.requires, self.emits = [], []
+        self.requires, self.emits, self.nonlinear = [], [], []
 
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
 
     def emit(self, channel, term):
         self.emits.append((channel, term))
+
+    def require_nondegenerate(self, op, terms, what):
+        self.nonlinear.append((op.kind, op.output.name, what, tuple(terms)))
 
     def exact(self, op, x):
         return self._exact

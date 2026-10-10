@@ -381,6 +381,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Nondegenerate nonlinearities** (2026-10-09): derivation issues identify the op and scaling axis whenever
+  a primitive rule requiring a Theta(1) input is applied to a complete nonlinear argument that vanishes or diverges.
+  Additive contributions survive entry-preserving and homogeneous transforms, products distribute them, and frozen
+  pretrained grown terms remain explicit. Reporting, desiderata, and exactness use that one representation.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

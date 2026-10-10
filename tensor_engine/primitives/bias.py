@@ -27,6 +27,12 @@ class Bias(Primitive):
     def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size
         return ADD_FORWARD.exponent(a=xs[0], b=p.grown if p.sigma is None else p.sigma)
 
+    def additive_alternatives(self, op, xs, p, ctx):
+        biases = [p.sigma] if p.sigma is not None else [p.grown]
+        if p.sigma is not None and p.mu is None and p.grown is not None:
+            biases.append(p.grown)
+        return (*xs[0], *biases)
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(ADD_BOUND, a=dxs[0], b=p.mu if p else None)
 

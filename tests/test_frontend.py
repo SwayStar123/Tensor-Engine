@@ -1265,7 +1265,13 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from .torch_models import Llama
     _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
+    assert d.lazy() == {}
+    assert d.issues == [
+        "degenerate: input scaled_dot_product_attention_scores of softmax scaled_dot_product_attention_probs "
+        "vanishes along width (exponent -1/2); its rule assumes Theta(1) input",
+        "degenerate: input scaled_dot_product_attention_1_scores of softmax scaled_dot_product_attention_1_probs "
+        "vanishes along width (exponent -1/2); its rule assumes Theta(1) input",
+    ]
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
