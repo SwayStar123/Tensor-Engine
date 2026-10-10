@@ -1,5 +1,11 @@
 # Done
 
+- **P0.9 review (2026-10-10).** Restricted objectives to unweighted mean MSE or CE with no ignored targets; pairwise CE and multiple
+  objectives retain their declared mean independently. Graph construction rejects sum, pairwise-MSE, weighted and ignore-index configurations;
+  execution also rejects conflicting reduction overrides and ignored CE values. TP mean-MSE uses true growing-dimension
+  moments. Executed-layout divisors cover compressed and pairwise positions and growing features; finite consumers and
+  TP gradients are checked against autograd. Construction tests reject unsupported objective configurations.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

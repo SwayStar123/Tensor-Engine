@@ -359,7 +359,7 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
     sigma2 = g.rms ** 2 * sc.batch ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / sc.batch
+    return multiplier * sigma2 * energy_derivative / (sc.batch * sc.loss_divisor)
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -449,7 +449,8 @@ class StepContext:
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
-    loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
+    loss_energy: float = 0.0                            # normalised loss-gradient energy
+    loss_divisor: float = 1.0                           # executed positions averaged by the objective
 
     def uses(self, op) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
@@ -544,6 +545,15 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
+        signal_noise = coh.signals.within - coh.signals.across * np.ones_like(coh.signals.within)
+        input_noise = coh.inputs.within - coh.inputs.across * np.ones_like(coh.inputs.within)
+        if np.count_nonzero(signal_noise) == 0 and np.count_nonzero(input_noise) == 0:
+            signals = np.zeros((m, k))
+            inputs = np.zeros((int(law.cols), k))
+            scale = math.sqrt(k)
+            signals[:, :1] = draw(coh.signals, 1, m, rng, _spectrum(law.delta, m))[:, :1] * scale
+            inputs[:, :1] = draw(coh.inputs, 1, int(law.cols), rng, _spectrum(law.x, int(law.cols)))[:, :1] * scale
+            return signals, inputs
         return (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m)),
                 draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
     if k > 8 * max(m, int(law.cols)):                    # many uses: the sum is an i.i.d. Gaussian matrix
@@ -914,6 +924,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             state[t] = None
 
     def record(op, layer):
+        if of(op).terminal:
+            return
         instances.append((op, layer, [state.get(t) for t in op.inputs]))
         state[op.output] = len(instances) - 1
     model._walk(record, state)
@@ -954,13 +966,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
     classes = ctx.numel(t.dims)
-    raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
-    loss_ms = raw / batch ** 2
-    # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
+    seed, iid, loss_ms, energy = of(graph.losses[t]).first_step_seeds(
+        graph.losses[t], logits, sc, data.targets)
     sc.loss = seed.uses
-    sc.loss_energy = classes * raw
+    sc.loss_energy = energy
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -980,11 +990,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
-    loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
+    loss_unit = energy / batch ** 2
     groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]

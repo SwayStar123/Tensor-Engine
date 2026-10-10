@@ -77,7 +77,9 @@ class Pool(Primitive):
         if bias:
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
-        return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap)
+        positions = values.position_sizes[0] - block.size
+        return graph._op(Pool.kind, (values, logits), out, name, param=param,
+                         position_sizes=(positions,), block=block, overlap=overlap)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

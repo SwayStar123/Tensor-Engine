@@ -81,8 +81,9 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: the weights' dims {weights.dims} must be the summed dims {over}")
         if values.dims[:len(over)] != over:
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
+        positions = values.position_sizes[:-1] if values.position_axes == 2 else values.position_sizes
         return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
-                         free_axes=free_axes, keys=keys)
+                         free_axes=free_axes, keys=keys, position_sizes=positions)
 
     def invariance(self, op, out, copies):
         """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: a change of the weights

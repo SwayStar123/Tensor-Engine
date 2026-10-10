@@ -3,6 +3,56 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Mean objectives follow executed layouts
+
+Objective gradients scale with every coordinate averaged by the executed prediction layout. Position-compressing
+primitives reduce that count, while pairwise position axes and feature coordinates contribute independently.
+
+## 2026-10-10 — Objective support follows the verified intersection
+
+The shared GraphModel, validation and limit surface uses unweighted mean objectives without ignored targets.
+Sum, pairwise MSE and weighted objectives remain unsupported rather than using consumer-dependent normalization.
+
+## 2026-10-10 — MSE reduction is a property of the objective
+
+Mean MSE averages batch, position and declared feature coordinates. Derivation, finite single
+and multiple objectives, validation and TP seeds now share that policy; TP normalization uses true base sizes and an
+inverse-width series shift, independent of the virtual particle count.
+
+## 2026-10-10 — Objective normalization is part of the gradient scale
+
+Mean MSE divides operand gradients by every feature coordinate, so a growing feature dimension contributes its inverse
+scale. An MSE of one tensor with itself is structurally zero: its objective, change, and both operand gradients are absent.
+
+## 2026-10-10 ? TP cross-entropy differentiates retained targets
+
+TP probability objectives preserve the class axis and their seeds match finite autograd, including weighted sums.
+Backward rejects targets that differ from forward. Weighted pairwise CE raises an explicit error instead of silently
+using an unweighted seed; weighted MSE is likewise rejected. Training dumps retain forward collections and reproduce existing golden losses.
+
+## 2026-10-10 — Objective checks and seeds use executed targets
+
+Graph checks differentiate both retained MSE operands. Cross-entropy seeds exclude ignored rows from mean
+normalization and match finite autograd; functional and module tracing reject probability targets.
+
+## 2026-10-10 ? Objective bindings belong to forward results
+
+Forward results retain graph targets when predictions alias. MSE seeds cover pairwise shapes and both operands.
+
+## 2026-10-10 — Nearly shared covariance retains its spectral modes
+
+A nonzero independent covariance component, however small, is genuine structure consumed by spectral optimizer
+transforms. Only exactly shared signals may use the rank-one draw; tolerance-based compression incorrectly erased the
+remaining modes.
+
+## 2026-10-09 — Objectives have scalar scales distinct from their predictions
+
+An MSE objective scales as the square of the dominant prediction/target scale, while cross-entropy remains scalar
+Theta(1). Treating the objective as prediction-shaped hid this distinction even when its backward gradient was right.
+An automatically generated MSE target must be scaled in execution as well as derivation. Objective RMS cannot in
+general be recovered from the operands' separate RMS values: it also requires their correlation, so the engine now
+rejects that statistic rather than fabricating it.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,
