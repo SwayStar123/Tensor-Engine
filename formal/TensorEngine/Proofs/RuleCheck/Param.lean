@@ -13,13 +13,16 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A linear weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. -/
-theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear") (a : Assumptions) (x k g : Exp)
+/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. -/
+theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+    (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
     (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N)) :
     Upper A r q (g.add m) := by
-  simp [paramActivation, hk, nth, need] at h
+  have hkind : op.kind == "linear" || op.kind == "grouped" = true := by
+    rcases hk with hk | hk <;> simp [hk]
+  simp [paramActivation, hkind, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact upper_of_val_eq (upper_of_single (upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2) K
     hid (nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2)) (by simp; ring)

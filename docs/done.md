@@ -478,3 +478,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-10): rule-model coverage batch.** Modelled grouped, shortconv and sink-softmax; fixed
+  grouped emission, invalid routing and the duplicated backward branch; added growing-dimension, nondefault-branch and
+  per-contribution mutation coverage and grouped parameter-gradient soundness. The remaining per-direction proofs,
+  graph bridges and Python-claim links stay open.

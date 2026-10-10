@@ -1,5 +1,5 @@
 /- Which rules emit: `KE m` says the computation leaves the emitted terms unchanged. Every helper and the delta rule of
-   every op kind except `linear` (the only one that calls `emit`) keep them; so `deltaChannels` of a non-linear op is
+   every op kind except `linear` and `grouped` (the kinds that call `emit`) keep them; so `deltaChannels` of any other op is
    just its three channels' delta terms. -/
 import TensorEngine.Proofs.RuleCheck.PerOp7
 
@@ -143,12 +143,14 @@ theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Opt
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
-/-- The delta rule of every op kind but `linear` emits nothing. -/
-theorem ke_delta (op : OpInfo) (hk : op.kind ≠ "linear") (xs : List Exp) (ds : List (Option Exp))
+/-- The delta rule of every op kind but `linear` and `grouped` emits nothing. -/
+theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
+    (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
-  have hb : (op.kind == "linear") = false := by simpa using hk
+  have hbl : (op.kind == "linear") = false := by simpa using hl
+  have hbg : (op.kind == "grouped") = false := by simpa using hg
   unfold delta
-  simp only [hb, Bool.false_eq_true, ↓reduceIte]
+  simp only [hbl, hbg, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
