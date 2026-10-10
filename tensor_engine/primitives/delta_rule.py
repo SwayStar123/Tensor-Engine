@@ -45,7 +45,8 @@ UNCORRELATED_SCORES = Stated(
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the number of past positions the delta rule's state effectively sums over is the op's ``memory`` (default fixed: "
-    "a decay bounded away from 1, e.g. Kimi K3's alpha = exp(-5 sigmoid(z)) ~ e^-2.5 at init, or an erasure with "
+    "a decay whose executed values are bounded away from 1 (the ideal-real bound for exp(-5 sigmoid(z)) is not "
+    "enough because float execution can round it to 1), or an erasure with "
     "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
     "the rule an over-estimate")
@@ -75,6 +76,19 @@ INTEGRABLE_READ = Stated(
     "(SGD) sized from the bulk then over-steps those heads")
 
 SLOTS = ("q", "k", "v", "beta", "decay")
+
+
+def _has_contraction_gap(tensor: Tensor) -> bool:
+    """Follow value-preserving primitive rules to a rule that establishes a uniform executed gap."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return False
+    primitive = of(producer)
+    if primitive.contraction_gap(producer):
+        return True
+    return any(_has_contraction_gap(producer.inputs[index])
+               for index in primitive.value_preserving_inputs(producer))
 
 
 class DeltaRule(Primitive):
@@ -125,6 +139,15 @@ class DeltaRule(Primitive):
         b = x.get("beta", ONE)
         if "decay" in x:
             rules._bounded(ctx, op, x["decay"], "decay")
+            if not memory.le(ONE):
+                gate = op.inputs[op.attrs["slots"].index("decay")]
+                gap = _has_contraction_gap(gate)
+                if gap:
+                    ctx.issue(f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
+                              "whose primitive rule establishes a contraction gap")
+                else:
+                    ctx.issue(f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
+                              "primitive rule does not establish a contraction gap")
         if op.attrs["erase"]:
             (stability,) = DELTA_RULE_CONTRACTION.exponent(beta=b, k=x["k"], size=key_size)
             ctx.require_le(stability, ONE, f"{op.output.name}: beta ||k||^2 = O(1) keeps the delta rule's transition "

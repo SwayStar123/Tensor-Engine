@@ -9,6 +9,7 @@
 * conformance in the K3 regime (heads grow, head dim fixed) and along the sequence length.
 """
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -168,7 +169,8 @@ def test_one_step_gradients_match_autograd():
 
 # ===== rules ========================================================================================================
 
-def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False, decay=True):
+def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False, decay=True,
+               decay_fn="bounded_decay", decay_transforms=()):
     g = Graph(seq=Mono.of(seq=1))
     d_in, d = g.dim("in"), g.dim("d", width=1)
     heads = g.dim("heads", **({} if head_dim_grows else {"width": 1}))
@@ -182,7 +184,19 @@ def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_s
         k = g.scale(k, None, name="k_scale")
     v = g.linear(h, (heads, dv), "W_v")
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-    gate = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
+    if not decay:
+        gate = None
+    elif decay_fn is None:
+        gate = g.input("decay", (heads, dk), encoding="dense")
+    else:
+        gate = g.act(g.linear(h, (heads, dk), "W_decay"), decay_fn, "decay")
+        for transform in decay_transforms:
+            if transform == "identity":
+                gate = g.act(gate, "identity", "decay_identity")
+            elif transform == "reshape":
+                gate = g.reshape(gate, gate.dims, "decay_reshape")
+            else:
+                raise ValueError(transform)
     o = g.delta_rule(q, k, v, gate, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     return g
@@ -217,6 +231,59 @@ def test_memory_is_an_axis():
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
     pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM, Assumptions(desiderata=()))
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
+
+
+def test_float32_bounded_decay_saturation_leaves_growing_memory_unresolved():
+    bad = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
+    unresolved = "o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not " \
+                 "establish a contraction gap"
+    assert bad.issues == [unresolved]
+    assert derive_for(_kda_graph(erase=False), ADAM).issues == []
+    assert derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM).issues == []
+
+    totals = []
+    for length in (16, 64):
+        x = torch.ones(1, length, 1, 1)
+        decay = bounded_decay(torch.full_like(x, -20.0))
+        assert torch.equal(decay, torch.ones_like(decay))
+        totals.append(delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item())
+    assert totals == [16.0, 64.0]
+
+
+@pytest.mark.parametrize("transforms", [(), ("identity",), ("reshape",), ("identity", "reshape")])
+def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
+    base = ACTIVATIONS["bounded_decay"]
+    monkeypatch.setitem(ACTIVATIONS, "certified_decay", replace(
+        base, torch=lambda x: 0.5 * bounded_decay(x), numpy=lambda x: 0.5 * base.numpy(x),
+        derivative_at_zero=0.5 * base.derivative_at_zero, contraction_gap=True))
+    gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
+    assert torch.all(gate <= 0.5)
+    direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
+    wrapped = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
+                                  decay_transforms=transforms), ADAM).issues
+    assert direct == wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                                 "establishes a contraction gap"]
+
+
+def test_identity_decay_leaves_growing_memory_an_unresolved_assumption():
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="identity"), ADAM)
+    assert d.issues == ["o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not "
+                        "establish a contraction gap"]
+
+
+def test_decay_approaching_one_has_growing_effective_memory():
+    """alpha_T = 1 - 1/T has no uniform contraction gap and retains a constant fraction of T writes."""
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn=None), ADAM)
+    assert d.issues == ["o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not "
+                        "establish a contraction gap"]
+    assert not any("declares growing memory" in issue for issue in d.issues)
+
+    totals = []
+    for length in (16, 64):
+        x = torch.ones(1, length, 1, 1)
+        decay = torch.full_like(x, 1 - 1 / length)
+        totals.append(delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item())
+    assert totals[1] / totals[0] == pytest.approx(4, rel=0.06)
 
 
 def test_erasure_requires_beta_k_squared_bounded():

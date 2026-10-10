@@ -367,19 +367,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
     moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
     be the stream's ratio.
-- **P0.7.5 follow-ups** (uniqueness, part 2 done 2026-10-04, T8, `docs/done.md`: both anomalies explained, the two desiderata are
-  constraints, `derive` reports undetermined objectives, order independence up to a certified gauge for the 11 certified
-  derivations):
+- **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
+  explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
+  certified gauge for the 11 certified derivations):
+  - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
+    every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
     on random orders in 4 derivations; the two-sided "every orbit point is equally optimal" is false for the lexicographic order);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - refuse (or flag) a delta-rule graph that declares a growing memory next to a decay gate (an inconsistent model: no
-    derivation conforms);
-  - mark further unattained claims where conformance shows them (`Claim.unattained`; only `SINKHORN_STEP_DERIVATIVE` today);
-    per-term rather than per-claim granularity;
+  - audit claim attainment with reproducible configurations and measured bounds, then refine attainment from
+    per-claim to per-term granularity (`SINKHORN_STEP_DERIVATIVE` is currently marked wholly unattained);
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the

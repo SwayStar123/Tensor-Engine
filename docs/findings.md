@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Delta-rule contradiction requires a certified executed gap](findings_log.md#2026-10-10--delta-rule-contradiction-requires-a-certified-executed-gap)
+- [Float saturation defeats bounded decay's ideal contraction](findings_log.md#2026-10-09--float-saturation-defeats-bounded-decays-ideal-contraction)
+- [Contracting decay conflicts with growing delta-rule memory](findings_log.md#2026-10-09--contracting-decay-conflicts-with-growing-delta-rule-memory)
+
 - [MSSP Regime III's router rules require its growing active count](findings_log.md#2026-10-09--mssp-regime-iiis-router-rules-require-its-growing-active-count)
 
 - [DeepSeek-V4's finite mHC projection ends with row normalization](findings_log.md#2026-10-09--deepseek-v4s-finite-mhc-projection-ends-with-row-normalization)
@@ -42,6 +46,8 @@ before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - **Engine exponents match the real computation.**
+  - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
+    can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
   - Every frontier primitive has a conformance case. The deviations are explained in each primitive; AttnRes along

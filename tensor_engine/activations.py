@@ -100,10 +100,13 @@ class Activation:
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
+    contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
+    preserves_values: bool = False           # the executed activation returns its input unchanged
 
 
 ACTIVATIONS: dict[str, Activation] = {
-    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True),
+    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
+                           preserves_values=True),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,

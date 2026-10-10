@@ -1,5 +1,10 @@
 # Done
 
+- **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
+  unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
+  gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;
+  a test-local gate capped at 0.5 exercises this path. Certifying a shipped gate remains open.
+
 - **P0.11.1 Reverse audit (2026-10-09).** Added source-anchored references for DeepSeek-V3.2/V4/V4.1-Flash,
   Kimi K2/K3, AttnRes, StreamingLLM, GPT-OSS and McCandlish; checked every guarded attribution and recorded the
   StreamingLLM, mHC normalization-order and full-run noise-scale corrections in findings. Recorded attribution corrections and added mutation-tested audit regressions.

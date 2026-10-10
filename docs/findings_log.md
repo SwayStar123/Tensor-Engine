@@ -3,6 +3,29 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Delta-rule contradiction requires a certified executed gap
+
+No shipped activation certifies a contraction gap under the float32 executor: every shipped decay gate with growing
+memory yields the explicit unresolved-assumption diagnostic. The contradiction flag fires only for a gate whose
+primitive rule certifies a gap for the executed dtype. A test-local activation capped at 0.5 exercises that flag via
+the activation registry, directly and through value-preserving ops. Certifying a shipped gate remains open in P0.7.5;
+the earlier consistency finding is conditional on this certificate.
+
+## 2026-10-09 — Float saturation defeats bounded decay's ideal contraction
+
+Although `exp(-5 sigmoid(x))` is strictly below one over the reals, the shipped float32 executor returns exactly one
+at `x = -20`. An unerased scan of ones therefore grows from 16 to 64 at those sequence lengths. A primitive may
+establish a contraction gap only for its executed range; absent such a bound, growing delta-rule memory remains an
+explicit unresolved assumption. Structural contraction facts pass through primitive-declared identity activations
+and reshapes.
+
+## 2026-10-09 — Contracting decay conflicts with growing delta-rule memory
+
+The delta-rule rule treats its declared memory as the effective number of retained positions. Conformance showed that
+a decay gate bounded away from one instead keeps this memory fixed, so a graph declaring both cannot match any derived
+scaling. The engine now reports that structural contradiction while accepting the gated fixed-memory and ungated
+growing-memory replicas.
+
 ## 2026-10-09 — MSSP Regime III's router rules require its growing active count
 
 With $M,K,N,N_e \asymp N$, the engine matches Table 1's Regime III router width exponents: init −½, SGD LR 0, Adam

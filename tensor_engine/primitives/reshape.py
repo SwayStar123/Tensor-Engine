@@ -46,6 +46,9 @@ class Reshape(Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")    # a slice may fold positions into features
 
+    def value_preserving_inputs(self, op):
+        return (0,) if self.keeps_entries(op) else ()
+
     def homogeneous(self, op):
         return (0,)
 

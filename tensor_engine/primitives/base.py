@@ -84,6 +84,14 @@ class Primitive:
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
 
+    def contraction_gap(self, op: Op) -> bool:
+        """Whether this op's rule bounds its output below one by a positive constant."""
+        return False
+
+    def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs whose values this op returns unchanged, for following structural facts upstream."""
+        return ()
+
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
