@@ -1,5 +1,9 @@
 # Done
 
+- **P0.9 UD10 (2026-10-09).** Added primitive-owned objectives; corrected MSE operand propagation and mapped-gain
+  equality; and made pairwise TP masks, reductions, retained targets and backward seeds agree with finite execution.
+  Remaining work: `todo.md`.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

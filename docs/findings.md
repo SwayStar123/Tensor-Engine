@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Nearly shared covariance retains its spectral modes](findings_log.md#2026-10-10--nearly-shared-covariance-retains-its-spectral-modes)
+- [Objectives have scalar scales distinct from their predictions](findings_log.md#2026-10-09--objectives-have-scalar-scales-distinct-from-their-predictions)
 - [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
 - [Constant prediction follows rendered values and dtype](findings_log.md#2026-10-07--constant-prediction-follows-rendered-values-and-dtype)
 - [LayerNorm constant prediction assumes centred iid coordinates](findings_log.md#2026-10-07--layernorm-constant-prediction-assumes-centred-iid-coordinates)

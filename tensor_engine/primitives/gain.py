@@ -29,6 +29,17 @@ class Gain(Primitive):
 
     builders = ("gain",)
 
+    def equal_at_init(self, op, other):
+        if (other.kind != self.kind or op.inputs != other.inputs or op.param.shape != other.param.shape
+                or op.param.zero_init or other.param.zero_init):
+            return False
+        return self._initial_value(op) == self._initial_value(other)
+
+    @staticmethod
+    def _initial_value(op):
+        parameter_map = op.attrs.get("parameter_map")
+        return 1.0 if parameter_map is None else parameter_map.value
+
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``

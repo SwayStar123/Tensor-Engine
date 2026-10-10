@@ -19,7 +19,7 @@ import argparse
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 
 BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256}
@@ -41,7 +41,7 @@ def probe(width: float, depth: float, batch: int, seq: int, distinct: int, steps
     for _ in range(steps):
         logits, _ = model(tokens)
         opt.zero_grad()
-        loss_fn(logits, targets).backward()
+        model.objective(logits, targets).backward()
         opt.step()
     with torch.no_grad():
         _, after = model(tokens, record=True)
