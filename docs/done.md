@@ -26,6 +26,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.8.6 search-certificate build fix (2026-10-09).** The Lean checker now uses the derived row equality directly,
+  avoiding the reduction blow-up that prevented generated search checks from evaluating; Python runs a transcription
+  of the kernel acceptance logic over every generated search. Search-checker soundness remains open in `todo.md`.
+
 - **P0.5 TP epsilon consistency (2026-10-10).** Finite and limit paths share engine-scale `BASE_EPS`; convergence
   passes it explicitly to both. Paired small-epsilon checks select the same regime; `unit_scores` checks every changed
   row's orders, verdict and step-two recovery. Retained lower-order damping applicability remains open.
@@ -87,6 +91,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.6 runtime search certificates (2026-10-08).** Exact verification reconstructs each leaf request from its split
   path, checks feasible leaves and infeasibility witnesses, and checks the returned point's pins, root feasibility,
   disjunctions, and objective coordinates against the best verified leaf.
+- **P0.8.6 Lean runtime search certificates (2026-10-09).** The generator renders retained exhaustive split trees,
+  feasible LP leaves and Farkas-empty leaves for kernel evaluation; the enforced pre-norm union case is again in the
+  solver corpus, whose existing uniqueness theorem bounds the returned objectives over the full desiderata union.
+- **P0.8.6 search-certificate hardening (2026-10-09).** Search leaves are bound to the root's exact pin indices and
+  values (including infeasible leaves), generated checks use kernel reduction, and every generated search theorem is
+  included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14. PyPI release remains open.

@@ -32,7 +32,7 @@ from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify,
 from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam")
+             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd")
 
 
 def derivations():

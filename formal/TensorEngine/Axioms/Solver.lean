@@ -39,5 +39,10 @@ namespace TensorEngine
 #print axioms Solver.DeepGqaAdam.lex_max
 #print axioms Solver.DeepGqaAdam.envelopes_exact
 #print axioms Solver.DeepGqaAdam.unique
+#print axioms Solver.PrenormTanhHalfSgd.lex_max
+#print axioms Solver.PrenormTanhHalfSgd.envelopes_exact
+#print axioms Solver.PrenormTanhHalfSgd.unique
+#print axioms Solver.TransformerAdam.search_checks
+#print axioms Solver.PrenormTanhHalfSgd.search_checks
 
 end TensorEngine

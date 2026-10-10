@@ -16,8 +16,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-0.8.6. Render retained runtime search certificates in Lean and restore the enforced union corpus case.
-
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -298,6 +296,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - **(c)** count certificate bridges (Solver's 7.9k generated lines, Coefficients) in the map: tests already tie
         them to engine outputs;
    5. **P0.8.5 completed; see `done.md`.**
+
+   P0.8.6 remainder: prove that `searchCheck` acceptance and rejection imply real feasibility/infeasibility and
+   lexicographic maximality over the complete disjunctive LP, rather than only kernel-checking the certificate data.
 
       Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not
       finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.

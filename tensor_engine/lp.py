@@ -250,6 +250,68 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     return problems
 
 
+def search_check(certificate: SearchCertificate) -> bool:
+    """Faithful Python transcription of Lean's ``Solver.searchCheck``."""
+    pins = sorted(certificate.pin_values)
+
+    def at(point: list[Fraction], i: int) -> Fraction:
+        return point[i] if i < len(point) else Fraction(0)
+
+    def holds(row: Row, point: list[Fraction]) -> bool:
+        form, bound = row
+        return sum(coefficient * at(point, i) for i, coefficient in form.items()) <= bound
+
+    def lex_le(left: list[Fraction], right: list[Fraction]) -> bool:
+        for i in certificate.objectives:
+            if at(left, i) != at(right, i):
+                return at(left, i) < at(right, i)
+        return True
+
+    feasible: list[list[Fraction]] = []
+
+    def tree_ok(node: SearchNode, remaining: list[int], rows: list[Row], fuel: int) -> bool:
+        if fuel == 0:
+            return False
+        if node.leaf is not None:
+            leaf = node.leaf
+            if node.split is not None or node.children or leaf.rows != rows or leaf.pins != pins:
+                return False
+            if leaf.pins != sorted(leaf.pin_values) or leaf.pin_values != certificate.pin_values:
+                return False
+            if any(at(leaf.point, i) != value for i, value in certificate.pin_values.items()):
+                return False
+            if leaf.infeasible:
+                if leaf.steps:
+                    return False
+            elif leaf.order != certificate.objectives:
+                return False
+            problems = verify(leaf, rows=rows, objectives=certificate.objectives, pins=certificate.pin_values)
+            if problems:
+                return False
+            if not leaf.infeasible:
+                feasible.append(leaf.point)
+            return True
+        if node.split is None or node.split not in remaining or node.split >= len(certificate.disjunctions):
+            return False
+        alternatives = certificate.disjunctions[node.split]
+        if len(node.children) != len(alternatives):
+            return False
+        rest = list(remaining)
+        rest.remove(node.split)
+        return all(tree_ok(child, rest, rows + [alternative], fuel - 1)
+                   for alternative, child in zip(alternatives, node.children))
+
+    if not tree_ok(certificate.tree, list(range(len(certificate.disjunctions))), certificate.rows, 1000):
+        return False
+    if certificate.result is None:
+        return not feasible
+    result = certificate.result
+    return (all(holds(row, result) for row in certificate.rows)
+            and all(any(holds(row, result) for row in alternatives) for alternatives in certificate.disjunctions)
+            and all(at(result, i) == value for i, value in certificate.pin_values.items())
+            and all(lex_le(point, result) for point in feasible))
+
+
 def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None,
                    objectives: Sequence[int] | None, pins: dict[int, Fraction] | None) -> list[str]:
     """Rebuild every leaf request from the root request and its split path."""
