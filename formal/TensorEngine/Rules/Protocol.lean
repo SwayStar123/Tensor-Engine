@@ -155,6 +155,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            block := ← opt f "block", summed := ← opt f "summed",
+           kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
+           batched := bool f "batched", routedGroup := bool f "routed_group",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects" }

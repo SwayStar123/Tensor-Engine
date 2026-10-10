@@ -58,6 +58,9 @@ from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gra
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
+from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
+from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -161,6 +164,9 @@ GRAPHS = {
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
     "frontier_mix_keyed": keyed_mix_graph,
+    "frontier_grouped": grouped_block,
+    "frontier_shortconv": shortconv_graph,
+    "frontier_sink_softmax": sink_softmax_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -303,6 +309,11 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
+    f["group"] = _m(p.group) if op.kind == "grouped" else "_"
+    f["support"] = _o(at.get("support")) if op.kind == "grouped" else "_"
+    f["batched"] = "1" if at.get("batched") else "0"
+    f["routed_group"] = "1" if (op.kind == "grouped" and at.get("support_over") in p.group_dims) else "0"
     return f
 
 
@@ -883,13 +894,17 @@ NEW_KIND_GRAPHS = {
     "depth_push": attnres_graph,
     "depth_read": attnres_graph,
     "mix": mix_graph,
+    "grouped": grouped_block,
+    "shortconv": shortconv_graph,
+    "sink_softmax": sink_softmax_graph,
 }
 
 
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
                       else ("forward", "delta", "backward"))
 ])
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):

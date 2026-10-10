@@ -33,7 +33,7 @@ ALIGNED_MEMBERS = Stated(
 class Grouped(Linear):
     kind = "grouped"
 
-    claims = ("LINEAR_BACKWARD_RANDOM",)    # and the linear map's (`Linear`), per member: its forward, change, sparse sum
+    claims = ("LINEAR_BACKWARD_RANDOM", "SPARSE_ALIGNED_SUM")  # plus the linear map's per-member claims
     assumes = (ALIGNED_MEMBERS,)
 
     builders = ("grouped", "grouped_conv")
