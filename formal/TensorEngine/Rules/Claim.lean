@@ -17,6 +17,7 @@ structure Claim where
 structure Effects where
   requires : List (Exp × Exp) := []
   emits : List (String × Exp) := []
+  nonlinear : List (String × String × String × List Exp) := []
 
 abbrev RuleM := StateT Effects (Except String)
 
@@ -25,6 +26,9 @@ def requireLe (e bound : Exp) : RuleM Unit :=
 
 def emit (channel : String) (e : Exp) : RuleM Unit :=
   modify fun s => { s with emits := s.emits ++ [(channel, e)] }
+
+def requireNondegenerate (op : String) (output : String) (what : String) (terms : List Exp) : RuleM Unit :=
+  modify fun s => { s with nonlinear := s.nonlinear ++ [(op, output, what, terms)] }
 
 def need {α} (x : Option α) (what : String) : RuleM α :=
   match x with

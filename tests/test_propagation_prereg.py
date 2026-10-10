@@ -11,6 +11,7 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
+import copy
 import json
 from pathlib import Path
 
@@ -38,6 +39,15 @@ CHANGED = {
     **{f"deepseek_v41/{opt}": {name: INDEXER for name in V41_INDEXER} for opt in ("adam", "muon")},
 }
 
+NONLINEAR_ISSUES = {
+    "gqa_head_dim": [
+        "degenerate: input scores of softmax probs vanishes along width (exponent -1/2); its rule assumes Theta(1) input"
+    ],
+    "deep_biases_posembed": [
+        "degenerate: input scores of softmax probs vanishes along width (exponent -1/2); its rule assumes Theta(1) input"
+    ],
+}
+
 
 def changed_params(key: str) -> dict:
     """Parameters whose (sigma, mu) differ between the old default reading and the derived one."""
@@ -58,7 +68,13 @@ def test_derived_predictions_are_frozen(key):
         got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
     else:
         got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
-    assert got == DERIVED[key]["engine"]
+    expected = copy.deepcopy(DERIVED[key]["engine"])
+    from tests.test_frontier_replicas import EXPECTED_ISSUES
+    if name in EXPECTED_ISSUES:
+        expected["issues"] = EXPECTED_ISSUES[name]
+    elif name in NONLINEAR_ISSUES:
+        expected["issues"] = NONLINEAR_ISSUES[name]
+    assert got == expected
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))

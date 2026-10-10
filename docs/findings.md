@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Complete-input bounds preserve coupled-ray stability](findings_log.md#2026-10-10--complete-input-bounds-preserve-coupled-ray-stability)
+- [Alternative monomials preserve coupled-ray nondegeneracy](findings_log.md#2026-10-10--alternative-monomials-preserve-coupled-ray-nondegeneracy)
+- [Some frontier nonlinearities are asymptotically degenerate](findings_log.md#2026-10-09--some-frontier-nonlinearities-are-asymptotically-degenerate)
 - [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
 - [Constant prediction follows rendered values and dtype](findings_log.md#2026-10-07--constant-prediction-follows-rendered-values-and-dtype)
 - [LayerNorm constant prediction assumes centred iid coordinates](findings_log.md#2026-10-07--layernorm-constant-prediction-assumes-centred-iid-coordinates)
@@ -23,7 +26,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-06)
+## Current beliefs (summary; updated 2026-10-10)
+
+Forward alternatives expose jointly vanishing terms. Complete-input stability bounds compare their envelopes on each scaling ray; growth above 4096 combinations or terms raises an error.
 
 PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 

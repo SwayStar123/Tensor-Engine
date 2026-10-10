@@ -257,10 +257,8 @@ def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
 
-def test_every_witness_is_exact():
-    """A choice's witness is a point of S; it is also an exact solution (`solve.evaluate`: stable, and no desideratum
-    violated that the engine's point meets): on the pure order's choices of the models the anomalies study, and on the choice
-    that remains with the desiderata (a dropout MLP with a pinned SP init: mu[W_h1] against sigma[W_in])."""
+def test_witness_exactness_includes_nonlinear_requirements():
+    """Witnesses that newly linearise a nonlinearity are not exact points."""
     from tests.models import dropout_mlp
     off = Assumptions(desiderata=())
     reports = [derive_for(deep_transformer(), ADAM, off, init_independent_of=("depth",)),
@@ -268,7 +266,39 @@ def test_every_witness_is_exact():
                derive_for(dropout_mlp(p=0.2), ADAM,
                           init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})]
     found = [t for d in reports for t in d.uniqueness().undetermined()]
-    assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
+    identities = [(t.axis if isinstance(t.axis, str) else tuple(t.axis), str(t.objective), str(t.partner), t.exact)
+                  for t in found]
+    assert identities == [
+        ("depth", "mu[ln_attn]", "alpha[res_attn]", True),
+        ("depth", "mu[ln_mlp]", "alpha[res_mlp]", True),
+        ("width", "mu[embed]", "sigma[unembed]", True),
+        ("width", "sigma[ln_mlp]", "mu[W_up]", False),
+        ("width", "sigma[W_up]", "mu[W_down]", False),
+        (("depth", "width"), "mu[ln_attn]", "alpha[res_attn]", True),
+        (("depth", "width"), "mu[ln_mlp]", "alpha[res_mlp]", True),
+        ("depth", "mu[W_q]", "sigma[step_attn]", True),
+        ("depth", "mu[W_up]", "sigma[step_mlp]", True),
+        ("width", "mu[embed]", "sigma[unembed]", True),
+        ("width", "sigma[W_in]", "mu[W_h1]", True),
+    ]
+
+    rejected = [t for t in reports[0].uniqueness().undetermined() if not t.exact]
+    calls = sc.capture(lambda: solve.derive(reports[0].graph, reports[0].assumptions, *reports[0].derived_with))
+    call = next(call for call in calls if call.axis == "width")
+    _, _, evaluate = uq._along(reports[0], call)
+    for witness in rejected:
+        moved, _, _ = evaluate(witness.alternative)
+        assert moved.nonlinear_violations() == {("act", "act", "input", (Mono.of(t=-1),))}
+
+
+def test_exactness_rejects_a_newly_vanishing_nonlinear_input_without_desiderata():
+    d = derive_for(mlp(depth=1, biases=False, act="gelu"), ADAM, Assumptions(desiderata=()))
+    calls = sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
+    variable = Var("sigma", "W_in")
+    call = next(call for call in calls if call.axis == "width" and variable in call.solution)
+
+    assert d.nonlinear_violations() == set()
+    assert uq.exact_at(d, call, {variable: call.solution[variable] - 1}) is False
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
