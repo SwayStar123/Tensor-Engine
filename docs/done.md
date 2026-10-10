@@ -1,5 +1,17 @@
 # Done
 
+- **P0.2 Gaussian value identity network check (2026-10-10).** Resample value matrices with embedding/query/key
+  draws fixed and check `GaussWitness.Z` per conditioning draw and head. In-memory network corruptions that move
+  energy between heads or conditioning draws are rejected.
+
+- **P0.2 Gaussian attention H-free value constant (2026-10-09).** Conditioning away from the independent Gaussian
+  value rows removes the operator-norm head factor: the witness now proves `K_Z = 8`, independent of heads and tokens.
+  The numerical check keeps every conditioning-draw/head pair and applies the proved truncation event.
+
+- **P0.2 growing-head concentration, Lean-only step (2026-10-09).** A fourth-moment Markov/union lemma bounds `headSq`
+  without independent heads. Its power-law specialization says only that for `H=k^4`, the threshold `k^3 B` has
+  exceptional measure at most `k^-2`; executed trained changes do not yet supply a uniform moment bound.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;
