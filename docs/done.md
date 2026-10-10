@@ -26,6 +26,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.7.4 (2026-10-10):** audited gradient-history search and corrected shared-parameter control; see
+  [findings](findings_log.md#2026-10-10--hdepth-shared-control-correction).
+
 - **P0.7.4 Muon first-step regression (2026-10-10).** Checks the shipped rank-one closed form and rejects zero
   Newton–Schulz iterations using normalized Nesterov input. The Lean witness and derived group-rate validation remain open.
 
@@ -273,7 +276,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
-      attention sublayer's as a stated hypothesis.
+      attention sublayer's as a stated hypothesis;
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event

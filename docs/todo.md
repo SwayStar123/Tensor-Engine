@@ -223,11 +223,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         backward bound D, and its constant exp(128 κ0 c0² A² 4γ²/ε) is numerically void at ε = 1e-12. κ measures 1.0-1.5 at
         the depths tested (no growth to L = 32), so both exponents transfer there; nothing in the engine's rules determines κ.
       - Open from T1:
-        - **HDEPTH for gradient-based histories** (theory; stays a hypothesis: the sign symmetry covers only
-          weight-independent histories, `BSym` fails at step 1 of any gradient-based one): show that the
-          backward-pass dependence on W_B,l correlates only an O(1/L) fraction per block, or find the counterexample.
-          The aligned-adversary numerics gave κ 1.3-1.5 with no growth to L = 32, so a counterexample needs a cleverer
-          adversary or a different mechanism;
+        - **HDEPTH for gradient-based histories**: prove depth-uniform κ for gradient-based histories or construct a
+          diverging witness.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;

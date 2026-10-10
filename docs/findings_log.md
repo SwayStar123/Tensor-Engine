@@ -3,6 +3,25 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — HDEPTH shared-control correction
+
+The October 9 tied-control claim was incorrect: identical initial blocks were cloned and trained independently,
+while the returned executor kept unrelated block weights. The corrected control preserves shared tensors, sums
+all block-use gradients and updates one Adam state per parameter. Its gradients, moments, snapshots and loss match
+`GraphModel` / `EngineOptimizer` over three steps. The paired-null smoke test shows a positive mean difference
+against seed-matched independent blocks and greater maximized training κ for the shared control. It does not
+measure false-positive rates or establish held-out control detection. The control retains the untied harness's
+coefficients to isolate sharing; stable tied-network parameterization and asymptotic HDEPTH remain open.
+
+## 2026-10-09 — Paired-null small-width search audit
+
+The Adam update formula matches `EngineOptimizer` on prescribed gradients. The search obtains initialization,
+multipliers, residual scaling, learning rates and epsilon from `derive` / `parameterize`; its untied gradients,
+moments and snapshots match the executor. Separate recurrence fixtures cover nonlinear ReLU gate crossings.
+Held-out optimized observations are compared with seed-matched nulls as a smoke test, without a null-derived
+threshold. The tied-control correction and limits of this evidence are recorded above; a larger search result
+has not been retained or independently verified.
+
 ## 2026-10-09 — A positions-derived update-rank cap is per parameter use
 
 The `POSITIONS_RANK` sentinel denotes the effective positions of the parameter's current use, not a literal rank.
