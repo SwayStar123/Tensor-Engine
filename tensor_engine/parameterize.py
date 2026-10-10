@@ -96,7 +96,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         extra = None
         if training:
             e, p = optimizer.noise_powers(r.param, r.geometry)
-            extra = schedule(scale=training, update_power=e, eps_power=p)
+            extra = schedule(scale=training, update_power=e, eps_power=p,
+                             normalises_after_filter=optimizer.normalises_after_filter(r.param, r.geometry))
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
         if extra:

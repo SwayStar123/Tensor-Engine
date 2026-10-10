@@ -817,7 +817,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
     updates = onset(graph, zero).update
     used = tuple(s for name, p in graph.params.items() if p.trainable
-                 for s in optimizer.transform_for(p, geometry[name]).assumptions_for(updates[name]))
+                 for s in optimizer.assumptions_for(p, geometry[name], updates[name]))
     d.stated = tuple(dict.fromkeys(d.stated + used))
     return d
 

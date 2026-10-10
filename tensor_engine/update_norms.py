@@ -82,6 +82,10 @@ class UnitRMS(Transform):
         return self.inner.assumes
 
     @property
+    def normalises_after_filter(self):
+        return self.by == "actual" or self.inner.normalises_after_filter
+
+    @property
     def structure(self):
         return self.inner.structure
 
@@ -165,6 +169,7 @@ class Balanced(Transform):
     iterations: int = 11
     side: str = "in"
     executable = True
+    normalises_after_filter = True
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):

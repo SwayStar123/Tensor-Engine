@@ -13,6 +13,9 @@ timescale fixed in SDE time:
   * weight decay (PyTorch-coupled, step -eta*lambda*theta): decay per unit SDE time fixed;
   * momentum / second-moment EMAs: horizon 1/(1-beta) steps spans a fixed SDE time;
   * Adam epsilon: fixed ratio to sqrt(v), which tracks the per-step gradient noise.
+If a transform normalises after its momentum filter, scaling 1-beta destroys the small-step limit:
+the normalised directions' correlation sum grows as 1/(1-beta). Such transforms hold beta fixed;
+``normalises_after_filter`` is supplied by their calculus descriptor.
 At fixed D, Malladi et al.'s SDE invariance covers the learning rate, epsilon, betas and
 steps. The weight-decay clause is the engine's extension (decay per unit SDE time), matching
 Complete(d)P's rule. For growing D at fixed B the drift (signal) horizon grows while the noise
@@ -37,6 +40,7 @@ import math
 from dataclasses import dataclass, field
 
 from .assumptions import Choice, Stated
+from .calculus import POST_FILTER_NORMALISATION_FIXED_BETA
 from .claims import (ANYTIME_RULE, GRADIENT_NOISE_SCALE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
                      SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
@@ -47,7 +51,8 @@ D = Mono.of(tokens=1)
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "Changing batch or token budget preserves the dimensionless loss and update process: total injected noise and "
-    "every relaxation timescale, including weight decay, are fixed in SDE time. This treats the update norm and "
+    "every relaxation timescale, including weight decay, are fixed in SDE time, except momentum for updates "
+    "normalised after their momentum filter, whose beta stays fixed. This treats the update norm and "
     "correlations in weight_decay_equilibrium as stationary after rescaling; it does not describe a changing "
     "finite-horizon objective as tokens per parameter changes.",
 )
@@ -113,11 +118,12 @@ class ScheduleExponents:
 
 
 def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = TrainingScale(), *,
-             update_power=None, eps_power=1) -> ScheduleExponents:
+             update_power=None, eps_power=1, normalises_after_filter: bool = False) -> ScheduleExponents:
     """``update_power`` e: the update's size goes as (gradient size)^e (SGD 1, Adam / Muon / Shampoo 0,
     Shampoo^2 -1; from the optimizer calculus, `Optimizer.noise_powers`); ``normalises_gradient`` is the
     shorthand e = 0 (True) or 1 (False). ``eps_power`` p: the damping is added to a quantity ~ g^p
-    (Adam's sqrt(v), Muon's ||G||: 1; Adafactor's v, Shampoo's eigenvalues: 2; None: no damping)."""
+    (Adam's sqrt(v), Muon's ||G||: 1; Adafactor's v, Shampoo's eigenvalues: 2; None: no damping).
+    ``normalises_after_filter`` holds beta fixed because its joint small-step scaling has no diffusion limit."""
     e = update_power if update_power is not None else (0 if normalises_gradient else 1)
     # every step below is a claim (tensor_engine/claims/schedules.py), proved in formal/
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
@@ -141,8 +147,8 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         else SDE_EPS.exponent(damped=noise * eps_power)[0],   # eps tracks the damped quantity ~ g^p
         weight_decay=SDE_WEIGHT_DECAY.exponent(tau=tau, lr=lr)[0],   # lr * wd per unit SDE time fixed
         weight_decay_decoupled=SDE_WEIGHT_DECAY_DECOUPLED.exponent(tau=tau)[0],
-        one_minus_beta=SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
-        assumes=(ISO_HORIZON,),
+        one_minus_beta=Mono() if normalises_after_filter else SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
+        assumes=(ISO_HORIZON, POST_FILTER_NORMALISATION_FIXED_BETA) if normalises_after_filter else (ISO_HORIZON,),
     )
 
 

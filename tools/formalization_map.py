@@ -112,6 +112,7 @@ ASSUMPTION_DISPOSITIONS = {
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
+    "post-filter normalisation requires fixed beta": "conditional transfer regime — a post-filter-normalised direction has no joint small-step limit when its momentum horizon grows",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",

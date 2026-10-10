@@ -1,5 +1,7 @@
 # Done
 
+- **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
+
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
   by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
 

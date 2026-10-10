@@ -3,6 +3,23 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
+
+Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
+directions whose correlation sum is Θ(δ^-1). Over N = D/B steps their injected variance is therefore
+Θ(η²N/δ). The generic normalising-transform rules η² ∝ B/D and δ ∝ B/D make this variance grow like D/B rather
+than converge to the intended diffusion: a correlation block has Θ(δ^-1) steps and its displacement does not vanish.
+There is no small-step limit in that joint regime. With β fixed, the correlation sum is constant and the existing
+η ∝ √(B/D), coupled weight decay ∝ √(B/D), decoupled decay ∝ B/D and ε ∝ B^-1/2 factors remain valid.
+
+The calculus exposes post-filter normalisation across transforms and manifolds. Orthogonal, Lion/sign, balanced,
+actual-RMS and normalised-sphere updates state the fixed-β assumption; parameterisation emits no batch/duration factor
+for their momentum. Unnormalised assignment branches remain on the ordinary EMA rule.
+
+**Validation: open.** A shipped-path finite-horizon regression rejects executed old-rule (1 − β ∝ B/D) runs, but
+has no calibrated rate, and a held-out fixed-β batch check exceeded its factor-two tolerance. Calibrated
+transfer validation (a justified shared-reference null) remains open.
+
 ## 2026-10-10 — Fixed-axis selections also require sparse first-step statistics
 
 Selecting one of three coordinates gives executor input-gradient RMS `1/sqrt(3)`, not the incoming RMS 1.

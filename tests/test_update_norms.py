@@ -70,7 +70,8 @@ def test_published_shape_normalisation_keeps_muons_rank_invariance_actual_does_n
     actual_full = lrs(graph, Chain(UnitRMS(by="actual")))
     actual_one = lrs(graph, Chain(UnitRMS(Orthogonal(rank="one"), by="actual")))
     assert actual_full["W_h1"] == n * F(-1, 2) and actual_one["W_h1"] == -n
-    assert UnitRMS().assumes == Orthogonal().assumes and UnitRMS(Orthogonal(rank="one")).assumes == ()
+    assert UnitRMS().assumes == Orthogonal().assumes
+    assert UnitRMS(Orthogonal(rank="one")).assumes == Orthogonal(rank="one").assumes
 
 
 def test_unit_rms_settings_and_registry():
@@ -127,8 +128,8 @@ def test_balanced_rules_flat_with_the_positions_as_rank_cap():
     (claims.BALANCED_DIAGONAL): with O(1) positions it is aligned (lr as Adam's); with positions ~ width the hidden
     matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
     (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
-    assert Balanced().cap == POSITIONS_RANK and Balanced().assumes == (BALANCED_FLAT_SPECTRUM,)
-    assert Balanced(rank="one").assumes == () and Balanced(rank="full").cap is None
+    assert Balanced().cap == POSITIONS_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
+    assert BALANCED_FLAT_SPECTRUM not in Balanced(rank="one").assumes and Balanced(rank="full").cap is None
     for pos in (ONE, n):
         graph = mlp(pos)
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
