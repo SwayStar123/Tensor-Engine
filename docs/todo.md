@@ -273,12 +273,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
-   second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
-   Coverage is voluntary: the model has 27 modelled kinds; seven frontier kinds remain explicitly excluded.
+   second implementation of `rules.py`, tied to it by a differential test (~159k queries), not by construction.
+   Coverage is voluntary: the model has 30 modelled kinds; four frontier kinds remain explicitly excluded.
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list). Open: model the listed
-      frontier kinds (7) and activations (3) and the linear's routed branch, with differential-test queries, and
-      extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model).
+      frontier kinds (4) and activations (6) and the linear's routed branch, with differential-test queries, and
+      extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model). Finish the
+      grouped, shortconv and sink-softmax batch's remaining per-direction RuleCheck proofs, graph bridges and links to
+      the Python claims (grouped and shortconv parameter-gradient soundness are complete).
    2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
       arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
       it, as the claims already are. "The engine is what we proved" then holds by construction.
@@ -379,8 +381,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
-  2026-10-03 "Frontier architectures"). P0.8.1 still needs rule-model coverage for `delta_rule`, `grouped`,
-  `hyper_residual`, `route`, `shortconv`, `sink_softmax`, `sinkhorn`, the routed-linear
+  2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
+  `hyper_residual`, `route`, `sinkhorn`, the routed-linear
   branch, and the explicitly listed new activations in `tests/test_rulecheck.py`.
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the

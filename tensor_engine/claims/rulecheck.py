@@ -43,7 +43,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
         "the three channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
-        "itself derived per op from `DeltaHyp`, ChannelBridge.lean: every op kind; the linear op, the one that "
+        "itself derived for the op kinds with `DeltaHyp` constructors (ChannelBridge.lean; grouped, shortconv and "
+        "sink-softmax remain open); the linear op, the one that "
         "emits, with or without a shared input change; every norm (rms or l2, with or without a gain) given a "
         "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). A pretrained weight "
         "(`Param.pretrained`: a random part, a grown part, no update of its own) has a second forward term, as in "
@@ -55,10 +56,11 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "here fails (the lax run is covered upstream of every violation, `evaluate_lax_sound_upto`, and is not a "
         "bound downstream in general, `residual_violated_not_bound`); the training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
         "model, with the op's claim as a hypothesis `hid`): forward as listed; "
-        "delta: every op kind (linear in every channel and for every update structure via update_gains, whose "
+        "delta: every op kind except grouped, shortconv and sink_softmax (linear in every channel and for every update structure via update_gains, whose "
         "aligned / independent / sign / flat / fractional readings are each proved), normalized residual and "
         "softmax included; backward as listed plus concat at init and training scale; param_activation: linear, "
-        "bias, gain, norm, lerp / normalized-residual step. Rules reading an input with a negative coefficient (a "
+        "bias, gain, norm, lerp / normalized-residual step; grouped uses the linear theorem and short convolution "
+        "has its own theorem. Rules reading an input with a negative coefficient (a "
         "norm's input RMS, a concatenation's total, the flat update's rank) need a lower bound on it (the engine "
         "treats forward scales as exact): for the norm's input, Lower.lean propagates lower bounds through the "
         "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
@@ -373,7 +375,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "backward_gain_sound", "backward_lerp_sound", "backward_norm_l2_sound", "backward_passthrough_sound",
     "backward_add_sound", "backward_concat_init_sound", "backward_concat_training_sound",
     # param_activation
-    "param_activation_linear_sound", "param_activation_bias_sound", "param_activation_gain_sound",
+    "param_activation_linear_sound", "param_activation_shortconv_sound",
+    "param_activation_bias_sound", "param_activation_gain_sound",
     "param_activation_norm_sound", "param_activation_lerp_sound",
     # round 4: update gains per structure, delta / backward of the remaining cases, bridges, channels, links
     "updateGains_aligned_sound", "updateGains_independent_sound", "updateGains_sign_sound", "updateGains_flat_sound",

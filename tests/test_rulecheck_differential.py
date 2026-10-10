@@ -58,6 +58,9 @@ from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gra
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
+from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
+from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -151,6 +154,33 @@ def structural() -> Graph:
     return g
 
 
+def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
+    """A routed broadcast group with independently growing member and support sizes."""
+    g = Graph()
+    inp, members = g.dim("in", width=1), g.dim("members", groups=1)
+    active, out = g.dim("active", experts=1), g.dim("out", width=1)
+    y = g.grouped(g.input("x", inp, encoding="dense"), members, out, "W_group", zero_init=zero_init)
+    y.producer.attrs.update(support_over=members, support=active.size)
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    return g
+
+
+def growing_shortconv_graph(*, zero_init: bool = False) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    y = g.shortconv(g.input("x", d), g.dim("kernel", kernel=1), "conv", zero_init=zero_init)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
+    g = Graph()
+    heads = g.dim("heads", width=1)
+    probs = g.sink_softmax(g.input("scores", heads), "probs", keys=Mono.of(keys=1), zero_init=zero_init)
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    return g
+
+
 GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
@@ -161,6 +191,14 @@ GRAPHS = {
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
     "frontier_mix_keyed": keyed_mix_graph,
+    "frontier_grouped": grouped_block,
+    "frontier_grouped_routed": grouped_routed_graph,
+    "frontier_grouped_routed_zero": lambda: grouped_routed_graph(zero_init=True),
+    "frontier_shortconv": shortconv_graph,
+    "frontier_shortconv_growing": growing_shortconv_graph,
+    "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
+    "frontier_sink_softmax": sink_softmax_graph,
+    "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -227,7 +265,9 @@ ASSUME = {
 }
 # also run with every assumption set
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
-        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix"}
+        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
+        "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
+        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced")
@@ -291,8 +331,8 @@ def _op_fields(op) -> dict:
          "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
-         # a linear map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
-         "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
+         # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
+         "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
@@ -303,6 +343,14 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
+    f["group"] = _m(p.group) if op.kind == "grouped" else "_"
+    f["support"] = _o(at.get("support")) if op.kind == "grouped" else "_"
+    f["batched"] = "1" if at.get("batched") else "0"
+    if op.kind != "grouped" or at.get("support_over") is None:
+        f["routed_group"] = "0"
+    else:
+        f["routed_group"] = "1" if at["support_over"] in p.group_dims else "2"
     return f
 
 
@@ -633,6 +681,24 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                         rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
             queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
                                          assumptions=assumptions))
+    if graphs is None or "frontier_grouped_routed" in graphs:
+        graph = grouped_routed_graph()
+        op = next(op for op in graph.ops if op.kind == "grouped")
+        op.attrs["support_over"] = graph.dim("wrong", experts=1)
+        q, expected = _call({"backward": rules.backward}, "backward", op,
+                            [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
+                            rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None,
+                                              Mono.of(batch=Fraction(-1, 5))),
+                            Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
+        assert expected == ERROR
+        queries[q] = expected
+    if graphs is None or "frontier_shortconv_growing" in graphs:
+        graph = growing_shortconv_graph()
+        queries.update(_direct_query(
+            graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
+            dxs=[Mono.of(batch=Fraction(2, 9))],
+            p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+            assumptions=Assumptions(propagation=Propagation(default=None))))
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -883,13 +949,17 @@ NEW_KIND_GRAPHS = {
     "depth_push": attnres_graph,
     "depth_read": attnres_graph,
     "mix": mix_graph,
+    "grouped": grouped_block,
+    "shortconv": shortconv_graph,
+    "sink_softmax": sink_softmax_graph,
 }
 
 
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
                       else ("forward", "delta", "backward"))
 ])
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
@@ -1160,6 +1230,99 @@ def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
     monkeypatch.setattr(rules, "delta", dropped)
     assert _mismatches(_direct_query(graph, "depth_push", "delta", xs, dxs=dxs,
                                      assumptions=assumptions))
+
+
+@pytest.mark.parametrize("contribution", ("input", "update", "grown"))
+def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution, monkeypatch):
+    """The random-input, tap-update and grown-tap actions each retain the growing kernel exponent."""
+    graph = growing_shortconv_graph()
+    xs = [Mono.of(width=Fraction(-2, 7))]
+    dxs = [Mono.of(batch=Fraction(1, 5)) if contribution in {"input", "grown"} else None]
+    scales = {
+        "input": rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+        "update": rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), None),
+        "grown": rules.ParamScales(None, None, Mono.of(positions=Fraction(-2, 9))),
+    }[contribution]
+    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(default=None))
+    queries = _direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales, assumptions=assumptions)
+    assert not _mismatches(queries)
+
+    original = claims.SHORTCONV_WINDOW
+    without_kernel = replace(original, terms=tuple(
+        tuple((name, coefficient) for name, coefficient in term if name != "taps") for term in original.terms))
+    patch_everywhere(monkeypatch, "SHORTCONV_WINDOW", original, without_kernel)
+    assert _mismatches(_direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales,
+                                     assumptions=assumptions))
+
+
+@pytest.mark.parametrize("contribution", ("scores", "sink_update"))
+def test_sink_softmax_growing_keys_isolates_each_delta_contribution(contribution, monkeypatch):
+    """Score and sink-logit changes separately depend on the growing number of keys."""
+    graph = growing_sink_softmax_graph()
+    xs = [Mono.of(width=Fraction(-1, 7))]
+    dxs = [Mono.of(batch=Fraction(2, 9)) if contribution == "scores" else None]
+    scales = rules.ParamScales(Mono(), Mono.of(depth=Fraction(-1, 5)), None)
+    if contribution == "scores":
+        scales = replace(scales, mu=None)
+    queries = _direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales)
+    assert not _mismatches(queries)
+
+    original = claims.SINK_SOFTMAX_NORMALISATION
+    without_keys = replace(original, terms=((('keys', Fraction(0)),),))
+    patch_everywhere(monkeypatch, "SINK_SOFTMAX_NORMALISATION", original, without_keys)
+    mutated = _direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales)
+    if contribution == "sink_update":
+        assert _mismatches(mutated)
+    else:
+        # The scores path reads BLOCK_SOFTMAX_DERIVATIVE rather than the normalisation claim.
+        derivative = claims.BLOCK_SOFTMAX_DERIVATIVE
+        no_size = replace(derivative, terms=tuple(
+            tuple((name, coefficient) for name, coefficient in term if name != "size")
+            for term in derivative.terms))
+        patch_everywhere(monkeypatch, "BLOCK_SOFTMAX_DERIVATIVE", derivative, no_size)
+        assert _mismatches(_direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales))
+
+
+def test_grouped_routing_encodes_absent_valid_and_invalid_distinctly():
+    """A route over a non-group dimension is an error, not the absent-route default."""
+    graph = grouped_routed_graph()
+    op = next(op for op in graph.ops if op.kind == "grouped")
+    xs = [Mono.of(width=Fraction(-2, 7))]
+    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5)))
+    queries = {}
+    valid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                            Assumptions(), "shared")
+    assert " routed_group=1 " in valid and expected != ERROR
+    queries[valid] = expected
+    del op.attrs["support_over"]
+    absent, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                             Assumptions(), "shared")
+    assert " routed_group=0 " in absent and expected != ERROR
+    queries[absent] = expected
+    op.attrs["support_over"] = gdim = graph.dim("wrong", experts=1)
+    invalid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                              Assumptions(), "shared")
+    assert gdim not in op.param.group_dims
+    assert " routed_group=2 " in invalid and expected == ERROR
+    queries[invalid] = expected
+    assert not _mismatches(queries)
+
+
+def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
+    """A grouped lookup has effective fan-in one; a dense grouped map contracts over each member's full fan-in."""
+    queries = {}
+    for encoding, expected_selects, expected in (("one_hot", "1", Mono()),
+                                                  ("dense", "0", Mono.of(width=Fraction(1, 2)))):
+        graph = Graph()
+        inp = graph.dim("in", width=1)
+        op = graph.grouped(graph.input("x", inp, encoding=encoding), graph.dim("members", groups=1),
+                           graph.dim("out", width=1), "W_group").producer
+        query, answer = _call({"forward": rules.forward}, "forward", op, [Mono()], (), None,
+                              rules.ParamScales(Mono(), None, None), Mono(), None, Assumptions(), "shared")
+        assert f" selects={expected_selects} " in query
+        assert answer == ((expected,), (), ())
+        queries[query] = answer
+    assert not _mismatches(queries)
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
