@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Aggregate Adam pairing does not imply a tested-use action
+
+The damped first-step identity controls the aggregate pairing of a gradient with its Adam direction, but not the
+direction's action on a particular input.  Already in two coordinates, gradient `(a, -a)` has a strictly positive
+pairing while its Adam direction annihilates tested input `(1, 1)`.  A useful lower bound therefore needs the actual
+joint law: the Gaussian positions model supplies one through its regression covariance, while attention requires a
+stated, measured tested-use noncancellation margin.  The shipped diagnostic measures the retained fraction of the
+entrywise triangle bound and rejects a zero bound rather than silently treating it as evidence.
+
 ## 2026-10-09 — A positions-derived update-rank cap is per parameter use
 
 The `POSITIONS_RANK` sentinel denotes the effective positions of the parameter's current use, not a literal rank.

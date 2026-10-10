@@ -163,6 +163,15 @@ ADAM_EPS_ABOVE_NOISE = Stated(
 )
 
 
+TESTED_USE_NONCANCELLATION = Stated(
+    "tested-use noncancellation",
+    "For every sign-like matrix update U and tested input x, the expected absolute action is at least a fixed "
+    "positive fraction of its triangle bound: E sum_i |sum_j U_ij x_j| >= c E sum_ij |U_ij x_j| with c = Theta(1). "
+    "This is a joint-law assumption on activations, backward signals and any data-dependent mixing weights; P_eff "
+    "and a nonzero aggregate gradient alone do not imply it.",
+)
+
+
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
 SPREAD_ATTENTION = Stated(

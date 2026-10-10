@@ -320,6 +320,23 @@ def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:
     return aggregate.reciprocal()
 
 
+def tested_use_noncancellation(update: Tensor, values: Tensor) -> Tensor:
+    """Fraction of the entrywise triangle bound retained by ``update @ values``.
+
+    ``update`` is a matrix (with any leading output dimensions) and ``values`` is one or more tested input vectors.
+    The result is in [0, 1].  A zero triangle bound is rejected rather than reported as evidence of noncancellation.
+    """
+    if update.ndim < 2 or values.ndim < 1 or update.shape[-1] != values.shape[-1]:
+        raise ValueError(f"tested-use shapes do not contract: {tuple(update.shape)} and {tuple(values.shape)}")
+    matrix = update.detach().double().reshape(-1, update.shape[-1])
+    tested = values.detach().double().reshape(-1, values.shape[-1])
+    terms = tested[:, None, :] * matrix[None, :, :]
+    bound = terms.abs().sum(-1).mean()
+    if not bool(bound > 0):
+        raise ValueError("tested-use action has a zero triangle bound")
+    return terms.sum(-1).abs().mean() / bound
+
+
 def attention_effective_keys(probabilities: Tensor, *, head_dim: int = -3) -> Tensor:
     """Return mean ``1/sum_k p_k²`` for every head.
 

@@ -15,6 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [TP Adam checks now exercise engine-scaled damping](findings_log.md#2026-10-09--tp-adam-checks-now-exercise-engine-scaled-damping)
 
 - [Delta-rule contradiction requires a certified executed gap](findings_log.md#2026-10-10--delta-rule-contradiction-requires-a-certified-executed-gap)
+- [Aggregate Adam pairing does not imply a tested-use action](findings_log.md#2026-10-10--aggregate-adam-pairing-does-not-imply-a-tested-use-action)
 - [Float saturation defeats bounded decay's ideal contraction](findings_log.md#2026-10-09--float-saturation-defeats-bounded-decays-ideal-contraction)
 - [Contracting decay conflicts with growing delta-rule memory](findings_log.md#2026-10-09--contracting-decay-conflicts-with-growing-delta-rule-memory)
 

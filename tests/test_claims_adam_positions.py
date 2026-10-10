@@ -23,6 +23,7 @@ from scipy import integrate
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import AREAS
+from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
 from tensor_engine.torch_precond import _adam
 
 D = torch.float64
@@ -243,6 +244,33 @@ def test_size_certificate_and_independent_positions():
         assert peff(np.eye(K), np.ones(K), 0) == pytest.approx(K)
     A = equicorr(10, 0.3)
     assert peff(A, np.ones(10), 0) == pytest.approx(10 / (1 + 9 * 0.3))
+
+
+def test_tested_use_action_can_cancel_despite_positive_adam_pairing():
+    eps = 0.1
+    gradient = torch.tensor([[1.0, -1.0]], dtype=D)
+    tested = torch.ones(2, dtype=D)
+    update = gradient / (gradient.abs() + eps)
+    assert (gradient * update).sum() > 0
+    assert action_noncancellation(update, tested) == 0
+
+
+def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
+    """Three-seed CPU check of the stated Gaussian regression hypothesis through the shipped Adam direction."""
+    ratios = []
+    for seed in SEEDS:
+        generator = torch.Generator().manual_seed(seed)
+        positions = torch.randn(8, 4096, dtype=D, generator=generator)
+        signals = torch.linspace(0.5, 1.5, 8, dtype=D)
+        gradient = signals @ positions
+        update = _adam(gradient, {}, 1, BETAS, 0.05)
+        ratios.append(float(action_noncancellation(update[None], positions[0])))
+    assert min(ratios) > 0.015, ratios
+
+
+def test_tested_use_probe_rejects_a_zero_gradient():
+    with pytest.raises(ValueError, match="zero triangle bound"):
+        action_noncancellation(torch.zeros(1, 2), torch.ones(2))
 
 
 def test_area_is_registered_with_its_theorems():

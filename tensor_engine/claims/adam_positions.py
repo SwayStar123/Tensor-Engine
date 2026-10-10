@@ -30,7 +30,9 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.AdamPositions.Defs", "TensorEngine.Proofs.A
 EXTRA_THEOREMS: tuple[str, ...] = (
     "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_second_moment",
     "AdamPositions.sign_positions_lln", "AdamPositions.positions_second_moment",
-    "AdamPositions.positions_second_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions")
+    "AdamPositions.positions_second_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions",
+    "AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst",
+    "AdamPositions.tested_use_action_cancellation")
 
 
 def _l(text: str) -> str:
@@ -119,7 +121,10 @@ POSITIONS_STEP_BOUND = Claim(
                "sqrt(2/pi) sqrt(w) - epsilon; for Adam's "
                "damped first step the gradient coherent mean is nonnegative; the tested-use mean is (γ/w) m_s. "
                "Its coherence magnitude is |γ|/sqrt(w) = sqrt(S_qq)/sqrt(P_eff) when γ ≠ 0. "
-               "The Gaussian lower bound is positive when ε < sqrt(2/π) sqrt(w)."),
+               "The Gaussian lower bound is positive when ε < sqrt(2/π) sqrt(w).  Summed over any finite set of "
+               "entries, Sum |G_j| - n epsilon <= Sum G_j adamFirst(epsilon,G_j).  This aggregate pairing does not "
+               "imply a tested-use action: for G = (a, -a), a != 0, Adam's pairing is strictly positive but its "
+               "action on x = (1, 1) is exactly zero.  Thus a joint-law noncancellation hypothesis is necessary."),
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),

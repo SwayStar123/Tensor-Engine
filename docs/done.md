@@ -1,5 +1,13 @@
 # Done
 
+- **P0.3 tested-use Adam obstruction (2026-10-10).** The finite-entry damping bound now composes over an arbitrary
+  finite gradient, and a kernel-checked two-coordinate witness proves that positive aggregate Adam pairing can still
+  have zero action on a tested input.  Sign-like linear derivations state the missing joint-law noncancellation
+  hypothesis, including for zero-initialized parameters whose grown weights use the same sign-update gains;
+  a regression checks their derivation. A shipped CPU diagnostic validates the satisfiable Gaussian case over three
+  seeds. No attention row is certified by this alone: their primitive-specific backward and branch-cancellation
+  lemmas remain open.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;

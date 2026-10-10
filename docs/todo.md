@@ -49,12 +49,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `mu[k_norm]` (the gradient through attention, and the sum over K attended positions, not rank one) and
      `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the
      `depth_alignment` assumption, the depth-coherence question of P0.7.4, not a per-op constant). Next:
-     - attention backward at init: all 7 remain open. The exact centred softmax derivative and the Gaussian fixed-signal
-       damped-Adam supporting model bound are covered, including nonzero Adam ε and its positivity side condition.
-       What is missing is a quantitative L1 lower bound for
-       G = Σ_k δ_k x_kᵀ under the actual joint law: attention's softmax-dependent δ_k do not satisfy the fixed-signal
-       hypothesis. Validate that bound numerically, exclude one-key rows, and register P_eff in
-       `Derivation.stated` from reuse structure and the fixed query/key counts before certifying any row;
+     - attention backward at init: all 7 remain open. Aggregate damped-Adam pairing is now proved insufficient by an
+       exact cancellation witness. Missing per row: the value
+       gradient joint-law bound (W_v); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
+       norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
+       centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
+       softmax-dependent joint law before certifying a row;
 
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
