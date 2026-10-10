@@ -421,6 +421,23 @@ def _adam_map(h, hb, v, chi, act, eps0=EPS0):
     return (v - ETA * psi(chi * phi(h))) * phi(hb + feat), feat
 
 
+@pytest.mark.parametrize("betas", [(0.0, 0.5), (0.9, 0.99), (0.99, 0.999)])
+def test_shipped_adam_first_step_is_lean_adam_dir(betas):
+    """`adamFirst_eq`: bias correction cancels both betas, giving Lean's g / (|g| + eps)."""
+    initial = torch.tensor([[0.4, -1.2, 0.0], [2.1, 0.3, -0.7]], dtype=D)
+    gradient = torch.tensor([[3.0, -0.25, 0.0], [-2.0, 1e-4, 0.8]], dtype=D)
+    lr, eps = 0.17, 0.03
+    parameter = initial.clone().requires_grad_(True)
+    parameter.grad = gradient.clone()
+    optimizer = EngineOptimizer(
+        [{"params": [parameter], "lr": lr, "eps": eps, "direction": "adam"}], betas=betas)
+
+    optimizer.step()
+
+    lean_direction = gradient / (gradient.abs() + eps)
+    torch.testing.assert_close(parameter, initial - lr * lean_direction, rtol=1e-15, atol=1e-15)
+
+
 @pytest.mark.parametrize("act", ["tanh", "relu"])
 def test_adam_step_is_the_row_map(act):
     """`adam_out_eq`, `adamU_hid`: the shipped optimizer's first step is u = g/(|g| + ε) and the stepped network

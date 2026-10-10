@@ -1422,7 +1422,9 @@ TRAINING_MULTISTEP_MUP_LIMIT = Claim(
 
 TRAINING_ADAM_STEP_LIMIT = Claim(
     name="training_adam_step_limit",
-    used_by=("validation (tests/test_programs_training.py): the μP limit of one Adam step of the one-hidden-layer "
+    used_by=("validation (tests/test_programs_training.py): the shipped EngineOptimizer's first parameter update "
+             "equals Lean's adamDir formula for several bias pairs, and the μP limit of one Adam step of the "
+             "one-hidden-layer "
              "network (Tensor Programs IVb, simplest case); backs the engine's Adam rules for it (lr Θ(1) on the "
              "input weights, ε ∝ 1/n for gradients of size 1/n) and the Θ(1) feature change under Adam"),
     statement=("One μP Adam step, in probability as n → ∞, no rate. " + _TRAINING_NET_BASE + " Adam's first step "
@@ -1469,6 +1471,28 @@ TRAINING_ADAM_STEP_LIMIT = Claim(
             (Programs.Training.Ue E) (Programs.Training.ve E) ξ) ξ' i
           - Programs.Training.hid (Programs.Training.Ue E) ξ' i))
       (∫ r, Programs.Training.adamFeat φ' η ε (dloss 0) ξ ξ' r ^ 2 ∂(Programs.stdPi (d + 1)))
+""",
+)
+
+TRAINING_ADAM_FEATURE_POSITIVITY = Claim(
+    name="training_adam_feature_positivity",
+    used_by=("validation (tests/test_programs_training.py): the shipped EngineOptimizer first update is Lean's "
+             "bias-corrected adamDir, while the row-map regression executes the same one-hidden-layer feature step"),
+    statement=("One-step Adam feature learning for the fixed-fan-in, one-hidden-layer μP model. On the training "
+               "input ξ, if ξ, the learning rate η, and the initial loss derivative χ are nonzero, ε > 0, and "
+               "the bounded measurable activation derivative is nonzero on a set of positive pre-activation "
+               "Gaussian measure, then the limiting mean-square feature change E[adamFeat²] is strictly positive. "
+               "The initial rows are iid Gaussian and the readout coordinate is nonzero almost surely; the proof "
+               "uses same-sign coordinate contributions, not a joint-Gaussian claim about Adam. ReLU satisfies "
+               "the premise for ξ != 0; exact GELU and SiLU do as well. This is only the first bias-corrected Adam "
+               "step on one training example and its own input; batches, other evaluation inputs, and the coupled "
+               "recursion at t >= 2 are not claimed."),
+    terms=(),
+    lean_identity="""
+∀ {d : ℕ} (φ' : ℝ → ℝ) (M η ε χ : ℝ) (ξ : Fin d → ℝ),
+  Measurable φ' → (∀ x, |φ' x| ≤ M) → η ≠ 0 → 0 < ε → χ ≠ 0 → ξ ≠ 0 →
+  0 < (Programs.stdPi d) {u | φ' (Programs.Training.hinit ξ u) ≠ 0} →
+  0 < ∫ r, Programs.Training.adamFeat φ' η ε χ ξ ξ r ^ 2 ∂(Programs.stdPi (d + 1))
 """,
 )
 
@@ -1631,7 +1655,8 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_MLP_TANH_LOGISTIC, NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_YANG_ZDOT,
                              NETSOR_MLP_T_STEPS_EXECUTED,
     TRAINING_STEP_EXACT, TRAINING_STEP_MUP_LIMIT, TRAINING_STEP_NTK_CONTRAST,
-    TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_BATCH_SGD_LIMIT,
+    TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_ADAM_FEATURE_POSITIVITY,
+    TRAINING_BATCH_SGD_LIMIT,
     TRAINING_ADAM_MULTISTEP_LIMIT)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check

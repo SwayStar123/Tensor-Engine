@@ -1,5 +1,12 @@
 # Done
 
+- **P0.11.6 Adam first-step feature positivity (2026-10-10).** For the fixed-fan-in one-hidden-layer μP model,
+  proved that the shipped bias-corrected first Adam step has a strictly positive limiting mean-square feature change
+  on the training input when the learning rate and initial loss derivative are nonzero, ε is positive, the input
+  is nonzero, and the activation derivative has positive Gaussian support. The proof uses coordinatewise sign
+  alignment, not TP IVb's false Gaussian argument. ReLU, GELU and SiLU discharge the support condition; a CPU
+  regression compares `EngineOptimizer` directly with the Lean `g / (|g| + ε)` formula across beta values.
+
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
   by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
 

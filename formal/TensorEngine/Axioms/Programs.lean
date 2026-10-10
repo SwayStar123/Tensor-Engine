@@ -38,6 +38,7 @@ namespace TensorEngine
 #print axioms training_step_ntk_contrast_identity_holds
 #print axioms training_multistep_mup_limit_identity_holds
 #print axioms training_adam_step_limit_identity_holds
+#print axioms training_adam_feature_positivity_identity_holds
 #print axioms training_batch_sgd_limit_identity_holds
 #print axioms training_adam_multistep_limit_identity_holds
 #print axioms Programs.rank_one

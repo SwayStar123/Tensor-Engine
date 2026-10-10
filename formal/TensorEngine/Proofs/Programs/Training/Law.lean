@@ -4,6 +4,7 @@
    (`rowZ_hasGaussianLaw`, `rowZ_integral`, `rowZ_cov`), and the limit output f̊' (`outLimit`) is the expectation
    of the TP4 map under its law (`outLimit_eq_map`). -/
 import TensorEngine.Proofs.Programs.Training.Limit
+import TensorEngine.Proofs.Programs.Training.Adam
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -173,6 +174,36 @@ theorem gelu_featureChange_limit_pos (ξ : Fin d → ℝ) {c : ℝ} (hc : c ≠ 
   apply featureChange_limit_pos_of_gaussian (M := 5 / 4) Gelu.measurable_geluD Gelu.abs_geluD_le ξ
   · exact gelu_deriv_gaussian_pos _
   · exact hc
+
+/-- ReLU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem relu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat (Ops.reluVjp 1) η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos_of_input_support (φ := fun _ => 0) (Lφ := 0) (M := 1)
+    (by intros; simp) ActLower.measurable_reluVjp_one
+    (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num) hη hε hχ hξ
+  apply deriv_support_pos_of_integral ActLower.measurable_reluVjp_one (M := 1)
+    (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num) ξ
+  simpa using relu_featureChange_limit_pos ξ hξ (c := 1) one_ne_zero
+
+/-- SiLU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem silu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat (Ops.siluVjp 1) η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  have hm : Measurable fun x : ℝ => Ops.siluVjp 1 x := by simp only [ActLower.siluVjp_one]; fun_prop
+  apply adam_feature_integral_pos_of_input_support (φ := fun _ => 0) (Lφ := 0) (M := 3 / 2)
+    (by intros; simp) hm ActLower.abs_siluVjp_le hη hε hχ hξ
+  apply deriv_support_pos_of_integral hm ActLower.abs_siluVjp_le ξ
+  simpa using silu_featureChange_limit_pos ξ (c := 1) one_ne_zero
+
+/-- Exact GELU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem gelu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat Gelu.geluD η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos_of_input_support (φ := fun _ => 0) (Lφ := 0) (M := 5 / 4)
+    (by intros; simp) Gelu.measurable_geluD Gelu.abs_geluD_le hη hε hχ hξ
+  apply deriv_support_pos_of_integral Gelu.measurable_geluD Gelu.abs_geluD_le ξ
+  simpa using gelu_featureChange_limit_pos ξ (c := 1) one_ne_zero
 
 /-- Z = (Z^h, Z^h̄, Z^v) is a Gaussian vector under the row law N(0, I_(d+1)). -/
 theorem rowZ_hasGaussianLaw (ξ ξ' : Fin d → ℝ) : HasGaussianLaw (rowZ ξ ξ') (stdPi (d + 1)) := by

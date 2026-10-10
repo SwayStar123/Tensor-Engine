@@ -10,6 +10,7 @@
    rotation invariant). Hypotheses: φ Lipschitz, φ' measurable and bounded (relu included), ε > 0 fixed
    (ε → 0, pure sign, is discontinuous and excluded), β₁, β₂ ≠ 1, ℓ' continuous at 0. -/
 import TensorEngine.Proofs.Programs.Training.Multi
+import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -135,7 +136,7 @@ theorem adam_out_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y
       exact chi_limit hφ hℓ ξ)
   exact CvP.congr (fun n E => (adam_out_eq φ φ' dloss hβ₁ hβ₂ η ε E ξ ξ').symm) hL
 
-/-- **One μP Adam step: the feature change is Θ(1)**: ms(h̄' − h̄) → E adamFeat(χ̊, Z)². -/
+/-- **One μP Adam step: feature-change limit**: ms(h̄' − h̄) → E adamFeat(χ̊, Z)². -/
 theorem adam_feature_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
     (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (hℓ : ContinuousAt dloss 0) {β₁ β₂ : ℝ} (hβ₁ : β₁ ≠ 1)
     (hβ₂ : β₂ ≠ 1) {ε : ℝ} (hε : 0 < ε) (η : ℝ) (ξ ξ' : Fin d → ℝ) :
@@ -154,5 +155,140 @@ theorem adam_feature_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [adamU_hid φ φ' dloss hβ₁ hβ₂ η ε E ξ ξ' i, hid_Ue]
   ring
+
+/-- On the training input, a nonzero loss derivative, readout coordinate, and activation derivative make the
+    first Adam feature update nonzero.  This is the deterministic core of first-step positivity: unlike SGD,
+    Adam normalises each input coordinate separately, but all of their contributions still have the same sign. -/
+theorem adamFeat_self_ne_zero {φ' : ℝ → ℝ} {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    {ξ : Fin d → ℝ} (hξ : ξ ≠ 0) {r : Fin (d + 1) → ℝ} (hv : vrow r ≠ 0)
+    (hφ' : φ' (hrow ξ r) ≠ 0) : adamFeat φ' η ε χ ξ ξ r ≠ 0 := by
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hξ
+  have hd : 0 < (d : ℝ) := Nat.cast_pos.2 (Fin.pos j)
+  have hsqrt : 0 < Real.sqrt d := Real.sqrt_pos.2 hd
+  let a := χ * (vrow r * φ' (hrow ξ r))
+  have ha : a ≠ 0 := by
+    dsimp [a]
+    exact mul_ne_zero hχ (mul_ne_zero hv hφ')
+  have hterm_nonneg : ∀ k, 0 ≤ a *
+      (adamDir ε (a * (ξ k * (1 / Real.sqrt d))) * ξ k) := by
+    intro k
+    unfold adamDir
+    have hden : 0 < |a * (ξ k * (1 / Real.sqrt d))| + ε := by positivity
+    rw [show a * (a * (ξ k * (1 / Real.sqrt d)) /
+        (|a * (ξ k * (1 / Real.sqrt d))| + ε) * ξ k) =
+        (a ^ 2 * ξ k ^ 2 / Real.sqrt d) / (|a * (ξ k * (1 / Real.sqrt d))| + ε) by ring]
+    apply div_nonneg
+    · positivity
+    · exact hden.le
+  have hterm_pos : 0 < a *
+      (adamDir ε (a * (ξ j * (1 / Real.sqrt d))) * ξ j) := by
+    unfold adamDir
+    have hden : 0 < |a * (ξ j * (1 / Real.sqrt d))| + ε := by positivity
+    rw [show a * (a * (ξ j * (1 / Real.sqrt d)) /
+        (|a * (ξ j * (1 / Real.sqrt d))| + ε) * ξ j) =
+        (a ^ 2 * ξ j ^ 2 / Real.sqrt d) / (|a * (ξ j * (1 / Real.sqrt d))| + ε) by ring]
+    apply div_pos
+    · exact div_pos (mul_pos (sq_pos_of_ne_zero ha) (sq_pos_of_ne_zero hj)) hsqrt
+    · exact hden
+  have hsum : (∑ k, adamDir ε (a * (ξ k * (1 / Real.sqrt d))) * ξ k) ≠ 0 := by
+    intro hz
+    have : 0 < a * ∑ k, adamDir ε (a * (ξ k * (1 / Real.sqrt d))) * ξ k := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_pos' (fun k _ => hterm_nonneg k) ⟨j, Finset.mem_univ j, hterm_pos⟩
+    rw [hz, mul_zero] at this
+    exact lt_irrefl 0 this
+  unfold adamFeat
+  dsimp [a] at hsum
+  exact neg_ne_zero.mpr (mul_ne_zero hη (mul_ne_zero hsum (one_div_ne_zero hsqrt.ne')))
+
+/-- Positive joint derivative/readout support makes the limiting mean-square feature change on the training input
+    strictly positive.  The support premise is about the Gaussian initial row, not about the feature change. -/
+theorem adam_feature_integral_pos {φ φ' : ℝ → ℝ} {Lφ M : ℝ}
+    (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hφ'm : Measurable φ')
+    (hM : ∀ x, |φ' x| ≤ M) {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    {ξ : Fin d → ℝ} (hξ : ξ ≠ 0)
+    (hsupp : 0 < (stdPi (d + 1)) {r | vrow r ≠ 0 ∧ φ' (hrow ξ r) ≠ 0}) :
+    0 < ∫ r, adamFeat φ' η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  have hLP := (adamMap_locPoly hφ hφ'm hM hε η ξ ξ (fun _ => χ)).2
+  obtain ⟨hm, C, hC, q, hb⟩ := hLP
+  have h0 : pd 1 (fun _ => χ) (fun _ => χ) ≤ 1 := by
+    rw [pd_self]
+    exact zero_le_one
+  have hint : Integrable (fun r => adamFeat φ' η ε χ ξ ξ r ^ 2) (stdPi (d + 1)) :=
+    (memLp_of_pow_bound (hm (fun _ => χ)).aestronglyMeasurable hC q
+      fun r => (hb _ _ r h0 h0).1).integrable one_le_two
+  rw [integral_pos_iff_support_of_nonneg (fun r => sq_nonneg _) hint]
+  refine lt_of_lt_of_le hsupp (measure_mono ?_)
+  intro r hr
+  rw [Set.mem_setOf_eq] at hr
+  simp only [Function.mem_support, ne_eq]
+  exact pow_ne_zero 2 (adamFeat_self_ne_zero hη hε hχ hξ hr.1 hr.2)
+
+lemma vrow_zero_null : (stdPi (d + 1)) {r | vrow r = 0} = 0 := by
+  have hmap := (measurePreserving_eval (fun _ : Fin (d + 1) => gaussianReal 0 1) (Fin.last d)).map_eq
+  have hmap' : Measure.map (fun r : Fin (d + 1) → ℝ => r (Fin.last d)) (stdPi (d + 1)) =
+      gaussianReal 0 1 := by simpa [stdPi] using hmap
+  change (stdPi (d + 1)) {r | r (Fin.last d) = 0} = 0
+  have hm : Measurable fun r : Fin (d + 1) → ℝ => r (Fin.last d) := measurable_pi_apply _
+  rw [show {r : Fin (d + 1) → ℝ | r (Fin.last d) = 0} = (fun r => r (Fin.last d)) ⁻¹' {0} by ext; simp,
+    ← Measure.map_apply hm (measurableSet_singleton 0), hmap']
+  have := nullSingletonClass_gaussianReal (μ := 0) one_ne_zero
+  exact measure_singleton 0
+
+/-- The derivative-support condition alone suffices: the independent Gaussian readout coordinate is nonzero almost
+    surely. -/
+theorem adam_feature_integral_pos_of_support {φ φ' : ℝ → ℝ} {Lφ M : ℝ}
+    (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hφ'm : Measurable φ')
+    (hM : ∀ x, |φ' x| ≤ M) {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    {ξ : Fin d → ℝ} (hξ : ξ ≠ 0)
+    (hsupp : 0 < (stdPi (d + 1)) {r | φ' (hrow ξ r) ≠ 0}) :
+    0 < ∫ r, adamFeat φ' η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos hφ hφ'm hM hη hε hχ hξ
+  by_contra h
+  have hj : (stdPi (d + 1)) {r | vrow r ≠ 0 ∧ φ' (hrow ξ r) ≠ 0} = 0 :=
+    bot_unique (not_lt.mp h)
+  have hsub : {r | φ' (hrow ξ r) ≠ 0} ⊆
+      {r | vrow r ≠ 0 ∧ φ' (hrow ξ r) ≠ 0} ∪ {r | vrow r = 0} := by
+    intro r hr
+    by_cases hv : vrow r = 0
+    · exact Set.mem_union_right _ hv
+    · exact Set.mem_union_left _ ⟨hv, hr⟩
+  have hz := measure_mono_null hsub (measure_union_null hj (vrow_zero_null (d := d)))
+  rw [hz] at hsupp
+  exact lt_irrefl 0 hsupp
+
+/-- Positive derivative support for the input-weight row lifts to the full initial row and gives a positive Adam
+    feature-change limit. -/
+theorem adam_feature_integral_pos_of_input_support {φ φ' : ℝ → ℝ} {Lφ M : ℝ}
+    (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hφ'm : Measurable φ')
+    (hM : ∀ x, |φ' x| ≤ M) {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    {ξ : Fin d → ℝ} (hξ : ξ ≠ 0) (hsupp : 0 < (stdPi d) {u | φ' (hinit ξ u) ≠ 0}) :
+    0 < ∫ r, adamFeat φ' η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos_of_support hφ hφ'm hM hη hε hχ hξ
+  have hh : Measurable (hinit ξ) := by unfold hinit; fun_prop
+  have hm : MeasurableSet {u : Fin d → ℝ | φ' (hinit ξ u) ≠ 0} := by
+    rw [show {u : Fin d → ℝ | φ' (hinit ξ u) ≠ 0} = {u | φ' (hinit ξ u) = 0}ᶜ by ext; simp]
+    exact ((hφ'm.comp hh) (measurableSet_singleton 0)).compl
+  have hset : {r : Fin (d + 1) → ℝ | φ' (hrow ξ r) ≠ 0} =
+      (fun r => Fin.init r) ⁻¹' {u | φ' (hinit ξ u) ≠ 0} := by
+    ext r
+    simp only [Set.mem_setOf_eq, Set.mem_preimage, hrow_eq]
+  rw [hset, ← Measure.map_apply (Programs.measurable_init d) hm, Programs.stdPi_map_init]
+  exact hsupp
+
+lemma deriv_support_pos_of_integral {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ')
+    (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ)
+    (hpos : 0 < ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d)) :
+    0 < (stdPi d) {u | φ' (hinit ξ u) ≠ 0} := by
+  have hint : Integrable (fun u => φ' (hinit ξ u) ^ 2) (stdPi d) := by
+    refine Integrable.of_bound (C := M ^ 2) ?_ (Eventually.of_forall fun u => ?_)
+    · exact ((hφ'm.comp (by unfold hinit; fun_prop)).pow_const 2).aestronglyMeasurable
+    · rw [Real.norm_eq_abs, abs_pow]
+      exact pow_le_pow_left₀ (abs_nonneg _) (hM _) 2
+  have hs := (integral_pos_iff_support_of_nonneg (fun u => sq_nonneg _) hint).mp hpos
+  have heq : Function.support (fun u => φ' (hinit ξ u) ^ 2) = {u | φ' (hinit ξ u) ≠ 0} := by
+    ext u
+    simp [Function.mem_support]
+  rwa [heq] at hs
 
 end TensorEngine.Programs.Training
