@@ -122,6 +122,24 @@ theorem ke_concat (op : OpInfo) (parts : List (Option Exp)) : KE (concat op part
 theorem ke_productDelta (a da b db : Option Exp) (g : Exp) : KE (productDelta a da b db g) := by
   unfold productDelta; ke_tac
 
+theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) := by unfold structureOf; ke_tac
+
+theorem ke_rankOf (op : OpInfo) (a : Assumptions) : KE (rankOf op a) := by unfold rankOf; ke_tac
+
+theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
+    KE (updateGains fi fo how positions rank) := by
+  have := ke_sumGains
+  unfold updateGains
+  ke_tac
+
+theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
+    KE (depthReadLogitChanges op ds p a) := by
+  unfold depthReadLogitChanges
+  have := ke_structureOf
+  have := ke_rankOf
+  have := ke_updateGains
+  ke_tac
+
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
@@ -142,9 +160,10 @@ theorem ke_delta (op : OpInfo) (hk : op.kind ≠ "linear") (xs : List Exp) (ds :
   have h9 := ke_nth (α := Option Exp)
   have h10 := ke_ctxFactor
   have h11 := ke_bounded
+  have h12 := ke_depthReadLogitChanges
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
-    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _
+    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
 
 end TensorEngine.Rules

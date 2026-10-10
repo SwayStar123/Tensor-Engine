@@ -56,6 +56,28 @@ def _small_stack(partial: bool = True):
     return g, s, b, h
 
 
+@pytest.mark.parametrize("source", ["input", "stream", "residual", "read"])
+@pytest.mark.parametrize("builder", ["depth_read", "depth_push"])
+def test_depth_builders_reject_sources_without_a_depth_stack(source, builder):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    if source == "stream":
+        x = g.stream(x, "stream", depth=L(1))
+    elif source == "residual":
+        x = g.residual(g.stream(x, "stream", depth=L(1)), x, "residual")
+    elif source == "read":
+        x = g.depth_read(g.depth_stack(x, "stack"), "valid_read")
+    ops, params = list(g.ops), dict(g.params)
+    with pytest.raises(ValueError, match=rf"invalid_op: {builder} needs a depth stack"):
+        if builder == "depth_read":
+            g.depth_read(x, "invalid_op")
+        else:
+            g.depth_push(x, x, "invalid_op")
+    assert g.ops == ops
+    assert g.params == params
+
+
 # ----- rules ----------------------------------------------------------------------------------------------------------
 
 def test_zero_query_read_is_the_mean_of_its_sources():

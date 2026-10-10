@@ -20,7 +20,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
-from .depth_stack import _count_key, stack_start
+from .depth_stack import DepthStack, _count_key, stack_start
 
 
 class DepthPush(Primitive):
@@ -36,9 +36,13 @@ class DepthPush(Primitive):
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
         """Append ``entry`` (e.g. the block's sum) to the depth ``stack``, once per block."""
-        graph._same(stack, entry)
-        if stack_start(stack) is None:
+        try:
+            start = stack_start(stack)
+        except ValueError as error:
+            raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}") from error
+        if start.kind != DepthStack.kind:
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
+        graph._same(stack, entry)
         return graph._op(DepthPush.kind, (stack, entry), stack.dims, name)
 
     # ----- theory ----------------------------------------------------------------------------------------------------

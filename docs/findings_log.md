@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — A positions-derived update-rank cap is per parameter use
+
+The `POSITIONS_RANK` sentinel denotes the effective positions of the parameter's current use, not a literal rank.
+Depth-read query updates now resolve it before computing flat-update gains, as linear contractions and the executable
+Lean rule model already did; this matters when a query's effective positions grow.
+
 ## 2026-10-10 — Finite and limit TP runs share engine-scale damping
 
 `LimitModel` now shares finite training's engine-scale `BASE_EPS=1`; convergence passes it explicitly to both paths.

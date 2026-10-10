@@ -67,6 +67,10 @@ def BLOCK_SOFTMAX_WEIGHTS : Claim :=
 def BROADCAST_BACKWARD_SUM : Claim :=
   { name := "broadcast_backward_sum", terms := [[("copies", (1 : Rat)), ("mean", (1 : Rat))], [("copies", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
 
+/-- `coefficient_gradient` -/
+def COEFFICIENT_GRADIENT : Claim :=
+  { name := "coefficient_gradient", terms := [[("grad", (1 : Rat)), ("count", (1 : Rat)), ("mean", (1 : Rat)), ("factor", (1 : Rat))], [("grad", (1 : Rat)), ("count", (1 / 2 : Rat)), ("noise", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
 /-- `concat_forward` -/
 def CONCAT_FORWARD : Claim :=
   { name := "concat_forward", terms := [[("a", (1 : Rat)), ("size_a", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))], [("b", (1 : Rat)), ("size_b", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))]], constants := [] }
@@ -90,6 +94,18 @@ def CONTRACT_SELF_DIAGONAL : Claim :=
 /-- `convex_mean_plus_noise` -/
 def CONVEX_MEAN_PLUS_NOISE : Claim :=
   { name := "convex_mean_plus_noise", terms := [[("mean", (1 : Rat))], [("noise", (1 : Rat)), ("size", (-1 / 2 : Rat))]], constants := [] }
+
+/-- `depthmix_convex_bound` -/
+def DEPTHMIX_CONVEX_BOUND : Claim :=
+  { name := "depthmix_convex_bound", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `depthmix_mean` -/
+def DEPTHMIX_MEAN : Claim :=
+  { name := "depthmix_mean", terms := [[("x", (1 : Rat)), ("sources", (-1 / 2 : Rat))], [("p", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
+
+/-- `depthmix_spread_weights` -/
+def DEPTHMIX_SPREAD_WEIGHTS : Claim :=
+  { name := "depthmix_spread_weights", terms := [[("dl", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
 
 /-- `depthmix_uniform_weights` -/
 def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
@@ -250,6 +266,18 @@ def SOFTMAX_UNIFORM_INIT : Claim :=
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
   { name := "sum_of_mean_plus_noise", terms := [[("size", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_coherent` -/
+def WEIGHTED_SUM_COHERENT : Claim :=
+  { name := "weighted_sum_coherent", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_orthogonal` -/
+def WEIGHTED_SUM_ORTHOGONAL : Claim :=
+  { name := "weighted_sum_orthogonal", terms := [[("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_vjp` -/
+def WEIGHTED_SUM_VJP : Claim :=
+  { name := "weighted_sum_vjp", terms := [[("grad", (1 : Rat)), ("weight", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
 /-- `graph.BOUNDED_INPUT`: the activations that need an O(1) input. -/
 def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]

@@ -27,18 +27,13 @@ from .base import Primitive
 
 
 def stack_start(t: Tensor):
-    """The depth_stack op of the stream ``t`` is a view of, or None if ``t`` is not part of one."""
-    try:
-        start = Graph.stream_of(t)
-    except ValueError:
-        return None
-    return start.producer if start.producer.kind == DepthStack.kind else None
+    """The starting op of the depth stack ``t`` is a view of."""
+    return Graph.stream_of(t).producer
 
 
 def stack_depth(t: Tensor) -> Mono:
-    """How the number of entries of the depth stack ``t`` grows (its stream's depth; ONE outside a stream)."""
-    start = stack_start(t)
-    return ONE if start is None else start.attrs["depth"]
+    """How the number of entries of the depth stack ``t`` grows."""
+    return stack_start(t).attrs["depth"]
 
 
 class DepthStack(Primitive):
@@ -131,7 +126,7 @@ class DepthStack(Primitive):
 def _count_key(t: Tensor) -> tuple:
     """`Context.notes` key of the number of entries a depth stack holds during one prediction pass."""
     start = stack_start(t)
-    return ("depth_stack entries", start.output.name if start is not None else t.name)
+    return ("depth_stack entries", start.output.name)
 
 
 def depth_stack(x):

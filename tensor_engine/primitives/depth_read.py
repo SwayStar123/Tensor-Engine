@@ -31,12 +31,12 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, Stated
+from ..assumptions import POSITIONS_RANK, Coherence, Stated
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive, base_std
-from .depth_stack import _count_key, stack_depth
+from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
     "uncorrelated depth sources",
@@ -67,7 +67,8 @@ def _structure(op, a):
 
 
 def _rank(op, a):
-    return dict(a.update_ranks).get(op.param.name)
+    cap = dict(a.update_ranks).get(op.param.name)
+    return op.attrs.get("positions", ONE) if cap == POSITIONS_RANK else cap
 
 
 class DepthRead(Primitive):
@@ -88,6 +89,12 @@ class DepthRead(Primitive):
         source). ``query``: the pseudo-query's parameter name (default ``name``); ``zero_init``: start it at zero
         (exactly uniform weights at init, as AttnRes requires). ``positions``: P_eff of the query's gradient (default:
         the graph's ``positions``)."""
+        try:
+            start = stack_start(stack)
+        except ValueError as error:
+            raise ValueError(f"{name}: depth_read needs a depth stack (graph.depth_stack), not {stack.name}") from error
+        if start.kind != DepthStack.kind:
+            raise ValueError(f"{name}: depth_read needs a depth stack (graph.depth_stack), not {stack.name}")
         if partial is not None:
             graph._same(stack, partial)
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
