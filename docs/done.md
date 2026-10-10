@@ -276,7 +276,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event
       (`trained_attention_lower_event`; proved but vacuous at realistic widths, below ½ only near N ≈ 2^24);
     - the closed form of the step-2 scores of the μP attention limit, as arithmetic on the hand-derived formula
-      (`attention_step2_closed_form`; not a theorem about `attnMomStar`, which is open);
+      (`attention_step2_closed_form`); T14 A1 proves it is `attnMomStar (sc 2)` and nonzero (`attention_step2_limit`);
     - Adam's first update calculus (`attention_adam_first_step`);
     - the `unit_scores` puzzle (P0.5) resolved: the limit says r^0 from step 2, r^1/2 is the symptom of an uncompensated lr.
   - **T3, optimizer limits**:
