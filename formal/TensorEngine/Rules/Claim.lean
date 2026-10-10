@@ -12,11 +12,17 @@ structure Claim where
   terms : List (List (String × Rat))
   constants : List (String × Rat) := []
 
+/-- One contribution to a complete nonlinear input. Parameter parts retain their provenance for diagnostics. -/
+structure RequirementTerm where
+  scale : Exp
+  parameterPart : Option String := none
+
 /-- The rules' monad: errors (a Python exception: missing input, unsupported case) and the context's side
     effects, recorded in call order: `require_le(expr, bound)` checks and `emit(channel, term)` terms. -/
 structure Effects where
   requires : List (Exp × Exp) := []
   emits : List (String × Exp) := []
+  nonlinear : List (String × String × String × List RequirementTerm) := []
 
 abbrev RuleM := StateT Effects (Except String)
 
@@ -25,6 +31,13 @@ def requireLe (e bound : Exp) : RuleM Unit :=
 
 def emit (channel : String) (e : Exp) : RuleM Unit :=
   modify fun s => { s with emits := s.emits ++ [(channel, e)] }
+
+def requireNondegenerate (op : String) (output : String) (what : String) (terms : List Exp) : RuleM Unit :=
+  modify fun s => { s with nonlinear := s.nonlinear ++ [(op, output, what, terms.map (fun scale => { scale }))] }
+
+def requireNondegenerateTerms (op : String) (output : String) (what : String)
+    (terms : List RequirementTerm) : RuleM Unit :=
+  modify fun s => { s with nonlinear := s.nonlinear ++ [(op, output, what, terms)] }
 
 def need {α} (x : Option α) (what : String) : RuleM α :=
   match x with

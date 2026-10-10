@@ -3,6 +3,33 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Correction: nonlinear envelopes must stay finite and nonzero
+
+Complete nonlinear inputs must remain Theta(1) on every scaling ray; vanishing and divergent envelopes are reported.
+Negative input dependence still requires region-tagged evaluation and is not handled by the current propagation.
+
+## 2026-10-10 — Change alternatives and parameter updates complete nonlinear inputs
+
+Delta rules retain alternatives through every input combination and residual accumulation. Primitive requirements
+include named parameter initialization, update and grown contributions.
+
+## 2026-10-10 — Training-time alternatives determine nonlinear nondegeneracy
+
+A nonlinear input is degenerate along a scaling ray only when every initialization and training-time change
+alternative vanishes there. Thus width-scaled attention scores in the standard muP transformer presets are
+nondegenerate because their delta is Theta(1), while the width-scaled GELU example remains degenerate because its
+change vanishes too.
+
+## 2026-10-10 — Complete-input bounds preserve coupled-ray stability
+
+Forward alternatives preserve coupled-ray nondegeneracy. Residual bounds compare complete input envelopes. More than
+4096 combinations or terms raises an error.
+
+## 2026-10-09 — Some frontier nonlinearities are asymptotically degenerate
+
+The training-time audit retains four depth-vanishing Sinkhorn inputs in each DeepSeek replica. Initialization-only
+diagnostics are superseded.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

@@ -30,6 +30,7 @@ class Stream(Primitive):
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
 
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._keep(dxs[0])
 

@@ -26,7 +26,10 @@ def test_static_unit_scaling_of_attention_costs_learning():
     """Forcing unit-scale attention output with a static factor needs T^(beta/2), which makes the
     attention pattern, the values and everything feeding them lazy by T^(-beta/2)."""
     d = derive(attention_block("scaled", unit=True))
-    assert d.issues == []
+    assert d.issues == [
+        "degenerate: input scores of softmax probs vanishes along seq (exponent -1/2); "
+        "its rule assumes Theta(1) input"
+    ]
     assert d.factors["attn_scale"] == T("1/2")
     lazy = d.lazy()
     assert {"probs", "W_v", "embed"} <= set(lazy)

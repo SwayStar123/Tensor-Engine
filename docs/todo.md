@@ -442,8 +442,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Remove opt-outs after exact execution is supported.
        Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
-       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
+       Nondegeneracy diagnostics still need region-tagged alternatives: partition scaling rays by the dominant term of
+       every negatively-read input, evaluate once per feasible region, and bound region growth explicitly. Until then,
+       normalization can report a constant delta where the true envelope vanishes. Nonlinear training-time alternatives
+       also make the LoRA smoke graph exceed the certified desiderata case-split limit.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** Corpus test of HF GPT-2 / Llama, timm ViT, torchvision ResNet and a diffusers UNet; each

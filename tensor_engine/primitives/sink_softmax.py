@@ -59,7 +59,10 @@ class SinkSoftmax(Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
-        rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
+        sinks = rules.parameter_forward_terms(p)
+        for sink in sinks:
+            rules._bounded(ctx, op, sink, "sink logit")
+        ctx.require_nondegenerate(op, [xs[0], *sinks, *rules.parameter_requirement_terms(p)], "input")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 
     def delta(self, op, xs, dxs, p, ctx):

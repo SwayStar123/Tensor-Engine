@@ -59,6 +59,9 @@ class _Ctx:
     def factor(self, op):
         return self._factor
 
+    def require_nondegenerate(self, op, terms, what):
+        pass
+
     def exact(self, op, x):
         return x
 
