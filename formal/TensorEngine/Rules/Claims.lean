@@ -251,9 +251,17 @@ def RMS_NORM_OUTPUT : Claim :=
 def ROPE_ROTATION : Claim :=
   { name := "rope_rotation", terms := [[("x", (1 : Rat))]], constants := [] }
 
+/-- `shortconv_window` -/
+def SHORTCONV_WINDOW : Claim :=
+  { name := "shortconv_window", terms := [[("sigma", (1 : Rat)), ("taps", (1 : Rat)), ("x", (1 : Rat))], [("sigma", (1 : Rat)), ("taps", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
 /-- `sign_update_coherence` -/
 def SIGN_UPDATE_COHERENCE : Claim :=
   { name := "sign_update_coherence", terms := [[("fan_in", (1 : Rat)), ("positions", (-1 / 2 : Rat))], [("fan_in", (1 / 2 : Rat))]], constants := [] }
+
+/-- `sink_softmax_normalisation` -/
+def SINK_SOFTMAX_NORMALISATION : Claim :=
+  { name := "sink_softmax_normalisation", terms := [[("keys", (-1 : Rat))]], constants := [] }
 
 /-- `softmax_derivative` -/
 def SOFTMAX_DERIVATIVE : Claim :=
@@ -262,6 +270,10 @@ def SOFTMAX_DERIVATIVE : Claim :=
 /-- `softmax_uniform_init` -/
 def SOFTMAX_UNIFORM_INIT : Claim :=
   { name := "softmax_uniform_init", terms := [[("keys", (-1 : Rat))]], constants := [] }
+
+/-- `sparse_aligned_sum` -/
+def SPARSE_ALIGNED_SUM : Claim :=
+  { name := "sparse_aligned_sum", terms := [[("active", (1 / 2 : Rat)), ("total", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
 
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=

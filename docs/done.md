@@ -1,5 +1,9 @@
 # Done
 
+- **P0.8.1 grouped/shortconv/sink-softmax proof batch (partial, 2026-10-10).** Generalized the matrix
+  parameter-gradient theorem to grouped maps and proved short-convolution parameter-gradient soundness. Remaining
+  directions, graph bridges and sink-softmax parameter gradients remain open in `docs/todo.md`.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;
@@ -478,3 +482,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-10): rule-model coverage batch.** Modelled grouped, shortconv and sink-softmax; fixed
+  grouped emission, invalid routing and the duplicated backward branch; added growing-dimension, nondefault-branch and
+  per-contribution mutation coverage and grouped parameter-gradient soundness. The remaining per-direction proofs,
+  graph bridges and Python-claim links stay open.

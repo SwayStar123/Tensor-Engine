@@ -101,6 +101,7 @@ namespace TensorEngine
 #print axioms Rules.backward_concat_init_sound
 #print axioms Rules.backward_concat_training_sound
 #print axioms Rules.param_activation_linear_sound
+#print axioms Rules.param_activation_shortconv_sound
 #print axioms Rules.param_activation_bias_sound
 #print axioms Rules.param_activation_gain_sound
 #print axioms Rules.param_activation_norm_sound

@@ -66,6 +66,11 @@ structure OpInfo where
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
+  kernel : Option Exp := none        -- shortconv: number of taps
+  group : Option Exp := none         -- grouped: number of independent matrices
+  support : Option Exp := none       -- grouped: active routed members
+  batched : Bool := false            -- grouped: inputs carry the group coordinate
+  routedGroup : Nat := 0             -- grouped routing: 0 absent, 1 over group, 2 invalid
   normalized : Bool := false         -- attrs.get("normalized")
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
@@ -299,7 +304,7 @@ def dropoutNoiseChannel (op : OpInfo) : String :=
 def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
-  if kind == "linear" then
+  if kind == "linear" || kind == "grouped" then
     let (fi, fo) := fans op
     let k ← ctxFactor ctx
     let p ← need p "op.param"
@@ -406,6 +411,19 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
       ("x", ← nth xs 1 "xs[1]"), ("factor", ← ctxFactor ctx)]
+  if kind == "shortconv" then
+    let p ← need p "op.param"
+    let taps ← need op.kernel "attrs[kernel].size"
+    match p.sigma with
+    | none => return (← SHORTCONV_WINDOW.exponent
+        [("sigma", ← need p.grown "grown"), ("taps", taps), ("x", x)]).take 1
+    | some sigma => return (← SHORTCONV_WINDOW.exponent
+        [("sigma", sigma), ("taps", taps), ("x", x)]).drop 1
+  if kind == "sink_softmax" then
+    bounded x
+    let p ← need p "op.param"
+    bounded (← match p.sigma with | none => need p.grown "grown" | some s => pure s)
+    return ← SINK_SOFTMAX_NORMALISATION.exponent [("keys", ← need op.keys "attrs[keys]")]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -417,7 +435,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   let dx ← nth dxs 0 "dxs[0]"
   let mu := p.bind (·.mu)
   let kind := op.kind
-  if kind == "linear" then
+  if kind == "linear" || kind == "grouped" then
     let (fi, fo) := fans op
     let k ← ctxFactor ctx
     let p ← need p "op.param"
@@ -542,6 +560,37 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "mix" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
+  if kind == "shortconv" then
+    let p ← need p "op.param"
+    let taps ← need op.kernel "attrs[kernel].size"
+    let aligned := if a.activationAlignment == "aligned" then 0 else 1
+    let mut terms := []
+    if let some d := dx then
+      if let some sigma := p.sigma then
+        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+          [("sigma", sigma), ("taps", taps), ("x", d)]) 1 "random taps"]
+        if let some share := shareOf op a then
+          terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+            [("sigma", sigma), ("taps", taps), ("x", d.add share)]) 0 "built change"]
+    if let some m := p.mu then
+      terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+        [("sigma", m), ("taps", taps), ("x", x)]) aligned "tap update"]
+    if let some d := dx then
+      if let some grown := p.grown then
+        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+          [("sigma", grown), ("taps", taps), ("x", d)]) aligned "grown taps"]
+    return terms
+  if kind == "sink_softmax" then
+    let keys ← need op.keys "attrs[keys]"
+    let mut terms := []
+    if let some d := dx then
+      bounded d
+      terms := terms ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", keys)])
+    if let some db := mu then
+      bounded db
+      let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
+      terms := terms ++ [(db.add weight).add weight]
+    return terms
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -583,7 +632,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   let kind := op.kind
   let training := a.gradientScale == "training"
-  if kind == "linear" then
+  if kind == "linear" || (kind == "grouped" && op.batched) then
     let (fi, fo) := fans op
     let structure_ ← structureOf op a
     let p ← need p "op.param"
@@ -600,6 +649,25 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
           let k ← need factor "factor"
           terms := terms ++ (← updateGains fo fi structure_ (positionsOf op) (← rankOf op a)).map fun gain =>
             ((g.add k).add grown).add gain
+    return [Exp.maxList terms]
+  if kind == "grouped" then
+    if op.routedGroup != 0 && op.routedGroup != 1 then throw "invalid grouped routing"
+    let p ← need p "op.param"
+    let members ← need op.group "the parameter's group"
+    let mut terms := []
+    if let some sigma := p.sigma then
+      terms := terms ++ (← LINEAR_BACKWARD_RANDOM.exponent
+        [("sigma", sigma), ("fan_out", members.add op.paramFanOut), ("g", g),
+         ("factor", ← need factor "factor")])
+    if let some grown := p.grown then
+      if training || p.sigma.isNone then
+        let active ← if op.routedGroup == 1 then need op.support "attrs[support]" else pure members
+        let summed ← SPARSE_ALIGNED_SUM.exponent [("active", active), ("total", members), ("x", g)]
+        let gains ← updateGains op.paramFanOut op.paramFanIn (← structureOf op a)
+          (positionsOf op) (← rankOf op a)
+        for s in summed do
+          for gain in gains do
+            terms := terms ++ [((s.add grown).add (← need factor "factor")).add gain]
     return [Exp.maxList terms]
   let somes (ts : List Exp) : List (Option Exp) := ts.map some
   if kind == "bias" then return somes (← ADD_BACKWARD.exponent [("g", g)])
@@ -689,11 +757,26 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
     return [Exp.maxList dWeights, Exp.maxList dValues]
+  if kind == "shortconv" then
+    let p ← need p "op.param"
+    let taps ← need op.kernel "attrs[kernel].size"
+    let mut terms := []
+    if let some sigma := p.sigma then
+      terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+        [("sigma", sigma), ("taps", taps), ("x", g)]) 1 "random taps"]
+    if let some grown := p.grown then
+      if training || p.sigma.isNone then
+        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+          [("sigma", grown), ("taps", taps), ("x", g)]) 0 "grown taps"]
+    return [Exp.maxList terms]
+  if kind == "sink_softmax" then
+    return [Exp.maxList (← BLOCK_SOFTMAX_DERIVATIVE.exponent
+      [("v", g), ("size", ← need op.keys "attrs[keys]")])]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
-  if op.kind == "linear" then return (← nth xs 0 "xs[0]").add factor
+  if op.kind == "linear" || op.kind == "grouped" then return (← nth xs 0 "xs[0]").add factor
   let _ ← need op.paramName "op.param"
   let copies := op.outputSize.sub op.paramFanOut
   let one := Exp.one
@@ -718,6 +801,13 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
     let training := (values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")
     let init := (values.add (← alignedGain op.outputSize "independent")).add (← alignedGain n "independent")
     return (← pick [training.add weight, init.add weight] a)
+  if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
+  if op.kind == "sink_softmax" then
+    let keys ← need op.keys "attrs[keys]"
+    let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
+    let common := (← effectiveCount keys (if a.gradientScale == "training" then "aligned" else "independent")).neg.smul (1 / 2)
+    return weight.add (← pick (← CONVEX_MEAN_PLUS_NOISE.exponent
+      [("size", keys), ("mean", Exp.one.add common), ("noise", Exp.one)]) a)
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules
