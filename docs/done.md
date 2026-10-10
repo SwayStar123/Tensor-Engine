@@ -1,5 +1,9 @@
 # Done
 
+- **P0.10.1 / P0.10.3 community corpus (2026-10-10):** exact generated position comparisons, fixed-axis `unbind`,
+  physical-layout symbolic size reads, and BatchNorm batch-position execution bring GPT-2, Llama, ViT, UNet and
+  ResNet through tracing and the default graph check; each construct has a dependency-free conformance regression.
+
 - **P0.3 tested-use Adam obstruction (2026-10-10).** Proved finite-entry pairing and a cancellation witness; sign-like
   linear and depth-query derivations report noncancellation. The diagnostic uses the diluted scale. Attention backward
   remains open.
@@ -510,6 +514,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
 
-- **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes recorded with exact diagnostics; verified ResNet's `frontend error`: `graph check could not run an engine op: norm bn1.weight with batch_positions statistics`. Remaining failures: `docs/todo.md`.
+- **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
+  diagnostics; the five recorded failures are now resolved above.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.

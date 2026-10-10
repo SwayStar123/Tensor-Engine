@@ -20,6 +20,62 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+def test_generated_position_comparison_is_an_exact_fixed_table():
+    """Transformers builds causal masks by comparing position indices (modeling_attn_mask_utils.py:362)."""
+    class CausalTable(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            positions = torch.arange(x.shape[1], device=x.device)
+            causal = positions[:, None] <= positions[None, :]
+            scores = self.proj(x) @ self.proj(x).transpose(-1, -2)
+            return scores * causal
+
+    trace(CausalTable, lambda m: (torch.randn(2, 4, m.proj.in_features),), (8, 16), {"x": "BTF"})
+
+
+def test_unbind_fixed_feature_axis_executes_exactly():
+    """timm's ViT separates packed QKV with unbind (vision_transformer.py:251)."""
+    class Packed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            q, k, v = x.unbind(2)
+            return q + k + v
+
+    trace(Packed, lambda m: (torch.randn(2, 4, 3, 2, m.width // 2),), (8, 16), {"x": "BFFFF"})
+
+
+def test_sym_size_on_physical_layout_is_metadata_only():
+    """Diffusers reads spatial dimensions with sym_size.int (unet_2d_blocks.py:2527)."""
+    class SpatialSize(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            height = torch.ops.aten.sym_size.int(x, 2)
+            return x * height
+
+    trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
+def test_batch_norm_training_statistics_execute_exactly():
+    """BatchNorm2d uses per-channel batch and spatial statistics (torch/nn/modules/batchnorm.py:378)."""
+    class BatchNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm2d(width, track_running_stats=False)
+
+        def forward(self, x):
+            return self.norm(x)
+
+    trace(BatchNorm, lambda m: (torch.randn(2, m.norm.num_features, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
 def test_probe_reports_effective_positions_without_fitting_an_exponent():
     class RepeatedPositions(nn.Module):
         def __init__(self, width):

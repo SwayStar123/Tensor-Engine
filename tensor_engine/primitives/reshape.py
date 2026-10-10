@@ -85,6 +85,10 @@ class Reshape(Primitive):
             shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
             return xs[0].reshape(*shape)
         value = xs[0]
+        if "physical_index" in op.attrs:
+            axis, index = op.attrs["physical_index"]
+            value = value.select(axis, index)
+            return value.reshape(*value.shape[:-len(sizes)], *sizes)
         select = op.attrs.get("select")
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer

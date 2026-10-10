@@ -122,17 +122,26 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 
 
 def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms") -> torch.Tensor:
+         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None) -> torch.Tensor:
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
-    dims = tuple(range(-n_over, 0))
+    dims = tuple(range(x.dim() - n_over, x.dim()))
+    if batch_positions:
+        feature_axis = x.dim() - 1 if feature_axis is None else feature_axis % x.dim()
+        dims = tuple(k for k in range(x.dim()) if k != feature_axis)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
         out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
         return out if gain is None else out * gain
     out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
-    return out if gain is None else out * gain
+    if gain is None:
+        return out
+    if batch_positions:
+        shape = [1] * x.dim()
+        shape[feature_axis] = gain.numel()
+        gain = gain.reshape(shape)
+    return out * gain
 
 
 def gain(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:

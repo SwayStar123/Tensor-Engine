@@ -40,10 +40,7 @@ class Norm(Primitive):
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
              eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False) -> Tensor:
-        """Normalise over a feature suffix, optionally with a shared gain.
-
-        Batch-position statistics share exponent rules but are unsupported by the executor.
-        """
+        """Normalise over a feature suffix, optionally with a shared gain."""
         over = graph._suffix(x, over)
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
@@ -127,9 +124,11 @@ class Norm(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        _feature_statistics(op)
         return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=_eps(op, ctx),
-                              kind=op.attrs.get("norm_kind", "rms")) * op.attrs.get("constant_gain", 1.0)
+                              kind=op.attrs.get("norm_kind", "rms"),
+                              batch_positions=op.attrs.get("stats") == "batch_positions",
+                              feature_axis=op.attrs.get("channel_axis")) \
+            * op.attrs.get("constant_gain", 1.0)
 
     def predict(self, op, xs, ctx):
         _feature_statistics(op)
