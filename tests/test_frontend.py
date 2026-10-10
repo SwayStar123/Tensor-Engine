@@ -1171,7 +1171,7 @@ def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, mo
         trace(Pool, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
 
 
-def test_batchnorm_channel_layout_requires_execution_opt_out():
+def test_batchnorm_channel_layout_check_modes():
     for check in (False, True):
         for training in (False, True):
             with pytest.raises(FrontendError, match="BatchNorm in eval|graph check") if not training or check else nullcontext():
@@ -2754,7 +2754,7 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
 
 
 @pytest.mark.slow
-def test_golden_vit_position_inputs_reach_unexecuted_mean_pool():
+def test_golden_vit_position_inputs_reach_mean_pool_graph_check():
     build = lambda width: ViT(width, n_layer=1)
     traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=False)
     assert "pos_embed_ids" in traced.integer_inputs

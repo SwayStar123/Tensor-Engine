@@ -480,4 +480,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,
   `keymask`, and `pool`, with branch-complete differential queries and deliberate mutation checks. Pool coverage also
   exercises partially correlated values, independent activation alignment, and logits-only and bias-only changes.
+
+- **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes recorded with exact diagnostics; verified ResNet's `frontend error`: `graph check could not run an engine op: norm bn1.weight with batch_positions statistics`. Remaining failures: `docs/todo.md`.
+
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
