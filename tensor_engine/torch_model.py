@@ -24,7 +24,6 @@ from dataclasses import dataclass, replace
 from typing import Mapping
 
 import torch
-import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
 from .parameterize import Rule
@@ -173,6 +172,8 @@ class GraphModel(torch.nn.Module):
         out: dict[str, list] = {}
 
         def run(op, layer):
+            if of(op).terminal:
+                return
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             y = of(op).predict(op, xs, ctx)
             if make_unit and of(op).unit_constant and y[0] > 0:
@@ -281,7 +282,12 @@ class GraphModel(torch.nn.Module):
             value = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
             dtype = next(self.parameters(), value).dtype
             values[inp] = value.to(dtype) if value.is_floating_point() else value
-        self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+        self._walk(lambda op, layer: None if of(op).terminal else
+                   self._run(op, values, layer, recorded if record else None), values)
+        self._loss_operands = {
+            t: tuple(values[x] for x in self.graph.losses[t].inputs)
+            for t in self.graph.loss_inputs
+        }
         return [values[t] for t in self.graph.loss_inputs], recorded
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
@@ -300,10 +306,26 @@ class GraphModel(torch.nn.Module):
         if op in self.track and self.training:
             lead = out.dim() - len(op.output.dims)       # batch and position dims (scores: batch, query, key)
             self.output_max[(op, layer)] = out.detach().abs().amax(dim=tuple(range(lead)))
-        if recorded is not None:
+        if recorded is not None and of(op).measured:
             if self._retain and out.requires_grad:
                 out.retain_grad()
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
+
+    def objective(self, predictions: list[torch.Tensor], targets, reduction: str = "mean") -> torch.Tensor:
+        """Evaluate every registered loss primitive against its corresponding target."""
+        if not isinstance(targets, (tuple, list)):
+            targets = [targets] * len(predictions)
+        if len(predictions) != len(self.graph.loss_inputs) or len(targets) != len(predictions):
+            raise ValueError("predictions, targets, and graph losses must have equal lengths")
+        if not hasattr(self, "_loss_operands"):
+            raise RuntimeError("objective requires a preceding forward pass")
+        if reduction == "mean" and len(predictions) > 1:
+            return sum(of(self.graph.losses[t]).training_objective(
+                self.graph.losses[t], self._loss_operands[t], target, "sum") / prediction.shape[0]
+                       for t, prediction, target in zip(self.graph.loss_inputs, predictions, targets))
+        return sum(of(self.graph.losses[t]).training_objective(
+            self.graph.losses[t], self._loss_operands[t], target, reduction)
+                   for t, prediction, target in zip(self.graph.loss_inputs, predictions, targets))
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
@@ -314,8 +336,3 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay)
-
-
-def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
-    (y,) = logits
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten())

@@ -274,7 +274,7 @@ def test_clip_bounds_every_head_exactly_and_leaves_the_others():
 
 def test_engine_optimizer_applies_the_clip_after_each_step():
     from tensor_engine.score_clip import ScoreClip
-    from tensor_engine.torch_model import loss_fn, param_groups
+    from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     _, model = _clip_model()
     tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
@@ -283,7 +283,7 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
     opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip)
     for _ in range(3):
         opt.zero_grad()
-        loss_fn(model(tokens)[0], tokens).backward()
+        model.objective(model(tokens)[0], tokens).backward()
         opt.step()
     assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
 

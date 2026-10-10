@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Objectives have scalar scales distinct from their predictions
+
+An MSE objective scales as the square of the dominant prediction/target scale, while cross-entropy remains scalar
+Theta(1). Treating the objective as prediction-shaped hid this distinction even when its backward gradient was right.
+An automatically generated MSE target must be scaled in execution as well as derivation. Objective RMS cannot in
+general be recovered from the operands' separate RMS values: it also requires their correlation, so the engine now
+rejects that statistic rather than fabricating it.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

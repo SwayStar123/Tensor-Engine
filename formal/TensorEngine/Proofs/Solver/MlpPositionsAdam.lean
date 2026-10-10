@@ -7,1489 +7,1663 @@ namespace TensorEngine.Solver.MlpPositionsAdam
 
 open TensorEngine.Solver
 
-/-- Axis positions: 37 rows, 19 variables, 6 steps. -/
+/-- Axis positions: 43 rows, 22 variables, 6 steps. -/
 def lp0 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], 0⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (1/2)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (1/2)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], 0⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], 0⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (1/2)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], 0⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (1/2)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], 0⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], 0⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], 0⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (1/2)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (1/2)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], 0⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (1/2)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], 0⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (1/2)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], 0⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (1/2)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], 0⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], 0⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (1/2)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], 0⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
   pins := []
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
-    ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨16, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
-    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩,  -- max sigma[W_out] = 0
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
+    ⟨20, [(3, 1), (42, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨19, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
+    ⟨21, [(0, 1), (4, 1), (8, 1), (17, 1), (23, 1), (24, 1)]⟩,  -- max sigma[W_out] = 0
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
   ]
 
-/-- Axis width: 37 rows, 19 variables, 6 steps. -/
+/-- Axis width: 43 rows, 22 variables, 6 steps. -/
 def lp1 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
   pins := []
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
-    ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨16, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = -1/2
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
-    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩,  -- max sigma[W_out] = -1
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
+    ⟨20, [(3, 1), (42, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨19, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = -1/2
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
+    ⟨21, [(2, 1), (6, 1), (12, 1), (19, 1), (33, 1), (34, 1)]⟩,  -- max sigma[W_out] = -1
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
   ]
 
-/-- Axis positions: 1, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp2 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 9/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 9/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp3 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-7/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-7/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-7/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-7/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-7/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 7/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 7/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp4 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-9/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-9/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-9/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-9/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-9/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-9/16), 0, (-9/16), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-9/16), 0, (-9/16), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 1, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 9/8: 43 rows, 22 variables, 3 steps. -/
 def lp5 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-5/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-5/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-5/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-5/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-5/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-5/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-5/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-5/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-5/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-5/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-5/8), 0, (-5/8), (-9/16), 0, (-9/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, 0, (-5/8), 0, (-5/8), (-9/16), 0, (-9/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -5/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -5/8
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -5/8
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -5/8
   ]
 
-/-- Axis positions: 1, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 7/8: 43 rows, 22 variables, 3 steps. -/
 def lp6 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-3/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-3/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-3/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-3/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-3/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-3/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-3/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-3/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-3/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-3/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 1, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 2: 43 rows, 22 variables, 3 steps. -/
 def lp7 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-3/2)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-3/2)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-3/2)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-3/2)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-3/2)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-3/2)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-3/2)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-3/2)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-3/2)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-3/2)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-3/2), 0, (-3/2), (-1), 0, (-2)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, 0, (-3/2), 0, (-3/2), (-1), 0, (-2)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -3/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -3/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -3/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -3/2
   ]
 
-/-- Axis positions: 9/8, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 9/8, width: 2: 43 rows, 22 variables, 3 steps. -/
 def lp8 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-23/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-23/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-23/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-23/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-23/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-23/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-23/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-23/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-23/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-23/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-23/16), 0, (-23/16), (-1), 0, (-2)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, 0, (-23/16), 0, (-23/16), (-1), 0, (-2)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -23/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -23/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -23/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -23/16
   ]
 
-/-- Axis positions: 7/8, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 7/8, width: 2: 43 rows, 22 variables, 3 steps. -/
 def lp9 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-25/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-25/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-25/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-25/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-25/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-25/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-25/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-25/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-25/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-2)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-25/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-25/16), 0, (-25/16), (-1), 0, (-2)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, 0, (-25/16), 0, (-25/16), (-1), 0, (-2)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -25/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -25/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -25/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -25/16
   ]
 
-/-- Axis positions: 1, width: 17/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 17/8: 43 rows, 22 variables, 3 steps. -/
 def lp10 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-17/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-13/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-17/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-13/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-17/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-17/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-17/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-13/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-17/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-13/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-17/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-17/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-17/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-13/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-17/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-13/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-17/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-17/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-13/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-17/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-17/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-17/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-13/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-17/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-13/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-17/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-17/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-13/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-17/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-17/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-17/16), 0, 0, (-13/8), 0, (-13/8), (-17/16), 0, (-17/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-17/16), 0, 0, 0, (-13/8), 0, (-13/8), (-17/16), 0, (-17/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -13/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -13/8
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -13/8
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -13/8
   ]
 
-/-- Axis positions: 1, width: 15/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 15/8: 43 rows, 22 variables, 3 steps. -/
 def lp11 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-15/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-11/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-15/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-11/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-15/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-15/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-15/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-11/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-15/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-11/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-15/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-15/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-15/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-11/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-15/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-11/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-15/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-15/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-11/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-15/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-15/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-15/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-11/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-15/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-11/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-15/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-15/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-11/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-15/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-15/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-15/16), 0, 0, (-11/8), 0, (-11/8), (-15/16), 0, (-15/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-15/16), 0, 0, 0, (-11/8), 0, (-11/8), (-15/16), 0, (-15/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -11/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -11/8
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -11/8
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -11/8
   ]
 
-/-- Axis positions: 1, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 4: 43 rows, 22 variables, 3 steps. -/
 def lp12 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/2)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/2)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-7/2)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-7/2)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/2)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/2)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/2)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-7/2)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-7/2)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-7/2)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-7/2), 0, (-7/2), (-2), 0, (-4)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, 0, (-7/2), 0, (-7/2), (-2), 0, (-4)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -7/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -7/2
   ]
 
-/-- Axis positions: 9/8, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 9/8, width: 4: 43 rows, 22 variables, 3 steps. -/
 def lp13 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-55/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-55/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-55/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-55/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-55/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-55/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-55/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-55/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-55/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-55/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-55/16), 0, (-55/16), (-2), 0, (-4)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, 0, (-55/16), 0, (-55/16), (-2), 0, (-4)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -55/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -55/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -55/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -55/16
   ]
 
-/-- Axis positions: 7/8, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 7/8, width: 4: 43 rows, 22 variables, 3 steps. -/
 def lp14 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-57/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-57/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-57/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-57/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-57/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-57/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-57/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-57/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-57/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-4)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-57/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-4)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-57/16), 0, (-57/16), (-2), 0, (-4)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, 0, (-57/16), 0, (-57/16), (-2), 0, (-4)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -57/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -57/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -57/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -57/16
   ]
 
-/-- Axis positions: 1, width: 33/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 33/8: 43 rows, 22 variables, 3 steps. -/
 def lp15 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-33/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-29/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-33/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-29/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-33/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-33/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-33/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-29/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-33/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-29/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-33/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-33/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-33/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-29/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-33/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-29/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-33/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-33/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-29/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-33/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-33/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-33/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-29/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-33/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-29/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-33/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-33/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-29/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-33/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-33/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-33/16), 0, 0, (-29/8), 0, (-29/8), (-33/16), 0, (-33/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-33/16), 0, 0, 0, (-29/8), 0, (-29/8), (-33/16), 0, (-33/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -29/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -29/8
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -29/8
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -29/8
   ]
 
-/-- Axis positions: 1, width: 31/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 31/8: 43 rows, 22 variables, 3 steps. -/
 def lp16 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-31/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-27/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-31/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-27/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-31/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-31/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-31/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-27/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-31/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-27/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-31/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-31/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-31/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-27/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-31/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-27/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-31/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-31/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-27/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-31/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-31/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-31/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-27/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-31/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-27/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-31/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-31/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-27/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-31/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-31/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-31/16), 0, 0, (-27/8), 0, (-27/8), (-31/16), 0, (-31/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-31/16), 0, 0, 0, (-27/8), 0, (-27/8), (-31/16), 0, (-31/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -27/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -27/8
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -27/8
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -27/8
   ]
 
-/-- Axis positions: 2, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 2, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp17 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], 0⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], 0⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], 0⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], 0⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], 0⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 17/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 17/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp18 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (1/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (1/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (1/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (1/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (1/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (1/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (1/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (1/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (1/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (1/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 15/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 15/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp19 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 2, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 2, width: 9/8: 43 rows, 22 variables, 3 steps. -/
 def lp20 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 2, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 2, width: 7/8: 43 rows, 22 variables, 3 steps. -/
 def lp21 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (1/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (1/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (1/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (1/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (1/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (1/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (1/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (1/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (1/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (1/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 4, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 4, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp22 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], 1⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], 1⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], 1⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], 1⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], 1⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], 1⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], 1⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], 1⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], 1⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], 1⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 33/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 33/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp23 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (17/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (17/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (17/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (17/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (17/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (17/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (17/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (17/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (17/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (17/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 31/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 31/8, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp24 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (15/16)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (15/16)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (15/16)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (15/16)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (15/16)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (15/16)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (15/16)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (15/16)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (15/16)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (15/16)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 4, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 4, width: 9/8: 43 rows, 22 variables, 3 steps. -/
 def lp25 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (7/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (7/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-9/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (7/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-9/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (7/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-9/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-9/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (7/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (7/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (7/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-9/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (7/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-9/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (7/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-9/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-9/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (7/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-9/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-9/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 4, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 4, width: 7/8: 43 rows, 22 variables, 3 steps. -/
 def lp26 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (9/8)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (9/8)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-7/16)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (9/8)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-7/16)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (9/8)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-7/16)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-7/16)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (9/8)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (9/8)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (9/8)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-7/16)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (9/8)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-7/16)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (9/8)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-7/16)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-7/8)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (9/8)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-7/16)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-7/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 0, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 0, width: 1: 43 rows, 22 variables, 3 steps. -/
 def lp27 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], (-1/2)⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (-1/2)⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (-1/2)⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], (-1/2)⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (-1/2)⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (-1/2)⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], (-1)⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (-1/2)⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
   ]
 
-/-- Axis positions: 1, width: 0: 37 rows, 19 variables, 3 steps. -/
+/-- Axis positions: 1, width: 0: 43 rows, 22 variables, 3 steps. -/
 def lp28 : Certificate where
-  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[W_out_cross_entropy]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[W_out_cross_entropy]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[W_out_cross_entropy]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(9, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(4, (-1)), (14, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(4, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(9, 1), (12, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
-    ⟨[(12, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
-    ⟨[(4, 1), (7, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
-    ⟨[(7, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
-    ⟨[(8, (-1)), (12, 1), (16, 1)], 0⟩,  -- 8: term of F[W_h]
-    ⟨[(8, 1)], 0⟩,  -- 9: W_h is O(1) at init
-    ⟨[(3, (-1)), (12, 1), (13, 1)], (1/2)⟩,  -- 10: term of Dshared[W_h]
-    ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩,  -- 11: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], (1/2)⟩,  -- 12: term of Dshared[W_h]
-    ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩,  -- 13: term of Dshared[W_h]
-    ⟨[(3, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
-    ⟨[(0, (-1)), (7, 1), (16, 1)], 0⟩,  -- 15: term of Dlocal[W_h]
+    ⟨[(11, (-1)), (20, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(11, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(5, (-1)), (17, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(5, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(11, 1), (15, (-1))], 0⟩,  -- 4: term of F[relu(W_in)]
+    ⟨[(15, 1)], 0⟩,  -- 5: relu(W_in) is O(1) at init
+    ⟨[(5, 1), (9, (-1))], 0⟩,  -- 6: term of Dshared[relu(W_in)]
+    ⟨[(9, 1)], 0⟩,  -- 7: relu(W_in) changes by O(1) per step
+    ⟨[(10, (-1)), (15, 1), (19, 1)], 0⟩,  -- 8: term of F[W_h]
+    ⟨[(10, 1)], 0⟩,  -- 9: W_h is O(1) at init
+    ⟨[(4, (-1)), (15, 1), (16, 1)], (1/2)⟩,  -- 10: term of Dshared[W_h]
+    ⟨[(4, (-1)), (15, 1), (16, 1)], 0⟩,  -- 11: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], (1/2)⟩,  -- 12: term of Dshared[W_h]
+    ⟨[(4, (-1)), (9, 1), (16, 1)], 0⟩,  -- 13: term of Dshared[W_h]
+    ⟨[(4, 1)], 0⟩,  -- 14: W_h changes by O(1) per step
+    ⟨[(0, (-1)), (9, 1), (19, 1)], 0⟩,  -- 15: term of Dlocal[W_h]
     ⟨[(0, 1)], 0⟩,  -- 16: W_h changes by O(1) per step
-    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
-    ⟨[(11, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
-    ⟨[(3, 1), (6, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
-    ⟨[(6, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
-    ⟨[(0, 1), (2, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
-    ⟨[(2, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
-    ⟨[(10, (-1)), (11, 1), (18, 1)], 0⟩,  -- 23: term of F[W_out]
-    ⟨[(10, 1)], 0⟩,  -- 24: W_out is O(1) at init
-    ⟨[(5, (-1)), (11, 1), (15, 1)], (1/2)⟩,  -- 25: term of Dshared[W_out]
-    ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩,  -- 26: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], (1/2)⟩,  -- 27: term of Dshared[W_out]
-    ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩,  -- 28: term of Dshared[W_out]
-    ⟨[(5, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (2, 1), (18, 1)], 0⟩,  -- 30: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], (1/2)⟩,  -- 31: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩,  -- 32: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 17: term of F[relu(W_h)]
+    ⟨[(14, 1)], 0⟩,  -- 18: relu(W_h) is O(1) at init
+    ⟨[(4, 1), (8, (-1))], 0⟩,  -- 19: term of Dshared[relu(W_h)]
+    ⟨[(8, 1)], 0⟩,  -- 20: relu(W_h) changes by O(1) per step
+    ⟨[(0, 1), (3, (-1))], 0⟩,  -- 21: term of Dlocal[relu(W_h)]
+    ⟨[(3, 1)], 0⟩,  -- 22: relu(W_h) changes by O(1) per step
+    ⟨[(12, (-1)), (14, 1), (21, 1)], 0⟩,  -- 23: term of F[W_out]
+    ⟨[(12, 1)], 0⟩,  -- 24: W_out is O(1) at init
+    ⟨[(6, (-1)), (14, 1), (18, 1)], (1/2)⟩,  -- 25: term of Dshared[W_out]
+    ⟨[(6, (-1)), (14, 1), (18, 1)], 0⟩,  -- 26: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], (1/2)⟩,  -- 27: term of Dshared[W_out]
+    ⟨[(6, (-1)), (8, 1), (18, 1)], 0⟩,  -- 28: term of Dshared[W_out]
+    ⟨[(6, 1)], 0⟩,  -- 29: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (3, 1), (21, 1)], 0⟩,  -- 30: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], (1/2)⟩,  -- 31: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (3, 1), (18, 1)], 0⟩,  -- 32: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (8, 1), (21, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
-    ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1))], 0⟩,  -- 35: term of F[W_out_cross_entropy]
+    ⟨[(13, 1)], 0⟩,  -- 36: W_out_cross_entropy is O(1) at init
+    ⟨[(6, 1), (7, (-1))], 0⟩,  -- 37: term of Dshared[W_out_cross_entropy]
+    ⟨[(7, 1)], 0⟩,  -- 38: W_out_cross_entropy changes by O(1) per step
+    ⟨[(1, 1), (2, (-1))], 0⟩,  -- 39: term of Dlocal[W_out_cross_entropy]
+    ⟨[(2, 1)], 0⟩,  -- 40: W_out_cross_entropy changes by O(1) per step
+    ⟨[(17, (-1)), (20, 1)], 0⟩,  -- 41: W_in's own change is not below its init scale
+    ⟨[(5, (-1)), (20, 1)], 0⟩  -- 42: relu(W_in)'s own change is not below its init scale
   ]
-  pins := [17, 16, 18]
-  loss := [1, 5, 10]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  pins := [20, 19, 21]
+  loss := [1, 6, 12]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
-    ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
+    ⟨17, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
+    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
   ]
 
 def certificates : List Certificate := [lp0, lp1, lp2, lp3, lp4, lp5, lp6, lp7, lp8, lp9, lp10, lp11, lp12, lp13, lp14, lp15, lp16, lp17, lp18, lp19, lp20, lp21, lp22, lp23, lp24, lp25, lp26, lp27, lp28]
@@ -1498,13 +1672,13 @@ def certificates : List Certificate := [lp0, lp1, lp2, lp3, lp4, lp5, lp6, lp7, 
 def env0 : EnvelopeRule where
   isMin := true
   pieces := [[0, (-1/2)], [(1/2), (-1)]]
-  samples := [(0, 13, [1, 0]), (1, 13, [0, 1]), (2, 13, [1, 1]), (3, 13, [(9/8), 1]), (4, 13, [(7/8), 1]), (5, 13, [1, (9/8)]), (6, 13, [1, (7/8)]), (7, 13, [1, 2]), (8, 13, [(9/8), 2]), (9, 13, [(7/8), 2]), (10, 13, [1, (17/8)]), (11, 13, [1, (15/8)]), (12, 13, [1, 4]), (13, 13, [(9/8), 4]), (14, 13, [(7/8), 4]), (15, 13, [1, (33/8)]), (16, 13, [1, (31/8)]), (17, 13, [2, 1]), (18, 13, [(17/8), 1]), (19, 13, [(15/8), 1]), (20, 13, [2, (9/8)]), (21, 13, [2, (7/8)]), (22, 13, [4, 1]), (23, 13, [(33/8), 1]), (24, 13, [(31/8), 1]), (25, 13, [4, (9/8)]), (26, 13, [4, (7/8)]), (27, 13, [0, 1]), (28, 13, [1, 0])]
+  samples := [(0, 16, [1, 0]), (1, 16, [0, 1]), (2, 16, [1, 1]), (3, 16, [(9/8), 1]), (4, 16, [(7/8), 1]), (5, 16, [1, (9/8)]), (6, 16, [1, (7/8)]), (7, 16, [1, 2]), (8, 16, [(9/8), 2]), (9, 16, [(7/8), 2]), (10, 16, [1, (17/8)]), (11, 16, [1, (15/8)]), (12, 16, [1, 4]), (13, 16, [(9/8), 4]), (14, 16, [(7/8), 4]), (15, 16, [1, (33/8)]), (16, 16, [1, (31/8)]), (17, 16, [2, 1]), (18, 16, [(17/8), 1]), (19, 16, [(15/8), 1]), (20, 16, [2, (9/8)]), (21, 16, [2, (7/8)]), (22, 16, [4, 1]), (23, 16, [(33/8), 1]), (24, 16, [(31/8), 1]), (25, 16, [4, (9/8)]), (26, 16, [4, (7/8)]), (27, 16, [0, 1]), (28, 16, [1, 0])]
 
 /-- mu[W_out] = min(n^(-1/2), positions^(1/2) n^-1); axes [positions, width]. -/
 def env1 : EnvelopeRule where
   isMin := true
   pieces := [[0, (-1/2)], [(1/2), (-1)]]
-  samples := [(0, 15, [1, 0]), (1, 15, [0, 1]), (2, 15, [1, 1]), (3, 15, [(9/8), 1]), (4, 15, [(7/8), 1]), (5, 15, [1, (9/8)]), (6, 15, [1, (7/8)]), (7, 15, [1, 2]), (8, 15, [(9/8), 2]), (9, 15, [(7/8), 2]), (10, 15, [1, (17/8)]), (11, 15, [1, (15/8)]), (12, 15, [1, 4]), (13, 15, [(9/8), 4]), (14, 15, [(7/8), 4]), (15, 15, [1, (33/8)]), (16, 15, [1, (31/8)]), (17, 15, [2, 1]), (18, 15, [(17/8), 1]), (19, 15, [(15/8), 1]), (20, 15, [2, (9/8)]), (21, 15, [2, (7/8)]), (22, 15, [4, 1]), (23, 15, [(33/8), 1]), (24, 15, [(31/8), 1]), (25, 15, [4, (9/8)]), (26, 15, [4, (7/8)]), (27, 15, [0, 1]), (28, 15, [1, 0])]
+  samples := [(0, 18, [1, 0]), (1, 18, [0, 1]), (2, 18, [1, 1]), (3, 18, [(9/8), 1]), (4, 18, [(7/8), 1]), (5, 18, [1, (9/8)]), (6, 18, [1, (7/8)]), (7, 18, [1, 2]), (8, 18, [(9/8), 2]), (9, 18, [(7/8), 2]), (10, 18, [1, (17/8)]), (11, 18, [1, (15/8)]), (12, 18, [1, 4]), (13, 18, [(9/8), 4]), (14, 18, [(7/8), 4]), (15, 18, [1, (33/8)]), (16, 18, [1, (31/8)]), (17, 18, [2, 1]), (18, 18, [(17/8), 1]), (19, 18, [(15/8), 1]), (20, 18, [2, (9/8)]), (21, 18, [2, (7/8)]), (22, 18, [4, 1]), (23, 18, [(33/8), 1]), (24, 18, [(31/8), 1]), (25, 18, [4, (9/8)]), (26, 18, [4, (7/8)]), (27, 18, [0, 1]), (28, 18, [1, 0])]
 
 def envelopes : List EnvelopeRule := [env0, env1]
 
@@ -1513,58 +1687,59 @@ theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by d
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], 0⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], 0⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+def u0_l0 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(3, 1), (42, 1)]⟩
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
+def u0_l1 : Bnd := ⟨[(17, 1)], [20], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W_h] given the earlier objectives: at most 0 (leaf). -/
-def u0_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
+def u0_l2 : Bnd := ⟨[(19, 1)], [20, 17], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
-def u0_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u0_l3 : Bnd := ⟨[(16, 1)], [20, 17, 19], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max sigma[W_out] given the earlier objectives: at most 0 (leaf). -/
-def u0_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
+def u0_l4 : Bnd := ⟨[(21, 1)], [20, 17, 19, 16], Proof.leaf [(0, 1), (4, 1), (8, 1), (17, 1), (23, 1), (24, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
-def u0_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u0_l5 : Bnd := ⟨[(18, 1)], [20, 17, 19, 16, 21], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
-def u0_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+def u0_b0 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(3, 1), (42, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u0_b1 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u0_b1 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W_h] given ['sigma[W_in]']: at most 0 (leaf). -/
-def u0_b2 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(6, 1), (15, 1), (16, 1), (36, 1)]⟩
+def u0_b2 : Bnd := ⟨[(19, 1)], [20], Proof.leaf [(6, 1), (15, 1), (16, 1), (42, 1)]⟩
 
 /-- mu[W_h] given ['sigma[W_in]', 'sigma[W_h]']: at most 0 (leaf). -/
-def u0_b3 : Bnd := ⟨[(13, 1)], [17, 16], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u0_b3 : Bnd := ⟨[(16, 1)], [20, 19], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- sigma[W_out] given ['sigma[W_in]', 'sigma[W_h]']: at most 0 (leaf). -/
-def u0_b4 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(6, 1), (15, 1), (21, 1), (30, 1), (34, 1), (36, 1)]⟩
+def u0_b4 : Bnd := ⟨[(21, 1)], [20, 19], Proof.leaf [(0, 1), (4, 1), (8, 1), (17, 1), (23, 1), (24, 1)]⟩
 
 /-- mu[W_out] given ['sigma[W_in]', 'sigma[W_h]']: at most 0 (leaf). -/
-def u0_b5 : Bnd := ⟨[(15, 1)], [17, 16], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u0_b5 : Bnd := ⟨[(18, 1)], [20, 19], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_in]. -/
-def u0_g0 : Gauge := ⟨17, dense 19 [(0, -1), (2, -1), (3, -1), (4, -1), (6, -1), (7, -1), (8, -1), (9, -1), (11, -1), (12, -1), (14, -1), (15, 1), (17, -1), (18, 1)]⟩
+def u0_g0 : Gauge := ⟨20, dense 22 [(0, -1), (3, -1), (4, -1), (5, -1), (8, -1), (9, -1), (10, -1), (11, -1), (14, -1), (15, -1), (17, -1), (18, 1), (20, -1), (21, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_h]. -/
-def u0_g1 : Gauge := ⟨16, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1), (18, 1)]⟩
+def u0_g1 : Gauge := ⟨19, dense 22 [(0, -1), (3, -1), (4, -1), (8, -1), (10, -1), (14, -1), (16, -1), (18, 1), (19, -1), (21, 1)]⟩
 
 /-- Uniqueness data of `lp0`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u0 : Uniqueness where
   lp := lp0
   disjunctions := u0_disj
-  pivots := [17, 16]
+  pivots := [20, 19]
   lex := [
     u0_l0,  -- sigma[W_in]
     u0_l1,  -- mu[W_in]
@@ -1587,74 +1762,75 @@ def u0 : Uniqueness where
   ]
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= 0
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 0
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= 0
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 0
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= 0
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 0
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= 0
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= 0
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 0
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= 0
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 0
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= 0
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 0
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= 0
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u1_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+def u1_l0 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(3, 1), (42, 1)]⟩
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u1_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_l1 : Bnd := ⟨[(17, 1)], [20], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
+def u1_l2 : Bnd := ⟨[(19, 1)], [20, 17], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
-def u1_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u1_l3 : Bnd := ⟨[(16, 1)], [20, 17, 19], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
-def u1_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
+def u1_l4 : Bnd := ⟨[(21, 1)], [20, 17, 19, 16], Proof.leaf [(2, 1), (6, 1), (12, 1), (19, 1), (33, 1), (34, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
-def u1_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u1_l5 : Bnd := ⟨[(18, 1)], [20, 17, 19, 16, 21], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
-def u1_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+def u1_b0 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(3, 1), (42, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u1_b1 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_b1 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W_h] given ['sigma[W_in]']: at most -1/2 (leaf). -/
-def u1_b2 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(6, 1), (15, 1), (16, 1), (36, 1)]⟩
+def u1_b2 : Bnd := ⟨[(19, 1)], [20], Proof.leaf [(6, 1), (15, 1), (16, 1), (42, 1)]⟩
 
 /-- mu[W_h] given ['sigma[W_in]', 'sigma[W_h]']: at most -1 (leaf). -/
-def u1_b3 : Bnd := ⟨[(13, 1)], [17, 16], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u1_b3 : Bnd := ⟨[(16, 1)], [20, 19], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- sigma[W_out] given ['sigma[W_in]', 'sigma[W_h]']: at most -1 (leaf). -/
-def u1_b4 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(6, 1), (15, 1), (21, 1), (30, 1), (34, 1), (36, 1)]⟩
+def u1_b4 : Bnd := ⟨[(21, 1)], [20, 19], Proof.leaf [(6, 1), (15, 1), (21, 1), (30, 1), (34, 1), (42, 1)]⟩
 
 /-- mu[W_out] given ['sigma[W_in]', 'sigma[W_h]']: at most -1 (leaf). -/
-def u1_b5 : Bnd := ⟨[(15, 1)], [17, 16], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u1_b5 : Bnd := ⟨[(18, 1)], [20, 19], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_in]. -/
-def u1_g0 : Gauge := ⟨17, dense 19 [(0, -1), (2, -1), (3, -1), (4, -1), (6, -1), (7, -1), (8, -1), (9, -1), (11, -1), (12, -1), (14, -1), (15, 1), (17, -1), (18, 1)]⟩
+def u1_g0 : Gauge := ⟨20, dense 22 [(0, -1), (3, -1), (4, -1), (5, -1), (8, -1), (9, -1), (10, -1), (11, -1), (14, -1), (15, -1), (17, -1), (18, 1), (20, -1), (21, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_h]. -/
-def u1_g1 : Gauge := ⟨16, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1), (18, 1)]⟩
+def u1_g1 : Gauge := ⟨19, dense 22 [(0, -1), (3, -1), (4, -1), (8, -1), (10, -1), (14, -1), (16, -1), (18, 1), (19, -1), (21, 1)]⟩
 
 /-- Uniqueness data of `lp1`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u1 : Uniqueness where
   lp := lp1
   disjunctions := u1_disj
-  pivots := [17, 16]
+  pivots := [20, 19]
   lex := [
     u1_l0,  -- sigma[W_in]
     u1_l1,  -- mu[W_in]
@@ -1677,44 +1853,45 @@ def u1 : Uniqueness where
   ]
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u2_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u2_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u2_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u2_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u2_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u2_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u2_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u2_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u2_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u2_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u2_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u2_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u2_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp2`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u2 : Uniqueness where
@@ -1734,44 +1911,45 @@ def u2 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u3_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-1/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-1/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-1/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u3_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u3_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u3_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u3_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u3_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u3_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u3_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u3_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u3_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u3_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u3_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u3_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp3`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u3 : Uniqueness where
@@ -1791,44 +1969,45 @@ def u3 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u4_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (1/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (1/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (1/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u4_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u4_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
-def u4_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u4_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
-def u4_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u4_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u4_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u4_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -9/16 (leaf). -/
-def u4_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u4_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -9/16 (leaf). -/
-def u4_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u4_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp4`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u4 : Uniqueness where
@@ -1848,44 +2027,45 @@ def u4 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u5_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (1/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (1/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-9/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (1/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u5_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u5_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -5/8 (leaf). -/
-def u5_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u5_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -5/8 (leaf). -/
-def u5_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u5_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u5_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u5_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -5/8 (leaf). -/
-def u5_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u5_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -5/8 (leaf). -/
-def u5_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u5_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp5`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u5 : Uniqueness where
@@ -1905,44 +2085,45 @@ def u5 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -5/8
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 5/8
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -5/8
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 5/8
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -5/8
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 5/8
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -5/8
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 5/8
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u6_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-1/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-1/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-7/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-1/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u6_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u6_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
-def u6_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u6_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
-def u6_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u6_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u6_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u6_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -7/16 (leaf). -/
-def u6_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u6_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -7/16 (leaf). -/
-def u6_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u6_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp6`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u6 : Uniqueness where
@@ -1962,44 +2143,45 @@ def u6 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u7_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u7_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u7_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -3/2 (leaf). -/
-def u7_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u7_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -3/2 (leaf). -/
-def u7_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u7_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u7_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u7_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -3/2 (leaf). -/
-def u7_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u7_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -3/2 (leaf). -/
-def u7_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u7_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp7`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u7 : Uniqueness where
@@ -2019,44 +2201,45 @@ def u7 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -3/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 3/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -3/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 3/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -2
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -3/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 3/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -3/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 3/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -2
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u8_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (7/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (7/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (7/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u8_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u8_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -23/16 (leaf). -/
-def u8_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u8_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -23/16 (leaf). -/
-def u8_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u8_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u8_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u8_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -23/16 (leaf). -/
-def u8_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u8_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -23/16 (leaf). -/
-def u8_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u8_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp8`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u8 : Uniqueness where
@@ -2076,44 +2259,45 @@ def u8 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -23/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 23/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -23/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 23/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -2
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -23/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 23/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -23/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 23/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -2
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u9_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (9/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (9/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (9/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u9_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u9_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -25/16 (leaf). -/
-def u9_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u9_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -25/16 (leaf). -/
-def u9_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u9_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u9_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u9_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -25/16 (leaf). -/
-def u9_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u9_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -25/16 (leaf). -/
-def u9_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u9_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp9`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u9 : Uniqueness where
@@ -2133,44 +2317,45 @@ def u9 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -25/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 25/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -25/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 25/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -2
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -25/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 25/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -25/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 25/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -2
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u10_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-17/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-17/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (9/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (9/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-17/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-17/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (9/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-17/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-17/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u10_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u10_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -13/8 (leaf). -/
-def u10_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u10_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -13/8 (leaf). -/
-def u10_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u10_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u10_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u10_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -13/8 (leaf). -/
-def u10_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u10_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -13/8 (leaf). -/
-def u10_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u10_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp10`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u10 : Uniqueness where
@@ -2190,44 +2375,45 @@ def u10 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -13/8
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 13/8
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -13/8
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 13/8
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -17/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 17/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -17/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 17/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -13/8
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 13/8
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -13/8
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 13/8
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -17/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 17/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -17/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 17/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u11_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-15/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-15/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (7/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (7/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-15/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-15/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (7/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-15/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-15/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u11_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u11_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -11/8 (leaf). -/
-def u11_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u11_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -11/8 (leaf). -/
-def u11_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u11_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u11_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u11_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -11/8 (leaf). -/
-def u11_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u11_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -11/8 (leaf). -/
-def u11_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u11_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp11`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u11 : Uniqueness where
@@ -2247,44 +2433,45 @@ def u11 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -11/8
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 11/8
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -11/8
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 11/8
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -15/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 15/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -15/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 15/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -11/8
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 11/8
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -11/8
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 11/8
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -15/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 15/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -15/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 15/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u12_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (3/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (3/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (3/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (3/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (3/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u12_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u12_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -7/2 (leaf). -/
-def u12_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u12_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -7/2 (leaf). -/
-def u12_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u12_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u12_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u12_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -7/2 (leaf). -/
-def u12_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u12_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -7/2 (leaf). -/
-def u12_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u12_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp12`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u12 : Uniqueness where
@@ -2304,44 +2491,45 @@ def u12 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -7/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -7/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -4
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -7/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -7/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -4
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u13_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (23/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (23/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (23/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u13_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u13_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -55/16 (leaf). -/
-def u13_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u13_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -55/16 (leaf). -/
-def u13_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u13_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u13_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u13_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -55/16 (leaf). -/
-def u13_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u13_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -55/16 (leaf). -/
-def u13_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u13_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp13`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u13 : Uniqueness where
@@ -2361,44 +2549,45 @@ def u13 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -55/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 55/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -55/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 55/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -4
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -55/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 55/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -55/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 55/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -4
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u14_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (25/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (25/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (25/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u14_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u14_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -57/16 (leaf). -/
-def u14_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u14_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -57/16 (leaf). -/
-def u14_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u14_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u14_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u14_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -57/16 (leaf). -/
-def u14_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u14_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -57/16 (leaf). -/
-def u14_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u14_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp14`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u14 : Uniqueness where
@@ -2418,44 +2607,45 @@ def u14 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -57/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 57/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -57/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 57/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -4
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -57/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 57/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -57/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 57/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -4
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u15_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-33/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-33/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (25/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (25/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-33/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-33/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (25/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-33/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-33/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u15_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u15_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -29/8 (leaf). -/
-def u15_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u15_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -29/8 (leaf). -/
-def u15_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u15_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u15_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u15_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -29/8 (leaf). -/
-def u15_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u15_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -29/8 (leaf). -/
-def u15_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u15_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp15`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u15 : Uniqueness where
@@ -2475,44 +2665,45 @@ def u15 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -29/8
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 29/8
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -29/8
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 29/8
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -33/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 33/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -33/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 33/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -29/8
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 29/8
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -29/8
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 29/8
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -33/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 33/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -33/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 33/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u16_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-31/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-31/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (23/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (23/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-31/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-31/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (23/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-31/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-31/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u16_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u16_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -27/8 (leaf). -/
-def u16_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u16_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -27/8 (leaf). -/
-def u16_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u16_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u16_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u16_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -27/8 (leaf). -/
-def u16_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u16_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -27/8 (leaf). -/
-def u16_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u16_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp16`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u16 : Uniqueness where
@@ -2532,44 +2723,45 @@ def u16 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -27/8
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 27/8
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -27/8
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 27/8
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -31/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 31/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -31/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 31/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -27/8
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 27/8
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -27/8
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 27/8
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -31/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 31/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -31/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 31/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u17_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u17_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u17_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u17_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u17_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u17_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u17_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u17_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u17_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u17_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u17_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u17_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u17_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp17`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u17 : Uniqueness where
@@ -2589,44 +2781,45 @@ def u17 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u18_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-9/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-9/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-9/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-17/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-17/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u18_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u18_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u18_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u18_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u18_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u18_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u18_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u18_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u18_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u18_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u18_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u18_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp18`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u18 : Uniqueness where
@@ -2646,44 +2839,45 @@ def u18 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u19_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-7/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-7/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-7/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-15/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-15/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u19_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u19_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u19_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u19_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u19_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u19_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u19_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u19_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u19_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u19_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u19_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u19_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp19`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u19 : Uniqueness where
@@ -2703,44 +2897,45 @@ def u19 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u20_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-7/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-7/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-9/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-7/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u20_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u20_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
-def u20_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u20_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
-def u20_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u20_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u20_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u20_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -9/16 (leaf). -/
-def u20_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u20_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -9/16 (leaf). -/
-def u20_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u20_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp20`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u20 : Uniqueness where
@@ -2760,44 +2955,45 @@ def u20 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u21_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-9/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-9/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-7/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-9/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u21_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u21_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
-def u21_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u21_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
-def u21_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u21_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u21_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u21_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -7/16 (leaf). -/
-def u21_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u21_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -7/16 (leaf). -/
-def u21_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u21_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp21`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u21 : Uniqueness where
@@ -2817,44 +3013,45 @@ def u21 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u22_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-3/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-3/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-3/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-3/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-3/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u22_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u22_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u22_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u22_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u22_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u22_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u22_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u22_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u22_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u22_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u22_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u22_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp22`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u22 : Uniqueness where
@@ -2874,44 +3071,45 @@ def u22 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u23_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-25/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-25/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-25/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-33/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-33/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u23_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u23_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u23_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u23_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u23_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u23_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u23_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u23_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u23_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u23_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u23_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u23_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp23`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u23 : Uniqueness where
@@ -2931,44 +3129,45 @@ def u23 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u24_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-23/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-23/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-23/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-31/16)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-31/16)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u24_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u24_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
-def u24_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u24_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
-def u24_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u24_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u24_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u24_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1/2 (leaf). -/
-def u24_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u24_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1/2 (leaf). -/
-def u24_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u24_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp24`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u24 : Uniqueness where
@@ -2988,44 +3187,45 @@ def u24 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1/2
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1/2
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1/2
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1/2
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u25_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-23/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-23/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-9/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-9/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-23/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-9/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u25_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u25_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
-def u25_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u25_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
-def u25_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u25_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u25_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u25_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -9/16 (leaf). -/
-def u25_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u25_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -9/16 (leaf). -/
-def u25_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u25_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp25`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u25 : Uniqueness where
@@ -3045,44 +3245,45 @@ def u25 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -9/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 9/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -9/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 9/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -9/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 9/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -9/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u26_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-25/16)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-25/16)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-7/16)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-7/16)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-25/16)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-7/16)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u26_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u26_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
-def u26_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u26_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
-def u26_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u26_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u26_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u26_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -7/16 (leaf). -/
-def u26_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u26_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -7/16 (leaf). -/
-def u26_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u26_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp26`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u26 : Uniqueness where
@@ -3102,44 +3303,45 @@ def u26 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -7/16
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 7/16
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -7/16
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 7/16
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -7/16
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 7/16
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -7/8
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u27_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], (-1/2)⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u27_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u27_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
-def u27_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+def u27_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
-def u27_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+def u27_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u27_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u27_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most -1 (leaf). -/
-def u27_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (36, 1)]⟩
+def u27_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (12, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most -1 (leaf). -/
-def u27_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (36, 1)]⟩
+def u27_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp27`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u27 : Uniqueness where
@@ -3159,44 +3361,45 @@ def u27 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 1
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= -1
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= -1
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 1
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= -1
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u28_disj : List (List Row) := [
-  [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
-  [⟨[(3, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(0, (-1)), (16, 1), (17, 1)], 0⟩],  -- 1: relu(W_h)'s own change is not below its init scale
-  [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
+  [⟨[(16, (-1)), (19, 1)], (-1/2)⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], (-1/2)⟩, ⟨[(9, (-1)), (16, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(9, (-1)), (20, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
+  [⟨[(4, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(0, (-1)), (19, 1), (20, 1)], 0⟩],  -- 1: relu(W_h)'s own change is not below its init scale
+  [⟨[(18, (-1)), (21, 1)], (-1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(8, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(3, (-1)), (19, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], (-1/2)⟩, ⟨[(3, (-1)), (18, (-1)), (19, 1), (20, 1), (21, 1)], 0⟩, ⟨[(8, (-1)), (19, 1), (20, 1)], 0⟩],  -- 2: W_out's own change is not below its init scale
+  [⟨[(6, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩]  -- 3: W_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u28_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u28_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
-def u28_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+def u28_l1 : Bnd := ⟨[(16, 1)], [17], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
-def u28_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+def u28_l2 : Bnd := ⟨[(18, 1)], [17, 16], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u28_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u28_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W_h] given []: at most 0 (leaf). -/
-def u28_b1 : Bnd := ⟨[(13, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (36, 1)]⟩
+def u28_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(6, 1), (13, 1), (14, 1), (42, 1)]⟩
 
 /-- mu[W_out] given []: at most 0 (leaf). -/
-def u28_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (36, 1)]⟩
+def u28_b2 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 1), (34, 1), (42, 1)]⟩
 
 /-- Uniqueness data of `lp28`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u28 : Uniqueness where
@@ -3216,18 +3419,18 @@ def u28 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= 0
-    ⟨[(13, (-1))], []⟩,  -- (-1) mu[W_h] <= 0
-    ⟨[(14, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(14, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(15, 1)], []⟩,  -- 1 mu[W_out] <= 0
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[W_out] <= 0
-    ⟨[(16, 1)], []⟩,  -- 1 sigma[W_h] <= 0
-    ⟨[(16, (-1))], []⟩,  -- (-1) sigma[W_h] <= 0
-    ⟨[(17, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[W_out] <= 0
-    ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
+    ⟨[(16, 1)], []⟩,  -- 1 mu[W_h] <= 0
+    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W_h] <= 0
+    ⟨[(17, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(17, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[W_out] <= 0
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[W_out] <= 0
+    ⟨[(19, 1)], []⟩,  -- 1 sigma[W_h] <= 0
+    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W_h] <= 0
+    ⟨[(20, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[W_out] <= 0
+    ⟨[(21, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
   ]
 
 def uniqueness : List Uniqueness := [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16, u17, u18, u19, u20, u21, u22, u23, u24, u25, u26, u27, u28]

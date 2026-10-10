@@ -1,5 +1,16 @@
 # Done
 
+- **P0.9 UD10 review fixes (2026-10-09).** Preserved supplied classification targets, made finite execution, validation,
+  TP, onset and coefficient certificates dispatch through the loss primitive, propagated MSE through both operands,
+  derived its scalar value/change/zeros, applied automatic-target scaling in validation, retained auxiliary targets
+  across TP forward/backward, and rejected objective moments without an operand-correlation model. The final review
+  fixes exact identical-operand MSE cancellation, conditions the other MSE bounds on noncancellation, applies pairwise
+  masks to TP objective values, and matches pairwise gradient normalisation to single- and multiple-objective reduction.
+
+- **P0.9 UD10 round 2 (2026-10-09).** Made objectives distinct graph ops; derivation and TP dispatch their gradient
+  rules, MSE carries an explicit target input and scale, frontend mappings preserve predictions, and validation no
+  longer measures objectives as activations. Fixed the two migrated experiment callers; remaining work is in todo.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

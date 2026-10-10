@@ -26,7 +26,7 @@ import torch
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 
 WINDOWS = (10, 50, 200)
@@ -89,7 +89,7 @@ def run(width: float, schedule: str, log2_eta: float, steps: int, split, seed: i
         for g, r in zip(opt.param_groups, ratio):
             g["lr"] = eta * r
         tokens, targets = batch(split, rng, False)
-        loss = loss_fn(model(tokens)[0], targets)
+        loss = model.objective(model(tokens)[0], targets)
         opt.zero_grad()
         loss.backward()
         before = [p.detach().clone() for p in hidden] if (t + 1) % every == 0 else None
@@ -111,7 +111,7 @@ def run(width: float, schedule: str, log2_eta: float, steps: int, split, seed: i
                 row[f"k{w}"] = moved / noise
                 row[f"d{w}"] = math.sqrt(max(moved ** 2 - noise ** 2, 0.0)) / w
             with torch.no_grad():
-                row["loss"] = float(np.mean([loss_fn(model(x)[0], y).item() for x, y in eval_batches]))
+                row["loss"] = float(np.mean([model.objective(model(x)[0], y).item() for x, y in eval_batches]))
             rows.append(row)
     print(f"hidden-matrix lr ratios: min {hidden_ratio.min():.3g} max {hidden_ratio.max():.3g}")
     return rows

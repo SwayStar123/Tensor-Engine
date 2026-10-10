@@ -144,9 +144,9 @@ class GptHarness:
         from experiments.geometry_presets import BASE, BASE_DEPTH, BATCH, SEQ, data
         from tensor_engine import derive_for, parameterize
         from tensor_engine.geometry import PRESETS
-        from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+        from tensor_engine.torch_model import GraphModel, Shape, param_groups
         from tensor_engine.torch_optim import EngineOptimizer
-        self.loss_fn, self.device, self.seq, self.B, self.seed = loss_fn, device, SEQ, BATCH, seed
+        self.device, self.seq, self.B, self.seed = device, SEQ, BATCH, seed
         if device == "cuda":
             self.model, groups = A.setup(width, depth, seed)
         else:
@@ -176,7 +176,7 @@ class GptHarness:
 
     def loss(self, batch):
         (x,), y = batch
-        return self.loss_fn(self.model(x)[0], y)
+        return self.model.objective(self.model(x)[0], y)
 
     def evaluate(self, which: str) -> dict:
         rng = np.random.default_rng({"val": 456, "test": 123}[which])
@@ -184,7 +184,7 @@ class GptHarness:
         with torch.no_grad():
             for _ in range(8):
                 s = windows(self.split[True], 32, self.seq, rng, self.device)
-                losses.append(self.loss_fn(self.model(s[:, :-1])[0], s[:, 1:]).item())
+                losses.append(self.model.objective(self.model(s[:, :-1])[0], s[:, 1:]).item())
         return {"loss": float(np.mean(losses))}
 
     def evaluations(self):

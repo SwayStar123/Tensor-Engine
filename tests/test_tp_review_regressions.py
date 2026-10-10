@@ -9,6 +9,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.primitives.loss import Loss
 from .models import dropout_mlp, prenorm_mlp_stack
 
 
@@ -26,6 +27,61 @@ def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():
     assert limit.factor(op).coef == pytest.approx(finite.factor(op))
 
 
+def test_limit_forward_dispatches_through_loss_primitive(monkeypatch):
+    graph = Graph()
+    d = graph.dim("d")
+    graph.loss(graph.input("x", d, encoding="dense"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"d": 3}, virtual=8, sample=16)
+
+    def poisoned(*args, **kwargs):
+        raise RuntimeError("loss limit dispatched")
+
+    monkeypatch.setattr(Loss, "limit", poisoned)
+    with pytest.raises(RuntimeError, match="loss limit dispatched"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long),
+                      inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
+
+
+def test_limit_mse_gradient_matches_finite_objective():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    target = graph.input("target", d, encoding="dense")
+    prediction = graph.gain(x, "gain", (d,))
+    graph.loss(prediction, kind="mse", target=target)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"d": 2}, base_lr=0.1, virtual=8, sample=16)
+    x_value = torch.tensor([[[1.0, 2.0]]], dtype=torch.float64)
+    target_value = torch.tensor([[[0.5, 1.0]]], dtype=torch.float64)
+    model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x_value, "target": target_value})
+    model.backward(target_value)
+
+    gain = torch.ones(2, dtype=torch.float64, requires_grad=True)
+    torch.nn.functional.mse_loss(gain * x_value, target_value).backward()
+    torch.testing.assert_close(model.params["gain__0"].grad.coef(0), gain.grad)
+    prediction_node = model.values[(prediction.name, 0)]
+    target_node = model.values[(target.name, 0)]
+    torch.testing.assert_close(target_node.grad.coef(0), -prediction_node.grad.coef(0))
+
+
+def test_finite_mse_uses_the_executed_graph_target():
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    target = graph.input("target", d, encoding="dense")
+    graph.loss(prediction, kind="mse", target=target)
+    model = GraphModel(graph, None, {}, Shape({"d": 1}, {}, {}))
+    prediction_value = torch.ones(1, 1, 1)
+    graph_target = torch.full_like(prediction_value, 0.5)
+    outputs, _ = model(None, inputs={"prediction": prediction_value, "target": graph_target})
+
+    external_target = torch.ones_like(prediction_value)
+    assert model.objective(outputs, external_target).item() == pytest.approx(0.25)
+
+
 def test_limit_parameter_map_runs_forward_backward_and_update():
     graph = Graph()
     d = graph.dim("d")
@@ -39,6 +95,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     parameter = model.params["gain__0"]
     parameter.value = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
     x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+    model.objective_targets = torch.zeros(1, 1, dtype=torch.long)
     values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
     torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
     model.backward(torch.zeros(1, 1, dtype=torch.long))
@@ -70,6 +127,7 @@ def test_limit_detached_parameter_use_has_no_tape_gradient():
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"d": 3}, virtual=8, sample=16)
+    model.objective_targets = torch.zeros(2, 1, dtype=torch.long)
     values = model.forward(torch.zeros(2, 1, dtype=torch.long),
                            inputs={"x": torch.ones(2, 1, 3, dtype=torch.float64)})
     node = values[("out", 0)]
@@ -114,6 +172,7 @@ def test_fading_dropout_in_eval_mode_is_identity():
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32, training=False)
+    model.objective_targets = torch.zeros(2, 1, dtype=torch.long)
     values = model.forward(torch.zeros(2, 1, dtype=torch.long),
                            inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
     op = next(op for op in graph.ops if op.kind == "dropout")

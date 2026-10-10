@@ -48,6 +48,45 @@ def assert_converges(cmp, names=None):
         assert mean(1) <= mean(0) + 0.03
 
 
+def test_loss_limit_mse_objective_value_matches_finite_execution():
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    target = graph.input("target", d, encoding="dense")
+    op = graph.loss(prediction, kind="mse", target=target).producer
+    prediction_value = torch.tensor([[[1.0, 3.0]]], dtype=torch.float64)
+    target_value = torch.tensor([[[2.0, -1.0]]], dtype=torch.float64)
+
+    assert of(op).objective(op, prediction_value, target_value).item() == pytest.approx(
+        torch.nn.functional.mse_loss(prediction_value, target_value).item())
+
+
+@pytest.mark.parametrize("masked", [False, True], ids=["unmasked", "masked"])
+def test_loss_limit_cross_entropy_objective_value_matches_finite_execution(masked):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives.loss import Loss
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    op = graph.loss(prediction, auxiliary=True).producer
+    scores = torch.tensor([[[[0.0], [4.0], [-2.0]], [[2.0], [1.0], [0.0]]]], dtype=torch.float64)
+    mask = None
+    if masked:
+        mask = torch.tensor([[[[False], [True], [True]], [[False], [False], [False]]]])
+    node = SimpleNamespace(mask=mask)
+    target = torch.tensor([[0, 1]])
+    retained = scores if mask is None else scores.masked_fill(mask, float("-inf"))
+
+    actual = Loss()._pairwise_objective(op, node, scores, target)
+    expected = Loss().objective(op, retained, target)
+    assert actual.item() == pytest.approx(expected.item())
+
+
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
 
 def test_sink_softmax_limit():
@@ -294,6 +333,8 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "loss": ("test_loss_limit_mse_objective_value_matches_finite_execution and "
+             "test_loss_limit_cross_entropy_objective_value_matches_finite_execution"),
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {}
