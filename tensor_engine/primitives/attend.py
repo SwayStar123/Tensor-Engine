@@ -32,7 +32,8 @@ class Attend(Primitive):
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         if keys is None:
             keys = visible_keys(probs)
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, position_axes=1,
+                         keys=graph.seq if keys is None else keys)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

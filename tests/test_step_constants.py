@@ -14,7 +14,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.geometry import HYPERP
-from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -543,10 +543,35 @@ def test_large_correlated_gradient_draw_keeps_rank_one():
     assert Orthogonal().first_step(law).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
 
 
+def test_correlated_gradient_draw_compresses_only_exact_shared_covariance():
+    from dataclasses import replace
+    from tensor_engine.step_constants import _gradient_draw
+    from tensor_engine.use_kernels import Uses, coherence
+    exact = Uses(np.ones((1, 1)), 1.0)
+    nearly = Uses(np.array([[1.0]]), 1.0 - 1e-9)
+    law = _law(uses=5000, rows=4, cols=4)
+
+    exact_law = replace(law, coherence=coherence(exact, exact, 5000, inputs=4))
+    near_law = replace(law, coherence=coherence(nearly, nearly, 5000, inputs=4))
+    exact_a, exact_x = _gradient_draw(exact_law, np.random.default_rng(0))
+    near_a, near_x = _gradient_draw(near_law, np.random.default_rng(0))
+
+    assert np.linalg.matrix_rank(exact_a @ exact_x.T) == 1
+    assert np.linalg.matrix_rank(near_a @ near_x.T) > 1
+
+
+def test_correlated_draw_retains_the_smallest_representable_independent_covariance():
+    from tensor_engine.use_kernels import Uses, draw
+    across = np.nextafter(1.0, 0.0)
+    samples = draw(Uses(np.array([[1.0]]), across), batch=5, rows=3, rng=np.random.default_rng(0))
+
+    assert np.any(samples[:, 1:] != samples[:, :1])
+
+
 def test_op_scales_are_composed_in_forward_and_backward_constants():
     model = _small_model()
     original = step_constants(model, ADAM)
-    op = model.graph.ops[-1]
+    op = next(op for op in reversed(model.graph.ops) if not of(op).terminal)
     model.op_scale[(op, 0)] = 2.0
     scaled_result = step_constants(model, ADAM)
     assert scaled_result.forward[op.output.name][0].rms == pytest.approx(2 * original.forward[op.output.name][0].rms)
@@ -576,7 +601,8 @@ def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
     op = model.graph.ops[0]
-    probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
+    output_op = next(op for op in reversed(model.graph.ops) if not of(op).terminal)
+    probe = SpectralProbe(forward={(output_op.inputs[0].name, 0): np.array([16.] + [0.] * 15)})
     pure = step_constants(model, MUON, batch=8)
     measured = step_constants(model, MUON, batch=8, probe=probe)
     groups = {"first": ["W_in"], "head": ["W_out"]}
