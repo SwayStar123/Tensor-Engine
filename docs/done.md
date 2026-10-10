@@ -26,6 +26,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.7.4 Muon first-step regression (2026-10-10).** Checks the shipped rank-one closed form and rejects zero
+  Newton–Schulz iterations using normalized Nesterov input. The Lean witness and derived group-rate validation remain open.
+
 - **P0.8.6 search-certificate build fix (2026-10-09).** The Lean checker now uses the derived row equality directly,
   avoiding the reduction blow-up that prevented generated search checks from evaluating; Python runs a transcription
   of the kernel acceptance logic over every generated search. Search-checker soundness remains open in `todo.md`.

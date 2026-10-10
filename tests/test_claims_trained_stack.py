@@ -20,6 +20,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, Assumptions, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 
 from .models import prenorm_mlp_stack
 from .test_claims_trained_deep import ALPHAS, BETAS, D, EPS0, ETA, _Stack, _ms
@@ -43,12 +44,48 @@ def _rules(alpha: str, opt_name: str):
 
 
 def test_claims_registered():
+    from tensor_engine import claims
     from tensor_engine.claims import trained_stack
-    names = {c.name for c in trained_stack.CLAIMS}
-    assert names >= {"muon_step_opbound", "prenorm_muon_trained_alpha_one", "prenorm_muon_trained_alpha_half_sym",
-                     "prenorm_muon_trained_nonvacuous"}       # the learned-gain and sublayer-stack claims are in the same area
-    for c in trained_stack.CLAIMS:
-        assert c.lean_identity.strip() and len(c.statement) > 200, c.name
+    claim = next(c for c in trained_stack.CLAIMS if c.name == "prenorm_muon_trained_nonvacuous")
+    assert claim is trained_stack.PRENORM_MUON_TRAINED_NONVACUOUS
+    assert "with the ZERO history" in claim.statement
+    assert "Witness.net1.q" in claim.lean_identity
+    assert "Rules.TrainedDeep.Witness.witness_one_muon" in trained_stack.EXTRA_THEOREMS
+
+    generated = claims.GENERATED_DIR / "TrainedStack.lean"
+    axioms = claims.AXIOMS_DIR / "TrainedStack.lean"
+    proof = claims.LEAN_DIR / "Proofs" / "TrainedStack.lean"
+    assert generated.read_text(encoding="utf-8") == claims.generated_lean("TrainedStack")
+    assert axioms.read_text(encoding="utf-8") == claims.axioms_lean("TrainedStack")
+    assert "theorem prenorm_muon_trained_nonvacuous_identity_holds" in proof.read_text(encoding="utf-8")
+    assert "#print axioms prenorm_muon_trained_nonvacuous_identity_holds" in axioms.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("shape, rate", [((2, 5), 1.0), ((5, 2), 0.4), ((1, 16), 0.25),
+                                          ((16, 1), 1 / np.sqrt(16)), ((7, 12), 0.125)])
+def test_first_muon_step_rank_one_closed_form(shape, rate):
+    """Rank-one first-step formula for shipped Muon."""
+    momentum = 0.95
+    eps = 1.0
+    parameter = torch.nn.Parameter(torch.zeros(shape, dtype=torch.float64))
+    optimizer = EngineOptimizer([{"params": [parameter], "lr": rate, "direction": "muon"}],
+                                momentum=momentum, eps=eps)
+    parameter.grad = torch.ones_like(parameter)
+    optimizer.step()
+
+    singular = (1 + momentum) * np.sqrt(np.prod(shape))
+    s0 = singular / (singular + eps)
+    direction_entry = newton_schulz_polynomial(s0) / np.sqrt(np.prod(shape))
+    expected_step = torch.full_like(parameter, -rate * direction_entry)
+    assert NEWTON_SCHULZ_STEPS == 5
+    assert torch.allclose(parameter, expected_step, rtol=1e-12, atol=1e-12)
+    assert torch.count_nonzero(parameter) == parameter.numel()
+
+    assert torch.linalg.matrix_norm(parameter, ord=2) ** 2 <= (1.21 * rate) ** 2
+
+    # Reject zero Newton–Schulz iterations.
+    old_step = -rate * orthogonalise((1 + momentum) * parameter.grad, steps=0, eps=eps)
+    assert not torch.allclose(parameter, old_step, rtol=1e-6, atol=1e-12)
 
 
 def _exponent(f):
