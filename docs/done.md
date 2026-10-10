@@ -232,6 +232,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
       attention sublayer's as a stated hypothesis.
+    - gradient-history adversary audit: engine-derived initialization, multipliers, residual scale, learning rates and
+      epsilon; gradients, Adam moments and snapshots checked against `GraphModel` / `EngineOptimizer`; nonlinear gate
+      crossings, matched held-out nulls and a tied-block positive control; the asymptotic question remains open.
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event

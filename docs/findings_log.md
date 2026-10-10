@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — Calibrated small-width search does not resolve HDEPTH
+
+The Adam update formula matches `EngineOptimizer` on prescribed gradients. The search now obtains initialization,
+multipliers, residual scaling, learning rates and epsilon from `derive` / `parameterize`; its gradients, moments and
+parameter snapshots match the executed `GraphModel` and `EngineOptimizer` at every tested step, including nonlinear
+ReLU gate crossings. Three independent width-12 searches with three training steps gave matched held-out null /
+optimized κ means of 1.05/1.09, 1.14/0.97, 1.28/1.41 and 1.03/1.17 at depths 4, 8, 16 and 32. Paired differences
+were 0.041, -0.167, 0.122 and 0.142; standard deviations across the three independent-search means were 0.099, 0.066,
+0.326 and 0.191 (within-search dispersions are reported separately). A tied-block positive control improved over its
+matched null at every one-, two- and three-step condition and recovered κ growing to 26.6, 28.3 and 28.9 at depth 32.
+Thus this finite search found no monotone depth growth for independent blocks, but neither proves HDEPTH nor supplies a
+counterexample. `results/hdepth_adversary.json` (external, gitignored) retains the full controls, both adversaries,
+diagonals and held-out observations; it was produced with
+`python -m experiments.hdepth_adversary --width 12 --output results/hdepth_adversary.json` and the recorded defaults.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,
