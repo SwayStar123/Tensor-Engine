@@ -30,9 +30,7 @@ Rounds 6 and 7 (the Gaussian witness for any shape: T >= 2 distinct tokens, H >=
   * `test_gaussian_witness_network`: the witness network of `Rules.TrainedAttn.Gw` (T tokens, H heads, six independent
     Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the attention weights are
     nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds with ratios of order 1;
-  * `test_value_independence_is_one_over_T`: the value-independence claim at its true size: ms(Z) / ms(v) ~ 1/T for T = 2, 4, 8
-    distinct tokens, the proved pointwise bound ms(Z) <= 1024 H q_v / T on the score event, and the deterministic chain behind
-    it (operator norms of the embedding and W_v, attention weights at most e^(2 max|S|) / T) on every draw;
+  * `test_value_independence_is_one_over_T`: Gaussian value-row second moments and the truncated expectation bound with K_Z=8;
   * `test_cross_term_second_moment`, `test_score_event_bound`: the exact second moments behind the probability bound;
   * `test_lower_event_bound_has_proved_mass_at_realistic_widths`: the crossing of `probBound` with 1/2 (N = 201 for T = H = 2,
     the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes;
@@ -505,13 +503,10 @@ def test_gaussian_witness_network(T, H):
 
 
 def test_value_independence_is_one_over_T():
-    """`fZ` at its true size (`trained_attention_gaussian_witness`, `Gw.Z_ms_le_T`): with T DISTINCT tokens the attention output
-    has ms(Z) / ms(v) ~ 1/T (near-orthogonal embedding columns, attention weights ~ 1/T), and the proved pointwise bound
-    ms(Z) <= 1024 H q_v / T (q_v = max(1, 128 d_model / N)) holds on the score event with room to spare; the deterministic chain
-    behind it, |Z|^2 <= H N^-1 |Zv|_op^2 |Ze|_op^2 e^(2 max|S|) / T, holds on EVERY draw with the measured operator norms."""
+    """The conditional Gaussian row identity and the resulting truncated expectation have no head factor."""
     scaled = {}
-    for T in (2, 4, 8):
-        H, N = 2, 64
+    for T, H in ((2, 2), (2, 4), (4, 2), (8, 3)):
+        N = 64
         ratios = []
         for seed in range(3):
             w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H)
@@ -521,17 +516,39 @@ def test_value_independence_is_one_over_T():
             n = w.n
             q5 = max(1.0, 128 * n / N)
             _, sc = w.event_failures()
-            assert bool((msZ[sc] <= 1024 * H * q5 / T).all())                   # the pointwise bound on the score event
+            assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
             # the deterministic chain with measured operator norms (any draw, scores bounded by m)
             opZv = torch.linalg.matrix_norm(w.Zv[:100], ord=2) ** 2
             opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
             m = w.S[:100].abs().flatten(1).max(-1).values
             bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T
             assert bool(((w.Z[:100] ** 2).sum(-1) <= bound * (1 + 1e-9)).all())
-        scaled[T] = float(np.mean(ratios))
-    for T, r in scaled.items():
+        scaled[T, H] = float(np.mean(ratios))
+    for (T, H), r in scaled.items():
         assert 0.8 / T <= r <= 1.6 / T, (T, r)                                 # ~ 1/T, with T-independent constants
-    assert scaled[8] < 0.6 * scaled[2]                                         # and it does decay (not Jensen's constant)
+    assert scaled[8, 3] < 0.6 * scaled[2, 2]                                   # and it does decay (not Jensen's constant)
+
+
+def _assert_conditional_value_moments(rows, expected):
+    observed = rows.square().mean(dim=(0, 1, 3))
+    assert torch.allclose(observed, expected, rtol=0.15, atol=0.02), (observed, expected)
+
+
+def test_gaussian_value_row_identity_is_headwise():
+    """With embeddings and attention fixed, fresh independent value rows obey the identity in every head."""
+    N, T, H = 16, 2, 4
+    w = GaussWitness(float(N), 12, seed=902, T=T, H=H)
+    coeff = torch.einsum("bht,btn->bhn", w.P, w.xh)
+    expected = coeff.square().sum(-1).mean(0) / N
+    generator = torch.Generator().manual_seed(903)
+    value_rows = torch.randn(16, len(w.P), H, w.D, w.n, dtype=D64, generator=generator)
+    outputs = torch.einsum("rbhdn,bhn->rbhd", value_rows, coeff) / math.sqrt(N)
+    _assert_conditional_value_moments(outputs, expected)
+
+    corrupted = outputs.clone()
+    corrupted[:, :, 0] = 0
+    with pytest.raises(AssertionError):
+        _assert_conditional_value_moments(corrupted, expected)
 
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])

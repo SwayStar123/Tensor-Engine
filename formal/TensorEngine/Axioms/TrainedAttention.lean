@@ -21,6 +21,8 @@ namespace TensorEngine
 #print axioms trained_attention_lower_event_identity_holds
 #print axioms Rules.TrainedAttn.attnHd_trained_core
 #print axioms Rules.TrainedAttn.attn_plain_trained_core
+#print axioms Rules.TrainedAttn.head_energy_concentration
+#print axioms Rules.TrainedAttn.headSq_concentration
 #print axioms Rules.TrainedAttn.realised_of
 #print axioms Rules.TrainedAttn.baseFwd_of
 #print axioms Rules.TrainedAttn.cond_of_natural

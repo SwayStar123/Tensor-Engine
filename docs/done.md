@@ -1,5 +1,12 @@
 # Done
 
+- **P0.2 Gaussian attention H-free value constant (2026-10-09).** Conditioning away from the independent Gaussian
+  value rows removes the operator-norm head factor: the witness now proves `K_Z = 8`, independent of heads and tokens.
+
+- **P0.2 growing-head concentration, Lean-only step (2026-10-09).** A fourth-moment Markov/union lemma bounds `headSq`
+  without independent heads; for `H=k^4`, its explicit `k^3 B` threshold fails with probability at most `k^-2`. It is
+  not an engine claim: executed trained changes do not yet supply its uniform moment premise.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 
