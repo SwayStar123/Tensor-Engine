@@ -86,6 +86,17 @@ class Optimizer:
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
 
+    def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's transform normalises its momentum-filtered gradient."""
+        return False
+
+    def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
+        """Assumptions of the complete update selected for this parameter."""
+        assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
+        if self.normalises_after_filter(param, geometry):
+            assumptions += (POST_FILTER_NORMALISATION_FIXED_BETA,)
+        return tuple(dict.fromkeys(assumptions))
+
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
 
@@ -155,6 +166,7 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    normalises_after_filter = False  # the direction is normalised after its momentum filter
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -333,11 +345,19 @@ class Elementwise(Transform):
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     @property
+    def normalises_after_filter(self):
+        return not self.damped
+
+    @property
     def assumes(self):
-        return (ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ()
+        if not self.damped:
+            return (POST_FILTER_NORMALISATION_FIXED_BETA,)
+        return (ADAM_EPS_ABOVE_NOISE,) if self.power == 1 else ()
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        return self.assumes if first_update != 1 else ()
+        if first_update != 1:
+            return self.assumes
+        return tuple(a for a in self.assumes if a != ADAM_EPS_ABOVE_NOISE)
 
     @property
     def name(self):
@@ -436,6 +456,12 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
     "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
+POST_FILTER_NORMALISATION_FIXED_BETA = Stated(
+    "post-filter normalisation requires fixed beta",
+    "The transform normalises after its momentum filter. Its long-run step is proportional to "
+    "lr / sqrt(1 - beta), so the small-step SDE scaling used for batch and duration transfer exists only with beta "
+    "fixed; no 1 - beta scaling is emitted.")
+
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
     "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
@@ -463,6 +489,7 @@ class Orthogonal(Transform):
     momentum: float = 0.95      # executed Nesterov momentum
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
+    normalises_after_filter = True
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -479,7 +506,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (FLAT_SPECTRUM,)      # one singular value is trivially flat
+        spectrum = () if self.rank == "one" else (FLAT_SPECTRUM,)  # one singular value is trivially flat
+        return spectrum + (POST_FILTER_NORMALISATION_FIXED_BETA,)
 
     @classmethod
     def variants(cls):
@@ -977,6 +1005,9 @@ class Chain(Optimizer):
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
+    def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
+        return self._for(param, geometry).normalises_after_filter
+
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
         """(gradient entry, fan-in, fan-out) the transform sees: a lookup-only matrix's gradient is the selected
@@ -1040,6 +1071,10 @@ class Manifold:
         """A normalised step is rescaled to lr * radius: its size no longer depends on the gradient."""
         return (0 if self.step == "normalized" else e), p
 
+    def normalises_after_filter(self, inner: bool) -> bool:
+        """A normalised manifold rescales the filtered direction; a raw one preserves its transform."""
+        return self.step == "normalized" or inner
+
 
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `ParamGeometry`, optimizer,
@@ -1082,6 +1117,18 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         e, p = optimizer.noise_powers(param, geometry)
         return (e, p) if manifold is None else manifold.noise_powers(e, p)
+
+    def normalises_after_filter(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.normalises_after_filter(param, geometry)
+        return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def assumptions_for(self, param, geometry, first_update):
+        optimizer, manifold = self._update(param, geometry)
+        assumptions = optimizer.assumptions_for(param, geometry, first_update)
+        if manifold is not None and manifold.normalises_after_filter(False):
+            assumptions += (POST_FILTER_NORMALISATION_FIXED_BETA,)
+        return tuple(dict.fromkeys(assumptions))
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled

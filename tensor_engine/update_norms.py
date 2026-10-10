@@ -25,7 +25,8 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import POSITIONS_RANK, Stated, Structure
-from .calculus import Elementwise, Orthogonal, Transform, _difference, _linear_map
+from .calculus import (POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Orthogonal, Transform, _difference,
+                       _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
@@ -79,7 +80,12 @@ class UnitRMS(Transform):
 
     @property
     def assumes(self):
-        return self.inner.assumes
+        extra = (POST_FILTER_NORMALISATION_FIXED_BETA,) if self.normalises_after_filter else ()
+        return tuple(dict.fromkeys(self.inner.assumes + extra))
+
+    @property
+    def normalises_after_filter(self):
+        return self.by == "actual" or self.inner.normalises_after_filter
 
     @property
     def structure(self):
@@ -165,6 +171,7 @@ class Balanced(Transform):
     iterations: int = 11
     side: str = "in"
     executable = True
+    normalises_after_filter = True
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -187,7 +194,8 @@ class Balanced(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (BALANCED_FLAT_SPECTRUM,)
+        spectrum = () if self.rank == "one" else (BALANCED_FLAT_SPECTRUM,)
+        return spectrum + (POST_FILTER_NORMALISATION_FIXED_BETA,)
 
     @property
     def cap(self):

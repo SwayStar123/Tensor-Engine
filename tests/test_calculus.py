@@ -344,18 +344,22 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
+    from tensor_engine.calculus import (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted,
+                                        Kronecker)
+    assert Orthogonal().assumes == (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA)
+    assert Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
     assert Elementwise(power=2).assumes == ()
-    assert Elementwise(damped=False).assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
+    assert Elementwise(damped=False).assumes == (POST_FILTER_NORMALISATION_FIXED_BETA,)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM,
+                                                            POST_FILTER_NORMALISATION_FIXED_BETA)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (FLAT_SPECTRUM,)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (FLAT_SPECTRUM,)
+    assert transforms(MUON) == (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, FLAT_SPECTRUM)
     assert transforms(ADAM) == ()
+    assert transforms(LION) == (POST_FILTER_NORMALISATION_FIXED_BETA,)
     assert transforms(Chain(Kronecker())) == ()
 
 
@@ -462,8 +466,10 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
-    from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
-    assert Orthogonal(rank="one").assumes == () and Orthogonal().assumes == (FLAT_SPECTRUM,)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                                        POST_FILTER_NORMALISATION_FIXED_BETA, Kronecker)
+    assert Orthogonal(rank="one").assumes == (POST_FILTER_NORMALISATION_FIXED_BETA,)
+    assert Orthogonal().assumes == (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()

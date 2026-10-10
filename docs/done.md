@@ -1,5 +1,8 @@
 # Done
 
+- **P0.11 SDE post-filter normalisation (2026-10-10).** Post-filter normalisation states fixed β; batch/duration
+  transfer has a shipped-path regression test with an independent 5% null calibration.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;
