@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
@@ -76,8 +76,288 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     g = mlp(depth=2, biases=False, act="tanh")
     scales = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=Mono()) for name, p in g.params.items()}
     d = evaluate(g, scales)
-    assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    assert d.degenerate() == {"h0": Mono.of(width=-1), "h1": Mono.of(width=-2)}
     assert derive_for(g, ADAM).degenerate() == {}
+
+
+def test_derive_reports_a_nonlinearity_linearised_by_a_fixed_scale():
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.scale(x, Mono.of(width=-1), "small")
+    h = g.act(small, "gelu", "gelu")
+    g.loss(g.linear(h, fixed, "W_out"))
+
+    d = derive_for(g, ADAM)
+
+    assert d.forward["small"] == Mono.of(width=-1)
+    assert d.issues == [
+        "degenerate: input small of act gelu vanishes along width (exponent -1); "
+        "its rule assumes Theta(1) input"
+    ]
+
+
+def test_nonlinearity_scale_audit_uses_the_primitive_rule():
+    def scaled(act):
+        g = Graph()
+        fixed, width = g.dim("fixed"), g.dim("width", width=1, depth=1)
+        x = g.scale(g.input("x", width), Mono.of(width=-1, depth=1), "scaled")
+        h = g.act(x, act, "activation")
+        g.loss(g.linear(h, fixed, "readout"))
+        return g
+
+    bounded_graph = scaled("gelu")
+    homogeneous_graph = scaled("relu")
+    scale = ParamScales(-bounded_graph.params["readout"].fan_in / 2, ONE)
+    bounded = evaluate(bounded_graph, {"readout": scale})
+    homogeneous = evaluate(homogeneous_graph, {"readout": scale})
+
+    assert [issue for issue in bounded.issues if issue.startswith("degenerate:")] == [
+        "degenerate: input scaled of act activation diverges along depth (exponent 1); "
+        "its rule assumes Theta(1) input",
+        "degenerate: input scaled of act activation vanishes along width (exponent -1); "
+        "its rule assumes Theta(1) input",
+    ]
+    assert not any(issue.startswith("degenerate:") for issue in homogeneous.issues)
+
+
+def test_pool_audits_logits_after_adding_its_bias():
+    g = Graph()
+    width = g.dim("width", width=1)
+    block = g.dim("block")
+    values = g.input("values", width)
+    logits = g.scale(g.input("logits", width), Mono.of(width=-1), "small_logits")
+    pooled = g.pool(values, logits, block, "pooled", zero_init=False)
+    g.loss(pooled)
+
+    d = evaluate(g, {"pooled_bias": ParamScales(ONE, ONE)})
+
+    assert d.forward["small_logits"] == Mono.of(width=-1)
+    assert d.issues == []
+    assert d.degenerate() == {}
+    assert d.unmet() == {}
+    assert not solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+
+
+@pytest.mark.parametrize("kind", ["pool", "sink_softmax"])
+@pytest.mark.parametrize("grown", [ONE, Mono.of(width=1)])
+def test_frozen_pretrained_softmax_logits_include_the_grown_part(kind, grown):
+    g = Graph()
+    width = g.dim("width", width=1)
+    logits = g.scale(g.input("logits", width), Mono.of(width=-1), "small_logits")
+    if kind == "pool":
+        output = g.pool(g.input("values", width), logits, g.dim("block"), "nonlinear", zero_init=False)
+        parameter = "nonlinear_bias"
+    else:
+        output = g.sink_softmax(logits, "nonlinear", keys=ONE, zero_init=False)
+        parameter = "nonlinear_sink"
+    g.loss(output)
+    g.freeze(parameter, pretrained=True)
+
+    d = evaluate(g, {parameter: ParamScales(Mono.of(width=-1), None, grown)})
+
+    if grown == ONE:
+        assert d.issues == []
+        assert d.degenerate() == {}
+        assert d.unmet() == {}
+        assert not solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+    else:
+        alternatives = (Mono.of(width=-1), Mono.of(width=1))
+        assert d.degenerate() == {"nonlinear": alternatives}
+        assert d.unmet() == {"nondegenerate": {"nonlinear": alternatives}}
+        assert solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+
+
+def test_pool_projects_each_complete_input_term_before_taking_its_maximum():
+    g = Graph()
+    width = g.dim("width", width=1, depth=1)
+    block = g.dim("block")
+    values = g.input("values", width)
+    logits = g.scale(g.input("logits", width), Mono.of(width=-1), "small_logits")
+    pooled = g.pool(values, logits, block, "pooled", zero_init=False)
+    g.loss(pooled)
+
+    d = evaluate(g, {"pooled_bias": ParamScales(Mono.of(depth=-1), ONE)})
+
+    alternatives = (Mono.of(width=-1), Mono.of(depth=-1))
+    assert d.issues == [
+        "degenerate: input of pool pooled is not Theta(1) on every coupled scaling ray "
+        "(alternatives: n^-1, L^-1); its rule assumes Theta(1) input"
+    ]
+    assert d.degenerate() == {"pooled": alternatives}
+    assert d.unmet() == {"nondegenerate": {"pooled": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})
+
+
+def test_nonlinearity_projects_contributions_through_an_upstream_sum():
+    g = Graph()
+    width = g.dim("width", width=1, depth=1)
+    x = g.input("x", width)
+    summed = g.add(g.scale(x, Mono.of(width=-1), "small_width"),
+                   g.scale(x, Mono.of(depth=-1), "small_depth"), "summed")
+    activated = g.act(summed, "gelu", "activated")
+    g.loss(activated)
+
+    d = evaluate(g, {})
+
+    alternatives = (Mono.of(width=-1), Mono.of(depth=-1))
+    assert d.issues == [
+        "degenerate: input of act activated is not Theta(1) on every coupled scaling ray "
+        "(alternatives: n^-1, L^-1); its rule assumes Theta(1) input"
+    ]
+    assert d.degenerate() == {"activated": alternatives}
+    assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})
+
+
+@pytest.mark.parametrize("intermediate", [
+    "reshape", "expand", "concat", "stop_gradient", "stream", "depth_stack", "keymask",
+    "identity", "relu", "mul", "gain",
+])
+def test_nonlinearity_keeps_alternatives_through_homogeneous_ops(intermediate):
+    g = Graph()
+    width = g.dim("width", width=1, depth=1)
+    x = g.input("x", width)
+    value = g.add(g.scale(x, Mono.of(width=-1), "small_width"),
+                  g.scale(x, Mono.of(depth=-1), "small_depth"), "summed")
+    scales = {}
+    if intermediate == "reshape":
+        value = g.reshape(value, (width,), "intermediate")
+    elif intermediate == "expand":
+        value = g.expand(value, (g.dim("copies"), width), "intermediate")
+    elif intermediate == "concat":
+        value = g.concat([value, value], (width,), "intermediate", along="positions")
+    elif intermediate == "stream":
+        value = g.stream(value, "intermediate", depth=ONE)
+    elif intermediate in ("stop_gradient", "depth_stack"):
+        value = getattr(g, intermediate)(value, "intermediate")
+    elif intermediate == "keymask":
+        value = g.keymask(value, "intermediate", mode="window", count=1)
+    elif intermediate in ("identity", "relu"):
+        value = g.act(value, intermediate, "intermediate")
+    elif intermediate == "mul":
+        value = g.mul(value, g.input("factor", width), "intermediate")
+    else:
+        value = g.gain(value, "intermediate", ())
+        scales["intermediate"] = ParamScales(ONE, ONE)
+    activated = g.act(value, "gelu", "activated")
+    g.loss(activated)
+
+    d = evaluate(g, scales)
+
+    alternatives = (Mono.of(width=-1), Mono.of(depth=-1))
+    assert d.issues == [
+        "degenerate: input of act activated is not Theta(1) on every coupled scaling ray "
+        "(alternatives: n^-1, L^-1); its rule assumes Theta(1) input"
+    ]
+    assert d.degenerate() == {"activated": alternatives}
+    assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})
+
+
+@pytest.mark.parametrize("primitive", ["linear", "norm"])
+def test_frozen_pretrained_parameter_contributions_reach_nonlinearity(primitive):
+    g = Graph()
+    fixed = g.dim("fixed")
+    x = g.input("x", fixed)
+    if primitive == "linear":
+        value = g.linear(x, fixed, "parameter")
+    else:
+        value = g.norm(x, "parameter")
+    activated = g.act(value, "gelu", "activated")
+    g.loss(activated)
+    g.freeze("parameter", pretrained=True)
+
+    alternatives = (Mono.of(width=-1), Mono.of(depth=-1))
+    d = evaluate(g, {"parameter": ParamScales(alternatives[0], None, alternatives[1])})
+
+    assert d.degenerate() == {"activated": alternatives}
+    assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})
+
+
+@pytest.mark.parametrize("grown", [ONE, Mono.of(width=1)])
+def test_frozen_pretrained_bias_alternatives_include_the_grown_part(grown):
+    g = Graph()
+    width = g.dim("width", width=1)
+    small = g.scale(g.input("x", width), Mono.of(width=-1), "small")
+    biased = g.bias(small, "bias", zero_init=False)
+    activated = g.act(biased, "gelu", "activated")
+    g.loss(activated)
+    g.freeze("bias", pretrained=True)
+
+    d = evaluate(g, {"bias": ParamScales(Mono.of(width=-1), None, grown)})
+
+    assert d.forward["bias"] == grown
+    if grown == ONE:
+        assert d.issues == []
+        assert d.degenerate() == {}
+        assert d.unmet() == {}
+    else:
+        alternatives = (Mono.of(width=-1), Mono.of(width=1))
+        assert d.degenerate() == {"activated": alternatives}
+        assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+        assert solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+
+
+def test_divergent_alternative_with_constant_is_rejected_everywhere():
+    g = Graph()
+    width = g.dim("width", width=1)
+    block = g.dim("block")
+    values = g.input("values", width)
+    logits = g.scale(g.input("logits", width), Mono.of(width=1), "large_logits")
+    pooled = g.pool(values, logits, block, "pooled", zero_init=False)
+    g.loss(pooled)
+
+    d = evaluate(g, {"pooled_bias": ParamScales(ONE, ONE)})
+
+    alternatives = (Mono.of(width=1), ONE)
+    assert d.requirement_issues == (
+        "degenerate: input of pool pooled diverges along width (exponent 1); "
+        "its rule assumes Theta(1) input",
+    )
+    assert d.degenerate() == {"pooled": alternatives}
+    assert d.unmet() == {"nondegenerate": {"pooled": alternatives}}
+    assert d.nonlinear_violations() == {("pool", "pooled", "input", alternatives)}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions, {"width": Fraction(1)})
+
+
+def test_distinct_complete_inputs_do_not_overwrite_each_other():
+    g = Graph()
+    width = g.dim("width", width=1)
+    block = g.dim("block")
+    values = g.input("values", width)
+    logits = g.input("logits", width)
+    p1 = g.pool(values, g.scale(logits, Mono.of(width=-1), "small1"), block, "p1", bias=False)
+    p2 = g.pool(values, g.scale(logits, Mono.of(width=-2), "small2"), block, "p2", bias=False)
+    g.loss(g.add(p1, p2, "combined"))
+
+    d = evaluate(g, {})
+
+    expected = {"p1": Mono.of(width=-1), "p2": Mono.of(width=-2)}
+    assert d.degenerate() == expected
+    assert d.unmet() == {"nondegenerate": expected}
+
+
+def test_evaluate_reports_a_nonlinearity_input_that_diverges():
+    g = mlp(depth=1, biases=False, act="gelu")
+    scales = {name: ParamScales(Mono.of(width=1), Mono()) for name in g.params}
+
+    d = evaluate(g, scales)
+
+    assert d.issues == [
+        "violated: W_in is O(1) at init (scale n)",
+        "violated: input of act h0 must be O(1) (scale n)",
+        "degenerate: input W_in of act h0 diverges along width (exponent 1); its rule assumes Theta(1) input",
+        "violated: h0 is O(1) at init (scale n)",
+        "violated: W_out is O(1) at init (scale n^(5/2))",
+        "violated: W_out changes by O(1) per step (shared) (scale n^2)",
+        "violated: W_out changes by O(1) per step (local) (scale n^2)",
+    ]
 
 
 def test_a_forced_laziness_is_derived_and_reported():
@@ -96,7 +376,7 @@ def test_a_forced_degeneracy_is_reported_not_hidden():
     non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
     d = derive_for(transformer(), ADAM)
     assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
-        "scores0", "scores1"}
+        "probs0", "probs1"}
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():
@@ -387,3 +667,81 @@ def test_attainment_is_read_from_claims_not_from_primitives():
     from tensor_engine.primitives import base
     unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
     assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+
+
+@pytest.mark.parametrize("transform", ["direct", "identity", "linear"])
+def test_homogeneous_propagation_keeps_every_forward_term(monkeypatch, transform):
+    from tensor_engine import primitives
+
+    g = Graph()
+    x = g.scale(g.input("x", g.dim("fixed")), Mono.of(width=-1), "small")
+    x = g.dropout(x, ratio=Mono.of(width=1, depth=-1), name="masked")
+    scales = {}
+    if transform == "identity":
+        x = g.act(x, "identity", "passed")
+    elif transform == "linear":
+        x = g.linear(x, x.dims[0], "mapped")
+        scales["mapped"] = ParamScales(ONE, None)
+        monkeypatch.setattr(primitives.PRIMITIVES["linear"], "forward",
+                            lambda op, xs, p, ctx: [xs[0] + Mono.of(width=-1), xs[0] + Mono.of(depth=-1)])
+    g.loss(g.act(x, "gelu", "activated"))
+    d = evaluate(g, scales)
+    alternatives = ((Mono.of(width=-2), Mono.of(width=-1, depth=-1), Mono.of(depth=-2))
+                    if transform == "linear" else (Mono.of(width=-1), Mono.of(depth=-1)))
+    assert d.issues == [
+        "degenerate: input of act activated is not Theta(1) on every coupled scaling ray "
+        f"(alternatives: {', '.join(map(str, alternatives))}); its rule assumes Theta(1) input"
+    ]
+    assert d.degenerate() == {"activated": alternatives}
+    assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})
+
+
+@pytest.mark.parametrize("kind", ["bias", "gain"])
+def test_parameter_alternatives_use_shared_forward_terms(monkeypatch, kind):
+    from tensor_engine import primitives, rules
+
+    p = ParamScales(ONE, None, Mono.of(depth=-1))
+    terms = [Mono.of(width=-1), Mono.of(depth=-1)]
+
+    def selected(actual):
+        assert actual is p
+        return terms
+
+    monkeypatch.setattr(rules, "parameter_forward_terms", selected)
+    assert primitives.PRIMITIVES[kind].additive_alternatives(None, [(ONE,)], p, None) == (
+        (ONE, *terms) if kind == "bias" else tuple(terms))
+
+
+def test_empty_forward_alternatives_name_the_operation(monkeypatch):
+    from tensor_engine import primitives
+
+    g = Graph()
+    x = g.dropout(g.input("x", g.dim("fixed")), name="masked")
+    g.loss(x)
+    monkeypatch.setattr(primitives.PRIMITIVES["dropout"], "forward", lambda *args: [])
+    with pytest.raises(ValueError, match="dropout masked: no forward alternatives to propagate"):
+        evaluate(g, {})
+
+
+@pytest.mark.parametrize("along", ["positions", "features"])
+def test_concat_keeps_size_adjusted_nonlinear_alternatives(along):
+    g = Graph()
+    fixed = g.dim("fixed")
+    growing = g.dim("growing", width=1)
+    dims = (fixed,) if along == "positions" else (growing,)
+    left = g.scale(g.input("left", fixed), Mono.of(width=-1), "small_width")
+    right = g.scale(g.input("right", *dims), Mono.of(depth=-1), "small_depth")
+    value = g.concat([left, right], dims, "joined", along=along)
+    g.loss(g.act(value, "gelu", "activated"))
+    d = evaluate(g, {})
+    alternatives = (Mono.of(width=-1 if along == "positions" else Fraction(-3, 2)), Mono.of(depth=-1))
+    assert d.issues == [
+        "degenerate: input of act activated is not Theta(1) on every coupled scaling ray "
+        f"(alternatives: {alternatives[0]}, {alternatives[1]}); its rule assumes Theta(1) input"
+    ]
+    assert d.degenerate() == {"activated": alternatives}
+    assert d.unmet() == {"nondegenerate": {"activated": alternatives}}
+    assert solve._violates(d, d.reads, d.exempt, d.assumptions,
+                           {"width": Fraction(1), "depth": Fraction(1)})

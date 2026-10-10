@@ -116,7 +116,7 @@ UNEXERCISED_BRANCHES = {
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
 # lacked: the gate must see it without a pretrained graph among the queries
-GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
+GROWN_PART = ("tensor_engine/rules.py", "forward_contributions", "if",
               "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
 
 needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,
@@ -186,3 +186,41 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
     assert len(shared) == 3          # the primitive's term and the grown step's two (one per depth-sum term)
     assert d.assumptions.depth_alignment != d.assumptions.prop_depth_alignment    # the channels do differ here
     assert terms(rules.Channel.LOCAL) == shared and terms(rules.Channel.PROP) == shared
+
+
+def test_python_rulecheck_context_records_valid_nonlinear_forward_requirements():
+    from tensor_engine import Assumptions, Graph, Mono, rules
+    from tests.test_rulecheck_differential import ERROR, _Context, _call
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    op = g.act(g.input("x", width), "gelu", "gelu").producer
+    context = _Context(Assumptions())
+
+    assert rules.forward(op, [Mono()], None, context) == [Mono()]
+    assert context.nonlinear == [("act", "gelu", "input", (Mono(),))]
+    _, expected = _call({"forward": rules.forward}, "forward", op, [Mono()], (), None, None, None, None,
+                        Assumptions(), "shared")
+    assert expected != ERROR
+
+
+def test_comparison_sees_deleted_nonlinear_requirement(monkeypatch):
+    """The differential answer changes if a rule stops recording its nonlinear-input requirement."""
+    from tensor_engine import Assumptions
+    from tensor_engine.calculus import ADAM
+    from tests import models as M
+    from tests.test_rulecheck_differential import _Context, _final_evaluation, _record
+
+    args = _final_evaluation(M.mlp(2, "gelu"), ADAM, Assumptions())
+    queries: dict = {}
+    _record(args, queries, variants=0)
+    selected = {q: answer for q, answer in queries.items()
+                if q.startswith("forward ") and " kind=act " in q and answer[3]}
+    assert selected
+
+    monkeypatch.setattr(_Context, "require_nondegenerate", lambda self, op, terms, what: None)
+    changed: dict = {}
+    _record(args, changed, variants=0)
+    changed = {q: answer for q, answer in changed.items() if q in selected}
+    assert changed.keys() == selected.keys()
+    assert all(changed[q] != selected[q] for q in selected)

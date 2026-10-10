@@ -3,6 +3,40 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 ? Homogeneous propagation preserves multi-term contributions
+
+A width^-1 input through dropout with ratio width/depth has forward terms width^-1 and depth^-1.
+The propagation fallback collapsed these to a coordinate-wise constant and missed their decay on the joint ray.
+It now distributes every term of every contribution over input alternatives, including frozen-grown contributions.
+Python regressions check issues, `degenerate()`, `unmet()` and coupled-ray rejection, directly and through identity and a multi-term parameterized transform.
+Bias and gain share parameter-forward selection. Parameter coefficients are unchanged.
+
+## 2026-10-10 — Coupled-ray diagnostics preserve expand and concat contributions
+
+The previous completion claim missed expand and concat: both could replace width^-1 and depth^-1 contributions
+with a coordinate-wise constant, hiding their decay on a joint width/depth ray. Expand now keeps the input
+alternatives; concat carries each part's alternatives with its size adjustment. The same audit fixed stop-gradient,
+stream starts, depth-stack starts and visible keymask scores. Fast Python regressions check diagnostics,
+`degenerate()`, `unmet()` and coupled-ray rejection. Parameter coefficients are unchanged.
+
+## 2026-10-09 — Some frontier nonlinearities are asymptotically degenerate
+
+The solved DeepSeek-V4 replica has six exact diagnostics: Sinkhorn inputs `blocks.0.{csa,moe1,hca,moe2}.hc.base_res`
+vanish as depth^-1/2, and `sqrt_softplus` inputs `blocks.0.{moe1,moe2}.body.router.weight` as width^-1/2. V4.1 has
+seven: `enc.0.{attn,moe}.hc.base_res` vanish as depth^-1/2, `dec.0.{attn,moe}.hc.base_res` as depth^-1, the pooling
+input `enc.0.attn.body.wgate_c.weight` as width^-1/2, and the two `sqrt_softplus` router inputs as width^-1/2. The
+fixed-kv-head Llama trace has two softmax-score inputs, `scaled_dot_product_attention_scores` and
+`scaled_dot_product_attention_1_scores`, vanishing as width^-1/2. These stable parameterizations therefore use those
+nonlinear rules outside their Theta(1)-input regime; parameter and contraction predictions are unchanged.
+The deep transformer with biases and positional embeddings likewise has one width^-1/2 softmax-score input.
+Kimi K3 and its residual variant each have fourteen width^-1/2 inputs: the q/k/v convolution SiLUs in the first
+three layers, all four MoE router sigmoids, and the fourth layer's softmax scores. The corpus test asserts every exact
+diagnostic string for both variants and every optimizer assignment.
+Complete inputs are audited as sums of alternatives after projection onto each scaling ray. The alternatives survive
+reshapes, homogeneous activations and gains, and distribute through products; frozen pretrained grown contributions
+are included. Thus distinct terms that vanish on a coupled ray cannot hide through coordinate-wise maxima, while a
+constant contribution does not hide another contribution that diverges.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

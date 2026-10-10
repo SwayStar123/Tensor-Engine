@@ -90,6 +90,10 @@ class Primitive:
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
         raise NotImplementedError(self.kind)
 
+    def additive_alternatives(self, op: Op, xs: list[tuple], p, ctx) -> tuple | None:
+        """Complete additive contributions when the primitive exposes them structurally."""
+        return None
+
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
         scales and changes (``dxs[i]`` None: no change in this channel)."""

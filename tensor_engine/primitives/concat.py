@@ -40,6 +40,10 @@ class Concat(Primitive):
     def forward(self, op, xs, p, ctx):
         return _scale(op, xs)
 
+    def additive_alternatives(self, op, xs, p, ctx):
+        return tuple(term for part, x in zip(xs, op.inputs) for alternative in part
+                     for term in rules._present(CONCAT_FORWARD, a=alternative, size_a=x.size, total=total(op)))
+
     def delta(self, op, xs, dxs, p, ctx):
         return _scale(op, dxs)
 

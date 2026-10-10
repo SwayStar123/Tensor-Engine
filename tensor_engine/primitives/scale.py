@@ -29,6 +29,10 @@ class Scale(Primitive):
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=ctx.factor(op), x=xs[0])
 
+    def additive_alternatives(self, op, xs, p, ctx):
+        factor = ctx.factor(op)
+        return tuple(x + factor for x in xs[0])
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(GAIN_FORWARD, sigma=ctx.factor(op), x=dxs[0])     # linear: the change is scaled alike
 

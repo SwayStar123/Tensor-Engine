@@ -82,6 +82,8 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
+    def require_nondegenerate(self, op: Op, terms: list[Any], what: str) -> None: ...
+
     def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
 
     def factor(self, op: Op) -> Any: ...
@@ -101,6 +103,14 @@ class ParamScales:
     sigma: Any
     mu: Any
     grown: Any = None
+
+
+def parameter_forward_terms(p: ParamScales) -> list[Any]:
+    """Parts of a parameter present in an executed forward pass."""
+    terms = [p.sigma] if p.sigma is not None else [p.grown]
+    if p.sigma is not None and p.mu is None and p.grown is not None:
+        terms.append(p.grown)
+    return terms
 
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
@@ -278,28 +288,25 @@ def _product_delta(a, da, b, db, gain: Mono) -> list:
 
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------
 
-def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
-    """Terms of the output's scale at init (their max), from the inputs' scales ``xs`` (`Primitive.forward`).
-
-    A pretrained frozen weight (`Param.pretrained`: random init sigma, no update, a grown part: trained, then frozen)
-    is already random + grown at the start of fine-tuning. The primitive's forward reads its random part (and a
-    zero-init weight's grown part, `LINEAR_ZERO_INIT_GROWN`); the grown part of a random one acts on the input as an
-    update of that size would, which is the primitive's change rule for a live update (mu = grown) with the input
-    unchanged (sigma stays: some rules read it, e.g. a norm's gain).
-    (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)
-
-    That change is a parameter update's, so it is read in the shared channel, whichever channel the context was left in
-    by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
-    with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
+def forward_contributions(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list[list]:
+    """Return separate random and frozen-grown forward contributions.
+    Evaluate the grown contribution as a shared parameter update with unchanged inputs."""
     primitive = primitives.of(op)
-    terms = primitive.forward(op, xs, p, ctx)
+    contributions = [primitive.forward(op, xs, p, ctx)]
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED
         try:
-            terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
+            contributions.append(primitive.delta(
+                op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx))
         finally:
             ctx.channel = channel
-    return terms
+    return contributions
+
+
+def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
+    contributions = forward_contributions(op, xs, p, ctx)
+    ctx.forward_contributions = contributions
+    return [term for contribution in contributions for term in contribution]
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
