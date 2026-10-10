@@ -17,7 +17,7 @@ nothing over the members (each member's input gradient is its own output gradien
 from __future__ import annotations
 
 from ..assumptions import GradientScale, Stated
-from ..claims import LINEAR_BACKWARD_RANDOM
+from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from .linear import Linear, sparse_grown
@@ -33,7 +33,7 @@ ALIGNED_MEMBERS = Stated(
 class Grouped(Linear):
     kind = "grouped"
 
-    claims = ("LINEAR_BACKWARD_RANDOM",)    # and the linear map's (`Linear`), per member: its forward, change, sparse sum
+    claims = ("LINEAR_BACKWARD_RANDOM", SPARSE_ALIGNED_SUM.name.upper())  # plus the linear map's per-member claims
     assumes = (ALIGNED_MEMBERS,)
 
     builders = ("grouped", "grouped_conv")

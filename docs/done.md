@@ -1,5 +1,9 @@
 # Done
 
+- **P0.8.1 partial (2026-10-10).** Modelled grouped, shortconv and sink-softmax; added differential probes and
+  conditional grouped/shortconv parameter-gradient theorems. Concrete derivations and remaining proofs:
+  `docs/todo.md`.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;

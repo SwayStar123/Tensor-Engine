@@ -1,6 +1,6 @@
 /- Bridges from the per-op delta theorems to the change graph: `DeltaHyp` packages, op kind by op kind, the
    hypotheses of the per-op delta theorem for every channel; `deltaHyp_sound` derives the node's channel soundness
-   (`DeltaChannelsSound`), using that no op but `linear` emits (`ke_delta`) so `deltaChannels` of such an op is its
+   (`DeltaChannelsSound`), using that no op but `linear` or `grouped` emits (`ke_delta`) so `deltaChannels` of any other op is its
    three channels' delta terms; `change_graph_sound_of_claims` instantiates the change graph theorem for whole
    graphs. The norm's delta reads its input's EXACT forward scale (a lower bound), which upper-bound propagation does
    not supply: it has no constructor here. -/
@@ -48,7 +48,8 @@ theorem ChangeR.ch {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) (c : Fin 
   | 2 => exact h3
 
 /-- `deltaChannels` of an op that emits nothing: its three channels' delta terms, each run as solve runs it. -/
-theorem deltaChannels_split (op : OpInfo) (hk : op.kind ≠ "linear") (xs : List Exp) (dS dL dP : List (Option Exp))
+theorem deltaChannels_split (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
+    (xs : List Exp) (dS dL dP : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (tS tL tP : List Exp) (s' : Effects)
     (h : (deltaChannels op xs dS dL dP p ctx).run s = .ok ((tS, tL, tP), s')) :
     (∃ s1, (delta op xs dS (chParam p 0) { ctx with channel := chName 0 }).run s = .ok (tS, s1)) ∧
@@ -65,9 +66,9 @@ theorem deltaChannels_split (op : OpInfo) (hk : op.kind ≠ "linear") (xs : List
   obtain ⟨s4, s4', hget2, h⟩ := run_bind_ok' _ _ _ _ _ h
   change Except.ok (s3, s3) = Except.ok (s4, s4') at hget2
   cases hget2
-  have k1 := ke_delta op hk _ _ _ _ s a s1 h1
-  have k2 := ke_delta op hk _ _ _ _ s1 b s2 h2
-  have k3 := ke_delta op hk _ _ _ _ s2 c s3 h3
+  have k1 := ke_delta op hl hg _ _ _ _ s a s1 h1
+  have k2 := ke_delta op hl hg _ _ _ _ s1 b s2 h2
+  have k3 := ke_delta op hl hg _ _ _ _ s2 c s3 h3
   have hdrop : s3.emits.drop s.emits.length = [] := by
     rw [k3, k2, k1]; simp
   simp only [hdrop, List.filter_nil, List.map_nil, List.append_nil] at h
@@ -77,14 +78,15 @@ theorem deltaChannels_split (op : OpInfo) (hk : op.kind ≠ "linear") (xs : List
   exact ⟨⟨s1, h1⟩, ⟨s1, s2, h2⟩, ⟨s2, s3, h3⟩⟩
 
 /-- Channel soundness of a non-emitting op from the soundness of each channel's delta. -/
-theorem deltaChannelsSound_of_channels {op : OpInfo} (hk : op.kind ≠ "linear") {p : Option ParamScales} {ctx : Ctx}
+theorem deltaChannelsSound_of_channels {op : OpInfo} (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
+    {p : Option ParamScales} {ctx : Ctx}
     {qIn : List ChangeQ} {qOut : ChangeQ}
     (hch : ∀ c : Fin 3, ∀ vs : List ChangeVal, List.Forall₂ (ChangeR A r) qIn vs → ∀ s ts s',
       (delta op (vs.map (·.1)) (vs.map (chv · c)) (chParam p c) { ctx with channel := chName c }).run s = .ok (ts, s') →
       UpperSum A r (chq qOut c) ts) :
     DeltaChannelsSound A r op p ctx qIn qOut := by
   intro vs hvs tS tL tP de h
-  obtain ⟨⟨s1, h1⟩, ⟨s1', s2, h2⟩, ⟨s2', s3, h3⟩⟩ := deltaChannels_split op hk _ _ _ _ p ctx {} tS tL tP de h
+  obtain ⟨⟨s1, h1⟩, ⟨s1', s2, h2⟩, ⟨s2', s3, h3⟩⟩ := deltaChannels_split op hl hg _ _ _ _ p ctx {} tS tL tP de h
   exact ⟨hch 0 vs hvs _ _ _ h1, hch 1 vs hvs _ _ _ h2, hch 2 vs hvs _ _ _ h3⟩
 
 /-- The step's quantity in channel c: the parameter's step in the shared channel, none elsewhere (frozen). -/
@@ -292,7 +294,7 @@ theorem deltaHyp_normRms_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ : Exp} 
     (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
     (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
     DeltaChannelsSound A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz := by
-  refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+  refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
   cases hvs with
   | @cons _ v1 _ vs' h1 _ =>
     simp only [List.map_cons] at h
@@ -437,7 +439,7 @@ theorem deltaHyp_norm_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Pa
     (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
     (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
     DeltaChannelsSound A r op p ctx (q1 :: rest) qz := by
-  refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+  refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
   cases hvs with
   | @cons _ v1 _ vs' h1 _ =>
     simp only [List.map_cons] at h
@@ -576,7 +578,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
   | linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP =>
     exact deltaHyp_linear_sound hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP
   | concat hk htot ns hns hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     have hvs' := hvs
     cases hvs with | @cons _ v1 _ vs' h1 _ =>
     simp only [List.map_cons] at h
@@ -585,12 +587,12 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons] at hparts
     exact concat_sound hr op _ _ htot s ts s' h _ _ hparts K (by simpa using hid c)
   | stream hk hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     exact delta_stream_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hid c)
   | residual hk hn hf hd hsg hkk hD h0 K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     rw [chParam_none] at h
@@ -598,7 +600,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
       (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
       ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
   | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 hvs =>
     cases hvs
     simp only [List.map_cons, List.map_nil] at h
@@ -613,18 +615,19 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
   | norm hk hno hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid =>
     exact deltaHyp_norm_sound hr hk hno hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid
   | add hk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     exact delta_add_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) (h2.ch c) (hn c) K (hid c)
   | act hk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     exact delta_act_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
   | passthrough hk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rcases hk with hk | hk | hk | hk <;> rw [hk] <;> decide)
-      fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels
+      (by rcases hk with hk | hk | hk | hk <;> rw [hk] <;> decide)
+      (by rcases hk with hk | hk | hk | hk <;> rw [hk] <;> decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     rcases hk with hk | hk | hk | hk
@@ -633,32 +636,32 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     · exact delta_rope_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
     · exact delta_offset_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hn c) K (hid c)
   | bias hk hmu hn nmu K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     rw [chParam_some] at h
     exact delta_bias_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ (muQ _ c) (h1.ch c) (muQ_scale' hmu c)
       ⟨hn c, muQ_nonneg nmu c⟩ K (hid c)
   | mul hk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     exact delta_mul_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c)
       ⟨hn.1, hn.2.1, (hn.2.2 c).1, (hn.2.2 c).2⟩ K (hid c)
   | scale hk hf hkk hn hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     exact delta_scale_sound op hk _ { ctx with channel := chName c } hf _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hkk ⟨hn.2 c, hn.1⟩ (hid c)
   | gain hk hw hmu hG hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     rw [chParam_some] at h
     exact delta_gain_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ _ (muQ _ c) _ _ hw (h1.ch c) (muQ_scale' hmu c)
       h1.fwd hG ⟨hn.1, hn.2.2.2.2 c, muQ_nonneg hn.2.1 c, hn.2.2.2.1, hn.2.2.1⟩ K (hid c)
   | lerp hk hw hmu hG hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     rw [chParam_some] at h
@@ -666,21 +669,21 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
       (muQ_scale' hmu c) h1.fwd h2.fwd hG ⟨(hn.2.2.2.2.2 c).1, (hn.2.2.2.2.2 c).2, hn.1, muQ_nonneg hn.2.1 c,
         hn.2.2.2.1, hn.2.2.2.2.1, hn.2.2.1⟩ K (hid c)
   | contract hk ho hf hag hG hkk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     exact delta_contract_sound op hk _ _ _ ho { ctx with channel := chName c } hf hag _ _ _ _ _ _ _ s ts s' h
       _ _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG hkk
       ⟨hn.2.2.1, hn.2.2.2.1, (hn.2.2.2.2 c).1, (hn.2.2.2.2 c).2, hn.1, hn.2.1⟩ K (hid c)
   | attend hk hkeys hag hG hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     exact delta_attend_sound op hk _ _ hkeys { ctx with channel := chName c } hag _ _ _ _ _ _ _ s ts s' h
       _ _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c) hG
       ⟨hn.2.1, hn.2.2.1, (hn.2.2.2 c).1, (hn.2.2.2 c).2, hn.1⟩ K (hid c)
   | softmax hk hkeys hnk hn K hid =>
-    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
     exact delta_softmax_sound op hk _ hkeys _ _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hnk (hn c) K (hid c)
