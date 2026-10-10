@@ -23,6 +23,7 @@ from scipy import integrate
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import AREAS
+from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
 from tensor_engine.torch_precond import _adam
 
 D = torch.float64
@@ -243,6 +244,70 @@ def test_size_certificate_and_independent_positions():
         assert peff(np.eye(K), np.ones(K), 0) == pytest.approx(K)
     A = equicorr(10, 0.3)
     assert peff(A, np.ones(10), 0) == pytest.approx(10 / (1 + 9 * 0.3))
+
+
+def test_tested_use_action_can_cancel_despite_positive_adam_pairing():
+    eps = 0.1
+    gradient = torch.tensor([[1.0, -1.0]], dtype=D)
+    tested = torch.ones(2, dtype=D)
+    update = gradient / (gradient.abs() + eps)
+    assert (gradient * update).sum() > 0
+    assert action_noncancellation(update, tested, 2) == 0
+
+
+def test_gaussian_joint_law_retains_a_quantitative_tested_use_action():
+    """The independent-Gaussian action follows n + n^2/P, including its fluctuation floor."""
+    ratios = []
+    for seed in SEEDS:
+        generator = torch.Generator().manual_seed(seed)
+        for positions_count, width in ((8, 512), (128, 2048), (2048, 4096)):
+            trials = 256
+            tested = torch.randn(width, dtype=D, generator=generator)
+            other_sum = math.sqrt(positions_count - 1) * torch.randn(
+                trials, width, dtype=D, generator=generator)
+            gradient = tested + other_sum
+            update = gradient.sign()
+            actions = update @ tested
+            empirical = actions.square().mean()
+            theoretical = (width * (1 - 2 / (math.pi * positions_count))
+                           + (2 / math.pi) * width**2 / positions_count)
+            assert empirical == pytest.approx(theoretical, rel=0.2)
+            ratios.append(float(action_noncancellation(update, tested, positions_count)))
+    assert min(ratios) > 0.55
+    assert max(ratios) < 1.15
+
+
+def test_tested_use_probe_rejects_a_zero_gradient():
+    with pytest.raises(ValueError, match="zero predicted scale"):
+        action_noncancellation(torch.zeros(1, 2), torch.ones(2), 1)
+
+
+@pytest.mark.parametrize(
+    ("update", "values"),
+    [
+        (torch.tensor([[torch.inf, 1.0]]), torch.ones(2)),
+        (torch.ones(1, 2), torch.tensor([torch.nan, 1.0])),
+    ],
+)
+def test_tested_use_probe_rejects_nonfinite_inputs(update, values):
+    with pytest.raises(ValueError, match="requires finite updates and values"):
+        action_noncancellation(update, values, 1)
+
+
+def test_tested_use_probe_rejects_nonfinite_reductions():
+    finite = torch.finfo(torch.float64).max
+    with pytest.raises(ValueError, match="nonfinite reduction"):
+        action_noncancellation(
+            torch.full((1, 2), finite, dtype=torch.float64),
+            torch.full((2,), finite, dtype=torch.float64),
+            1,
+        )
+
+
+@pytest.mark.parametrize("effective_positions", [0.5, torch.inf, torch.nan])
+def test_tested_use_probe_rejects_invalid_effective_positions(effective_positions):
+    with pytest.raises(ValueError, match="effective positions must be finite and at least one"):
+        action_noncancellation(torch.ones(1, 2), torch.ones(2), effective_positions)
 
 
 def test_area_is_registered_with_its_theorems():

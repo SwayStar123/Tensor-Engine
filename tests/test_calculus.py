@@ -4,7 +4,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import ADAM_EPS_ABOVE_NOISE, SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
+                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -350,7 +351,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Elementwise(damped=False).assumes == ()
     assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
     def transforms(optimizer):          # keep only transform-owned assumptions
-        primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, *STATED_DESIDERATA.values()}
+        primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
     assert transforms(MUON) == (FLAT_SPECTRUM,)

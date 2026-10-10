@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Aggregate Adam pairing does not imply a tested-use action
+
+The damped first-step identity controls the aggregate pairing of a gradient with its Adam direction, but not the
+direction's action on a particular input.  Already in two coordinates, gradient `(a, -a)` has a strictly positive
+pairing while its Adam direction annihilates tested input `(1, 1)`.  A useful lower bound therefore needs the actual
+joint law: the Gaussian positions model supplies one through its regression covariance, while attention requires a
+stated, measured tested-use noncancellation margin.  In the independent-Gaussian equal-signal model its exact second
+moment is `n(1 - 2/(pi P_eff)) + (2/pi)n^2/P_eff`, uniformly comparable to the rule's diluted prediction
+`n + n^2/P_eff`.  The shipped diagnostic measures action relative to that prediction and rejects invalid or zero
+scales rather than silently treating them as evidence.
+
 ## 2026-10-10 — The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved
 
 Power Lines defines $\tau_{PL}=B/(\eta\lambda D)$ (`eq:tepoch`, `lam:103-117`) and fits

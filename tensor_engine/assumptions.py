@@ -163,6 +163,16 @@ ADAM_EPS_ABOVE_NOISE = Stated(
 )
 
 
+TESTED_USE_NONCANCELLATION = Stated(
+    "tested-use noncancellation",
+    "For every sign-like matrix update U and tested input x with fan-in n and effective-use count P_eff, its RMS "
+    "action is at least a fixed positive fraction of the rule's diluted prediction: rms(U) rms(x) "
+    "sqrt(n + n^2/P_eff), including the independent fluctuation term. This is a joint-law assumption "
+    "on activations, backward signals and any data-dependent mixing weights; P_eff and a nonzero aggregate gradient "
+    "alone do not imply it.",
+)
+
+
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
 SPREAD_ATTENTION = Stated(

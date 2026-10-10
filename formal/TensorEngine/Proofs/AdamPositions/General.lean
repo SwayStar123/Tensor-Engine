@@ -38,6 +38,28 @@ lemma abs_sub_eps_le_mul_adamFirst {ε : ℝ} (hε : 0 < ε) (x : ℝ) :
   rw [le_div_iff₀ hd]
   nlinarith [sq_abs x, abs_nonneg x]
 
+/-- The pointwise damping loss adds over any finite collection of gradient entries. -/
+lemma sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst {ι : Type*} [Fintype ι]
+    {ε : ℝ} (hε : 0 < ε) (x : ι → ℝ) :
+    (∑ i, |x i|) - Fintype.card ι * ε ≤ ∑ i, x i * adamFirst ε (x i) := by
+  calc
+    (∑ i, |x i|) - Fintype.card ι * ε = ∑ i, (|x i| - ε) := by simp
+    _ ≤ ∑ i, x i * adamFirst ε (x i) :=
+      Finset.sum_le_sum fun i _ => abs_sub_eps_le_mul_adamFirst hε (x i)
+
+/-- A nonzero gradient and positive aggregate pairing do not prevent cancellation on a tested input. -/
+theorem tested_use_action_cancellation {ε a : ℝ} (hε : 0 < ε) (ha : a ≠ 0) :
+    adamFirst ε a + adamFirst ε (-a) = 0 ∧
+      0 < a * adamFirst ε a + (-a) * adamFirst ε (-a) := by
+  unfold adamFirst
+  constructor
+  · rw [abs_neg]
+    ring
+  · have hd : 0 < |a| + ε := by positivity
+    rw [abs_neg]
+    field_simp
+    nlinarith [sq_pos_of_ne_zero ha]
+
 lemma StdNoise.integral_lin_mul {Z : Fin R → Ω → ℝ} (hZ : StdNoise Z) (a : Fin R → ℝ) (_hw : ∑ l, a l * a l ≠ 0)
     (s : ℝ → ℝ) (hs : Measurable s) :
     ∫ ω, lin a Z ω * s (lin a Z ω) = coherentMean s (∑ l, a l * a l) := by

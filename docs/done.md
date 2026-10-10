@@ -1,5 +1,9 @@
 # Done
 
+- **P0.3 tested-use Adam obstruction (2026-10-10).** Proved finite-entry pairing and a cancellation witness; sign-like
+  linear and depth-query derivations report noncancellation. The diagnostic uses the diluted scale. Attention backward
+  remains open.
+
 - **P0.7.2 Gaussian-conditioning Monte Carlo check (2026-10-10).** Reduced regression to independent
   observation coordinates, checked a spanning set, and added overlap and coefficient mutation tests. Entrywise SEs
   give Bonferroni thresholds targeting an approximate test-wide false-failure rate of 10^-6. Restored the parent's

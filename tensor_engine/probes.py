@@ -320,6 +320,33 @@ def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:
     return aggregate.reciprocal()
 
 
+def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positions: float) -> Tensor:
+    """Observed RMS action relative to its predicted diluted scale.
+
+    ``update`` is a matrix (with any leading output dimensions) and ``values`` is one or more tested input vectors.
+    The prediction is the product of their entrywise RMS values and
+    ``sqrt(n + n² / P_eff)``, including both the fluctuation and coherent terms.
+    """
+    if update.ndim < 2 or values.ndim < 1 or update.shape[-1] != values.shape[-1]:
+        raise ValueError(f"tested-use shapes do not contract: {tuple(update.shape)} and {tuple(values.shape)}")
+    matrix = update.detach().double().reshape(-1, update.shape[-1])
+    tested = values.detach().double().reshape(-1, values.shape[-1])
+    if not bool(torch.isfinite(matrix).all()) or not bool(torch.isfinite(tested).all()):
+        raise ValueError("tested-use action requires finite updates and values")
+    positions = torch.as_tensor(effective_positions, dtype=torch.double, device=matrix.device)
+    if positions.numel() != 1 or not bool(torch.isfinite(positions)) or not bool(positions >= 1):
+        raise ValueError("tested-use effective positions must be finite and at least one")
+    fan_in = matrix.shape[-1]
+    action = (tested @ matrix.T).square().mean().sqrt()
+    diluted_gain = torch.sqrt(fan_in + fan_in**2 / positions)
+    prediction = matrix.square().mean().sqrt() * tested.square().mean().sqrt() * diluted_gain
+    if not bool(torch.isfinite(action)) or not bool(torch.isfinite(prediction)):
+        raise ValueError("tested-use action has a nonfinite reduction")
+    if not bool(prediction > 0):
+        raise ValueError("tested-use action has a zero predicted scale")
+    return action / prediction
+
+
 def attention_effective_keys(probabilities: Tensor, *, head_dim: int = -3) -> Tensor:
     """Return mean ``1/sum_k p_k²`` for every head.
 

@@ -15,7 +15,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, roles, rules
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
+from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
@@ -117,6 +118,13 @@ def test_query_update_moves_the_weights_like_a_readout():
     assert any("logits change by O(1)" in why for _, why in ctx.required)
     ctx.assumptions = Assumptions(update_alignment="sign", activation_alignment="independent")
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(None, mu, mu), ctx) == [L("-1/2")]
+
+
+def test_sign_query_reports_tested_use_noncancellation():
+    op = _small_stack(partial=False)[-1].producer
+    primitive = primitives.of(op)
+    assert TESTED_USE_NONCANCELLATION in primitive.stated(op, Assumptions(update_alignment="sign"))
+    assert TESTED_USE_NONCANCELLATION not in primitive.stated(op, Assumptions(update_alignment="independent"))
 
 
 def test_backward_sends_each_source_its_weight_and_the_stack_passes_it_on():

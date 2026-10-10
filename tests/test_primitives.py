@@ -2,7 +2,8 @@
 import pytest
 
 from tensor_engine import Assumptions, activations, primitives
-from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
+from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+                                       VANISHING_Z_DOT)
 from tensor_engine.primitives.base import Primitive
 
 from . import models as M
@@ -77,10 +78,9 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert VANISHING_Z_DOT in linear and SIMPLE_GIA_CHECK in linear
+    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION} <= set(linear)
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
-
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
@@ -103,6 +103,7 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("conv")
     assert VANISHING_Z_DOT not in stated("lookup") and SIMPLE_GIA_CHECK in stated("lookup")
     assert VANISHING_Z_DOT not in stated("zero") and SIMPLE_GIA_CHECK not in stated("zero")
+    assert TESTED_USE_NONCANCELLATION in stated("zero")
     assert VANISHING_Z_DOT not in stated("activation") and SIMPLE_GIA_CHECK not in stated("activation")
 
 
@@ -113,7 +114,8 @@ def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
     assert SIMPLE_GIA_CHECK in derivation.stated
     assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
     readout = next(op for op in g.ops if op.output.name == "unembed")
-    assert primitives.of(readout).stated(readout, derivation.assumptions) == (SIMPLE_GIA_CHECK,)
+    assert primitives.of(readout).stated(readout, derivation.assumptions) == (
+        SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION)
 
 
 def _stream_graph(normalized):

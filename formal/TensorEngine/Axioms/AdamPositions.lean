@@ -19,5 +19,7 @@ namespace TensorEngine
 #print axioms AdamPositions.positions_second_moment_le
 #print axioms AdamPositions.sign_gain_theta
 #print axioms AdamPositions.witness_two_positions
+#print axioms AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst
+#print axioms AdamPositions.tested_use_action_cancellation
 
 end TensorEngine

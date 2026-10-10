@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import POSITIONS_RANK, Coherence, Stated
+from ..assumptions import POSITIONS_RANK, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -49,8 +49,8 @@ UNCORRELATED = Stated(
 QUERY_UPDATE = Stated(
     "query update as a readout",
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
-    "structure's gain over the features, `rules.update_gains`), so the logits change by mu + that gain: conservative "
-    "for a sign-like update, whose action on any one of n roughly independent keys can be diluted by up to n^-1/2")
+    "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
+    "diluted action, including its independent fluctuation term")
 
 
 def sources(op) -> Mono:
@@ -81,6 +81,12 @@ class DepthRead(Primitive):
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS", "DEPTHMIX_MEAN", "DEPTHMIX_SPREAD_WEIGHTS", "DEPTHMIX_CONVEX_BOUND")
 
     builders = ("depth_read",)
+
+    def stated(self, op, assumptions=None):
+        """Conditions behind depth mixing and the query update's action on tested keys."""
+        update = ((TESTED_USE_NONCANCELLATION,)
+                  if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
+        return self.assumes + update
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
