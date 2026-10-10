@@ -86,6 +86,10 @@ class Optimizer:
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
 
+    def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's transform normalises its momentum-filtered gradient."""
+        return False
+
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
 
@@ -155,6 +159,7 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    normalises_after_filter = False  # the direction is normalised after its momentum filter
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -436,6 +441,12 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
     "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
+POST_FILTER_NORMALISATION_FIXED_BETA = Stated(
+    "post-filter normalisation requires fixed beta",
+    "The transform normalises after its momentum filter. Its long-run step is proportional to "
+    "lr / sqrt(1 - beta), so the small-step SDE scaling used for batch and duration transfer exists only with beta "
+    "fixed; no 1 - beta scaling is emitted.")
+
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
     "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
@@ -463,6 +474,7 @@ class Orthogonal(Transform):
     momentum: float = 0.95      # executed Nesterov momentum
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
+    normalises_after_filter = True
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -479,7 +491,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (FLAT_SPECTRUM,)      # one singular value is trivially flat
+        spectrum = () if self.rank == "one" else (FLAT_SPECTRUM,)  # one singular value is trivially flat
+        return spectrum + (POST_FILTER_NORMALISATION_FIXED_BETA,)
 
     @classmethod
     def variants(cls):
@@ -976,6 +989,9 @@ class Chain(Optimizer):
         transform, probe = self._for(param, geometry), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
+
+    def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
+        return self._for(param, geometry).normalises_after_filter
 
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:

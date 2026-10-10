@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
+
+Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
+directions whose correlation sum is Θ(δ^-1). Over N = D/B steps their injected variance is therefore
+Θ(η²N/δ). The generic normalising-transform rules η² ∝ B/D and δ ∝ B/D make this variance grow like D/B rather
+than converge to the intended diffusion: a correlation block has Θ(δ^-1) steps and its displacement does not vanish.
+There is no small-step limit in that joint regime. With β fixed, the correlation sum is constant and the existing
+η ∝ √(B/D), coupled weight decay ∝ √(B/D), decoupled decay ∝ B/D and ε ∝ B^-1/2 factors remain valid.
+
+The calculus now exposes post-filter normalisation as a transform fact. Orthogonal and balanced transforms, wrappers
+that inherit it, and actual-RMS normalisation state the fixed-β assumption; parameterisation emits no batch/duration
+factor for their momentum. Adam vectors remain on the ordinary EMA rule. On a noisy quadratic, the shipped
+`EngineOptimizer` path with three seeds preserves its tail energy under 4x batch and 4x duration within a detector
+calibrated from the reference seed spread; applying the old δ ∝ B/D factors trips that detector in both directions.
+
 ## 2026-10-09 — A positions-derived update-rank cap is per parameter use
 
 The `POSITIONS_RANK` sentinel denotes the effective positions of the parameter's current use, not a literal rank.

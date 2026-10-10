@@ -54,6 +54,27 @@ def test_full_table_multiplies_width_depth_and_schedule():
     # Muon's matrix eps damps its normalisation by ||G||_F (width-independent here); vectors use Adam's
     muon = parameterize(d, MUON, training=TrainingScale())
     assert muon["W_up"].eps == Mono.of(depth=-1, batch="-1/2") and muon["ln_f"].eps == rules["ln_f"].eps
+    assert muon["W_up"].one_minus_beta == Mono()       # post-filter normalisation requires fixed momentum
+    assert muon["ln_f"].one_minus_beta == Mono.of(batch=1, tokens=-1)  # Muon vectors run Adam
+
+
+def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
+    from tensor_engine import derive_for
+    from tensor_engine.calculus import Chain, Identity, Orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA
+    from tensor_engine.update_norms import Balanced, UnitRMS
+
+    from .models import mlp
+
+    d = derive_for(mlp(biases=False), Chain(UnitRMS(Identity(), by="actual")))
+    assert POST_FILTER_NORMALISATION_FIXED_BETA in d.stated
+    for transform in (Orthogonal(), Balanced(), UnitRMS(Identity(), by="actual")):
+        rule = parameterize(derive_for(mlp(biases=False), Chain(transform)), Chain(transform),
+                            training=TrainingScale())["W_h1"]
+        assert rule.one_minus_beta == Mono()
+        assert rule.lr.get("batch") == Mono.of(batch="1/2").get("batch")
+
+    adam = parameterize(derive_for(mlp(biases=False), ADAM), ADAM, training=TrainingScale())["W_h1"]
+    assert adam.one_minus_beta == Mono.of(batch=1, tokens=-1)
 
 
 def test_anytime_rendering_of_the_duration_rules():
