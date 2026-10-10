@@ -16,7 +16,7 @@ from .sde import TrainingScale
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta")
 
 
@@ -269,8 +269,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
         # Shape is display-only; plain_step permits an entrywise Torch optimizer.
-        parameters[name] = {"shape": rule.shape, "plain_step": rule.plain_step, "entries": entries}
-    rests_on = [{"name": stated.name, "statement": stated.statement} for stated in derivation.stated]
+        parameters[name] = {
+            "shape": rule.shape,
+            "plain_step": rule.plain_step,
+            "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
+            "entries": entries,
+        }
+    stated = tuple(dict.fromkeys((*derivation.stated,
+                                 *(item for rule in rules.values() for item in rule.assumes))))
+    rests_on = [{"name": item.name, "statement": item.statement} for item in stated]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -303,8 +310,9 @@ def load_rules(data: Mapping) -> LoadedRules:
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
+        assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
-                            values["eps"], values["weight_decay"], values["one_minus_beta"],
+                            values["eps"], values["weight_decay"], values["one_minus_beta"], assumes=assumes,
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}

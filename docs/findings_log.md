@@ -3,6 +3,33 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved
+
+Power Lines defines $\tau_{PL}=B/(\eta\lambda D)$ (`eq:tepoch`, `lam:103-117`) and fits
+$\tau_{PL,opt}=1.084(D/N)^{-0.527}$ for final validation loss (`eq:tepoch_scaling`, `lam:129-132`; fit values
+`app:203-204`). Its $\eta$ is transferred from a $\mu$P proxy; $\lambda$ is swept at selected cells, while remaining
+runs use the fitted law (`lim:34-42`, `app:246-257`, `cbs:148-151`, `tables/tab_train_steps:7-9`). The EMA
+interpretation is explicitly conceptual (`lim:5-12`).
+
+**Proven coefficient invariant.** In the engine's noise regime, $K=D/B$ steps and per-step injected variance
+$q=(\eta\sigma/s)^2$ satisfy $Kq=O(1)$. Its decay rule imposes $\eta\lambda/q=O(1)$. Hence
+
+$$q\propto B/D,\qquad \eta\lambda\propto B/D,\qquad
+  \tau_{PL}=\frac{B}{\eta\lambda D}=O(1).$$
+
+Thus the shipped coefficients predict $\lambda\propto D^{-1}$ at fixed $N,B,\eta$ and
+$\tau_{PL}\propto N^0$ at fixed $D$ after width/depth parameterization. Power Lines instead fits
+$\lambda_{opt}\propto D^{-0.473}$ and $\tau_{PL,opt}\propto N^{0.527}$. At fixed batch and unchanged
+gradient/normalizer, the accumulated drift $K\eta g/s$ can still grow as $\sqrt D$: fixed noise and decay horizons do
+not prove preservation of the loss process or of the final-loss optimum.
+
+**Open assumption and validation.** Transferring an optimal decay constant additionally requires that horizon
+rescaling preserve the relevant dimensionless loss/update process and make fixed decay horizon equivalent to
+final-loss-optimal decay. Neither the engine derivation nor Power Lines establishes that equivalence. Arm D should
+fit $\eta\lambda_{opt}$ versus $D$ after held-out $\lambda$ sweeps (including an $\eta/2$ split check); arm N should
+repeat across widths at fixed depth and $D$, recording actual parameter counts. Use three seeds and calibrated slope
+uncertainty.
+
 ## 2026-10-10 — HDEPTH shared-control correction
 
 The October 9 tied-control claim was incorrect: identical initial blocks were cloned and trained independently,

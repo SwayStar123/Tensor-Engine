@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
+
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)
 - [Paired-null small-width search audit](findings_log.md#2026-10-09--paired-null-small-width-search-audit)
 
@@ -43,7 +45,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-06)
+## Current beliefs (summary; updated 2026-10-10)
 
 PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
@@ -75,6 +77,10 @@ before they are relied on.
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
+  - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
+    preserves the loss process or final-loss-optimal decay. Power Lines fits
+    $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
+    validation remains open (findings 2026-10-10).
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
     kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
     lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .assumptions import Stated
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import TrainingScale, schedule
@@ -55,6 +56,7 @@ class Rule:
     eps: Mono | Envelope | None
     weight_decay: Mono | Envelope | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
     one_minus_beta: Mono | Envelope | None = ONE   # for momentum and second-moment EMAs (None: frozen)
+    assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
@@ -86,15 +88,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     rules = {}
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
-        extra = None
-        if training:
-            e, p = optimizer.noise_powers(r.param, r.geometry)
-            extra = schedule(scale=training, update_power=e, eps_power=p)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, plain_step=False)
             continue
+        extra = None
+        if training:
+            e, p = optimizer.noise_powers(r.param, r.geometry)
+            extra = schedule(scale=training, update_power=e, eps_power=p)
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
         if extra:
@@ -104,7 +106,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta, plain_step=plain)
+        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta,
+                           assumes=() if extra is None else extra.assumes, plain_step=plain)
     return rules
 
 

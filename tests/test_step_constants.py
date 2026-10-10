@@ -536,7 +536,8 @@ def test_large_correlated_gradient_draw_keeps_rank_one():
     law = replace(law, coherence=coherence(u, u, 5000, inputs=4))
     a, x = _gradient_draw(law, np.random.default_rng(0))
     gradient = a if x is None else a @ x.T
-    assert np.linalg.matrix_rank(gradient) == 1
+    singular = np.linalg.svd(gradient, compute_uv=False)
+    assert singular[1] / singular[0] < 1e-12
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import gradient_spectrum, ns_iterate
     _, frobenius = gradient_spectrum(law)

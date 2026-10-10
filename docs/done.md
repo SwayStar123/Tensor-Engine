@@ -1,5 +1,9 @@
 # Done
 
+- **P0.11 Power Lines partial (2026-10-10).** Derived the engine's constant decay-horizon invariant, recorded its
+  disagreement with Power Lines' final-loss fit, and exposed the extra iso-horizon assumption. Equivalence to
+  final-loss-optimal decay and arm-D / arm-N GPU validation remain open.
+
 - **P0.2 Gaussian value identity network check (2026-10-10).** Resample value matrices with embedding/query/key
   draws fixed and check `GaussWitness.Z` per conditioning draw and head. In-memory network corruptions that move
   energy between heads or conditioning draws are rejected.

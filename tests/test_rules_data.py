@@ -11,6 +11,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import Beta, Coherence, GradientScale
 from tensor_engine.rules_data import _ablations
+from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 
 from .models import hdit_graph
@@ -43,6 +44,23 @@ def test_rules_json_round_trip_hand_graphs(graph):
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
 
+@pytest.mark.parametrize("regime,expected", [(Regime.NOISE, (ISO_HORIZON,)), (Regime.SIGNAL, ())])
+def test_training_assumptions_reach_rules_export(regime, expected):
+    derivation = derive(_hand_graph())
+    training = TrainingScale(regime)
+    rules = parameterize(derivation, ADAM, training=training)
+    assert {rule.assumes for rule in rules.values()} == {expected}
+
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training, base_sizes={
+        "width": 32, "batch": 8, "tokens": 1024,
+    })
+    exported = {(item["name"], item["statement"]) for item in data["derivation_rests_on"]}
+    assert ((ISO_HORIZON.name, ISO_HORIZON.statement) in exported) == (regime == Regime.NOISE)
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.rules == rules
+    assert {(item.name, item.statement) for item in loaded.derivation_rests_on} == exported
+
+
 @pytest.mark.parametrize(
     "build,example,layouts",
     [(MLP, lambda m: (torch.randn(2, 32),), {"x": "BF"}),
@@ -53,7 +71,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

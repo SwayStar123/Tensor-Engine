@@ -16,6 +16,33 @@ def test_complete_d_p_schedule_factors():
         assert got == claimed, f"{quantity}: engine {got}, paper {claimed}"
 
 
+def test_power_lines_reference_is_separate_from_engine_iso_horizon():
+    s = schedule(normalises_gradient=True)
+    timescale = Mono.of(batch=1, tokens=-1) - s.lr - s.weight_decay
+    assert timescale == ref.ENGINE_ISO_HORIZON_ADAMW["timescale_tpp"]
+    assert timescale != ref.POWER_LINES_ADAMW["timescale_tpp"]
+
+    # At fixed eta, the decay exponent follows from eta * lambda, rather than from
+    # either schedule factor alone.
+    decay_at_fixed_eta = s.lr + s.weight_decay
+    assert Mono.from_dict({"tokens": decay_at_fixed_eta.get("tokens")}) == (
+        ref.ENGINE_ISO_HORIZON_ADAMW["weight_decay_at_fixed_n_b_eta"]
+    )
+    paper_decay = Mono.of(batch=1, tokens=-1) - ref.POWER_LINES_ADAMW["timescale_tpp"]
+    assert Mono.from_dict({"tokens": paper_decay.get("tokens")}) == (
+        ref.POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"]
+    )
+
+    # Width/depth parameterization adds mutually inverse model-size factors to lr
+    # and decay, so their product, and hence the timescale, remains invariant.
+    d = derive(deep_transformer(), init_independent_of=("depth",))
+    rules = parameterize(d, ADAM, training=TrainingScale())
+    for rule in rules.values():
+        assert rule.lr is not None and rule.weight_decay is not None
+        parameter_timescale = Mono.of(batch=1, tokens=-1) - rule.lr - rule.weight_decay
+        assert parameter_timescale == ref.ENGINE_ISO_HORIZON_ADAMW["timescale_tpp"]
+
+
 def at_fixed_data(m):
     return Mono.from_dict({"batch": m.get("batch")})
 
