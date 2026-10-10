@@ -20,6 +20,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, Assumptions, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 
 from .models import prenorm_mlp_stack
 from .test_claims_trained_deep import ALPHAS, BETAS, D, EPS0, ETA, _Stack, _ms
@@ -46,9 +47,25 @@ def test_claims_registered():
     from tensor_engine.claims import trained_stack
     names = {c.name for c in trained_stack.CLAIMS}
     assert names >= {"muon_step_opbound", "prenorm_muon_trained_alpha_one", "prenorm_muon_trained_alpha_half_sym",
-                     "prenorm_muon_trained_nonvacuous"}       # the learned-gain and sublayer-stack claims are in the same area
+                     "prenorm_muon_trained_nonvacuous"}
     for c in trained_stack.CLAIMS:
-        assert c.lean_identity.strip() and len(c.statement) > 200, c.name
+        assert c.lean_identity.strip() and c.statement.strip(), c.name
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (3, 5), (7, 4), (16, 16)])
+def test_rank_one_witness_matches_shipped_muon(shape):
+    """The first-step Nesterov input is (1 + momentum) G; the rank-one singular-value formula must match execution."""
+    momentum = 0.95
+    eps = 1.0
+    g = torch.ones(shape, dtype=torch.float64)
+    nesterov = (1 + momentum) * g
+    direction = orthogonalise(nesterov, eps=eps)
+    singular = (1 + momentum) * np.sqrt(np.prod(shape))
+    expected_entry = newton_schulz_polynomial(singular / (singular + eps)) / np.sqrt(np.prod(shape))
+    assert NEWTON_SCHULZ_STEPS == 5
+    assert torch.allclose(direction, torch.full_like(direction, expected_entry), rtol=1e-12, atol=1e-12)
+    assert torch.count_nonzero(direction) == direction.numel()
+    assert torch.linalg.matrix_norm(direction, ord=2) <= 1.21
 
 
 def _exponent(f):

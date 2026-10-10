@@ -26,7 +26,8 @@ theorem prenorm_muon_trained_alpha_half_sym_identity_holds : prenorm_muon_traine
       hlawb hindo hlawo hmeas hsym
 
 theorem prenorm_muon_trained_nonvacuous_identity_holds : prenorm_muon_trained_nonvacuous_identity :=
-  ⟨Rules.TrainedDeep.Witness.witness_one_muon.1, Rules.TrainedDeep.Witness.witness_half_muon.1⟩
+  ⟨Rules.TrainedDeep.Witness.witness_one_muon_nonzero.1, Rules.TrainedDeep.Witness.witness_half_muon.1,
+    Rules.TrainedDeep.Witness.muon_nonzero_history⟩
 
 theorem prenorm_gain_adam_trained_alpha_one_identity_holds : prenorm_gain_adam_trained_alpha_one_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg gb gf hgain hinde hlawe hinda hlawa hindb hlawb hindo hlawo =>

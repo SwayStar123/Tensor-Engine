@@ -29,6 +29,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.prenorm_trained_one_muon_natural
 #print axioms Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural
 #print axioms Rules.TrainedDeep.Witness.muon_zero
+#print axioms Rules.TrainedDeep.Witness.muon_nonzero_history
+#print axioms Rules.TrainedDeep.Witness.witness_one_muon_nonzero
 #print axioms Rules.TrainedDeep.Witness.witness_one_muon
 #print axioms Rules.TrainedDeep.Witness.witness_half_muon
 #print axioms Rules.TrainedDeep.ms_dmul_le

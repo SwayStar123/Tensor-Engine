@@ -40,6 +40,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.stream_half_sym_c", "Rules.TrainedDeep.prenorm_trained_one_muon",
     "Rules.TrainedDeep.prenorm_trained_half_muon_sym", "Rules.TrainedDeep.prenorm_trained_one_muon_natural",
     "Rules.TrainedDeep.prenorm_trained_half_muon_sym_natural", "Rules.TrainedDeep.Witness.muon_zero",
+    "Rules.TrainedDeep.Witness.muon_nonzero_history",
+    "Rules.TrainedDeep.Witness.witness_one_muon_nonzero",
     "Rules.TrainedDeep.Witness.witness_one_muon", "Rules.TrainedDeep.Witness.witness_half_muon",
     "Rules.TrainedDeep.ms_dmul_le", "Rules.TrainedDeep.gains_absorb", "Rules.TrainedDeep.adamVec_entries",
     "Rules.TrainedDeep.gs_absorb", "Rules.TrainedDeep.PNNet.xs_absorb", "Rules.TrainedDeep.layFix_absorb",
@@ -153,21 +155,23 @@ PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
     name="prenorm_muon_trained_nonvacuous",
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_one` and `prenorm_muon_trained_alpha_half_sym` "
              "on a growing width-and-depth ray"),
-    statement=("The witness network of `prenorm_trained_nonvacuous` (widths and block count Theta(N), independent standard "
-               "Gaussian init at the engine's scales, input 1, norm eps 1) with the ZERO history, which is a Muon history "
-               "(learning rate 0): all hypotheses of the two Muon theorems hold, for alpha = 1 and alpha = 1/2 (the sign "
-               "symmetry included), and their conclusions follow. Honest limit: the history is zero, so this shows that "
-               "the hypotheses (Gaussian init, the base scales, the symmetry, `PNMuon` with its UB conditions) are "
-               "jointly satisfiable on a growing ray, not that a nonzero Muon trajectory satisfies them. A nonzero Muon "
-               "history was not constructed (it needs `Ops.orthogonalise` of a nonzero matrix at every width, only the "
-               "single-entry case is proved in `TrainedRules`)."),
+    statement=("On the Gaussian growing width/depth ray, alpha = 1 has a deterministic nonzero rank-one history satisfying "
+               "PNMuon. The theorem bounds the event-truncated model quantities and channel changes. The direction is not "
+               "a loss gradient; alpha = 1/2 retains the zero-history witness."),
     terms=(),
     lean_identity=f"""(∀ i (hi : i < Rules.PreNorm.vals.length),
-    Rules.ChangeR {_W}.A {_W}.r ({_W}.net1.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
+    Rules.ChangeR {_W}.A {_W}.r ({_W}.muonNet1.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.vals[i]) ∧
   (∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR {_W}.A {_W}.r ({_W}.netH.q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
-      Rules.PreNorm.valsHalf[i])""",
+      Rules.PreNorm.valsHalf[i]) ∧
+  Rules.TrainedDeep.PNMuon
+    ({_W}.wnet (fun N => N ^ (-1 : ℝ))
+      ({_W}.Hist.muonRankOne (fun _ => 1) (fun _ => 1) {_W}.muonReadoutRate)) {_W}.A {_W}.r 0 ∧
+  ∀ N, ({_W}.Hist.muonRankOne (fun _ => 1) (fun _ => 1) {_W}.muonReadoutRate).stE N ≠ 0 ∧
+    ({_W}.Hist.muonRankOne (fun _ => 1) (fun _ => 1) {_W}.muonReadoutRate).stA N ≠ 0 ∧
+    ({_W}.Hist.muonRankOne (fun _ => 1) (fun _ => 1) {_W}.muonReadoutRate).stB N ≠ 0 ∧
+    ({_W}.Hist.muonRankOne (fun _ => 1) (fun _ => 1) {_W}.muonReadoutRate).stO N ≠ 0""",
 )
 
 
