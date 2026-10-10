@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-09 — MSSP Regime III's router rules require its growing active count
+
+With $M,K,N,N_e \asymp N$, the engine matches Table 1's Regime III router width exponents: init −½, SGD LR 0, Adam
+LR −1, epsilon −1 (fixed depth). The earlier SGD/epsilon mismatches were differing assumptions: fixed $K$ gives −½
+for both. Sources: `docs/papers/moe_mss.md:62,81-84`.
+
 ## 2026-10-09 — DeepSeek-V4's finite mHC projection ends with row normalization
 
 The report specifies exponentiation followed by column and then row normalization. The engine's general Sinkhorn

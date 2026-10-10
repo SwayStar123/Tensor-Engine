@@ -69,7 +69,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.9 / P0.7.5 Python follow-ups (2026-10-07).** Ported nondegeneracy dual selection to `lp.Polyhedron`; clarified infeasibility messages. UD10 is deferred during the frontend rewrite.
 
-- **P0.11.4 Router rule (2026-10-07).** Added fixed/growing-expert derivation tests and paper references; see findings 2026-10-07. MSSP Regime III remains open.
+- **P0.11.4 Router rule (2026-10-09).** Added fixed/growing-expert derivation tests and paper references, then
+  represented MSSP Regime III's jointly growing active count. Its SGD LR and Adam epsilon agree with the engine once
+  $K$ grows with $M,N,N_e$; the earlier disagreement was a differing fixed-$K$ assumption. See findings 2026-10-09.
 - **P0.8.6 runtime search certificates (2026-10-08).** Exact verification reconstructs each leaf request from its split
   path, checks feasible leaves and infeasibility witnesses, and checks the returned point's pins, root feasibility,
   disjunctions, and objective coordinates against the best verified leaf.

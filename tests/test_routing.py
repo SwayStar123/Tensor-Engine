@@ -78,13 +78,14 @@ def _derive(graph, optimizer=ADAM, **assumptions):
     return d, parameterize(d, optimizer)
 
 
-def _router_rule_graph(growing_experts: bool, names=None):
-    """The same top-k MoE, with expert count either fixed or proportional to width."""
+def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = False):
+    """The same top-k MoE with independently fixed or growing expert and active counts."""
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     experts = g.dim("experts", width=1) if growing_experts else g.dim("experts")
-    ff, topk = g.dim("ff", width=1), g.dim("topk")
+    ff = g.dim("ff", width=1)
+    topk = g.dim("topk", width=1) if growing_topk else g.dim("topk")
     h = g.linear(g.input("tokens", vocab), d, names["embed"])
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
@@ -99,16 +100,19 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names."""
     fixed_derivation, fixed_adam = _derive(_router_rule_graph(False), ADAM)
     _, fixed_sgd = _derive(_router_rule_graph(False), SGD)
-    _, growing_adam = _derive(_router_rule_graph(True), ADAM)
-    _, growing_sgd = _derive(_router_rule_graph(True), SGD)
+    _, fixed_topk_adam = _derive(_router_rule_graph(True), ADAM)
+    _, fixed_topk_sgd = _derive(_router_rule_graph(True), SGD)
+    _, regime_iii_adam = _derive(_router_rule_graph(True, growing_topk=True), ADAM)
+    _, regime_iii_sgd = _derive(_router_rule_graph(True, growing_topk=True), SGD)
     one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
 
     assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == one
     assert fixed_sgd["gate"].lr == minus_one
-    assert growing_adam["gate"].init_std == minus_half and growing_adam["gate"].multiplier == one
-    assert growing_adam["gate"].lr == minus_one and growing_adam["gate"].eps == minus_half
-    assert growing_sgd["gate"].lr == minus_half
+    assert fixed_topk_adam["gate"].init_std == minus_half
+    assert fixed_topk_adam["gate"].multiplier == one
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_half
+    assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
     # Exact equivalence requires stored epsilon = multiplier * effective epsilon.
@@ -122,18 +126,18 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
         assert getattr(unit, field) == ref.MUP_MOE_ROUTER_FIXED[quantity]
     assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == minus_one
 
-    for adam, sgd, table, disagreements in (
-        (fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I, set()),
-        (growing_adam, growing_sgd, ref.MSSP_ROUTER_REGIME_III, {"adam_eps", "sgd_lr"}),
+    # MSSP Regime III grows M, K, N and N_e together. Under that assumption all five
+    # attributed router rules agree; the former two disagreements came from holding K fixed.
+    for adam, sgd, table in (
+        (fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I),
+        (regime_iii_adam, regime_iii_sgd, ref.MSSP_ROUTER_REGIME_III),
     ):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier,
                   "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
-        assert engine.keys() == table.keys()
-        for quantity, expected in table.items():
-            assert (engine[quantity] != expected) == (quantity in disagreements), quantity
+        assert engine == table
 
     # Complete-μE disagrees when experts are fixed, but agrees on init/LR when they grow with width.
-    for adam, disagreements in ((fixed_adam, {"init_std"}), (growing_adam, set())):
+    for adam, disagreements in ((fixed_adam, {"init_std"}), (fixed_topk_adam, set())):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():

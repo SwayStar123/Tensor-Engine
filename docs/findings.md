@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [MSSP Regime III's router rules require its growing active count](findings_log.md#2026-10-09--mssp-regime-iiis-router-rules-require-its-growing-active-count)
+
 - [DeepSeek-V4's finite mHC projection ends with row normalization](findings_log.md#2026-10-09--deepseek-v4s-finite-mhc-projection-ends-with-row-normalization)
 - [StreamingLLM's learned sink is a token, not a denominator logit](findings_log.md#2026-10-09--streamingllms-learned-sink-is-a-token-not-a-denominator-logit)
 - [McCandlish averages a varying noise scale over training](findings_log.md#2026-10-09--mccandlish-averages-a-varying-noise-scale-over-training)

@@ -480,10 +480,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
-    4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done
-       (`docs/done.md`, findings 2026-10-07). Open: resolve MSSP Regime III's SGD LR and Adam ε disagreements; its
-       jointly growing $M,K,N,N_e$ regime is not the test's $M,N,N_e$ growing with fixed top-k, so first represent
-       that full regime rather than special-casing the router.
     6. **Adam feature learning (formalization).** The independent-row SGD support condition and its composed ReLU/GELU/SiLU
        corollaries are proved (`docs/done.md`). Open: prove positivity for Adam's
        coupled, non-jointly-Gaussian training recursion; TP IVb's false Lemma 3.1.5 and gelu-incompatible Assumption

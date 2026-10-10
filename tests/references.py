@@ -125,9 +125,9 @@ COMPLETE_MUE_ROUTER = {
     "init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1),
 }
 
-# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md:60-84`).
-# Regime I fixes experts; Regime III grows experts with width. Its epsilon also has M^-1
-# in Regime III (`docs/papers/moe_mss.md:81-84`).
+# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md:62-84`):
+# Regime I has fixed M and K; Regime III jointly grows M, K, N and N_e. The router
+# entries are sourced at `docs/papers/moe_mss.md:81-84`, including epsilon M^-1.
 MSSP_ROUTER_REGIME_I = {
     "init_std": n(-1), "multiplier": ONE, "sgd_lr": n(-1), "adam_lr": n(-1), "adam_eps": ONE,
 }
