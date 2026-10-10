@@ -90,7 +90,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - a Lean statement for a rank-r CLT bottleneck feeding a zero-init matrix (LoRA's A x with r fixed; the NETSOR⊤
      development assumes every intermediate has a growing dimension; candidate claim: the width limit of the two-step
      LoRA program, hand derivation in findings 2026-10-03, T5), and the orders the engine claims for the adapter stack
-     from step 2 (`first_steps` in `provenance.py` handles exact zeros only);
+     from step 2 (`first_steps` in `provenance.py` handles exact zeros only). Parked 2026-10-10 after two gpt-6.1
+     rounds and one astra round produced only the finite sign-step algebra, with no engine consumer. Missing: an onset
+     theorem for a zero-init parameter behind a rank-r bottleneck (when its gradient first becomes nonzero, as a
+     function of the graph), computed by `first_steps` from that claim;
    - TailUI for non-rank-stable programs; the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
