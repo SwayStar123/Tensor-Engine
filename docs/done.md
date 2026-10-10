@@ -316,6 +316,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     P3.19a (done, above).
   - **Review fixes:** envelope sums are Cartesian per kind (a fix for Adam with `positions=`); `sde.regime` rejects
     NaN / non-positive inputs and breaks ties explicitly; one `DecayRadius` beside the calculus; one `Traced.init_plan`.
+- **P0.4, zero-init algebra:** a single-source Lean claim proves the finite prescribed sign update
+  `B₁u = −η sign(g) Σ|u|` (including zero coordinates of `g`) and that `B₀ = 0` blocks the upstream gradient;
+  `provenance.first_steps` and the shipped finite-vector computation read its step and sign constants.
 - **Cloud wave 1, engine results** (2026-10-03, PR #2):
   - **T3, Muon's rank regime as an option** (engine side of P0.5): `Orthogonal(rank="auto")` takes R from
     `ParamGeometry.uses` and the regime follows from min(R, fan_in, fan_out); the default stays "full" (decision open).

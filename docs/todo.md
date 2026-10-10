@@ -79,10 +79,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - singular-Gram batches: repeated inputs are done for Adam and Muon (T3). Open: dependent distinct inputs, B > d
      with distinct inputs (the forward pivots at later steps), Muon with unequal multiplicities, relu (`KinksOK` fails
      for repeated inputs), the non-output quantities (h1, h2, v) of a repeated batch, SGD with weights;
-   - a Lean statement for a rank-r CLT bottleneck feeding a zero-init matrix (LoRA's A x with r fixed; the NETSOR⊤
-     development assumes every intermediate has a growing dimension; candidate claim: the width limit of the two-step
-     LoRA program, hand derivation in findings 2026-10-03, T5), and the orders the engine claims for the adapter stack
-     from step 2 (`first_steps` in `provenance.py` handles exact zeros only);
+   - prove the width limit of the two-step LoRA program (r fixed, Gaussian A, zero-init B, two gradient-based optimizer
+     steps, changed stack inputs and zero downstream coordinates), and make `provenance.first_steps` consume it;
    - TailUI for non-rank-stable programs; the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)

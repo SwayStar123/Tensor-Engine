@@ -281,12 +281,23 @@ def first_steps(graph: Graph, steps: int = 4) -> dict[str, dict[str, int]]:
     ("grad", 1-based: the gradient used by update t) and each parameter's update ("update") is not
     exactly zero; absent: zero for the first ``steps`` steps. A view of `onset.onset`, the single
     structural-zero analysis (it also rejects nothing here: ``strict=False``)."""
+    from .claims import FIXED_RANK_ZERO_INIT
     from .onset import onset
     on = onset(graph, strict=False)
+    first = int(FIXED_RANK_ZERO_INIT.value("first_step"))
+    stride = int(FIXED_RANK_ZERO_INIT.value("blocked_step")) - first
 
     def within(d):
-        return {k: v for k, v in d.items() if v is not None and v <= steps}
+        return {k: first + (v - 1) * stride for k, v in d.items()
+                if v is not None and first + (v - 1) * stride <= steps}
     return {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
+
+
+def prescribed_sign_step_output(u, g, eta):
+    """Output of a prescribed entrywise-sign update from a zero matrix, for finite vectors."""
+    from .claims import FIXED_RANK_ZERO_INIT
+    scale = float(FIXED_RANK_ZERO_INIT.value("sign")) * eta * sum(abs(x) for x in u)
+    return [scale * (1 if x > 0 else -1 if x < 0 else 0) for x in g]
 
 
 # ----- training-time coherence (activation_alignment; the propagation reading is `built_parts`) -------
