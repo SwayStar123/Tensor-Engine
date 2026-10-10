@@ -73,7 +73,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
        to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
 4. **Tensor Programs Master Theorem, staged** (workstream D):
-   1. single-matrix Gaussian conditioning;
+   1. **Single-matrix Gaussian conditioning completed; see `done.md`.** The original Monte Carlo failure
+      remains unreproduced; its root cause is unverified.
    2. NETSOR in probability;
    3. NETSOR⊤;
    4. training (TP4).

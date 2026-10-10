@@ -13,6 +13,7 @@ with ``transpose=True`` for W^T y):
 """
 import math
 
+import pytest
 import torch
 
 from tensor_engine import torch_ops
@@ -20,6 +21,7 @@ from tensor_engine.claims import (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_COND
                                   GAUSSIAN_CONDITIONING_RANK_ONE, GAUSSIAN_CONDITIONING_TWO_SIDED)
 
 D = torch.float64
+MONTE_CARLO_FALSE_FAILURE_RATE = 1e-6
 
 
 def _perp(x):
@@ -117,10 +119,16 @@ def test_projection_form_exact():
         assert torch.allclose(recon, e, atol=1e-12)
 
 
-def test_monte_carlo_conditioning():
+def _normal_threshold(comparisons):
+    """Two-sided normal Bonferroni threshold targeting the approximate test-wide rate."""
+    tail = MONTE_CARLO_FALSE_FAILURE_RATE / (2 * comparisons)
+    return torch.distributions.Normal(0.0, 1.0).icdf(torch.tensor(1 - tail, dtype=D)).item()
+
+
+def _check_monte_carlo_conditioning(cond_mean):
     """Sampled W with iid N(0, v) entries: (1) every observation entry is uncorrelated with every entry of
     P_Y^⊥ W P_X^⊥ (one-sided too: W x_a vs W P_X^⊥); (2) least-squares regression of W's entries on the
-    observations recovers Yang's E (its coefficients match E's linear map up to Monte Carlo error)."""
+    observations agrees with Yang's E on a spanning set, up to Monte Carlo error."""
     gen, x, y = _setup(n=4, m=3, k=2, l=1, seed=1)
     n, m = y.shape[0], x.shape[0]
     v, samples = 1.7, 200_000
@@ -133,19 +141,56 @@ def test_monte_carlo_conditioning():
     obs = torch.cat([a.flatten(1), b.flatten(1)], 1)
     res2 = (_perp(y) @ w @ _perp(x)).flatten(1)
     res1 = (w @ _perp(x)).flatten(1)
-    se = 6 * v / math.sqrt(samples)            # entries' covariances are O(v); 6 standard errors
+    o, _, res_map2 = _vec_maps(n, m, x, y)
+    basis = torch.eye(n * m, dtype=D).reshape(n * m, n, m)
+    res_map1 = torch.stack([(e @ _perp(x)).flatten() for e in basis], 1)
+    # Under the null the centered covariance estimator has SE
+    # sqrt(Var(X) Var(Y) (N - 1)) / N.  Bonferroni plus a normal
+    # approximation targets an approximate test-wide false-failure rate of 10^-6.
+    u, _, vh = torch.linalg.svd(o, full_matrices=False)
+    rank = int(torch.linalg.matrix_rank(o).item())
+    comparisons = obs.shape[1] * res2.shape[1] + a.numel() // samples * res1.shape[1] + rank * n * m
+    z = _normal_threshold(comparisons)
+    centered_factor = math.sqrt(samples - 1) / samples
+    obs_sd = (v * torch.diagonal(o @ o.T)).sqrt()
+    a_sd = obs_sd[:a.numel() // samples]
+    res2_sd = (v * torch.diagonal(res_map2 @ res_map2.T)).sqrt()
+    res1_sd = (v * torch.diagonal(res_map1 @ res_map1.T)).sqrt()
     cross2 = (obs - obs.mean(0)).T @ (res2 - res2.mean(0)) / samples
     cross1 = (a.flatten(1) - a.flatten(1).mean(0)).T @ (res1 - res1.mean(0)) / samples
-    scale = obs.std(0).max().item() / math.sqrt(v)
-    assert cross2.abs().max().item() < se * scale
-    assert cross1.abs().max().item() < se * scale
-    # regression of vec(W) on obs: fitted coefficients C (obs -> W) reproduce E on fresh observations
-    coef = torch.linalg.lstsq(obs, w.flatten(1), rcond=None).solution      # (dim obs, n*m)
-    w_test = torch.randn(n, m, generator=gen, dtype=D)
-    a_t, b_t = _observe(w_test, x, y)
-    fitted = (torch.cat([a_t.flatten(), b_t.flatten()]) @ coef).reshape(n, m)
-    exact = _cond_mean(a_t, b_t, x, y)
-    assert (fitted - exact).abs().max().item() < 0.02 * exact.abs().max().item() + 0.01
+    threshold2 = z * centered_factor * obs_sd[:, None] * res2_sd[None, :]
+    threshold1 = z * centered_factor * a_sd[:, None] * res1_sd[None, :]
+    assert torch.all(cross2.abs() < threshold2), "two-sided residual covariance"
+    assert torch.all(cross1.abs() < threshold1), "one-sided residual covariance"
+    # Regress on independent observation coordinates; prediction SE is sqrt(v diag(R R^T) leverage).
+    features = obs @ u[:, :rank]
+    coef = torch.linalg.lstsq(features, w.flatten(1), rcond=None).solution
+    # Right singular vectors map to a spanning set of the observation space.
+    test_features = vh[:rank] @ o.T @ u[:, :rank]
+    fitted = test_features @ coef
+    exact = torch.stack([cond_mean(*_observe(e.reshape(n, m), x, y), x, y).flatten()
+                         for e in vh[:rank]])
+    leverage = (test_features * torch.linalg.solve(features.T @ features, test_features.T).T).sum(1)
+    prediction_se = leverage[:, None].sqrt() * res2_sd[None, :]
+    assert torch.all((fitted - exact).abs() < z * prediction_se), "conditional mean regression"
+
+
+
+def test_monte_carlo_conditioning():
+    """Bonferroni thresholds targeting an approximate test-wide false-failure rate of 10^-6."""
+    _check_monte_carlo_conditioning(_cond_mean)
+
+
+@pytest.mark.parametrize("corruption", ["overlap", "coordinate"])
+def test_monte_carlo_conditioning_detects_corrupted_formula(corruption):
+    """The spanning check rejects overlap and single-coordinate coefficient errors."""
+    def corrupted_mean(a, b, x, y):
+        if corruption == "coordinate":
+            return _cond_mean(a, b, x, y) + 0.5 * a[0, 1]
+        return a @ torch.linalg.inv(x.T @ x) @ x.T + y @ torch.linalg.inv(y.T @ y) @ b.T
+
+    with pytest.raises(AssertionError, match="conditional mean regression"):
+        _check_monte_carlo_conditioning(corrupted_mean)
 
 
 def test_monte_carlo_rank_one():

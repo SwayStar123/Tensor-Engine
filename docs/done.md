@@ -1,5 +1,11 @@
 # Done
 
+- **P0.7.2 Gaussian-conditioning Monte Carlo check (2026-10-10).** Reduced regression to independent
+  observation coordinates, checked a spanning set, and added overlap and coefficient mutation tests. Entrywise SEs
+  give Bonferroni thresholds targeting an approximate test-wide false-failure rate of 10^-6. Restored the parent's
+  shared RNG stream to isolate rank reduction from seed changes. The original failure was not reproduced on the
+  parent file under xdist (6 passed); its root cause remains unverified.
+
 - **P0.11 Power Lines partial (2026-10-10).** Derived the engine's constant decay-horizon invariant, recorded its
   disagreement with Power Lines' final-loss fit, and exposed the extra iso-horizon assumption. Equivalence to
   final-loss-optimal decay and arm-D / arm-N GPU validation remain open.
