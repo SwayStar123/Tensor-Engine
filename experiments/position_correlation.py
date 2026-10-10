@@ -31,7 +31,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
 
@@ -111,7 +111,7 @@ def measure(model, data, T, rng, B=16):
     seq = windows(data, B, T, rng)
     logits, rec = model(seq[:, :-1], record=True, retain_grad=True)
     model.zero_grad()
-    loss_fn(logits, seq[:, 1:]).backward()
+    model.objective(logits, seq[:, 1:]).backward()
     within, across = [], []
     for out, inp in (("W_up", "ln_mlp"), ("W_down", "act")):
         for g_t, x_t in zip(rec[out], rec[inp]):
@@ -135,7 +135,7 @@ def run_corpus(name: str, data: np.ndarray) -> list[str]:
             seq = windows(data, 32, 128, rng)
             logits, _ = model(seq[:, :-1])
             opt.zero_grad()
-            loss = loss_fn(logits, seq[:, 1:])
+            loss = model.objective(logits, seq[:, 1:])
             loss.backward()
             opt.step()
             trained += 1

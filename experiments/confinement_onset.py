@@ -21,7 +21,7 @@ import torch
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, _angle
 from tests.walk_simulation import noise_walk
 from tests.models import deep_transformer
@@ -67,7 +67,7 @@ def main():
         etas.append(opt.angle)
         tokens, targets = batch(split, rng, False)
         opt.zero_grad()
-        loss_fn(model(tokens)[0], targets).backward()
+        model.objective(model(tokens)[0], targets).backward()
         opt.step()
         if (t + 1) % 25 == 0:
             snaps.append((t + 1, [p.detach().clone() for p in params]))

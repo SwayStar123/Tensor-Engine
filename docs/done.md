@@ -1,5 +1,11 @@
 # Done
 
+- **P0.9 review (2026-10-10).** Training dumps preserve forward results; TP CE retains targets and supports probability
+  objectives. Weighted pairwise CE and MSE are explicitly unsupported.
+
+- **P0.9 UD10 (2026-10-09).** Primitive-owned objectives retain MSE operands per forward. CE seeds handle ignored targets;
+  tracing rejects probability targets. Remaining work: `todo.md`.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 

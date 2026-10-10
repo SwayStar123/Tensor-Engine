@@ -195,7 +195,7 @@ def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.
     t = u.seq
     inner = u.within - u.across * np.ones((t, t))
     w, v = np.linalg.eigh((inner + inner.T) / 2)
-    colour = v * np.sqrt(np.clip(w, 0.0, None))
+    colour = v * np.sqrt(np.maximum(w, 0.0))
     shared = rng.standard_normal((rows, 1)) * np.sqrt(max(u.across, 0.0))
     out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

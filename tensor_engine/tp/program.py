@@ -365,6 +365,7 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
+        self.objective_samples = {}
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
@@ -459,7 +460,12 @@ class LimitModel:
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:
+            if primitive.terminal:
+                self.issue(f"{op.kind} {op.output.name} (layer {layer}): {e}")
+                return
             raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}") from None
+        if primitive.terminal:
+            return
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
@@ -558,42 +564,20 @@ class LimitModel:
         queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
         cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
         averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
+        single one is the mean over positions (`GraphModel.objective`). ``weights`` (batch, positions), summing to 1: the loss is
         instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
-        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones.
+        Weights are unsupported for pairwise cross-entropy and MSE."""
         seeds = []
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
                 raise RuntimeError(f"logits {t.name} grow like r^{lead}")
-            base = node.value.coef(0)
-            base = node.zeros(self.dtype) if base is None else base
-            par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-            if len(node.shape) == 3 + len(t.dims):
-                grad = self._objective_seed(node, base)
-            elif weights is not None:
-                goal = targets[:, :node.shape[1]]
-                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
-                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
-            else:
-                goal = targets[:, :node.shape[1]]
-                norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]
-                grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
-            seeds.append((node, Series.of(grad, 0, par_generic(par))))
+            op = self.graph.losses[t]
+            nodes = [self.values[(operand.name, self._final_layer(operand))] for operand in op.inputs]
+            seeds.extend(of(op).limit_seeds(op, self, nodes, targets, weights, len(self.graph.loss_inputs) != 1))
         self.tape.backward(seeds)
-
-    def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
-        """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
-        visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
-        rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
-        live = rows.any(1, keepdim=True)
-        logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
-        p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
-        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
-        grad = (p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live) / node.shape[0]
-        shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
-        return grad.reshape(shape).movedim(-1, 2)
 
     def _final_layer(self, t: Tensor) -> int:
         return self._key(t, 0, None)[1]
@@ -641,6 +625,7 @@ class LimitModel:
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
+        self.objective_targets = targets
         take_unreached()
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
