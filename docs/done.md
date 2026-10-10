@@ -381,6 +381,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Nondegenerate nonlinearities** (2026-10-10): forward and training-time change alternatives,
+  named parameter init/update/grown contributions, semantic requirement aggregation, complete-input stability bounds
+  and real primitive coverage; findings
+  [complete-input bounds](findings_log.md#2026-10-10--complete-input-bounds-preserve-coupled-ray-stability) and
+  [training-time alternatives](findings_log.md#2026-10-10--training-time-alternatives-determine-nonlinear-nondegeneracy).
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

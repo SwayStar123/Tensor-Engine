@@ -273,6 +273,14 @@ def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
 def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
 
+/-- Parts of a parameter present in an executed forward pass. -/
+def parameterForwardTerms (p : ParamScales) : RuleM (List Exp) := do
+  let first ← match p.sigma with
+    | some sigma => pure sigma
+    | none => need p.grown "grown"
+  let grown := if p.sigma.isSome && p.mu.isNone then p.grown.toList else []
+  return first :: grown
+
 /-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
     (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
 def noiseChannels : List String := ["noise", "example_noise"]
@@ -310,7 +318,9 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       | some s => pure s
     return ← ADD_FORWARD.exponent [("a", x), ("b", b)]
   if kind == "act" then
-    if BOUNDED_INPUT.contains op.fn then bounded x
+    if BOUNDED_INPUT.contains op.fn then
+      bounded x
+      requireNondegenerate op.kind op.outputName "input" [x]
     if op.fn == "relu" then return ← ACT_RELU_FORWARD.exponent [("x", x)]
     if ["tanh", "silu", "gelu"].contains op.fn then return ← ACT_BOUNDED_FORWARD.exponent [("x", x)]
     if op.fn == "sigmoid" then return ← ACT_SIGMOID_FORWARD.exponent []
@@ -338,6 +348,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
                               ("factor", ← ctxFactor ctx)]
   if kind == "softmax" then
     bounded x
+    requireNondegenerate op.kind op.outputName "input" [x]
     return ← SOFTMAX_UNIFORM_INIT.exponent [("keys", ← need op.keys "attrs[keys]")]
   if kind == "attend" then
     let keys ← need op.keys "attrs[keys]"
@@ -371,11 +382,12 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if kind == "pool" then
     let z ← nth xs 1 "xs[1]"
     bounded z
+    let mut logits := [z]
     if let some p := p then
-      let bias ← match p.sigma with
-        | some s => pure s
-        | none => need p.grown "the pool bias's grown scale"
-      bounded bias
+      let biases ← parameterForwardTerms p
+      for bias in biases do bounded bias
+      logits := logits ++ biases
+    requireNondegenerate op.kind op.outputName "input" logits
     let size ← need op.block "attrs[block].size"
     let common := (← effectiveCount size ctx.assumptions.valueIndependence).neg.smul (1 / 2)
     return prune (← CONVEX_MEAN_PLUS_NOISE.exponent [("size", size), ("mean", x.add common), ("noise", x)])

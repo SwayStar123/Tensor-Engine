@@ -34,6 +34,7 @@ class Act(Primitive):
         activation = ACTIVATIONS[op.attrs["fn"]]
         if activation.scale == "bounded_input":
             rules._bounded(ctx, op, xs[0], "input")
+            ctx.require_nondegenerate(op, [xs[0]], "input")
         if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
             return [xs[0]]
         # read at call time from the claims package, so a patched claim is seen
@@ -52,6 +53,9 @@ class Act(Primitive):
 
     def variant(self, op):
         return op.attrs["fn"]
+
+    def homogeneous(self, op):
+        return (0,) if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else ()
 
     def carried(self, op):
         return op.inputs

@@ -43,6 +43,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
+from tensor_engine.exponents import mono_max
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced
@@ -261,13 +262,16 @@ class _Context:
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
-        self.requires, self.emits = [], []
+        self.requires, self.emits, self.nonlinear = [], [], []
 
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
 
     def emit(self, channel, term):
         self.emits.append((channel, term))
+
+    def require_nondegenerate(self, op, terms, what):
+        self.nonlinear.append((op.kind, op.output.name, what, tuple(terms)))
 
     def exact(self, op, x):
         return self._exact
@@ -278,8 +282,8 @@ class _Context:
         return self._factor
 
 
-def _expected(terms, requires=(), emits=()):
-    return (tuple(terms), tuple(requires), tuple(emits))
+def _expected(terms, requires=(), emits=(), nonlinear=()):
+    return (tuple(terms), tuple(requires), tuple(emits), tuple(nonlinear))
 
 
 ERROR = "error"
@@ -323,7 +327,7 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
                 fields.update(dxs=_l(dxs))
                 with window():
                     out = impl["delta"](op, xs, dxs, p, ctx)
-            expected = _expected(out, ctx.requires, ctx.emits)
+            expected = _expected(out, ctx.requires, ctx.emits, ctx.nonlinear)
         elif fn == "backward":
             fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
             with window():
@@ -366,8 +370,10 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     def forward(op, xs, p, ctx):
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
         # scale (solve's context: the input scale itself)
-        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
-            channel=ctx.channel)
+        # The differential model consumes concrete monomials; symbolic complete-input constraints still execute.
+        if all(isinstance(x, Mono) for x in xs):
+            add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+                channel=ctx.channel)
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
@@ -397,7 +403,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             fields[key] = _l([change[t][c] for t in op.inputs])
         terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"])
         q = _query("delta_terms", fields)
-        assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
+        assert queries.setdefault(q, (terms, (), (), ())) == (terms, (), (), ()), q
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
@@ -451,8 +457,9 @@ def _sweep_query(args) -> tuple[str, tuple]:
                              "ops": ",".join(encoded) or "-"})
     converged = updated == streams_in
     final = streams_in if converged else updated
-    vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
-    streams = "|".join(f"{_name(k)}>{_o(v)}" for k, v in final.items()) or "-"
+    vals = ";".join("~".join([_m(fwd[t])] + [_o(mono_max(change[t][c])) for c in solve.CHANNELS])
+                    for t in order) or "-"
+    streams = "|".join(f"{_name(k)}>{_o(mono_max(v))}" for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
 
@@ -488,6 +495,13 @@ def _expect(fn, *args) -> tuple | str:
 
 
 def _helper_queries(queries: dict) -> None:
+    op = next(op for op in pool_graph().ops if op.kind == "pool")
+    xs = [Mono(), Mono.of(width=-1)]
+    p = rules.ParamScales(Mono.of(width=-1), None, Mono.of(depth=-1))
+    q, expected = _call({"forward": rules.forward}, "forward", op, xs, (), None, p, None, None,
+                        Assumptions(), "shared")
+    assert expected != ERROR
+    queries[q] = expected
     n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
     hows = ["aligned", "independent", "diluted", "1/2", "1/3", "0", "2"]
@@ -527,7 +541,10 @@ def _parse_answer(line: str):
         tuple(_parse_mono(x) for x in item.split("<=")) for item in fields["req"].split(";"))
     emits = () if fields["emit"] == "-" else tuple(
         (ch, _parse_mono(m)) for ch, m in (item.split(">") for item in fields["emit"].split(";")))
-    return terms, requires, emits
+    nonlinear = () if fields["nonlinear"] == "-" else tuple(
+        (kind, output, what, tuple(_parse_mono(t) for t in terms.split("&")))
+        for kind, output, what, terms in (item.split(">") for item in fields["nonlinear"].split(";")))
+    return terms, requires, emits, nonlinear
 
 
 def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
@@ -853,6 +870,16 @@ def _direct_pool_queries(dxs, p, assumptions) -> dict:
     return {q: expected}
 
 
+def test_pool_forward_nonlinear_requirement_includes_frozen_grown_bias():
+    op = next(op for op in pool_graph().ops if op.kind == "pool")
+    xs = [Mono(), Mono.of(width=Fraction(-1))]
+    p = rules.ParamScales(Mono.of(width=Fraction(-1)), None, Mono.of(depth=Fraction(-1)))
+    q, expected = _call({"forward": rules.forward}, "forward", op, xs, (), None, p, None, None,
+                        Assumptions(), "shared")
+    assert expected[3] == (("pool", op.output.name, "input", (xs[1], p.sigma, p.grown)),)
+    assert not _mismatches({q: expected})
+
+
 def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     """A partially correlated value field rejects a pool model that retains only its independent noise mean."""
     graph = pool_graph()
@@ -878,6 +905,7 @@ def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     changed = {q: answer for q, answer in changed.items()
                if q.startswith("forward ") and " kind=pool " in q}
     assert _mismatches(changed)
+
 
 
 def test_pool_delta_sees_independent_activation_gain(monkeypatch):

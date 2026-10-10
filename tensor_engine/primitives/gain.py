@@ -42,6 +42,7 @@ class Gain(Primitive):
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
 
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0], grown=p.grown)
 
