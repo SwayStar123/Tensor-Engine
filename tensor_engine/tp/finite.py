@@ -2,14 +2,13 @@
 
 Records, per step, every tensor (block tensors per layer) and its loss gradient, with the same
 semantics as `LimitModel.train`: values[t] is the forward pass before update t+1, grads[t] its
-gradients. Loss: mean cross-entropy (`torch_model.loss_fn`). float32 (GraphModel's one-hot inputs).
+gradients. float32 (GraphModel's one-hot inputs).
 """
 from __future__ import annotations
 
 import torch
 
-from ..torch_model import GraphModel, Shape, loss_fn, param_groups
-from ..validate import _objective
+from ..torch_model import GraphModel, Shape, param_groups
 from ..torch_optim import EngineOptimizer
 
 
@@ -35,8 +34,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
         if t == steps:
             break
         opt.zero_grad()
-        loss = loss_fn(logits, targets) if len(logits) == 1 else sum(
-            _objective(t, y, targets, targets.shape[0]) for t, y in zip(graph.loss_inputs, logits))
+        loss = model.objective(logits, targets)
         loss.backward()
         grads.append({(name, i): x.grad.detach().clone() for name, xs in rec.items() for i, x in enumerate(xs)
                       if x.grad is not None})

@@ -48,6 +48,82 @@ def assert_converges(cmp, names=None):
         assert mean(1) <= mean(0) + 0.03
 
 
+def test_loss_limit_mse_objective_value_matches_finite_execution():
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    target = graph.input("target", d, encoding="dense")
+    op = graph.loss(prediction, kind="mse", target=target).producer
+    prediction_value = torch.tensor([[[1.0, 3.0]]], dtype=torch.float64)
+    target_value = torch.tensor([[[2.0, -1.0]]], dtype=torch.float64)
+    prediction_series = Series.of(prediction_value) + Series.of(torch.ones_like(prediction_value), -0.5)
+    layout = Layout(graph, {"d": 2}, 1)
+    model = SimpleNamespace(tape=Tape(layout), dtype=torch.float64)
+    nodes = [Node(prediction_series, ("B", "P", d), prediction_value.shape),
+             Node(Series.of(target_value), ("B", "P", d), target_value.shape)]
+    actual = of(op).limit(op, model, nodes, 0, "loss").value
+    for ratio in (1.0, 4.0):
+        value = prediction_value + torch.ones_like(prediction_value) / ratio ** 0.5
+        expected = torch.nn.functional.mse_loss(value, target_value).item()
+        total = sum(term.coef * ratio ** float(exp) for exp, term in actual.terms.items())
+        assert total.item() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("masked", [False, True], ids=["unmasked", "masked"])
+def test_loss_limit_cross_entropy_objective_value_matches_finite_execution(masked):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    op = graph.loss(prediction).producer
+    scores = torch.tensor([[[[0.0], [4.0], [-2.0]], [[2.0], [1.0], [0.0]]]], dtype=torch.float64,
+                          requires_grad=True)
+    mask = None
+    if masked:
+        mask = torch.tensor([[[[False], [True], [True]], [[False], [False], [False]]]])
+    node = Node(Series.of(scores), ("B", "P", "K", d), scores.shape, mask=mask)
+    target = torch.tensor([[0, 1]])
+    retained = scores if mask is None else scores.masked_fill(mask, float("-inf"))
+    layout = Layout(graph, {"d": 1}, 1)
+    model = SimpleNamespace(tape=Tape(layout), dtype=torch.float64, objective_targets=target,
+                            objective_samples={}, gen=torch.Generator())
+    actual = of(op).limit(op, model, [node], 0, "loss").value.coef(0)
+    seed = of(op).limit_seeds(op, model, [node], target, None, False)[0][1].coef(0)
+    rows = retained.movedim(2, -1).reshape(-1, retained.shape[2])
+    keep = torch.isfinite(rows).any(1)
+    expected = torch.nn.functional.cross_entropy(rows[keep], target.reshape(-1)[keep])
+    expected.backward()
+    assert actual.item() == pytest.approx(expected.item())
+    torch.testing.assert_close(seed, scores.grad)
+
+
+@pytest.mark.parametrize("reduction", ["mean", "sum"])
+def test_pairwise_objective_all_masked_is_differentiable_zero(reduction):
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    op = graph.loss(prediction, auxiliary=True).producer
+    scores = torch.randn(1, 2, 3, 1, dtype=torch.float64, requires_grad=True)
+    masked = scores.masked_fill(torch.ones_like(scores, dtype=torch.bool), float("-inf"))
+    value = of(op).objective(op, masked, torch.zeros((1, 2), dtype=torch.long), reduction)
+    value.backward()
+    assert value.item() == 0
+    torch.testing.assert_close(scores.grad, torch.zeros_like(scores))
+
+
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
 
 def test_sink_softmax_limit():
@@ -294,6 +370,8 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "loss": ("test_loss_limit_mse_objective_value_matches_finite_execution and "
+             "test_loss_limit_cross_entropy_objective_value_matches_finite_execution"),
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {}

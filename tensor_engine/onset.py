@@ -115,8 +115,8 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
     gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
     gzero = {t: True for t in graph.tensors}
-    for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
-        gzero[t.name] = False
+    for loss in graph.losses.values():
+        gzero[loss.output.name] = False
     live = set()
     for op in reversed(graph.ops):
         if gzero[op.output.name]:

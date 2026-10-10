@@ -23,7 +23,6 @@ from typing import Callable, Mapping, Sequence
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from .assumptions import GradientScale
 from .exponents import ONE, Mono
@@ -120,7 +119,7 @@ def _positions(seq: int, positions: Mono, ratios) -> int:
     return int(round(seq * positions.value(ratios)))
 
 
-def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
+def _inputs(graph, shape: Shape, batch: int, T: int, derivation: Derivation | None = None) -> dict:
     """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
     uniform over the first dim of an input built from ids (one-hot), the position index, unit Gaussian dense
     features."""
@@ -135,36 +134,21 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
         from_ids = ENCODINGS[t.encoding].from_ids
         ids = torch.randint(0, size, (batch, T)) if from_ids else torch.zeros(batch, T, dtype=torch.long)
         values[t.name] = build(ids, size)
+    if derivation is not None:
+        for prediction in graph.loss_inputs:
+            op = graph.losses[prediction]
+            if op.attrs.get("assumed_target_scale"):
+                target = op.inputs[1]
+                value = values[target.name]
+                values[target.name] = value / value.square().mean().sqrt()
+                values[target.name] *= derivation.forward[prediction.name].value(shape.ratios)
     return values
 
 
-def _classes(graph, shape: Shape) -> int:
-    """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
-    (logits,) = graph.loss_inputs
-    if len(logits.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
-    return shape.size(graph, logits.dims[0].name)
-
-
-def _objective(t, y, targets, batch: int):
-    """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
-    cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
-    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
-    *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
-    uniform random visible (finite) key per row (rows without one are left out)."""
-    if y.dim() == 3 + len(t.dims):
-        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
-        finite = torch.isfinite(rows)
-        keep = finite.any(dim=1)
-        rows, finite = rows[keep], finite[keep]
-        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
-        return F.cross_entropy(rows, chosen, reduction="sum") / batch
-    if len(t.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
-    if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
-    targets = targets[:, :y.shape[1]]
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
+def _objective(t, y, targets, batch: int, values=None):
+    """Evaluate one primitive-owned objective for finite conformance measurement."""
+    op = t.loss
+    return of(op).validation_objective(op, y, targets, batch, values)
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
@@ -193,13 +177,16 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         for seed in range(seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
-            inputs = _inputs(graph, shape, batch, T)
-            # one loss input: its targets drawn before the forward pass (as always); several: each drawn after it
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+            inputs = _inputs(graph, shape, batch, T, d)
+            targets = {
+                t: of(graph.losses[t]).validation_target(graph.losses[t], shape, batch, T)
+                for t in graph.loss_inputs
+            }
 
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-            sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
+            executed = {name: [value] for name, value in inputs.items()}
+            executed.update(rec)
+            sum(_objective(t, y, targets[t], batch, executed) for t, y in zip(graph.loss_inputs, logits)).backward()
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
@@ -523,7 +510,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
                 or (op.param is not None and op.param.trainable and param_zero is False))
 
     tracks = forward_sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
-    outputs = [t for t in graph.tensors.values() if t.producer is not None]
+    outputs = [t for t in graph.tensors.values() if t.producer is not None and of(t.producer).measured]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
                   | {("grad", t.name) for t in outputs if tracks[t.name]}
@@ -609,7 +596,7 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
-def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
+def _draw_inputs(graph, shape, batch: int, T: int, data=None, derivation=None) -> dict:
     """A random batch of the graph's inputs (float64): dense inputs standard normal, token inputs i.i.d. from ``data.tokens``
     (uniform by default), position indices as the encoding builds them."""
     from .torch_ops import ENCODINGS
@@ -625,6 +612,14 @@ def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
             inputs[t.name] = enc.build(ids, size).double()
         else:
             inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+    if derivation is not None:
+        for prediction in graph.loss_inputs:
+            op = graph.losses[prediction]
+            if op.attrs.get("assumed_target_scale"):
+                target = op.inputs[1]
+                value = inputs[target.name]
+                inputs[target.name] = (value / value.square().mean().sqrt()
+                                       * derivation.forward[prediction.name].value(shape.ratios))
     return inputs
 
 
@@ -641,14 +636,20 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
-    inputs = _draw_inputs(graph, shape, batch, seq, data)
+    if len(graph.loss_inputs) != 1:
+        raise UnsupportedMeasurementError(
+            f"measure_spectra requires one objective, got {len(graph.loss_inputs)}"
+        )
+    inputs = _draw_inputs(graph, shape, batch, seq, data, d)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
     if data is None or data.targets is None:
         targets = torch.randint(0, logits.shape[-1], (batch, seq))
     else:
         targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
-    _objective(t_out, logits, targets, batch).backward()
+    executed = {name: [value] for name, value in inputs.items()}
+    executed.update(rec)
+    _objective(t_out, logits, targets, batch, executed).backward()
 
     def eigenvalues(x):
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
@@ -686,14 +687,20 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, shape).double()
     T = seq
-    inputs = _draw_inputs(graph, shape, batch, T, data)
+    if len(graph.loss_inputs) != 1:
+        raise UnsupportedMeasurementError(
+            f"measure_first_step requires one objective, got {len(graph.loss_inputs)}"
+        )
+    inputs = _draw_inputs(graph, shape, batch, T, data, d)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
     if data is None or data.targets is None:
         targets = torch.randint(0, logits.shape[-1], (batch, T))
     else:
         targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * T, True).view(batch, T)
-    loss = _objective(t_out, logits, targets, batch)
+    executed = {name: [value] for name, value in inputs.items()}
+    executed.update(rec)
+    loss = _objective(t_out, logits, targets, batch, executed)
     loss.backward()
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}

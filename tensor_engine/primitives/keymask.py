@@ -187,11 +187,18 @@ class Keymask(Primitive):
                       "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
                       "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
                       "(the selector passes the index scores' change exactly)")
+        finite_init = ("the normalised indexer's fixed-size readout is asymptotically order one, but at the measured "
+                       "widths its vanishing pre-normalisation input leaves a visible n^-1/2 finite-width component")
         # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
         return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2),
                                                           ("gradient_scale", "init")),
-                               expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
-                                                                                            "selector")))
+                               expected=(
+                                   *((("delta", name), first_step) for name in ("qi", "ki", "index", "selector")),
+                                   *(((quantity, name), finite_init) for quantity, name in (
+                                       ("grad", "W_ki"), ("grad", "W_zi"), ("grad", "ki_pooled"),
+                                       ("param", "W_zi"),
+                                   )),
+                               ))
 
     # ----- frontend ----------------------------------------------------------------------------------------------------
     def traced(self):
@@ -201,7 +208,7 @@ class Keymask(Primitive):
         from ..frontend import FrontendError, Value
         if node.target is objective:
             x = args[0]
-            builder.g.loss(x.tensor)
+            builder.g.loss(x.tensor, auxiliary=True)
             return x
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
@@ -235,7 +242,7 @@ def conformance_graph() -> Graph:
     ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
-    g.loss(selector)
+    g.loss(selector, auxiliary=True)
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")

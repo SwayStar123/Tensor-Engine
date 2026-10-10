@@ -156,6 +156,51 @@ def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
         trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
 
 
+@pytest.mark.parametrize("module", [False, True], ids=["functional", "module"])
+def test_cross_entropy_traces_as_loss_primitive(module):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.readout = nn.Linear(width, 7)
+            self.loss = nn.CrossEntropyLoss()
+
+        def forward(self, x, target):
+            logits = self.readout(x)
+            return self.loss(logits, target) if module else F.cross_entropy(logits, target)
+
+    traced = trace(Model, lambda m: (torch.randn(6, m.readout.in_features), torch.randint(0, 7, (6,))),
+                   (8, 16), {"x": "BF", "target": "B"})
+    loss = traced.graph.losses[traced.graph.loss_inputs[0]]
+    assert loss.kind == "loss" and loss.attrs["loss"] == "cross_entropy"
+
+
+def test_cross_entropy_rejects_label_smoothing():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, logits, target):
+            return F.cross_entropy(logits, target, label_smoothing=0.5)
+
+    with pytest.raises(FrontendError, match="label_smoothing"):
+        trace(Model, lambda _: (torch.randn(2, 3), torch.zeros(2, dtype=torch.long)),
+              (8, 16), {"logits": "BF", "target": "B"}, check=False)
+
+
+def test_mse_traces_as_loss_primitive():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 5)
+
+        def forward(self, x, target):
+            return F.mse_loss(self.proj(x), target)
+
+    traced = trace(Model, lambda m: (torch.randn(2, 3, m.proj.in_features), torch.randn(2, 3, 5)),
+                   (8, 16), {"x": "BTF", "target": "BTF"})
+    assert traced.graph.losses[traced.graph.loss_inputs[0]].attrs["loss"] == "mse"
+
+
 @pytest.mark.parametrize("input_scale", [1e-8, 1e-10])
 def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypatch, input_scale):
     from tensor_engine.torch_model import GraphModel
@@ -169,7 +214,9 @@ def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypa
         corruption = torch.zeros_like(value)
         corruption[..., 1:] = 0.2 * value[..., 1:].detach()
         recorded[name][-1] = value + corruption
-        outputs[0] = outputs[0] + corruption
+        from tensor_engine.torch_model import ForwardPredictions
+        operands = [(outputs[0] + corruption, *outputs.operands[0][1:]), *outputs.operands[1:]]
+        outputs = ForwardPredictions(self, operands)
         return outputs, recorded
 
     monkeypatch.setattr(GraphModel, "forward", wrong_small_entries)
@@ -3066,7 +3113,7 @@ def test_table_after_metadata_transpose(check, tokens, operation):
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
     _assert_traced_input_gradient(traced, model, inputs)
-    assert traced.graph.ops[-1].output.dims == traced.graph.params["proj.weight"].out_dims
+    assert traced.graph.return_inputs[0].dims == traced.graph.params["proj.weight"].out_dims
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -3166,3 +3213,33 @@ def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("module", [False, True])
+def test_cross_entropy_rejects_probability_targets(module):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.loss = nn.CrossEntropyLoss()
+
+        def forward(self, logits, target):
+            return self.loss(logits, target) if module else F.cross_entropy(logits, target)
+
+    with pytest.raises(FrontendError, match=".*: cross_entropy requires integer class targets"):
+        trace(Model, lambda _: (torch.randn(2, 3), torch.full((2, 3), 1 / 3)),
+              (4, 8), {"logits": "BF", "target": "BF"}, check=False)
+
+
+def test_graph_check_mse_checks_both_parameter_branches():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.p = nn.Linear(width, 3, bias=False).double()
+            self.t = nn.Linear(width, 3, bias=False).double()
+
+        def forward(self, x):
+            return F.mse_loss(self.p(x), self.t(x))
+
+    traced = trace(Model, lambda m: (torch.randn(2, m.p.in_features, dtype=torch.float64),),
+                   (4, 8), {"x": "BF"})
+    assert set(traced.graph.params) == {"p.weight", "t.weight"}

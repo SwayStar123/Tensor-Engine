@@ -39,7 +39,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Graph, Mono, parameterize
 from tensor_engine.solve import derive_for
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 OUT = Path("results/dropout_transfer")
@@ -139,7 +139,7 @@ def run(family: str, depth: int, p0: float, lr: float, seed: int, epochs: int) -
             idx = perm[i:i + BATCH]
             for g, b in zip(opt.param_groups, base):
                 g["lr"] = b * min(1.0, (step + 1) / WARMUP)
-            loss = loss_fn(model(None, inputs={"x": xt[idx][:, None, :]})[0], yt[idx])
+            loss = model.objective(model(None, inputs={"x": xt[idx][:, None, :]})[0], yt[idx])
             if not torch.isfinite(loss):
                 return {"family": family, "depth": depth, "p0": p0, "lr": lr, "seed": seed, "diverged": True,
                         "val_loss": float("inf"), "test_loss": float("inf"), "val_acc": 0.0, "test_acc": 0.0,
