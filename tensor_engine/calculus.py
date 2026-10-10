@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import Choice, Stated, Structure
+from .assumptions import ADAM_EPS_ABOVE_NOISE, Choice, Stated, Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -171,6 +171,10 @@ class Transform:
 
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
+
+    def assumptions_for(self, first_update: int | None) -> tuple:
+        """Assumptions applicable at a parameter's structurally derived update onset."""
+        return self.assumes
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
@@ -327,6 +331,13 @@ class Elementwise(Transform):
     structure = Structure.SIGN
     entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
+
+    @property
+    def assumes(self):
+        return (ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ()
+
+    def assumptions_for(self, first_update: int | None) -> tuple:
+        return self.assumes if first_update != 1 else ()
 
     @property
     def name(self):
@@ -840,6 +851,10 @@ class Grafted(Transform):
     @property
     def assumes(self):
         return tuple(dict.fromkeys(self.norm.assumes + self.direction.assumes))
+
+    def assumptions_for(self, first_update: int | None) -> tuple:
+        return tuple(dict.fromkeys(self.norm.assumptions_for(first_update) +
+                                   self.direction.assumptions_for(first_update)))
 
     @property
     def structure(self):

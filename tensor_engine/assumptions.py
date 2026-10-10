@@ -156,6 +156,12 @@ SIMPLE_GIA_CHECK = Stated(
     "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
 )
 
+ADAM_EPS_ABOVE_NOISE = Stated(
+    "adam_eps_above_noise",
+    "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
+    "Retained lower-order gradients require separate analysis.",
+)
+
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")

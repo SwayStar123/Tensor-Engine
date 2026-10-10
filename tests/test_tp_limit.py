@@ -1,5 +1,6 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+import inspect
 import math
 from fractions import Fraction
 
@@ -8,6 +9,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.torch_optim import orthogonalise
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -25,6 +27,75 @@ TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 def _moments(d):
     return {"vv": (d["v"] ** 2).mean().item(), "vx": (d["v"] * d["x"]).mean().item(),
             "zh": (d["z"] * d["h"]).mean().item(), "zu": (d["z"] * d["u"]).mean().item()}
+
+
+@pytest.mark.slow
+def test_unit_scores_retained_gradient_changes_adam_damping_regime():
+    """A lower-order (not structurally absent) gradient is sign-normalised only below the noise-scale damping."""
+    g = unit(lambda: attention_graph(scale_heads=False), "scores")()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    gen = torch.Generator().manual_seed(0)
+    tokens = torch.randint(0, 16, (2, 4), generator=gen)
+    targets = torch.randint(0, 16, (2, 4), generator=gen)
+
+    def rows(eps):
+        result = compare(g, d, rules, ADAM, TF_BASE, tokens, targets, 2, base_lr=0.02, base_eps=eps,
+                         virtual=16, sample=64)
+        return {(r.quantity, r.name, r.step): r for r in result}
+
+    below, above = rows(1e-12), rows(1.0)
+    expected = {
+        ("delta", "W_k", 1): (Fraction(-1, 2), Fraction(-1)),
+        ("delta", "W_q", 1): (Fraction(-1, 2), Fraction(-1)),
+        ("delta", "embed", 1): (Fraction(-1, 2), Fraction(-1)),
+        ("delta", "ln_attn", 1): (Fraction(-1, 2), Fraction(-1)),
+        ("delta", "probs", 1): (Fraction(0), Fraction(-1, 2)),
+        ("delta", "scores", 1): (Fraction(0), Fraction(-1, 2)),
+        ("update", "W_k", 1): (Fraction(-3, 2), Fraction(-2)),
+        ("update", "W_q", 1): (Fraction(-3, 2), Fraction(-2)),
+        ("update", "embed", 1): (Fraction(-1, 2), Fraction(-1)),
+        ("update", "ln_attn", 1): (Fraction(-1, 2), Fraction(-1)),
+    }
+    changed = {key for key in below.keys() | above
+               if key not in below or key not in above or below[key].verdict != above[key].verdict}
+    assert changed == expected.keys() | {("limit", "damping", 0)}
+    for key, (engine, damped) in expected.items():
+        assert (below[key].engine, below[key].tp, below[key].verdict) == (engine, engine, "agree"), key
+        assert (above[key].engine, above[key].tp, above[key].verdict) == (
+            engine, damped, "TP smaller; engine's order from step 2"), key
+        next_key = (*key[:2], 2)
+        assert (above[next_key].engine, above[next_key].tp, above[next_key].verdict) == (
+            engine, engine, "agree"), next_key
+    damping = below[("limit", "damping", 0)]
+    assert (damping.engine, damping.tp, damping.verdict) == (None, None, "agree")
+    assert ("limit", "damping", 0) not in above
+
+
+def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
+    from experiments import tp_convergence
+
+    assert inspect.signature(LimitModel).parameters["base_eps"].default == BASE_EPS == 1.0
+    assert inspect.signature(finite_trace).parameters["base_eps"].default == BASE_EPS
+    seen = []
+
+    class Limit:
+        def __init__(self, *args, **kwargs):
+            seen.append(("limit", kwargs["base_eps"]))
+
+        def train(self, *args):
+            return None
+
+    def finite(*args, **kwargs):
+        seen.append(("finite", kwargs["base_eps"]))
+
+    monkeypatch.setattr(tp_convergence, "BASE_EPS", 0.37)
+    monkeypatch.setattr(tp_convergence, "LimitModel", Limit)
+    monkeypatch.setattr(tp_convergence, "finite_trace", finite)
+    monkeypatch.setattr(tp_convergence, "stats_limit", lambda *args: {})
+    monkeypatch.setattr(tp_convergence, "stats_finite", lambda *args: {})
+    tp_convergence.run("mlp", "adam", [4], 1, 1, 1, 16, 64)
+    assert seen == [("limit", 0.37), ("finite", 0.37)]
 
 
 def test_gaussian_matrix_matches_random_matrices():
@@ -72,9 +143,11 @@ def test_finite_width_converges_to_the_limit(opt, lr):
     g = mlp(depth=2)
     d = derive_for(g, opt)
     rules = parameterize(d, opt)
-    traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, virtual=256, sample=1024, seed=s)
+    eps = 1e-12
+    traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
               .train(TOKENS, TARGETS, 2) for s in range(2)]
-    fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr, seed=s)
+    fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr,
+                         base_eps=eps, seed=s)
             for s in range(3)]
     for key in [("h0", 0), ("h1", 0), ("W_out", 0)]:
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
@@ -162,7 +235,9 @@ def test_tied_head_logits_are_order_one_at_init():
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
     (before round 2 the engine said n^-1/2, the CLT reading)."""
     tokens, targets = _tf_data()
-    assert _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1)) == []
+    bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
 
 
 def test_unit_scaled_tied_head_is_stable():
@@ -171,7 +246,8 @@ def test_unit_scaled_tied_head_is_stable():
     tokens, targets = _tf_data()
     bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
                          targets, steps=1))
-    assert bad == []
+    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
 
 
 def test_shared_qk_scores_are_order_one_at_init():

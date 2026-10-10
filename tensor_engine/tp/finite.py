@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import torch
 
+from . import BASE_EPS
 from ..torch_model import GraphModel, Shape, loss_fn, param_groups
 from ..validate import _objective
 from ..torch_optim import EngineOptimizer
@@ -20,9 +21,12 @@ class _Ones(dict):
 
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
-                 base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
+                 base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None) -> dict:
-    """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`."""
+    """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
+
+    ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
+    """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)

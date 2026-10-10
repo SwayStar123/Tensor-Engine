@@ -3,6 +3,23 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Finite and limit TP runs share engine-scale damping
+
+`LimitModel` now shares finite training's engine-scale `BASE_EPS=1`; convergence passes it explicitly to both paths.
+The previous limit default (`1e-12`) compared different damping regimes. The `unit_scores` regression checks the ten
+delayed update/delta rows and the disappearing damping diagnostic, including W_k and step-two recovery. Both tied-head
+checks now expose a `k_norm` first update of `r^-1/2` against the engine's `r^0`; their readout orders still agree. Structural
+onset still covers only exactly absent initial gradients; retained lower-order gradients require separate analysis.
+
+## 2026-10-09 — TP Adam checks now exercise engine-scaled damping
+
+Adam's damping regime is set by epsilon relative to finite-width gradient noise, not by epsilon being merely positive.
+The `unit_scores` probe (`steps=2`, `virtual=16`, `sample=64`) retains a lower-order W_q/W_k gradient rather than an
+exact structural zero. With `base_eps=1e-12`, W_q's first update is `r^-3/2` and agrees with the engine. With
+`base_eps=1`, it is `r^-2`, is TP smaller, and reaches the engine's `r^-3/2` order at step 2; eleven verdict rows change.
+The structural Adam assumption therefore covers only gradients proved exactly absent. Deriving when asymptotically
+vanishing lower-order gradients require damping remains open; the TP limit does not model their finite-width noise.
+
 ## 2026-10-10 — Delta-rule contradiction requires a certified executed gap
 
 No shipped activation certifies a contraction gap under the float32 executor: every shipped decay gate with growing

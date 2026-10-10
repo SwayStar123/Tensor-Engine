@@ -16,6 +16,7 @@ import time
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
 from tests.models import deep_transformer, mlp, transformer
 from tests.tp_models import attention_graph, mlp_autoencoder_tied, mlp_looped, mlp_zero_readout, unit
@@ -70,7 +71,7 @@ def check(name: str, opt: str, steps: int, virtual: int, sample: int, robust: bo
     rules = parameterize(d, o)
     tokens, targets = data(g, base)
     rows = compare(g, d, rules, o, base, tokens, targets, steps, base_depth=base_depth, robust=robust,
-                   base_lr=LR[opt], virtual=virtual, sample=sample)
+                   base_lr=LR[opt], base_eps=BASE_EPS, virtual=virtual, sample=sample)
     return d, rows
 
 

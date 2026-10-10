@@ -47,6 +47,7 @@ from ..graph import Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
+from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
 from .series import Saturated, Scalar, Series, Term, par_generic, source
@@ -224,7 +225,7 @@ class LimitModel:
     mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
-                 ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
+                 ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
                  dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer

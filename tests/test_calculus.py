@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
+from tensor_engine.assumptions import ADAM_EPS_ABOVE_NOISE, SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -342,18 +342,36 @@ def test_executability_is_the_transforms_own_answer():
 
 def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
-    transforms its trained parameters run (Adam's vectors under Muon add none), once each."""
+    transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
+    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
+    assert Elementwise(power=2).assumes == ()
+    assert Elementwise(damped=False).assumes == ()
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
     assert transforms(MUON) == (FLAT_SPECTRUM,)
     assert transforms(Sphere(MUON, edge=ADAM)) == (FLAT_SPECTRUM,)
-    assert transforms(ADAM) == () and transforms(Chain(Kronecker())) == ()
+    assert transforms(ADAM) == ()
+    assert transforms(Chain(Kronecker())) == ()
+
+
+def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
+    from tensor_engine import Graph
+
+    def graph(prefix, zero_readout):
+        g = Graph()
+        xdim, hidden, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.act(g.linear(g.input("x", xdim), hidden, prefix + "first"), "relu")
+        g.loss(g.linear(h, out, prefix + "last", zero_init=zero_readout))
+        return g
+
+    for prefix in ("ordinary_", "completely_renamed_"):
+        assert ADAM_EPS_ABOVE_NOISE in derive_for(graph(prefix, True), ADAM).stated
+        assert ADAM_EPS_ABOVE_NOISE not in derive_for(graph(prefix, False), ADAM).stated
 
 
 @pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])

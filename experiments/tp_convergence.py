@@ -17,6 +17,7 @@ import math
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 from tests.models import deep_transformer, mlp
@@ -74,12 +75,12 @@ def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int
     d = derive_for(g, o, init_independent_of=("depth",))
     rules = parameterize(d, o)
     lims = [LimitModel(g, d, rules, o, base, base_depth, base_lr=LR[opt], virtual=virtual, sample=sample,
-                       seed=s).train(tokens, targets, steps) for s in range(lim_seeds)]
+                       base_eps=BASE_EPS, seed=s).train(tokens, targets, steps) for s in range(lim_seeds)]
     rows = {}
     for r in ratios:
         lim = mean_rms([stats_limit(t, steps, r) for t in lims])
         fin = mean_rms([stats_finite(finite_trace(g, d, rules, o, base, {"width": float(r)}, tokens, targets, steps,
-                                                  base_depth=base_depth, base_lr=LR[opt], seed=s), steps)
+                                                  base_depth=base_depth, base_lr=LR[opt], base_eps=BASE_EPS, seed=s), steps)
                         for s in range(fin_seeds)])
         rows[r] = (lim, fin)
     return rows, {t.name for t in g.tensors.values() if t.producer is None}

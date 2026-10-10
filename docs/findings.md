@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Finite and limit TP runs share engine-scale damping](findings_log.md#2026-10-10--finite-and-limit-tp-runs-share-engine-scale-damping)
+- [TP Adam checks now exercise engine-scaled damping](findings_log.md#2026-10-09--tp-adam-checks-now-exercise-engine-scaled-damping)
+
 - [Delta-rule contradiction requires a certified executed gap](findings_log.md#2026-10-10--delta-rule-contradiction-requires-a-certified-executed-gap)
 - [Float saturation defeats bounded decay's ideal contraction](findings_log.md#2026-10-09--float-saturation-defeats-bounded-decays-ideal-contraction)
 - [Contracting decay conflicts with growing delta-rule memory](findings_log.md#2026-10-09--contracting-decay-conflicts-with-growing-delta-rule-memory)

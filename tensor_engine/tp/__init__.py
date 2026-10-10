@@ -8,3 +8,5 @@ program   `LimitModel`: a graph trained in the limit under the engine's rules
 finite    the same run at finite width (GraphModel + EngineOptimizer)
 compare   engine exponents vs the limit's leading orders
 """
+
+BASE_EPS = 1.0

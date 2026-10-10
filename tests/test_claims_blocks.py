@@ -499,9 +499,11 @@ def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
     g = _expansion_mlp()
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
-    traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024, seed=s)
+    eps = 1e-12
+    traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
               .train(tokens, targets, 2) for s in range(2)]
-    fins = [finite_trace(g, d, rules, optimizer, base, {"width": 64.0}, tokens, targets, 2, base_lr=lr, seed=s)
+    fins = [finite_trace(g, d, rules, optimizer, base, {"width": 64.0}, tokens, targets, 2, base_lr=lr,
+                         base_eps=eps, seed=s)
             for s in range(3)]
     for key in [("h0", 0), ("h1", 0), ("h2", 0), ("W_out", 0)]:
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)

@@ -26,6 +26,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.5 TP epsilon consistency (2026-10-10).** Finite and limit paths share engine-scale `BASE_EPS`; convergence
+  passes it explicitly to both. Paired small-epsilon checks select the same regime; `unit_scores` checks every changed
+  row's orders, verdict and step-two recovery. Retained lower-order damping applicability remains open.
+
 - **P0.9 G1 (2026-10-10).** Coefficient certificates consume a derivation callable, optimizer descriptor and gauge
   directly; each case declares its base-lr range (default [1e-4, 1/4]), checked against every positivity side
   condition with an explicit error on failure. Unsupported transforms leave explicit undetermined targets; no
@@ -42,6 +46,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.2 T14 E grown-delta completion (2026-10-08).** The rule model's normalized residual step now carries its
   grown-part bound through the shared depth sum; concat's parameter-independent delta is proved to contribute zero.
 
+- **P0.5 Adam exact-zero gradients (2026-10-09).** Adam states `adam_eps_above_noise` only when structural onset finds
+  an exactly absent initial gradient. Adafactor uses squared-gradient units and does not inherit it. TP finite checks
+  default to engine-scale damping; callers select other epsilon-to-noise regimes explicitly.
 - **P0.5 Init coherence under unit scaling (2026-10-08).** `provenance.init_coherence` now reaches each forward
   contraction rule by structural tensor identity, including through axis projection. Three-width shipped-path checks
   confirm the zero forward exponent for a tied GPT head and shared-QK scores; their T9 propagation exponents remain unchanged.
