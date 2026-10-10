@@ -347,7 +347,7 @@ Not done:
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
-  emits, backward, param_activation and their helpers, 27 modelled kinds; claims' coefficients generated from the
+  emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
   Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
 - [x] Differential test (`tests/test_rulecheck_differential.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
