@@ -31,6 +31,7 @@ class Offset(Primitive):
     def forward(self, op, xs, p, ctx):
         return ADD_FORWARD.exponent(a=xs[0], b=ONE)
 
+
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(ADD_BOUND, a=dxs[0])
 

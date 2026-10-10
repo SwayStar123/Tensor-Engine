@@ -374,7 +374,7 @@ def contractions(graph: Graph) -> list:
 
 
 def _size(channels: dict) -> Mono | None:
-    return mono_max(v for v in channels.values() if v is not None)
+    return mono_max(v for values in channels.values() for v in values)
 
 
 def built_parts(d) -> list[BuiltPart]:
@@ -451,12 +451,12 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
     for v in graph.ops:
         if v.param is not use.param or of(v).param_transposed(v) == of(use).param_transposed(use):
             continue
-        if all(m is None for m in change[v.inputs[0]].values()):
+        if not any(change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(a, factors)
-        terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
-        size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
+        terms = solve._delta_alternatives(v, [(fwd[t],) for t in v.inputs], change, random, random, local)
+        size = _size(terms)
         if size is not None:
             injected[v.output] = size
     if not injected:

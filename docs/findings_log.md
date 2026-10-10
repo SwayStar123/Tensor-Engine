@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-10 — Complete nonlinear inputs retain scaling-ray alternatives
+
+Nonlinear requirements include initialization, grown parts and training changes. Complete forward bounds preserve ray
+dependence; negative-dependency propagation is reported as undetermined when dominance changes between rays. DeepSeek
+retains four depth-vanishing Sinkhorn inputs per replica.
+
 ## 2026-10-08 — Degenerate activation constants follow executed autograd
 
 At zero input variance, backward constants use the derivative selected by the shipped Torch autograd. In particular,

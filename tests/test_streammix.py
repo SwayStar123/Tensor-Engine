@@ -122,20 +122,28 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     depth-independent inits the mixing's second-order term caps the stream's change (an upper bound)."""
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
-        assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
+        assert d.issues == [
+            "degenerate: input S_res of sinkhorn B vanishes along depth (exponent -1/2); "
+            "its rule assumes Theta(1) input"
+        ] and d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+    assert d.issues == [
+        "degenerate: input of sinkhorn B is not Theta(1) on every coupled scaling ray "
+        "(alternatives: n^(-1/2), L^(-1/2)); its rule assumes Theta(1) input"
+    ] and d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
     """With a fixed O(1) multiplier (DeepSeek's: none) the depth scaling moves into the branch's out-projection, as for
     an ordinary residual written without a multiplier (a traced GPT: init and lr L^-1, tests/test_frontend.py)."""
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
-    assert d.issues == []
+    assert d.issues == [
+        "degenerate: input S_res of sinkhorn B vanishes along depth (exponent -1/2); its rule assumes Theta(1) input"
+    ]
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (Mono.of(depth=-1, width="-1/2"),
                                                                   Mono.of(depth=-1, width=-1))
 
@@ -335,10 +343,15 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues(opt):
+def test_mhc_reports_vanishing_sinkhorn_inputs(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    assert d.issues == []
+    assert d.issues == [
+        "degenerate: input h.0.hc_attn.base_res of sinkhorn sinkhorn vanishes along depth (exponent -1/2); "
+        "its rule assumes Theta(1) input",
+        "degenerate: input h.0.hc_mlp.base_res of sinkhorn sinkhorn_1 vanishes along depth (exponent -1/2); "
+        "its rule assumes Theta(1) input",
+    ]
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

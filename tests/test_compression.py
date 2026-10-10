@@ -34,9 +34,13 @@ class _Ctx:
     def __init__(self, a=Assumptions()):
         self.assumptions = a
         self.required = []
+        self.nonlinear = []
 
     def factor(self, op):
         return Mono()
+
+    def require_nondegenerate(self, op, terms, what):
+        self.nonlinear.append((op.kind, op.output.name, what, tuple(terms)))
 
     def exact(self, op, x):
         return x
@@ -56,6 +60,20 @@ def _pool_graph(overlap=False, bias=True):
                  overlap=overlap, bias=bias, out=(d,) if overlap else None)
     g.loss(g.linear(out, g.dim("classes"), "W_out"))
     return g, next(op for op in g.ops if op.kind == "pool")
+
+
+def test_pool_complete_input_records_parameter_provenance_and_update():
+    _, op = _pool_graph()
+    xs = [Mono(), Mono.of(width=-1)]
+    p = rules.ParamScales(Mono.of(width=-1), Mono.of(batch=F(-1, 2)), Mono.of(depth=-1))
+    ctx = _Ctx()
+    rules.forward(op, xs, p, ctx)
+    assert ctx.nonlinear == [("pool", op.output.name, "input", (
+        xs[1], p.sigma,
+        rules.ParameterContribution(p.sigma, "init"),
+        rules.ParameterContribution(p.grown, "grown"),
+        rules.ParameterContribution(p.mu, "update"),
+    ))]
 
 
 # ----- pool: torch computation ---------------------------------------------------------------------------------------

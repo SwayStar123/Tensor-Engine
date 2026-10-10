@@ -66,6 +66,7 @@ class DepthStack(Primitive):
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
 
+
     def delta(self, op, xs, dxs, p, ctx):
         # the first entry is one of the n entries of the stack's uniform mixture (claims.depthmix_uniform_weights)
         (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=op.attrs["depth"])

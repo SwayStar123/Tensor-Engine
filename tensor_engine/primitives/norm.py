@@ -66,16 +66,16 @@ class Norm(Primitive):
         # Using that needs the input scale exactly, not just an upper bound.
         # Its output lies on a sphere, so the change saturates at a full rotation.
         dx = dxs[0]
-        x_exact = ctx.exact(op, xs[0])
         gain = _output(op, p)            # also bounds any change of the output (claims.RMS_NORM_OUTPUT)
         if dx is None:
             change = None
         elif isinstance(dx, Mono):
+            x_exact = ctx.exact(op, xs[0])
             relative = gain + dx - x_exact
             # the min of two power laws is a power law only when they are ordered on every axis; otherwise read
             # the saturated bound (a componentwise min would under-estimate on rays where both axes grow)
             change = relative if relative.le(gain) else gain
-        elif x_exact == ONE:
+        elif ctx.exact(op, xs[0]) == ONE:
             change = gain + dx
         else:
             change = gain   # LP with an input not at unit scale: use the saturated bound

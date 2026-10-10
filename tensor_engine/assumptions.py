@@ -273,11 +273,9 @@ DESIDERATA = ("non_lazy", "nondegenerate")
 
 NONDEGENERATE = Stated(
     "nondegenerate reads",
-    "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
-    "a bounded activation) has init scale Theta(1), so the nonlinearity is neither linearised nor saturated at init. "
-    "Enforced as a lower bound on its exact init scale when one is available (every rule on its path is a single "
-    "term), else on the bound variables of the linear program (a relaxation: the bound variable can sit above the "
-    "scale, so the exact status is checked on the derived point, `Derivation.degenerate`).")
+    "each complete nonlinear input, including initialization, grown parts and training changes, has scale Theta(1) "
+    "on every supported scaling ray. Enforced as a disjunction over those contributions; the exact status is checked "
+    "on the derived point (`Derivation.degenerate`).")
 
 NON_LAZY = Stated(
     "non-lazy tensors",

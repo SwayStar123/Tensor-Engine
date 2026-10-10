@@ -381,6 +381,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **Nonlinear complete-input fix round** (2026-10-10): initialization, grown parts and training changes participate in
+  nonlinear requirements; ray-dependent negative-input deltas are reported as undetermined rather than assigned a
+  false monomial. Redundant desiderata alternatives are simplified before certified case splitting.
+
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
   and default norm epsilon are evaluated at the rendered initialization and execution dtype. Unsupported executor

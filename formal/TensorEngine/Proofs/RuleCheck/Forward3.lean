@@ -99,12 +99,14 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (qz n : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   have heq : (forwardPrim op (x :: rest) p ctx).run s
-      = (requireLe x Exp.one >>= fun _ => SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
+      = (requireLe x Exp.one >>= fun _ => requireNondegenerate op.kind op.outputName "input" [x] >>= fun _ =>
+          SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
     simp [forwardPrim, hk, hkeys, nth, need, bounded]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
+  obtain ⟨_, s2, h2⟩ := run_bind_ok _ _ _ _ _ h1
   let Q : String → ℝ → ℝ := fun _ => (fun N => n N ^ 2)
-  refine exponent_sound_max hr _ (by simp [SOFTMAX_UNIFORM_INIT]) _ ts s1 s' h1 Q ?_ ?_ qz ?_
+  refine exponent_sound_max hr _ (by simp [SOFTMAX_UNIFORM_INIT]) _ ts s2 s' h2 Q ?_ ?_ qz ?_
   · simp [SOFTMAX_UNIFORM_INIT, Q]; exact fun N _ => sq_nonneg _
   · simp only [SOFTMAX_UNIFORM_INIT, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp

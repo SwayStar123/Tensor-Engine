@@ -53,8 +53,10 @@
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
      the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None).
-   Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
-     `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+   Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->
+     nonlinear=<kind>><output>><what>><requirement>&...;...|->`, where a requirement is `<mono>` or
+     `<parameter-part>#<mono>` (the result and context calls in order), or
+     `error <message>` (Python raised). -/
 import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.AttnHeadDim
@@ -178,7 +180,12 @@ def showEffects (s : Effects) : String :=
   let req := if s.requires.isEmpty then "-"
     else ";".intercalate (s.requires.map fun (e, b) => s!"{e.toStr}<={b.toStr}")
   let em := if s.emits.isEmpty then "-" else ";".intercalate (s.emits.map fun (c, e) => s!"{c}>{e.toStr}")
-  s!"req={req} emit={em}"
+  let nonlinear := if s.nonlinear.isEmpty then "-" else ";".intercalate (s.nonlinear.map fun (op, out, what, ts) =>
+    let render := fun t => match t.parameterPart with
+      | some part => s!"{part}#{t.scale.toStr}"
+      | none => t.scale.toStr
+    s!"{op}>{out}>{what}>{"&".intercalate (ts.map render)}")
+  s!"req={req} emit={em} nonlinear={nonlinear}"
 
 def runRule (m : RuleM (List (Option Exp))) : String :=
   match m.run {} with
@@ -271,7 +278,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
       (← optList f "dxs_p") (← params f) ctx
     return match m.run {} with
       | .ok ((tS, tL, tP), _) =>
-        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=-"
+        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=- nonlinear=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)

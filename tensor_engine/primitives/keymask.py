@@ -95,6 +95,7 @@ class Keymask(Primitive):
     def forward(self, op, xs, p, ctx):
         return KEYMASK_RESTRICTION.exponent(x=xs[0])
 
+
     def delta(self, op, xs, dxs, p, ctx):
         # the visible scores' change; the selection is held fixed over a step (SELECTION_FIXED)
         return [] if dxs[0] is None else KEYMASK_RESTRICTION.exponent(x=dxs[0])
