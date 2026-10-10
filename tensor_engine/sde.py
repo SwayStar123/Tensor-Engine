@@ -34,15 +34,23 @@ rules.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .assumptions import Choice
+from .assumptions import Choice, Stated
 from .claims import (ANYTIME_RULE, GRADIENT_NOISE_SCALE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
                      SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
+
+ISO_HORIZON = Stated(
+    "iso-horizon training dynamics",
+    "Changing batch or token budget preserves the dimensionless loss and update process: total injected noise and "
+    "every relaxation timescale, including weight decay, are fixed in SDE time. This treats the update norm and "
+    "correlations in weight_decay_equilibrium as stationary after rescaling; it does not describe a changing "
+    "finite-horizon objective as tokens per parameter changes.",
+)
 
 
 class Regime(Choice):
@@ -101,6 +109,7 @@ class ScheduleExponents:
     weight_decay: Mono               # PyTorch-coupled: step includes -lr * weight_decay * theta
     weight_decay_decoupled: Mono     # original AdamW / "AdamLH": step includes -weight_decay * theta
     one_minus_beta: Mono
+    assumes: tuple[Stated, ...] = field(repr=False)
 
 
 def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = TrainingScale(), *,
@@ -121,7 +130,7 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         # timescales are per step; nothing depends on B or D except the step count.
         one = Mono()
         return ScheduleExponents(steps=steps, lr=one, eps=one, weight_decay=one,
-                                 weight_decay_decoupled=one, one_minus_beta=one)
+                                 weight_decay_decoupled=one, one_minus_beta=one, assumes=())
     # K * tau = const with tau = (eta sigma / s)^2
     lr = SDE_LEARNING_RATE.exponent(steps=steps, sigma=sigma, normaliser=s)[0]
     tau = SDE_INJECTED_VARIANCE.exponent(lr=lr, sigma=sigma, normaliser=s)[0]
@@ -133,6 +142,7 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         weight_decay=SDE_WEIGHT_DECAY.exponent(tau=tau, lr=lr)[0],   # lr * wd per unit SDE time fixed
         weight_decay_decoupled=SDE_WEIGHT_DECAY_DECOUPLED.exponent(tau=tau)[0],
         one_minus_beta=SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
+        assumes=(ISO_HORIZON,),
     )
 
 

@@ -37,10 +37,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Constant RMSNorm gains scale predicted moments](findings_log.md#2026-10-07--constant-rmsnorm-gains-scale-predicted-moments)
 - [Scalar fusion now respects shared engine tensors through transparent FX views](findings_log.md#2026-10-07--a-scalar-on-one-use-of-a-shared-tensor-must-not-be-fused-into-its-producer)
 - [Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum](findings_log.md#2026-10-06--weight-decay-equilibrium-with-momentum-the-per-step-reading-undercounts-the-radius-by-the-steps-correlation-sum)
-- [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
+- [Power Lines changes the finite-horizon objective; the engine assumes iso-horizon dynamics](findings_log.md#2026-10-10--power-lines-changes-the-finite-horizon-objective-the-engine-assumes-iso-horizon-dynamics)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-06)
+## Current beliefs (summary; updated 2026-10-10)
 
 PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
@@ -72,6 +72,7 @@ before they are relied on.
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
+  - **Duration-dependent decay:** the SDE rule assumes the dimensionless loss/update process is unchanged by horizon rescaling. Power Lines instead optimizes a changing finite-horizon objective as TPP varies; its fitted $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$ therefore differs by assumption, pending arm-D / arm-N GPU validation.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
     kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
     lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud

@@ -16,6 +16,13 @@ def test_complete_d_p_schedule_factors():
         assert got == claimed, f"{quantity}: engine {got}, paper {claimed}"
 
 
+def test_power_lines_reference_is_separate_from_engine_iso_horizon():
+    assert ref.POWER_LINES_ADAMW["timescale_tpp"] == Mono.of(tokens="-0.527", parameters="0.527")
+    assert ref.POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] == Mono.of(tokens="-0.473")
+    assert ref.ENGINE_ISO_HORIZON_ADAMW["timescale_tpp"] == Mono()
+    assert ref.ENGINE_ISO_HORIZON_ADAMW["weight_decay_at_fixed_n_b_eta"] == Mono.of(tokens=-1)
+
+
 def at_fixed_data(m):
     return Mono.from_dict({"batch": m.get("batch")})
 

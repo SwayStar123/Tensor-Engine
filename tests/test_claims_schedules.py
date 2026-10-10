@@ -24,7 +24,7 @@ from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, C
                                   POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE,
                                   SDE_INJECTED_VARIANCE, SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS,
                                   SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
-from tensor_engine.sde import Regime, TrainingScale, anytime, regime, schedule
+from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale, anytime, regime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
 
@@ -98,6 +98,11 @@ def test_iso_horizon_invariants_hold_for_every_optimizer_degree(e, p):
         assert s.eps - sigma * p == Mono()
     assert s.lr.get("tokens") == F(-1, 2)                    # the duration exponent is -1/2 for every degree e
     assert s.lr.get("batch") == F(1 + e, 2)                  # SGD (e = 1): linear, Adam (e = 0): sqrt
+
+
+def test_iso_horizon_is_an_explicit_assumption_of_noise_schedule():
+    assert schedule(scale=NOISE).assumes == (ISO_HORIZON,)
+    assert schedule(scale=SIGNAL).assumes == ()
 
 
 @pytest.mark.parametrize("e", UPDATE_POWERS)

@@ -88,6 +88,29 @@ COMPLETE_D_P_SCHEDULE = {
     "steps": Mono.of(batch=-1, tokens=1),
 }
 
+# Power Lines (`docs/papers/power_lines.md:103-146`) defines tau = B / (eta lambda D) and fits
+# tau_opt ~ (D / N)^-0.527.  In its protocol eta is transferred from a muP proxy and lambda is tuned for final
+# validation loss at each (N, D, B); this is an empirical finite-horizon rule, not an SDE invariance.
+POWER_LINES_ADAMW = {
+    "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
+    "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
+}
+
+ENGINE_ISO_HORIZON_ADAMW = {
+    "timescale_tpp": ONE,
+    "weight_decay_at_fixed_n_b_eta": Mono.of(tokens=-1),
+}
+
+KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "timescale_tpp")] = (
+    "Power Lines minimizes final validation loss while TPP changes, so the loss trajectory and endpoint change. "
+    "The engine instead assumes dimensionless training dynamics and every relaxation time are fixed in SDE time; "
+    "it therefore predicts constant B/(eta lambda D). This is a differing assumption, not an algebra error."
+)
+KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
+    "Power Lines' fitted timescale gives lambda ~ D^-0.473 at fixed N, B and eta. The engine's iso-horizon "
+    "assumption gives eta lambda ~ B/D and hence lambda ~ D^-1."
+)
+
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Engine: eps tracks sqrt(v), set by per-step gradient noise ~ B^-1/2, independent of the "
     "token budget, so eps ~ B^-1/2. Complete(d)P's sqrt(D/B) follows from their empirical claim "

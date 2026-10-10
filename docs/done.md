@@ -1,5 +1,9 @@
 # Done
 
+- **P0.11 Power Lines theory conflict (2026-10-10).** Identified the engine's stationary iso-horizon training-dynamics
+  assumption versus Power Lines' changing finite-horizon objective, derived the engine's constant-timescale prediction,
+  recorded both rules as references, and made the schedule assumption explicit. Arm-D / arm-N GPU validation remains open.
+
 - **P0.7.5 delta-rule memory diagnostics (2026-10-10).** Every shipped decay gate yields the explicit
   unresolved-assumption diagnostic for growing memory under float32. The contradiction flag fires only when the
   gate's primitive rule certifies a contraction gap for the executed dtype, including through value-preserving ops;
