@@ -271,7 +271,7 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
     probs = g.softmax(g.keymask(s, "m", "topk", selector=sel, count=2), "p", mask="none")
     g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
     assert set(onset(g).unused) == {"W_a", "W_b"}
-    g.loss(sel)                                                      # its own objective trains it
+    g.loss(sel, auxiliary=True)                                      # its own objective trains it
     assert onset(g).unused == []
 
 

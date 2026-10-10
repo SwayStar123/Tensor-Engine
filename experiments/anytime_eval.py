@@ -31,7 +31,7 @@ import torch
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 POWERS = (2.0, 4.0, 8.0, 16.0)
@@ -82,7 +82,7 @@ def evaluate(model, split, which):
     from experiments.geometry_presets import batch
     rng = np.random.default_rng({"val": 456, "test": 123}[which])
     with torch.no_grad():
-        return float(np.mean([loss_fn(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
+        return float(np.mean([model.objective(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
 
 
 def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
@@ -95,7 +95,7 @@ def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
     for t in range(max(checkpoints)):
         tokens, targets = batch(split, rng, False)
         opt.zero_grad()
-        loss_fn(model(tokens)[0], targets).backward()
+        model.objective(model(tokens)[0], targets).backward()
         opt.step()
         force_switch(opt, force_t0)
         if t + 1 in checkpoints:
@@ -120,7 +120,7 @@ def cosine(width, depth, seed, steps, log2_peak, floor, split):
         for g, r in zip(opt.param_groups, ratio):
             g["lr"] = eta * r
         tokens, targets = batch(split, rng, False)
-        loss = loss_fn(model(tokens)[0], targets)
+        loss = model.objective(model(tokens)[0], targets)
         if not torch.isfinite(loss):
             return {"val": float("inf"), "test": float("inf")}
         opt.zero_grad()

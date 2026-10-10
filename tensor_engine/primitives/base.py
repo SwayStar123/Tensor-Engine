@@ -78,11 +78,17 @@ class Primitive:
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+    measured: bool = True                   # whether its output is an executable activation statistic
+    terminal: bool = False                  # output is a terminal result, not a network activation
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
+
+    def equal_at_init(self, op: Op, other: Op, ctx=None) -> bool | None:
+        """Whether two distinct outputs are known to be identical at shipped initialization, or unknown."""
+        return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:

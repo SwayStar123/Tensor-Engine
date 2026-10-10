@@ -1,5 +1,19 @@
 # Done
 
+- **P0.9 review (2026-10-10).** One MSE reduction descriptor drives derivation, finite objectives, validation and TP
+  seeds. Growing-feature/position checks cover every finite consumer; real limit checks cover computed targets and
+  particle-independent normalization. Unsupported pairwise automatic targets now fail before tape arithmetic.
+
+- **P0.9 review (2026-10-10).** MSE mean gradients include growing feature normalization; exact-zero objectives have
+  no derived scale or change. Multi-loss and pairwise automatic-target execution use retained operands, and validation
+  probes use scaled executed targets.
+
+- **P0.9 review (2026-10-10).** Training dumps preserve forward results; TP CE retains targets and supports probability
+  objectives. Weighted pairwise CE and MSE are explicitly unsupported.
+
+- **P0.9 UD10 (2026-10-09).** Primitive-owned objectives retain MSE operands per forward. CE seeds handle ignored targets;
+  tracing rejects probability targets. Remaining work: `todo.md`.
+
 - **P0.8.4(a) TP claims bridge (2026-10-09).** The TP limit calculator reads its sum, Frobenius and fan-in exponents
   from claims; every consumer has a perturbation test; the remaining unbridged rules are listed in `tp/claim_bridge.py`.
 
