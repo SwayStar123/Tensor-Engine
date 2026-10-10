@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
 from experiments.position_correlation import DATA, windows
@@ -57,7 +57,7 @@ def run(graph, d, rules, data, batch, lr, seed=0):
     for step in range(steps):
         seq = windows(data["train"], batch, SEQ, rng)
         logits, _ = model(seq[:, :-1])
-        loss = loss_fn(logits, seq[:, 1:])
+        loss = model.objective(logits, seq[:, 1:])
         if not torch.isfinite(loss):
             return float("nan"), None
         opt.zero_grad()
@@ -78,7 +78,7 @@ def run(graph, d, rules, data, batch, lr, seed=0):
         for _ in range(8):
             seq = windows(data["eval"], 32, SEQ, eval_rng)
             logits, _ = model(seq[:, :-1])
-            losses.append(loss_fn(logits, seq[:, 1:]).item())
+            losses.append(model.objective(logits, seq[:, 1:]).item())
     # per-step change averaged over the middle and late phases (after the first 10% of steps)
     summary = {k: float(np.mean(v[len(v) // 10:])) for k, v in changes.items()}
     return float(np.mean(losses)), summary

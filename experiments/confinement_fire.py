@@ -24,7 +24,7 @@ from experiments.confinement_null import BASE, BASE_DEPTH
 from experiments.position_correlation import DATA
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
 
@@ -72,7 +72,7 @@ def run(task, mode: str, width: float, depth: float, batch: int, seed: int, step
     fixed = task.batch(batch, rng)
     for _ in range(steps):
         s = fixed if mode == "fixed" else task.batch(batch, rng)
-        loss = loss_fn(model(s[:, :-1])[0], s[:, 1:])
+        loss = model.objective(model(s[:, :-1])[0], s[:, 1:])
         opt.zero_grad()
         loss.backward()
         opt.step()

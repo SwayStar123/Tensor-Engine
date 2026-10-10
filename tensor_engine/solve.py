@@ -174,7 +174,11 @@ class Derivation(DesiderataReport):
     def noise_ratio(self) -> dict[str, Mono]:
         """Noise-to-signal exponent of every tensor the noise reaches: its noise minus its trained scale. 0: the
         noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
-        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
+        def activation(name):
+            producer = self.graph.tensors[name].producer
+            return producer is None or not primitives.of(producer).terminal
+
+        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None and activation(t)}
 
     def noise_target(self, name: str) -> Mono:
         """An alternative desideratum, stated: keep the noise ratio of tensor ``name`` (e.g. a residual stream) Theta(1)
@@ -1775,7 +1779,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
+        seeds = {graph.losses[t].output: [ONE] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
     grad: dict[Tensor, Mono | None] = {}

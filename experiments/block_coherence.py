@@ -25,7 +25,7 @@ import math
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tensor_engine.torch_model import GraphModel, Shape
 from tests.models import deep_transformer
 
 VOCAB = 8192
@@ -51,7 +51,7 @@ def measure(batch: int, seq: int, depth: float = 8.0, width: float = 4.0, seed: 
     tokens = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)
     targets = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)
     logits, rec = model(tokens, record=True, retain_grad=True)
-    loss_fn(logits, targets).backward()
+    model.objective(logits, targets).backward()
     out = {}
     for w, inp in LAYERS.items():
         contributions, predicted = [], []
