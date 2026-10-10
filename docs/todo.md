@@ -24,9 +24,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    dump. Both real engine bugs so far were rules applying correct facts wrongly.
    Rounds 1-6 done (`docs/done.md`, `docs/formalization.md`; round 6 is cloud wave 1, PR #2); cloud wave 2 (T9) extended the
    rule model with the propagation share, tied residuals and copy sums. Open:
-   - per-head concentration for growing heads;
-   - the Gaussian attention witness (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270). Open: an
-     H-free K_Z; exponential tails for the residual / score terms; a draw-dependent Adam history; T growing with N
+   - per-head concentration for growing heads: the fourth-moment/union bound is proved and linked to the engine's
+     `headSq`; open is a fourth-moment or stronger tail bound for the executed trained changes, and integration with
+     the exact-exponent `Upper` theorem. Its failure bound vanishes when beta/sqrt(number of heads) grows; a
+     sublinear threshold additionally needs beta = o(H) and a uniform moment bound;
+   - the Gaussian attention witness (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270, with
+     H-free K_Z). Open: exponential tails for the residual / score terms; a draw-dependent Adam history; T growing with N
      (a growing vocabulary); non-uniform attention proved, not only measured;
    - attention step 2 (T14 A: a limit theorem for S = d = T = 2). Open: y0 = 0, general S / T / x, Adam, a
      finite-width rate (the O(1/n) bias is measured), and replacing the instance-specific `Gram2.lean` with a

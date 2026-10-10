@@ -505,13 +505,10 @@ def test_gaussian_witness_network(T, H):
 
 
 def test_value_independence_is_one_over_T():
-    """`fZ` at its true size (`trained_attention_gaussian_witness`, `Gw.Z_ms_le_T`): with T DISTINCT tokens the attention output
-    has ms(Z) / ms(v) ~ 1/T (near-orthogonal embedding columns, attention weights ~ 1/T), and the proved pointwise bound
-    ms(Z) <= 1024 H q_v / T (q_v = max(1, 128 d_model / N)) holds on the score event with room to spare; the deterministic chain
-    behind it, |Z|^2 <= H N^-1 |Zv|_op^2 |Ze|_op^2 e^(2 max|S|) / T, holds on EVERY draw with the measured operator norms."""
+    """The conditional Gaussian row identity and the resulting truncated expectation have no head factor."""
     scaled = {}
-    for T in (2, 4, 8):
-        H, N = 2, 64
+    for T, H in ((2, 2), (2, 4), (4, 2), (8, 3)):
+        N = 64
         ratios = []
         for seed in range(3):
             w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H)
@@ -521,17 +518,20 @@ def test_value_independence_is_one_over_T():
             n = w.n
             q5 = max(1.0, 128 * n / N)
             _, sc = w.event_failures()
-            assert bool((msZ[sc] <= 1024 * H * q5 / T).all())                   # the pointwise bound on the score event
+            assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
+            coeff_sq = torch.einsum("bht,btj->bhj", w.P, w.xh).square().sum(-1)
+            row_second_moment = w.Z.view(-1, H, w.D).square().mean(-1)
+            assert torch.allclose(row_second_moment.mean(), (coeff_sq / N).mean(), rtol=0.2, atol=0.02)
             # the deterministic chain with measured operator norms (any draw, scores bounded by m)
             opZv = torch.linalg.matrix_norm(w.Zv[:100], ord=2) ** 2
             opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
             m = w.S[:100].abs().flatten(1).max(-1).values
             bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T
             assert bool(((w.Z[:100] ** 2).sum(-1) <= bound * (1 + 1e-9)).all())
-        scaled[T] = float(np.mean(ratios))
-    for T, r in scaled.items():
+        scaled[T, H] = float(np.mean(ratios))
+    for (T, H), r in scaled.items():
         assert 0.8 / T <= r <= 1.6 / T, (T, r)                                 # ~ 1/T, with T-independent constants
-    assert scaled[8] < 0.6 * scaled[2]                                         # and it does decay (not Jensen's constant)
+    assert scaled[8, 3] < 0.6 * scaled[2, 2]                                   # and it does decay (not Jensen's constant)
 
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
