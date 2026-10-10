@@ -105,6 +105,9 @@ class _Ctx:
     def require_le(self, *args):
         pass
 
+    def require_nondegenerate(self, op, terms, what):
+        pass
+
     def emit(self, *args):
         pass
 

@@ -35,6 +35,7 @@ class Softmax(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
+        ctx.require_nondegenerate(op, [xs[0]], "input")
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
         return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])
 
