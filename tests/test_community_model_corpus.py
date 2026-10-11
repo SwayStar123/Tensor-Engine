@@ -132,8 +132,7 @@ CASES = (
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"},
                "traced", None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"},
-               "frontend error",
-               "graph check could not run an engine op: mat1 and mat2 shapes cannot be multiplied (4096x1 and 2048x3)"),
+               "traced", None),
     CorpusCase(
         "diffusers_unet",
         "diffusers",

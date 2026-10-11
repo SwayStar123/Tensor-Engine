@@ -3,6 +3,79 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Position means require recorded layout verification
+
+Missing layout metadata is not evidence of canonical token storage. Position means reject unverified
+inputs, including all spatial-pool outputs and intervening activations, even with a supplied token shape.
+
+## 2026-10-11 — Copy expansion requires canonical physical storage
+
+Repeating singleton positions into features removes their physical axes before expansion.
+Feature repetition rejects noncanonical physical layouts; canonical runtime-ID reshapes/views remain traceable.
+
+## 2026-10-11 — Spatial pools require verified canonical axis roles
+
+Fixed spatial counts alone allowed pooling away declared features while retaining their output dimensions.
+All four pool variants now require canonical `(batch, feature, height, width)` storage with the declared
+feature on the channel axis. Feature reductions and integer or mismatched channel layouts reject by op name.
+Frontend spatial axes carry position sizes separately from feature identities, including equal-sized axes.
+
+## 2026-10-11 — Position means require verified canonical axis roles
+
+Position means require canonical `(batch, position, *features)` layouts; integer layouts and chained reductions reject.
+
+## 2026-10-11 — Fixed feature means require output dimensions
+
+Fixed feature means change the executed feature size while the IR retains its input dimensions.
+They now reject by op name before downstream maps can consume invalid dimensions, for both keepdim modes.
+Supported position means have finite-width TP forward and gradient comparisons. Spatial pooling
+rejects in TP until its physical layouts are represented; averaging alone does not validate a reshape-based limit.
+
+## 2026-10-11 — Reduction guards require physical dimensions
+
+Checking Graph.seq alone misses growing feature dimensions reduced after physical reshapes.
+Position means and spatial pools now record and validate the actual reduced dimensions, rejecting
+any growing or unverified dimension. Empty mean axes and layouts obscured by intervening ops also
+reject. Fixed-kernel pools currently reject growing spatial dimensions pending layout propagation.
+Concatenation with multiple physical position axes rejects during tracing: inferring its axis from
+rank can preserve shape while changing values and gradient ordering.
+
+## 2026-10-11 — Fixed-count reductions must reject scaling counts
+
+The Graph API now rejects position means and adaptive spatial pools when `Graph.seq` scales,
+with an error naming the op. Previously position means silently preserved exponents even for
+independent inputs whose RMS scales as count^-1/2. Growing-count rules remain open;
+`Graph.positions` describes gradient coherence, not the physical pooled count.
+Fixed-kernel pools also reject growing spatial dimensions pending layout propagation.
+
+## 2026-10-11 — Position selection requires canonical storage
+
+Position selection now rejects noncanonical token storage during tracing, regardless of check.
+The slice executor assumes trailing feature axes: selecting (2, 3, 4, 5) in BTFT storage
+could otherwise reshape the native (2, 4, 5) result incorrectly. Physical-layout support remains open.
+
+## 2026-10-11 — Logical axes can differ from storage axes
+
+Logical axes can differ from storage axes; execution must materialize their layout.
+
+## 2026-10-11 — Position means require covariance statistics
+
+A fixed pooled count preserves scaling exponents, but does not preserve moments:
+three independent zero-mean unit-RMS positions average to RMS 1/sqrt(3), while identical
+positions retain RMS 1. Position-mean prediction now raises an error naming the op
+until position covariance is derived; no independence assumption is silently imposed.
+Mean outputs retain their physical layout for subsequent regrouping and singleton insertion.
+
+## 2026-10-11 — Spatial max pooling is nonlinear
+
+Fixed spatial counts preserve scale exponents, but max pooling is neither odd nor linear.
+A 2×2 input `[1, 4, 3, 2]` sends its gradient to the second coordinate; a backward map
+computed at zero sends it to the first. Spatial pooling now uses a distinct primitive;
+max pooling discards odd provenance and rejects TP execution pending nonlinear rules.
+Spatial-pool moments and first-step gradient statistics also reject until derived.
+Functional pool options are resolved in every build and varying configurations reject.
+
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

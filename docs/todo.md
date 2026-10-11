@@ -465,7 +465,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm running statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
+       BatchNorm running statistics, exact feature slices, and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
@@ -482,19 +482,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        so LoRA's desiderata case split stays within the certified limit.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
-       Keyword tuple inputs are supported (P0.10.3; `docs/done.md`). Open:
-       Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
-       physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
-       scalar-buffer multiplication preserves metadata-only singleton axes), runtime-ID comparison execution,
+    3. **Frontend reach.** The community-model corpus records trace outcomes.
+       Keyword tuple inputs, canonical ID reshapes/views and recorded reduction-layout guards are done
+       (P0.10.3; `docs/done.md`). Open:
+       feature-reduction output dimensions, physical layout propagation through remaining primitives,
+       noncanonical reduction layout support,
+       growing-count scaling rules,
+       concatenation over physical axes, spatial-pool TP physical layouts and max-pool rules,
+       position-mean covariance-aware fluctuation transforms/first-step statistics
+       and spatial-pool moment/first-step statistics; TP position_mean with keepdim=False
+       and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
+       fixed TP linear-map axis-order validation remains open;
+       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       runtime-ID comparison execution,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
-       Golden ViT default execution remains open: embedding IDs are registered, but position mean pooling is not executed.
-       Embedding outputs regrouped after a scalar multiply crash with StopIteration in `regroup` (must execute or raise
-       FrontendError); chunk / split / tensor_split after unsqueeze + scalar multiply reject (strict xfails in
-       `test_frontend_constructs_scalar_buffer_layout_composition`).
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
