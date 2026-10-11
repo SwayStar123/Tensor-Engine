@@ -10,7 +10,7 @@ from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 GRAPH = mlp(biases=False)

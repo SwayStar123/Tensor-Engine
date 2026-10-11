@@ -5,8 +5,8 @@ import torch
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
 from tensor_engine.frontend import FrontendError, trace
 
-from .hdit import HDiT
-from .models import hdit_graph
+from tensor_engine.model_zoo.hdit import HDiT
+from tensor_engine.model_zoo.models import hdit_graph
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
@@ -111,7 +111,7 @@ def test_hdit_stacks_found_by_building_two_depths():
 
 
 def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, hdit_half_derivation):
-    from .models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
     assert hdit_derivation.coupled == []
     coupled = hdit_half_derivation.coupled
@@ -150,7 +150,7 @@ def test_hdit_remaining_execution_diagnostic_names_parameter():
 
 @pytest.mark.slow
 def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
-    from .hdit import SelfAttentionBlock
+    from tensor_engine.model_zoo.hdit import SelfAttentionBlock
 
     class RotaryProjection(SelfAttentionBlock):
         def forward(self, x):
@@ -170,7 +170,7 @@ def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
 
 @pytest.mark.slow
 def test_hdit_attention_remaining_slice_diagnostic_names_op():
-    from .hdit import SelfAttentionBlock
+    from tensor_engine.model_zoo.hdit import SelfAttentionBlock
 
     def build(width):
         block = SelfAttentionBlock(width, 16, width, 2)

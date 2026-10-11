@@ -19,7 +19,7 @@ parameterization in another gauge.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "MuonBatch"
 LEAN_IMPORTS = ("TensorEngine.Proofs.MuonBatch.Grad", "TensorEngine.Proofs.MuonBatch.FinalLimit",
@@ -325,4 +325,4 @@ MUON_BATCH_REPEATED = Claim(
 CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS,
                              MUON_RANK_CAP, MUON_BATCH_REPEATED)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

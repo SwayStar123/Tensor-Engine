@@ -14,7 +14,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
-from .models import dropout_mlp
+from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import grouped_heads, lerp_offset, shared_kv_attention
 
 pytestmark = pytest.mark.slow
@@ -144,7 +144,7 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
     network's r^-1/2 (2.7 times too small at r = 64)."""
-    from .models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,

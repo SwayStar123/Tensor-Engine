@@ -21,7 +21,7 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from .core import PROBABILITY, Claim
+from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.Proofs.UpdateActions.Statements",
@@ -297,4 +297,4 @@ CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, SIGN_
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

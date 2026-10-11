@@ -11,7 +11,7 @@ from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.tape import Node, Tape
 from tensor_engine.tp.updates import AdamPairs, FiniteRank, Hyper, muon_core
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 class _Layout:

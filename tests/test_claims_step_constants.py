@@ -23,7 +23,7 @@ from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORD
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
-from tensor_engine.torch_precond import _adam
+from tensor_engine.calculus import Elementwise
 from tests.patching import patch_claim
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
@@ -118,7 +118,7 @@ def test_rank_one_gains_and_step_sizes_of_the_executed_steps(k):
     # SGD
     assert float((G * G).sum()) == pytest.approx(k ** 2 * float(delta.pow(2).sum() * x.pow(2).sum()), rel=1e-12)
     # sign (Adam at eps ~ 0, first step): gain ||G||_1 = |k| ||delta||_1 ||x||_1, step size sqrt(#nonzero)
-    u = _adam(G, {}, 1, (0.9, 0.99), 1e-30)
+    u = Elementwise().execute(G, {}, 1, (0.9, 0.99), 1e-30)
     assert float((G * u).sum()) == pytest.approx(abs(k) * float(delta.abs().sum() * x.abs().sum()), rel=1e-10)
     assert float(u.pow(2).sum()) == pytest.approx(7 * 5, rel=1e-10)
     # Muon: the executed Newton-Schulz at eps ~ 0: gain s p^5(1), step size p^5(1), s = |k| ||delta|| ||x||
@@ -344,7 +344,7 @@ def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
     """A parameter just below a readout of fan-in d has the moment 1 + (V + 1) / d (the readout's Wishart anisotropy), read from
     claim `readout_coherence`; patching the claim changes it."""
     from tensor_engine.claims.step_constants import READOUT_COHERENCE
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
     g = mlp(depth=2)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)

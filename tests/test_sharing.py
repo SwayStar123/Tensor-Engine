@@ -4,7 +4,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 
 def test_tied_embeddings_get_mup_head_multiplier():

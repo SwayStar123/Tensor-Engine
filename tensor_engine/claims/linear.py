@@ -4,7 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
 
@@ -301,4 +301,4 @@ EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_ba
                                    "indepFun_pair_products", "linear_init_forward_pairwise")
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

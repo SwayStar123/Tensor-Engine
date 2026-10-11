@@ -52,7 +52,7 @@ KNOWN_DISAGREEMENTS = {
 }
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
-# adding heads at fixed head_dim. Keys: (param, quantity) using tests.models.transformer names.
+# adding heads at fixed head_dim. Keys: (param, quantity) using tensor_engine.model_zoo.models.transformer names.
 COMPLETE_D_P_TRANSFORMER = {
     ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
     ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),

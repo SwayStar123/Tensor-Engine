@@ -37,7 +37,7 @@ from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import measure_noise_layers
-from tests.models import dropout_mlp, dropout_stack
+from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 D_IN, D_OUT, VOCAB = 32, 10, 64
 BASE_LR, BASE_EPS = 3e-3, 1e-8

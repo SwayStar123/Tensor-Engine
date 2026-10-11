@@ -14,7 +14,7 @@ from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 
-from .models import attention_block, deep_transformer, mlp
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 

@@ -215,19 +215,18 @@ def test_rank_one_frobenius_and_executed_orthogonalise_normalisation():
 def test_executed_shampoo_root_on_a_rank_one_gradient():
     """`kronecker_rank_one`: the executed damped inverse roots (`torch_precond._inverse_root`) give
     L^-eL G R^-eR = (lambda + eps)^-(eL + eR) G with lambda = ||G||_F^2 for rank-one G."""
-    from tensor_engine.torch_precond import _inverse_root
     gen = torch.Generator().manual_seed(8)
     a, b = torch.randn(7, generator=gen, dtype=torch.float64), torch.randn(5, generator=gen, dtype=torch.float64)
     G = torch.outer(a, b)
     lam = G.pow(2).sum().item()
     for eps in (1e-6, 0.3, 5.0):
         for e_left, e_right in ((0.25, 0.25), (0.5, 0.5), (0.25, 0.5)):
-            Q = _inverse_root(G @ G.T, e_left, eps) @ G @ _inverse_root(G.T @ G, e_right, eps)
+            Q = Kronecker.inverse_root(G @ G.T, e_left, eps) @ G @ Kronecker.inverse_root(G.T @ G, e_right, eps)
             assert torch.allclose(Q, (lam + eps) ** -(e_left + e_right) * G, rtol=1e-8), (eps, e_left, e_right)
             # damping must track lambda (degree 2): (c G, c^2 eps) gives c^(1 - 2e) Q
             c = 3.0
-            Qc = (_inverse_root((c * G) @ (c * G).T, e_left, c * c * eps) @ (c * G)
-                  @ _inverse_root((c * G).T @ (c * G), e_right, c * c * eps))
+            Qc = (Kronecker.inverse_root((c * G) @ (c * G).T, e_left, c * c * eps) @ (c * G)
+                  @ Kronecker.inverse_root((c * G).T @ (c * G), e_right, c * c * eps))
             assert torch.allclose(Qc, c ** (1 - 2 * (e_left + e_right)) * Q, rtol=1e-8)
 
 
@@ -430,7 +429,7 @@ def test_orthogonal_rank_cap_cancels_in_the_lr():
     """Muon's lr is the same in every rank regime: the stored update and the entries both scale with min(R, n), so the
     derived envelope of mu minus the entry's envelope is one power law (R on its own axis, positions)."""
     from tensor_engine import derive_for, parameterize
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
     rules_by_rank = {}
     for rank in ("full", "one", Mono.of(positions=1)):
         opt = calculus.Chain(Orthogonal(rank=rank), "muon")
@@ -445,7 +444,7 @@ def test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged():
     evaluates the graph along sampled rays and must map R with it) and every eps / lr / wd are the same for R on its
     own axis as for the default."""
     from tensor_engine import derive_for, parameterize
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
     out = {}
     for rank in ("full", Mono.of(positions=1)):
         opt = calculus.Chain(Orthogonal(rank=rank), "muon")
