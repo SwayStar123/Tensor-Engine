@@ -23,8 +23,8 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, _angle
-from tests.walk_simulation import noise_walk
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.walk_simulation import noise_walk
+from tensor_engine.model_zoo.models import deep_transformer
 
 WINDOWS = (50, 100, 200)
 

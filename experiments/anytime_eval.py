@@ -74,7 +74,7 @@ def setup(width, depth, seed):
 
 
 def deep_transformer_modern():
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     return deep_transformer(modern=True)
 
 

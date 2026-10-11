@@ -7,7 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
@@ -530,4 +530,4 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmax
                                    "AttnCond.contract_init_forward_of_indep")
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

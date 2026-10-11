@@ -30,7 +30,7 @@ import torch
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 from .quadrature import normal_grid
 
 D = torch.float64

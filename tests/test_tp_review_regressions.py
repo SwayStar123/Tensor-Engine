@@ -9,7 +9,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
-from .models import dropout_mlp, prenorm_mlp_stack
+from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
 
 
 def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():

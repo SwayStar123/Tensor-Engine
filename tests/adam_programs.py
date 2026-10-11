@@ -20,7 +20,7 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 2

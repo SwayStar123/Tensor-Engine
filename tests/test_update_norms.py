@@ -17,7 +17,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 F = Fraction
 n = Mono.of(width=1)
@@ -87,14 +87,13 @@ def test_unit_rms_settings_and_registry():
 
 def test_executed_rms_matching_is_the_published_formula():
     """gamma sqrt(max(n, m)) NS(Nesterov momentum): Moonlight / Kimi K2 (0.2) and DeepSeek-V4 (0.18)."""
-    from tensor_engine.torch_precond import _muon
     gen = torch.Generator().manual_seed(0)
     for shape, gamma in (((48, 80), 0.2), ((96, 32), 0.18)):
         state_a, state_b = {}, {}
         for t in (1, 2, 3):
             g = torch.randn(*shape, generator=gen)
             u = UnitRMS(gamma=gamma).execute(g, state_a, t, (0.9, 0.99), 1e-7)
-            ref = gamma * math.sqrt(max(shape)) * _muon(g, state_b, t, 1e-7, 0.95)
+            ref = gamma * math.sqrt(max(shape)) * Orthogonal().execute(g, state_b, t, (0.9, 0.99), 1e-7)
             assert torch.allclose(u, ref, atol=1e-6)
         # a full-rank gradient: entry RMS gamma, up to Newton-Schulz's approximate unit singular values
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
@@ -156,13 +155,12 @@ def test_balanced_settings_validation_and_sides():
 def test_executed_balanced_momentum_is_its_stated_filter():
     """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
     impulse, the balanced argument is that filter (checked through a 1 x 1 matrix, where balancing is a sign)."""
-    from tensor_engine.torch_precond import _balanced
     b = 0.8
     a, c, r = Balanced(momentum=b).momentum_filter((0.9, 0.99))
     state, out = {}, []
     for t in range(6):
         g = torch.tensor([[1.0 if t == 0 else 0.0]])
-        _balanced(g, state, b, 0.0, 1, "in")
+        Balanced(momentum=b, tau=0.0, iterations=1).execute(g, state, t + 1, (0.9, 0.99), 1e-8)
         out.append(b * state["m"].item() + (1 - b) * g.item())
     assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
 

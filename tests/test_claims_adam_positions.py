@@ -24,7 +24,7 @@ from scipy import integrate
 from tensor_engine import Mono, rules
 from tensor_engine.claims import AREAS
 from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
-from tensor_engine.torch_precond import _adam
+from tensor_engine.calculus import Elementwise
 
 D = torch.float64
 BETAS = (0.9, 0.999)
@@ -88,7 +88,7 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
         G = X @ gt.T                                          # (c, n, m)
         acts, terms = [], []
         for t in range(c):
-            step = _adam(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
+            step = Elementwise().execute(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
             acts.append(X[t, :, q] @ step)                    # (m,)
             terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
         out.append(torch.stack(acts))
@@ -173,7 +173,7 @@ def test_shipped_adam_action_matches_summed_outer_product_reference():
     delta = torch.randn(K, m, generator=gen, dtype=D)
     x = torch.randn(K, n, generator=gen, dtype=D)
     eps = 0.4
-    shipped_step = _adam(delta.T @ x, {}, 1, BETAS, eps)
+    shipped_step = Elementwise().execute(delta.T @ x, {}, 1, BETAS, eps)
     shipped_action = shipped_step @ x[2]
 
     outer_gradient = sum((torch.outer(delta[k], x[k]) for k in range(K)), torch.zeros(m, n, dtype=D))

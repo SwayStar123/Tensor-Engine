@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 
 AREA = "ActLower"
@@ -470,4 +470,4 @@ def cdf_bracket(a, b=None, m: int = 30, digits: int = 9) -> tuple[Fraction, Frac
 
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .core import F, Claim, PROBABILITY  # noqa: F401
+from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 
 AREA = "Calculus"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
@@ -607,4 +607,4 @@ CLAIMS: tuple[Claim, ...] = (
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

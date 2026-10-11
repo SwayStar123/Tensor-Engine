@@ -83,7 +83,7 @@ class _Ctx:
 
 def test_new_claims_drive_their_rules(monkeypatch):
     """The norm, rope and attend rules take their exponents from their claims (no literals of their own)."""
-    from tests.models import attention_block, deep_transformer
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer
     graph = deep_transformer(modern=True)
     ctx, F = _Ctx(), Fraction
     n = Mono.of(width=1)

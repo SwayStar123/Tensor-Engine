@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY  # noqa: F401
+from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Pairing"
@@ -417,4 +417,4 @@ CLAIMS: tuple[Claim, ...] = (
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

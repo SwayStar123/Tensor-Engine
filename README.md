@@ -308,6 +308,9 @@ pip install -e ".[experiments]"        # also matplotlib, for the experiments th
 
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
+Release checklist: update `tensor_engine/_version.py`, run the full tests, and verify `python -m build` plus
+fresh-venv installs of both artifacts; never upload from automation.
+
 ```bash
 python -m experiments.coord_check --axis depth
 ```

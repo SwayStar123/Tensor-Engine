@@ -14,7 +14,7 @@ from these claims (they validate the engine's Muon rules on a concrete network).
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Limits.Defs",
@@ -189,4 +189,4 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
 
 CLAIMS: tuple[Claim, ...] = (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

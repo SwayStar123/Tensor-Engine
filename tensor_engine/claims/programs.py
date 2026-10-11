@@ -12,7 +12,7 @@ with a deterministic limit kernel. No rule computes from them and they have no e
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Programs"
 # definitions the statements are about
@@ -1738,4 +1738,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

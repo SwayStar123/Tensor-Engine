@@ -335,20 +335,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in
        `formal/TensorEngine/BroadMathlibImports.txt` to `TensorEngine.MathSubset` or focused Mathlib imports;
      - LC3: Coefficients' per-file controls;
-     - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
-     - T6: prenorm / residual test scaffolding;
-     - T2 / S7 leftovers in `test_claims_attention_limit`, `test_claims_trained_attention`, `test_claims_trained_deep`.
    - Needs a decision or theory:
-     - G2: move the transform executors into their transforms (needs a module layout: `calculus.py` and
-       `update_norms.py` are torch-free by design, and ~12 test files import executors by private name);
-     - G5: manifold `StrEnum`s (~26 sites in 8 files; enum values would leak into param groups / `state_dict` and break
-       `weights_only` loading);
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
-     - UD7: the model zoo (`tests/models.py`, `torch_models`, `hdit.py`, `walk_simulation.py`) out of `tests/`;
      - UD9: one shared TinyStories loader for the experiments (every touched experiment would need a GPU re-run);
-     - LC4: the claims `__all__` helper, `AREA_OF`, the duplicated `hermegauss`;
      - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.

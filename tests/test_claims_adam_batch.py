@@ -31,7 +31,7 @@ from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
 B, DIM = 2, 2                                     # batch size, input dimension

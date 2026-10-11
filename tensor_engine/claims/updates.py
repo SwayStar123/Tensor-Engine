@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Updates"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
@@ -213,4 +213,4 @@ EXTRA_THEOREMS: tuple[str, ...] = ("sign_stein_identity", "Ops.Stored.get_ofFn",
                                    "Ops.orthogonalise_eq")
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

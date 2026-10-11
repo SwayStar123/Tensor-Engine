@@ -1,5 +1,5 @@
 """Which propagation reading is right, measured (todo P0.7.1): two readouts of one hidden state, one attached and one that
-reads a stop-gradient copy (`tests.models.two_heads`).
+reads a stop-gradient copy (`tensor_engine.model_zoo.models.two_heads`).
 
 For the attached head W_side the hidden state's change is built through W_side^T (its gradient flows back through it), so
 the coherent reading is right and an init of n^-1/2 (the CLT reading) is unstable: the head's change grows with width.
@@ -17,7 +17,7 @@ import numpy as np
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation
 from tensor_engine.validate import measure
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 BASE = {"in": 32, "hidden": 32, "out": 32}
 RATIOS = (1, 2, 4, 8, 16)

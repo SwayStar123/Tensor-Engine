@@ -1,4 +1,4 @@
-"""The derived pure-noise walk (`walk.noise_walk`) against its simulation (`tests/walk_simulation.noise_walk`)."""
+"""The derived pure-noise walk (`walk.noise_walk`) against its simulation (`tensor_engine.model_zoo.walk_simulation.noise_walk`)."""
 import math
 from itertools import permutations
 
@@ -11,7 +11,7 @@ from tensor_engine import sampled_map
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
 from tensor_engine.torch_precond import transform_named
 
-from .walk_simulation import noise_walk as simulate
+from tensor_engine.model_zoo.walk_simulation import noise_walk as simulate
 
 WINDOWS = (10, 50, 200)
 

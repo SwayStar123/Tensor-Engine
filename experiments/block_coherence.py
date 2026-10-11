@@ -26,7 +26,7 @@ import torch
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 VOCAB = 8192
 BASE = {"vocab": VOCAB, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256}

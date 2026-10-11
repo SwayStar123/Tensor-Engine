@@ -9,7 +9,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 
 def test_momentum_walk_limits():
@@ -91,7 +91,7 @@ def test_lr_free_rejects_raw_sphere_steps():
 
 
 def test_noise_walk_matches_the_ema_formula_without_momentum():
-    from .walk_simulation import noise_walk
+    from tensor_engine.model_zoo.walk_simulation import noise_walk
 
     group = dict(direction="adam", sphere=True, per="matrix", step="normalized", side="in")
     walk = noise_walk((32, 32), group, (10, 50), betas=(0.0, 0.99))        # memoryless steps

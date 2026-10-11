@@ -11,7 +11,7 @@ another gauge and validates the limit numerically.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "AdamLimit"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Adam.Limit",)
@@ -268,4 +268,4 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
 CLAIMS: tuple[Claim, ...] = (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT,
                              ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())
