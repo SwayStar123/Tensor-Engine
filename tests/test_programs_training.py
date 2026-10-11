@@ -46,6 +46,11 @@ def _dphi(act, x):
         return 1 - torch.tanh(x) ** 2
     if act == "relu":
         return (x > 0).to(x.dtype)
+    if act == "gelu":
+        return 0.5 * (1 + torch.erf(x / math.sqrt(2))) + x * torch.exp(-x ** 2 / 2) / math.sqrt(2 * math.pi)
+    if act == "silu":
+        sigmoid = torch.sigmoid(x)
+        return sigmoid * (1 + x * (1 - sigmoid))
     raise ValueError(act)
 
 
@@ -419,6 +424,70 @@ def _adam_map(h, hb, v, chi, act, eps0=EPS0):
     s = sum(psi(chi * v * _dphi(act, h) * XI[j] / math.sqrt(D_IN)) * XI_BAR[j] for j in range(D_IN))
     feat = -ETA * s / math.sqrt(D_IN)
     return (v - ETA * psi(chi * phi(h))) * phi(hb + feat), feat
+
+
+@pytest.mark.parametrize("betas", [(0.0, 0.5), (0.9, 0.99), (0.99, 0.999)])
+def test_shipped_adam_first_step_is_lean_adam_dir(betas):
+    """`adamFirst_eq`: bias correction cancels both betas, giving Lean's g / (|g| + eps)."""
+    initial = torch.tensor([[0.4, -1.2, 0.0], [2.1, 0.3, -0.7]], dtype=D)
+    gradient = torch.tensor([[3.0, -0.25, 0.0], [-2.0, 1e-4, 0.8]], dtype=D)
+    lr, eps = 0.17, 0.03
+    parameter = initial.clone().requires_grad_(True)
+    parameter.grad = gradient.clone()
+    optimizer = EngineOptimizer(
+        [{"params": [parameter], "lr": lr, "eps": eps, "direction": "adam"}], betas=betas)
+
+    optimizer.step()
+
+    lean_direction = gradient / (gradient.abs() + eps)
+    torch.testing.assert_close(parameter, initial - lr * lean_direction, rtol=1e-15, atol=1e-15)
+
+
+@pytest.mark.parametrize("act", ["relu", "gelu", "silu"])
+@pytest.mark.parametrize("xi", [torch.tensor([1.2, -0.7, 0.4], dtype=D),
+                                torch.tensor([0.0, -1.1, 0.6], dtype=D)], ids=["mixed", "sparse"])
+def test_adam_self_input_feature_change_is_coordinatewise_formula(act, xi):
+    """The executed first Adam step on its training input is `adamFeat`, including exact GELU and SiLU."""
+    U = torch.tensor([[0.4, -0.8, 1.1], [-1.3, 0.2, 0.7], [0.6, 1.4, -0.5], [-0.9, -0.3, 1.2]], dtype=D)
+    v = torch.tensor([0.8, -1.1, 0.5, -0.7], dtype=D)
+    n = len(v)
+    U_exec = U.clone().requires_grad_(True)
+    v_exec = v.clone().requires_grad_(True)
+    optimizer = EngineOptimizer([
+        {"params": [U_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"},
+        {"params": [v_exec], "lr": ETA, "eps": EPS0 / n, "direction": "adam"}], betas=BETAS)
+    h0, f0 = _forward(U_exec, v_exec, act, 1 / n, xi)
+    chi = f0.detach() - Y
+    (0.5 * (f0 - Y) ** 2).backward()
+    optimizer.step()
+
+    row_factor = chi * v * _dphi(act, h0.detach())
+    scaled_gradient = row_factor[:, None] * xi[None, :] / math.sqrt(D_IN)
+    direction = scaled_gradient / (scaled_gradient.abs() + EPS0)
+    expected = -ETA * (direction @ xi) / math.sqrt(D_IN)
+    h1, _ = _forward(U_exec.detach(), v_exec.detach(), act, 1 / n, xi)
+    torch.testing.assert_close(h1 - h0.detach(), expected, rtol=1e-13, atol=1e-14)
+    assert expected.square().mean() > 0
+
+
+@pytest.mark.parametrize("act", ["relu", "gelu", "silu"])
+@pytest.mark.parametrize("control", ["zero_loss_derivative", "zero_input"])
+def test_adam_self_input_zero_update_controls(act, control):
+    """The self-input feature formula and executed update both vanish when χ or ξ vanishes."""
+    U, v = _draw(8, 47)
+    xi = torch.zeros(D_IN, dtype=D) if control == "zero_input" else XI
+    U_exec = U.clone().requires_grad_(True)
+    v_exec = v.clone().requires_grad_(True)
+    h0, f0 = _forward(U_exec, v_exec, act, 1 / len(v), xi)
+    target = float(f0.detach()) if control == "zero_loss_derivative" else Y
+    optimizer = EngineOptimizer([
+        {"params": [U_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"},
+        {"params": [v_exec], "lr": ETA, "eps": EPS0 / len(v), "direction": "adam"}], betas=BETAS)
+    (0.5 * (f0 - target) ** 2).backward()
+    optimizer.step()
+
+    h1, _ = _forward(U_exec.detach(), v_exec.detach(), act, 1 / len(v), xi)
+    torch.testing.assert_close(h1, h0.detach(), rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("act", ["tanh", "relu"])

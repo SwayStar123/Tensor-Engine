@@ -1,5 +1,9 @@
 # Done
 
+- **P0.11.6 Adam first-step feature positivity (2026-10-10).** Proved a positive executed self-input feature-change
+  limit for fixed-fan-in one-hidden-layer μP. ReLU, exact GELU and SiLU discharge the derivative-support condition;
+  CPU regressions check `EngineOptimizer` against the coordinatewise first-step formula.
+
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections

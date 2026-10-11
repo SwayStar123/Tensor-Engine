@@ -215,6 +215,11 @@ theorem training_multistep_mup_limit_identity_holds : training_multistep_mup_lim
 theorem training_adam_step_limit_identity_holds : training_adam_step_limit_identity :=
   Programs.Training.training_adam_step_limit
 
+theorem training_adam_feature_positivity_identity_holds : training_adam_feature_positivity_identity := by
+  intro d φ φ' dloss Lφ M β₁ β₂ η ε ξ hφ hφ' hM hℓ hβ₁ hβ₂ hη hε hχ hξ hsupp
+  exact Programs.Training.adam_feature_limit_pos_of_input_support
+    hφ hφ' hM hℓ hβ₁ hβ₂ hη hε hχ hξ hsupp
+
 theorem training_batch_sgd_limit_identity_holds : training_batch_sgd_limit_identity :=
   Programs.Training.training_batch_sgd_limit
 

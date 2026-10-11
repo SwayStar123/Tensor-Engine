@@ -1422,7 +1422,9 @@ TRAINING_MULTISTEP_MUP_LIMIT = Claim(
 
 TRAINING_ADAM_STEP_LIMIT = Claim(
     name="training_adam_step_limit",
-    used_by=("validation (tests/test_programs_training.py): the μP limit of one Adam step of the one-hidden-layer "
+    used_by=("validation (tests/test_programs_training.py): the shipped EngineOptimizer's first parameter update "
+             "equals Lean's adamDir formula for several bias pairs, and the μP limit of one Adam step of the "
+             "one-hidden-layer "
              "network (Tensor Programs IVb, simplest case); backs the engine's Adam rules for it (lr Θ(1) on the "
              "input weights, ε ∝ 1/n for gradients of size 1/n) and the Θ(1) feature change under Adam"),
     statement=("One μP Adam step, in probability as n → ∞, no rate. " + _TRAINING_NET_BASE + " Adam's first step "
@@ -1469,6 +1471,27 @@ TRAINING_ADAM_STEP_LIMIT = Claim(
             (Programs.Training.Ue E) (Programs.Training.ve E) ξ) ξ' i
           - Programs.Training.hid (Programs.Training.Ue E) ξ' i))
       (∫ r, Programs.Training.adamFeat φ' η ε (dloss 0) ξ ξ' r ^ 2 ∂(Programs.stdPi (d + 1)))
+""",
+)
+
+TRAINING_ADAM_FEATURE_POSITIVITY = Claim(
+    name="training_adam_feature_positivity",
+    used_by=("validation (tests/test_programs_training.py): EngineOptimizer self-input updates match the "
+             "coordinatewise formula for ReLU, exact GELU, and SiLU, including sparse and zero-update cases"),
+    statement=("For fixed-fan-in one-hidden-layer μP, the first Adam self-input feature-change limit is positive "
+               "when η, χ, and ξ are nonzero, ε > 0, and the bounded measurable derivative has positive Gaussian "
+               "support. ReLU, exact GELU, and SiLU satisfy the support condition."),
+    terms=(),
+    lean_identity="""
+∀ {d : ℕ} (φ φ' dloss : ℝ → ℝ) (Lφ M β₁ β₂ η ε : ℝ) (ξ : Fin d → ℝ),
+  (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → Measurable φ' → (∀ x, |φ' x| ≤ M) →
+  ContinuousAt dloss 0 → β₁ ≠ 1 → β₂ ≠ 1 → η ≠ 0 → 0 < ε → dloss 0 ≠ 0 → ξ ≠ 0 →
+  0 < (Programs.stdPi d) {u | φ' (Programs.Training.hinit ξ u) ≠ 0} →
+  ∃ c, 0 < c ∧ Programs.CvP (fun n => Limits.weightLaw n (d + 1))
+    (fun n E => Ops.meanSquare n (fun i =>
+      Programs.Training.hid (Programs.Training.adamU φ φ' dloss (1 / n) η (ε / n) β₁ β₂
+        (Programs.Training.Ue E) (Programs.Training.ve E) ξ) ξ i -
+      Programs.Training.hid (Programs.Training.Ue E) ξ i)) c
 """,
 )
 
@@ -1631,7 +1654,8 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_MLP_TANH_LOGISTIC, NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_YANG_ZDOT,
                              NETSOR_MLP_T_STEPS_EXECUTED,
     TRAINING_STEP_EXACT, TRAINING_STEP_MUP_LIMIT, TRAINING_STEP_NTK_CONTRAST,
-    TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_BATCH_SGD_LIMIT,
+    TRAINING_MULTISTEP_MUP_LIMIT, TRAINING_ADAM_STEP_LIMIT, TRAINING_ADAM_FEATURE_POSITIVITY,
+    TRAINING_BATCH_SGD_LIMIT,
     TRAINING_ADAM_MULTISTEP_LIMIT)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
@@ -1698,6 +1722,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.tMo_q", "Programs.GenX.tInv_succ", "Programs.GenX.tState_out", "Programs.GenX.tExec_out_limit",
     "Programs.Training.rowProg_limit", "Programs.Training.lln_LPS", "Programs.Training.LPS.jump",
     "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
+    "Programs.Training.relu_adam_feature_integral_pos", "Programs.Training.silu_adam_feature_integral_pos",
+    "Programs.Training.gelu_adam_feature_integral_pos", "Programs.Training.relu_adam_feature_limit_pos",
+    "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",
     "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
     "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
     "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",

@@ -496,9 +496,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
     6. **Adam feature learning (formalization).** The independent-row SGD support condition and its composed ReLU/GELU/SiLU
-       corollaries are proved (`docs/done.md`). Open: prove positivity for Adam's
-       coupled, non-jointly-Gaussian training recursion; TP IVb's false Lemma 3.1.5 and gelu-incompatible Assumption
-       2.8.2 cannot supply that step (`docs/papers/tp4b.md` 9a).
+       corollaries and the shipped bias-corrected Adam first-step positivity theorem on the training input are proved
+       (`docs/done.md`). Open: extend positivity to Adam's coupled, non-jointly-Gaussian recursion at steps t >= 2;
+       the missing lemma is non-cancellation of the history-dependent coordinatewise Adam feature sum. TP IVb's false
+       Lemma 3.1.5 and gelu-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
     - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
       noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the

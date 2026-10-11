@@ -4,6 +4,8 @@
    (`rowZ_hasGaussianLaw`, `rowZ_integral`, `rowZ_cov`), and the limit output f̊' (`outLimit`) is the expectation
    of the TP4 map under its law (`outLimit_eq_map`). -/
 import TensorEngine.Proofs.Programs.Training.Limit
+import TensorEngine.Proofs.Programs.Training.Adam
+import TensorEngine.Proofs.Elementwise
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -173,6 +175,88 @@ theorem gelu_featureChange_limit_pos (ξ : Fin d → ℝ) {c : ℝ} (hc : c ≠ 
   apply featureChange_limit_pos_of_gaussian (M := 5 / 4) Gelu.measurable_geluD Gelu.abs_geluD_le ξ
   · exact gelu_deriv_gaussian_pos _
   · exact hc
+
+/-- ReLU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem relu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat (Ops.reluVjp 1) η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos_of_input_support (M := 1) ActLower.measurable_reluVjp_one
+    (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num) hη hε hχ hξ
+  apply deriv_support_pos_of_integral ActLower.measurable_reluVjp_one (M := 1)
+    (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num) ξ
+  simpa using relu_featureChange_limit_pos ξ hξ (c := 1) one_ne_zero
+
+/-- SiLU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem silu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat (Ops.siluVjp 1) η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  have hm : Measurable fun x : ℝ => Ops.siluVjp 1 x := by simp only [ActLower.siluVjp_one]; fun_prop
+  apply adam_feature_integral_pos_of_input_support (M := 3 / 2)
+    hm ActLower.abs_siluVjp_le hη hε hχ hξ
+  apply deriv_support_pos_of_integral hm ActLower.abs_siluVjp_le ξ
+  simpa using silu_featureChange_limit_pos ξ (c := 1) one_ne_zero
+
+/-- Exact GELU has a positive first-step Adam feature-change limit on every nonzero training input. -/
+theorem gelu_adam_feature_integral_pos {η ε χ : ℝ} (hη : η ≠ 0) (hε : 0 < ε) (hχ : χ ≠ 0)
+    (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    0 < ∫ r, adamFeat Gelu.geluD η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
+  apply adam_feature_integral_pos_of_input_support (M := 5 / 4)
+    Gelu.measurable_geluD Gelu.abs_geluD_le hη hε hχ hξ
+  apply deriv_support_pos_of_integral Gelu.measurable_geluD Gelu.abs_geluD_le ξ
+  simpa using gelu_featureChange_limit_pos ξ (c := 1) one_ne_zero
+
+/-- The executed ReLU self-input feature change converges to a positive constant. -/
+theorem relu_adam_feature_limit_pos {dloss : ℝ → ℝ} (hℓ : ContinuousAt dloss 0)
+    {β₁ β₂ η ε : ℝ} (hβ₁ : β₁ ≠ 1) (hβ₂ : β₂ ≠ 1) (hη : η ≠ 0) (hε : 0 < ε)
+    (hχ : dloss 0 ≠ 0) (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    ∃ c, 0 < c ∧ CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        hid (adamU Ops.relu (Ops.reluVjp 1) dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ) ξ i -
+          hid (Ue E) ξ i)) c := by
+  refine adam_feature_limit_pos_of_input_support (Lφ := 1) (M := 1) ?_
+    ActLower.measurable_reluVjp_one (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num)
+    hℓ hβ₁ hβ₂ hη hε hχ hξ ?_
+  · intro x y
+    simpa [Ops.relu_real] using abs_max_sub_max_le_abs x y 0
+  · apply deriv_support_pos_of_integral ActLower.measurable_reluVjp_one (M := 1)
+      (fun x => by rw [Ops.reluVjp]; split_ifs <;> norm_num) ξ
+    simpa using relu_featureChange_limit_pos ξ hξ (c := 1) one_ne_zero
+
+/-- The executed SiLU self-input feature change converges to a positive constant. -/
+theorem silu_adam_feature_limit_pos {dloss : ℝ → ℝ} (hℓ : ContinuousAt dloss 0)
+    {β₁ β₂ η ε : ℝ} (hβ₁ : β₁ ≠ 1) (hβ₂ : β₂ ≠ 1) (hη : η ≠ 0) (hε : 0 < ε)
+    (hχ : dloss 0 ≠ 0) (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    ∃ c, 0 < c ∧ CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        hid (adamU Ops.silu (Ops.siluVjp 1) dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ) ξ i -
+          hid (Ue E) ξ i)) c := by
+  have hm : Measurable fun x : ℝ => Ops.siluVjp 1 x := by simp only [ActLower.siluVjp_one]; fun_prop
+  refine adam_feature_limit_pos_of_input_support (Lφ := 3 / 2) (M := 3 / 2) ?_
+    hm ActLower.abs_siluVjp_le hℓ hβ₁ hβ₂ hη hε hχ hξ ?_
+  · intro x y
+    simp only [Ops.silu_real]
+    exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)
+      (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
+      (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z))
+      (fun z => by
+        rw [show 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
+          Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) by ring]
+        simpa [ActLower.siluVjp_one] using ActLower.abs_siluVjp_le z) x y
+  · apply deriv_support_pos_of_integral hm ActLower.abs_siluVjp_le ξ
+    simpa using silu_featureChange_limit_pos ξ (c := 1) one_ne_zero
+
+/-- The executed exact-GELU self-input feature change converges to a positive constant. -/
+theorem gelu_adam_feature_limit_pos {dloss : ℝ → ℝ} (hℓ : ContinuousAt dloss 0)
+    {β₁ β₂ η ε : ℝ} (hβ₁ : β₁ ≠ 1) (hβ₂ : β₂ ≠ 1) (hη : η ≠ 0) (hε : 0 < ε)
+    (hχ : dloss 0 ≠ 0) (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) :
+    ∃ c, 0 < c ∧ CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        hid (adamU Ops.gelu Gelu.geluD dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ) ξ i -
+          hid (Ue E) ξ i)) c := by
+  refine adam_feature_limit_pos_of_input_support (Lφ := 5 / 4) (M := 5 / 4) Gelu.gelu_lipschitz
+    Gelu.measurable_geluD Gelu.abs_geluD_le hℓ hβ₁ hβ₂ hη hε hχ hξ ?_
+  apply deriv_support_pos_of_integral Gelu.measurable_geluD Gelu.abs_geluD_le ξ
+  simpa using gelu_featureChange_limit_pos ξ (c := 1) one_ne_zero
 
 /-- Z = (Z^h, Z^h̄, Z^v) is a Gaussian vector under the row law N(0, I_(d+1)). -/
 theorem rowZ_hasGaussianLaw (ξ ξ' : Fin d → ℝ) : HasGaussianLaw (rowZ ξ ξ') (stdPi (d + 1)) := by

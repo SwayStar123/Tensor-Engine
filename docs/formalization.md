@@ -725,7 +725,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   included) (`training_step_mup_limit`); under NTK scaling the feature change vanishes (continuous ℓ', e.g. squared loss)
   (`training_step_ntk_contrast`); T SGD steps by a vector-parameter LLN: χ_t → χ̊_t, output and feature change converge
   to the TP4 recursion (φ, φ' Lipschitz, so relu excluded from step 2) (`training_multistep_mup_limit`); Adam's first
-  step (the shipped formula, ε > 0) in μP (`training_adam_step_limit`); a fixed batch of B inputs over T SGD steps
+  step (the shipped formula, ε > 0) in μP, including a positive self-input feature-change limit under positive
+  derivative support and its ReLU/GELU/SiLU corollaries (`training_adam_step_limit`,
+  `training_adam_feature_positivity`); a fixed batch of B inputs over T SGD steps
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `_adam` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam

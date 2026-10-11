@@ -38,6 +38,7 @@ namespace TensorEngine
 #print axioms training_step_ntk_contrast_identity_holds
 #print axioms training_multistep_mup_limit_identity_holds
 #print axioms training_adam_step_limit_identity_holds
+#print axioms training_adam_feature_positivity_identity_holds
 #print axioms training_batch_sgd_limit_identity_holds
 #print axioms training_adam_multistep_limit_identity_holds
 #print axioms Programs.rank_one
@@ -231,6 +232,12 @@ namespace TensorEngine
 #print axioms Programs.Training.LPS.ratio
 #print axioms Programs.Training.noAtom_zero
 #print axioms Programs.Training.rsA_moment_bound
+#print axioms Programs.Training.relu_adam_feature_integral_pos
+#print axioms Programs.Training.silu_adam_feature_integral_pos
+#print axioms Programs.Training.gelu_adam_feature_integral_pos
+#print axioms Programs.Training.relu_adam_feature_limit_pos
+#print axioms Programs.Training.silu_adam_feature_limit_pos
+#print axioms Programs.Training.gelu_adam_feature_limit_pos
 #print axioms Programs.cholRec_cvp_deg
 #print axioms Programs.gs_bilin0
 #print axioms Programs.pivot_zero_of_span
