@@ -350,8 +350,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
-     dim. Deferred: implementing it requires changing frontend tracing and dispatch beyond the single `Graph.loss` call
-     site, while another branch is rewriting `frontend.py`.
+     dim. Parked 2026-10-11 after ~20 review rounds (branch `w-ud10`, not merged): primitive-owned mean CE/MSE
+     needs executed position metadata through every primitive, which kept surfacing new layout bugs. Missing first:
+     one canonical executed-length layout (per tensor, through every primitive and the frontend) that construction
+     validates, so positional broadcasting, selections and pooling are caught structurally; then target laws for
+     soft-label and growing-class CE (log growth), and pooling attainment classes.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's
