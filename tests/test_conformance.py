@@ -139,6 +139,18 @@ def test_a_nan_error_fails_the_tolerance_filter():
     assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
 
 
+@pytest.mark.parametrize("step", [0, -1, True, 1.5])
+def test_measure_rejects_invalid_selected_steps(step):
+    with pytest.raises(ValueError, match="positive integer selected step"):
+        validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
+
+
+def test_measure_can_select_a_later_per_step_change():
+    _, _, one = validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=1)
+    _, _, two = validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=2)
+    assert two[2][("delta", "b_out")] != one[2][("delta", "b_out")]
+
+
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
 
 def _optimizer(name):

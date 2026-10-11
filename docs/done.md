@@ -1,4 +1,8 @@
 # Done
+- **Frontier AttnRes later-step validation (2026-10-11).** Added selected-step conformance measurement and
+  measured individual K3 DepthMix updates at steps 5/20/50, three CPU seeds: Adam partly clears, Muon does not;
+  remaining theory is recorded in `docs/findings_log.md` and `docs/todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

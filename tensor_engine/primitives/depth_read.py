@@ -319,8 +319,8 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     depth multiplier) along width and depth (blocks), Adam and Muon, gradients compared at init, the tolerance of the
     transformer width check (0.3). The three primitives share the graph, so each measures part of it: depth_read
     width (Adam and Muon), depth_push depth (Adam), depth_stack depth (Muon). Expected deviations, measured and
-    explained (`_expected`): along depth, the per-step changes (an init transient the norm's saturated reading does not
-    show) and the gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
+    explained (`_expected`): along depth, optimizer-dependent per-step changes that persist through step 50 and the
+    gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
     pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
     return ConformanceCase(
@@ -330,12 +330,13 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
         expected=_expected())
 
 
-_TRANSIENT = ("one step from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
+_TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
               "every read (a block's change) while a read starts at n^-1/2 of its sources, so its pre-norm turns by "
-              "~n^1/2 of a block's relative change and every block downstream follows (measured slopes +0.4 to +1.1 "
-              "along depth; with a 1/L branch multiplier the blocks' changes conform). The engine reads the norm's "
-              "saturated change, O(1): its input's trained scale is its change. An init transient: gone once the reads "
-              "carry the blocks' coherent grown parts")
+              "~n^1/2 of a block's relative change and every block downstream follows. At selected steps 5/20/50, "
+              "41/40/29 of the 41 whitelisted Adam changes remain above tolerance; Muon retains all 41 (three seeds, "
+              "depths 2/4/8). The engine reads the norm's saturated change, O(1): its input's trained scale is its "
+              "change. "
+              "This is not solely an init transient")
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
             "engine's typical layer), so the layer-averaged slope (-0.1 to -0.3) is not the typical layer's -1/2; the "

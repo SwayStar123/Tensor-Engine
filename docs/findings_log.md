@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — AttnRes depth drift is optimizer-dependent, not solely an init transient
+
+The shipped `GraphModel` K3 DepthMix conformance case measured the individual updates at training steps 5, 20 and
+50 on CPU at depths 2/4/8 (three seeds, deterministic fresh batches, batch 4 × 16 positions). The existing calibrated
+conformance threshold is |slope − prediction| > 0.3; the engine predicts depth exponent 0.
+
+| optimizer | step 5 | step 20 | step 50 |
+|---|---:|---:|---:|
+| Adam | 41 / 41 whitelisted changes off, +0.34..+1.16 | 40 / 41, +0.41..+0.99 | 29 / 41, +0.31..+0.77 |
+| Muon | 41 / 41, +0.46..+1.17 | 41 / 41, +0.60..+1.25 | 41 / 41, +0.43..+1.06 |
+
+Adam approaches conformance only partially; Muon clears none. Thus the old “init transient” explanation is rejected.
+Twelve Adam checks clear by step 50, but none can be removed from the shared whitelist because every one remains off
+under Muon at the same operating point. Deriving the optimizer-dependent trained-depth change remains open; no engine
+rule was changed from these measurements.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

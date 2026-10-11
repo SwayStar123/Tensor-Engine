@@ -170,7 +170,7 @@ def _objective(t, y, targets, batch: int):
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            rules: dict | None = None):
+            rules: dict | None = None, step: int = 1):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}}).
 
@@ -180,7 +180,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
     (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`); with
-    several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each one's (`_objective`)."""
+    several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each one's (`_objective`). ``step`` selects
+    the optimizer update to measure: preceding updates use deterministic fresh batches, and the reported forward,
+    gradients and delta use one fresh batch immediately before and after the selected update."""
+    if isinstance(step, bool) or not isinstance(step, int) or step < 1:
+        raise ValueError("measurement requires a positive integer selected step")
     from .parameterize import parameterize
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
@@ -193,11 +197,23 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         for seed in range(seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
-            inputs = _inputs(graph, shape, batch, T)
-            # one loss input: its targets drawn before the forward pass (as always); several: each drawn after it
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
 
+            def batch_and_targets():
+                inputs = _inputs(graph, shape, batch, T)
+                targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+                return inputs, targets
+
+            for _ in range(1, step):
+                inputs, targets = batch_and_targets()
+                opt.zero_grad()
+                logits, _ = model(None, inputs=inputs)
+                sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
+                opt.step()
+
+            inputs, targets = batch_and_targets()
+            opt.zero_grad()
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
             for name, xs in rec.items():
@@ -209,7 +225,6 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 if p.grad is not None:
                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
             opt.step()
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
