@@ -294,7 +294,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
       protocol-consumption gates added, see `done.md`). Open: cross-owner attribute reads are not yet gated
       independently (a current-op witness can hide a same-name upstream dependency); attribute paths outside
-      the tested contexts; verify HEAD Lean elaboration and rerun the executable gates; model the listed
+      the tested contexts; model the listed
       frontier kinds (4) and activations (6), with differential-test queries, and
       extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model). Finish the
       grouped, shortconv and sink-softmax batch's forward, delta (including grouped emission), backward and sink
