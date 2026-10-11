@@ -4,6 +4,7 @@ import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.General
+import TensorEngine.Proofs.AdamPositions.Linear
 import TensorEngine.Proofs.AdamPositions.Structure
 import TensorEngine.Proofs.AdamPositions.Witness
 
@@ -58,6 +59,24 @@ def positions_step_bound_identity : Prop :=
       ∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.adamFirst ε (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
         ≤ n * (n - 1) * ((2 / Real.pi) * AdamPositions.posGamma A g q ^ 2 / AdamPositions.posVar A g) + n * AdamPositions.gram A q q)
 
+/-- For the AdamPositions Gaussian model, the linear response `G/epsilon` has the stated first and second moments. Its relative coherent term is `1/P_eff`; its total scale additionally carries `w/epsilon^2`. This is a fixed-K, one-step model with fixed backward signals.
+    Used by: documents the relative P_eff coherence dilution in Adam's epsilon-dominant linear regime; `Elementwise.eps` separately makes w/epsilon^2 exponent zero by scaling epsilon with the gradient. -/
+def positions_linear_step_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
+    (∀ j, AdamPositions.StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → ∀ ε : ℝ, ε ≠ 0 →
+    (∀ j, ∫ ω, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω) = AdamPositions.posGamma A g q / ε) ∧
+    (∀ j, ∫ ω, (AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
+      = (AdamPositions.gram A q q * AdamPositions.posVar A g + 2 * AdamPositions.posGamma A g q ^ 2) / ε ^ 2) ∧
+    (∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
+      = (n * AdamPositions.gram A q q * AdamPositions.posVar A g + n * (n + 1) * AdamPositions.posGamma A g q ^ 2) / ε ^ 2) ∧
+    (0 < n → ∫ ω, ((∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) / n - AdamPositions.posGamma A g q / ε) ^ 2
+      = (AdamPositions.gram A q q * AdamPositions.posVar A g + AdamPositions.posGamma A g q ^ 2) / (n * ε ^ 2))
+
 /-- P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the backward signals g, for the model's `gram`, `posGamma`, `posVar`. (a) Cauchy-Schwarz: γ² ≤ S_qq w for every A, g, q: 1/P_eff = γ²/(S_qq w) ≤ 1, so P_eff ≥ 1 (equality iff the summed gradient is perfectly correlated with x_q) and the coherent fraction is at most 2/π. There is no upper bound by the number K of positions: a test position whose own backward signal is small against the others' has P_eff >> K (its update is incoherent), so P_eff is the energy share of x_q's own gradient, not a count. (b) Independent positions (S = I, `idMat`): γ = g_q, w = Sum_k g_k², S_qq = 1; with equal backward signals γ² K = S_qq w, i.e. P_eff = K (the batch x positions count of the engine's default reading). (c) Equally correlated positions (unit variance, pairwise correlation ρ ∈ [0, 1], `equiMat`, backward signals all equal): γ = 1 + (K − 1) ρ, w = K (1 + (K − 1) ρ), S_qq = 1, so P_eff = K / (1 + (K − 1) ρ) ∈ [1, K], P_eff ≤ 1/ρ: it SATURATES at 1/ρ however many positions are summed (the effective sample size of correlated positions); this is the closed form behind the saturation measured for HDiT (findings 2026-09-30: P_eff levels off by width 512-1024). (d) Size certificate: for n ≥ 2, S ≥ 0 and c = γ²/w ≥ 0 (c = S/P_eff), (1/π)(n S + n² c) ≤ n (n − 1)(2/π) c + n S ≤ n S + n² c: the exact gain² of (1) is within the factor π of the engine's diluted gain S (n + n²/P_eff) for every n, P_eff, so its exponent reading is the engine's max(f − p/2, f/2) (n = N^f, P_eff = N^p). Not a statement about which P_eff a trained network has (a data / training property, a structural input of the theory; the model gives it for Gaussian inputs with a given covariance).
     Used by: `Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; `SIGN_UPDATE_COHERENCE`'s exponent reading max(fan_in − P_eff/2, fan_in/2). -/
 def positions_effective_identity : Prop :=
@@ -76,13 +95,21 @@ def positions_effective_identity : Prop :=
       (1 / Real.pi) * (n * S + n ^ 2 * c) ≤ n * (n - 1) * ((2 / Real.pi) * c) + n * S ∧
       n * (n - 1) * ((2 / Real.pi) * c) + n * S ≤ n * S + n ^ 2 * c)
 
-/-- For every number n of input coordinates and noise dimension R there is a probability space (the product of n x R standard Gaussians, `NoiseSpace n R`, coordinates `noise n R j l ω = ω j l`) on which the hypotheses hold: `StdNoise (noise n R j)` for every j and the vectors independent across j. On it, with two independent positions (A = identity, g = (1, 1), q = 0, so γ = 1, w = 2, P_eff = 2), the headline identity reads E (Sum_j Z_j0 sign(Z_j0 + Z_j1))² = n (n − 1)/π + n for every n (the instance of `positions_sign_action` (1), proved from it). The identities have no size hypothesis (they hold at every n, K, R), so the witness is along every ray of n.
-    Used by: non-vacuity of `positions_sign_action` / `positions_step_bound` (their hypotheses are satisfiable for every n, R). -/
+/-- For every number n of input coordinates and noise dimension R there is a probability space (the product of n x R standard Gaussians, `NoiseSpace n R`, coordinates `noise n R j l ω = ω j l`) on which the hypotheses hold: `StdNoise (noise n R j)` for every j and the vectors independent across j. On it, with two independent positions (A = identity, g = (1, 1), q = 0, so γ = 1, w = 2, P_eff = 2), the headline identity reads E (Sum_j Z_j0 sign(Z_j0 + Z_j1))² = n (n − 1)/π + n for every n (the instance of `positions_sign_action` (1), proved from it). For every positive n, the same nonzero A and g at epsilon = 1 give gamma = 1, w = 2, and linear action second moment n(n+3) > 0. Thus the linear hypotheses and conclusion are nondegenerate along the growing-n family.
+    Used by: non-vacuity of `positions_sign_action`, `positions_step_bound`, and `positions_linear_step` (their hypotheses are satisfiable on a concrete growing-width family). -/
 def positions_witness_identity : Prop :=
   ∀ n R : ℕ, (∀ j : Fin n, AdamPositions.StdNoise (AdamPositions.noise n R j)) ∧
       iIndepFun (fun j (ω : AdamPositions.NoiseSpace n R) l => AdamPositions.noise n R j l ω) ∧
       (R = 2 → ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
           Real.sign (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * AdamPositions.lin (AdamPositions.idMat 2 k) (AdamPositions.noise n 2 j) ω)) ^ 2
-        = n * (n - 1) * (1 / Real.pi) + n)
+        = n * (n - 1) * (1 / Real.pi) + n) ∧
+      (0 < n → AdamPositions.posGamma (AdamPositions.idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
+        AdamPositions.posVar (AdamPositions.idMat 2) (fun _ => (1 : ℝ)) = 2 ∧
+        ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
+            AdamPositions.linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *
+              AdamPositions.lin (AdamPositions.idMat 2 k) (AdamPositions.noise n 2 j) ω)) ^ 2 = n * (n + 3) ∧
+        0 < ∫ ω : AdamPositions.NoiseSpace n 2, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
+            AdamPositions.linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *
+              AdamPositions.lin (AdamPositions.idMat 2 k) (AdamPositions.noise n 2 j) ω)) ^ 2)
 
 end TensorEngine

@@ -26,12 +26,15 @@ from .core import PROBABILITY, Claim
 
 AREA = "AdamPositions"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamPositions.Defs", "TensorEngine.Proofs.AdamPositions.General",
-                "TensorEngine.Proofs.AdamPositions.Structure", "TensorEngine.Proofs.AdamPositions.Witness")
+                "TensorEngine.Proofs.AdamPositions.Linear", "TensorEngine.Proofs.AdamPositions.Structure",
+                "TensorEngine.Proofs.AdamPositions.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_second_moment",
     "AdamPositions.sign_positions_lln", "AdamPositions.positions_second_moment",
     "AdamPositions.positions_second_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions",
     "AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst",
+    "AdamPositions.integral_sq_lin_mul_lin", "AdamPositions.linear_positions",
+    "AdamPositions.witness_two_positions_linear",
     "AdamPositions.tested_use_action_cancellation")
 
 
@@ -145,6 +148,31 @@ POSITIONS_STEP_BOUND = Claim(
 """),
 )
 
+POSITIONS_LINEAR_STEP = Claim(
+    name="positions_linear_step",
+    used_by=("documents the relative P_eff coherence dilution in Adam's epsilon-dominant linear regime; "
+             "`Elementwise.eps` separately makes w/epsilon^2 exponent zero by scaling epsilon with the gradient"),
+    statement=("For the AdamPositions Gaussian model, the linear response `G/epsilon` has the stated first and second "
+               "moments. Its relative coherent term is `1/P_eff`; its total scale additionally carries "
+               "`w/epsilon^2`. This is a fixed-K, one-step model with fixed backward signals."),
+    terms=(),
+    lean_identity=PROBABILITY + _l("""
+  {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → ∀ ε : ℝ, ε ≠ 0 →
+  (∀ j, ∫ ω, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω) = §posGamma A g q / ε) ∧
+  (∀ j, ∫ ω, (§lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
+    = (§gram A q q * §posVar A g + 2 * §posGamma A g q ^ 2) / ε ^ 2) ∧
+  (∫ ω, (∑ j, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
+    = (n * §gram A q q * §posVar A g + n * (n + 1) * §posGamma A g q ^ 2) / ε ^ 2) ∧
+  (0 < n → ∫ ω, ((∑ j, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) / n - §posGamma A g q / ε) ^ 2
+    = (§gram A q q * §posVar A g + §posGamma A g q ^ 2) / (n * ε ^ 2))
+"""),
+)
+
 POSITIONS_EFFECTIVE = Claim(
     name="positions_effective",
     used_by=("`Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; "
@@ -188,22 +216,33 @@ POSITIONS_EFFECTIVE = Claim(
 
 POSITIONS_WITNESS = Claim(
     name="positions_witness",
-    used_by="non-vacuity of `positions_sign_action` / `positions_step_bound` (their hypotheses are satisfiable for every n, R)",
+    used_by=("non-vacuity of `positions_sign_action`, `positions_step_bound`, and `positions_linear_step` "
+             "(their hypotheses are satisfiable on a concrete growing-width family)"),
     statement=("For every number n of input coordinates and noise dimension R there is a probability space (the product "
                "of n x R standard Gaussians, `NoiseSpace n R`, coordinates `noise n R j l ω = ω j l`) on which the "
                "hypotheses hold: `StdNoise (noise n R j)` for every j and the vectors independent across j. On it, with "
                "two independent positions (A = identity, g = (1, 1), q = 0, so γ = 1, w = 2, P_eff = 2), the "
                "headline identity reads E (Sum_j Z_j0 sign(Z_j0 + Z_j1))² = n (n − 1)/π + n for every n (the "
-               "instance of `positions_sign_action` (1), proved from it). The identities have no size hypothesis "
-               "(they hold at every n, K, R), so the witness is along every ray of n."),
+               "instance of `positions_sign_action` (1), proved from it). For every positive n, the same nonzero A and "
+               "g at epsilon = 1 give gamma = 1, w = 2, and linear action second moment n(n+3) > 0. Thus the linear "
+               "hypotheses and conclusion are nondegenerate along the growing-n family."),
     terms=(),
     lean_identity=_l("""
 ∀ n R : ℕ, (∀ j : Fin n, §StdNoise (§noise n R j)) ∧
     iIndepFun (fun j (ω : §NoiseSpace n R) l => §noise n R j l ω) ∧
     (R = 2 → ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
         Real.sign (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * §lin (§idMat 2 k) (§noise n 2 j) ω)) ^ 2
-      = n * (n - 1) * (1 / Real.pi) + n)
+      = n * (n - 1) * (1 / Real.pi) + n) ∧
+    (0 < n → §posGamma (§idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
+      §posVar (§idMat 2) (fun _ => (1 : ℝ)) = 2 ∧
+      ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
+          §linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *
+            §lin (§idMat 2 k) (§noise n 2 j) ω)) ^ 2 = n * (n + 3) ∧
+      0 < ∫ ω : §NoiseSpace n 2, (∑ j, §lin (§idMat 2 0) (§noise n 2 j) ω *
+          §linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k *
+            §lin (§idMat 2 k) (§noise n 2 j) ω)) ^ 2)
 """),
 )
 
-CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_EFFECTIVE, POSITIONS_WITNESS)
+CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_LINEAR_STEP,
+          POSITIONS_EFFECTIVE, POSITIONS_WITNESS)
