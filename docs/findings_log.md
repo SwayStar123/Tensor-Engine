@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Desiderata have declared minimum-violation semantics
+
+When stated desiderata conflict, the exact-rational solver now minimises their violations lexicographically in the
+priority declared by `Assumptions.desiderata`, pins each optimum, and only then applies its ordinary objective order.
+This replaces the all-or-nothing fallback: `Derivation.violations()` reports every remaining exact exponent shortfall.
+The default non-laziness-before-nondegeneracy priority changes the certified Transformer-Adam solution where both
+cannot be met simultaneously; the regenerated certificate proves the relaxed sequence rather than a fallback point.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

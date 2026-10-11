@@ -43,9 +43,8 @@ class Claim:
     ``{k_<name>}``.
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
-    ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
-    (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
-    reads an unattained claim supports none (`solve._build`).
+    ``term_witnesses`` records reproducible lower-bound configurations by term. A rule may instead read a term as an
+    upper bound with ``upper_bound`` when its input is known to lie in a null configuration.
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule and written into the scaling doc comment.
     """
@@ -56,16 +55,41 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
-    unattained: str = ""
+    term_witnesses: tuple[tuple[int, str], ...] = ()
     regime: Stated | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         log = _USED.get()
+        indices = tuple(range(len(self.terms)))
         if log is not None:
-            log.append(self)
+            log.append((self, indices, ""))
+        return self._exponent(indices, inputs)
+
+    def exponent_terms(self, indices: tuple[int, ...], **inputs: Mono) -> list[Mono]:
+        """Read selected terms and record exactly which lower bounds the caller relies on."""
+        if not indices or any(i < 0 or i >= len(self.terms) for i in indices):
+            raise ValueError(f"claim {self.name}: invalid term selection {indices}")
+        log = _USED.get()
+        if log is not None:
+            log.append((self, indices, ""))
+        return self._exponent(indices, inputs)
+
+    def upper_bound(self, indices: tuple[int, ...], reason: str, **inputs: Mono) -> list[Mono]:
+        """Read selected terms without claiming their lower bound in this input configuration."""
+        if not reason:
+            raise ValueError(f"claim {self.name}: an upper-bound reading needs a reason")
+        if not indices or any(i < 0 or i >= len(self.terms) for i in indices):
+            raise ValueError(f"claim {self.name}: invalid term selection {indices}")
+        log = _USED.get()
+        if log is not None:
+            log.append((self, indices, reason))
+        return self._exponent(indices, inputs)
+
+    def _exponent(self, indices, inputs) -> list[Mono]:
         out = []
-        for term in self.terms:
+        for i in indices:
+            term = self.terms[i]
             m = Mono()
             for name, coef in term:
                 # a unit coefficient adds the input as is and a zero one drops it, so inputs that only

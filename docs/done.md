@@ -1,4 +1,12 @@
 # Done
+- **P0.7.5 desiderata priority (2026-10-11).** Exact-rational solving now minimises each desideratum's violation in
+  declared priority order, reports exact shortfalls, and certifies the relaxed sequence; no fallback remains.
+
+- **P0.7.5 Sinkhorn attainment (2026-10-11).** Per-term attainment metadata and a seeded, null-calibrated CPU audit
+  establish the Sinkhorn derivative rate while retaining its copied-stream null exemption. The catalogue audit remains open.
+
+- **P0.10.1 norm diagnostics (2026-10-11).** Coefficient certificates distinguish LayerNorm from L2 normalisation.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

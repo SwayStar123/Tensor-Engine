@@ -280,11 +280,10 @@ class SpectralProbe:
 
 
 # The desiderata the solver enforces on top of stability ("scale <= 1"), by name (`Assumptions.desiderata`), in
-# canonical serialization order. Enforcement is all-or-nothing: if the requested requirements cannot all hold,
-# the solver keeps its upstream-first stability solution and reports the unmet requirements. Stability
+# canonical serialization and priority order. The solver lexicographically minimises violations in this order. Stability
 # alone leaves rescaling gauges and the residual multiplier against the block's learning rates undetermined; these
 # two are what the solver's upstream-first order used to supply silently (docs/findings.md 2026-10-03 "Is the derived
-# parameterization unique?"). This order does not define a priority or minimize violations.
+# parameterization unique?").
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 NONDEGENERATE = Stated(
@@ -360,12 +359,11 @@ class Assumptions:
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
-        enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
-        a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize
-        violations or prioritize requirements. ``()`` is the pure upstream-first order
+        lexicographically minimise each requested requirement's exact-rational violation in ``DESIDERATA`` order,
+        then applies the upstream-first order without worsening those minima. ``()`` is the pure upstream-first order
         (what `docs/findings.md` 2026-10-03 analysed).
-        ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
-        the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
+        ``Derivation.violations()`` reports each missed requirement's exact exponent shortfall; stability checks remain
+        in ``Derivation.issues``.
     init_coherent: output tensors of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared

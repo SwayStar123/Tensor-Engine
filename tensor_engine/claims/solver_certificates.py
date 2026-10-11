@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest import mock
 
 from .. import solve
-from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
 
@@ -141,20 +140,23 @@ def _levels(call: LexSolve) -> list[Fraction]:
     held to their levels. The solver enforces all requested desiderata together or retains the order solution.
     All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
     desideratum alone."""
-    order = sorted(range(len(call.desiderata)), key=lambda k: DESIDERATA.index(call.desiderata[k].family))
     levels = [Fraction(0)] * len(call.desiderata)
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
-    for step, k in enumerate(order):
-        slack = Var("slack", str(k))
-        held = [solve.Desideratum(d.family, tuple(alt + _shift(call, levels[j]) for alt in d.alternatives), d.why)
-                for j in order[:step] for d in [call.desiderata[j]]]
-        this = call.desiderata[k]
-        pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
-                                            this.why)]
+    held = []
+    for priority in sorted({d.priority for d in call.desiderata}):
+        members = [(k, d) for k, d in enumerate(call.desiderata) if d.priority == priority]
+        slack = Var("slack", str(priority))
+        pending = held + [solve.Desideratum(d.family,
+                           tuple(alt + Affine.var(slack) for alt in d.alternatives), d.why, priority)
+                          for _, d in members]
         caps = [(Affine.var(slack), "the violation is nonnegative")]
         solution = solve._split(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed, pending,
                                 [MAX_CASES])
-        levels[k] = solution[slack]
+        level = solution[slack]
+        for k, d in members:
+            levels[k] = level
+            held.append(solve.Desideratum(d.family,
+                        tuple(alt + _shift(call, level) for alt in d.alternatives), d.why, priority))
     return levels
 
 

@@ -401,12 +401,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - audit claim attainment with reproducible configurations and measured bounds, then refine attainment from
-    per-claim to per-term granularity (`SINKHORN_STEP_DERIVATIVE` is currently marked wholly unattained);
+  - finish the reproducible, null-calibrated attainment audit for every remaining claim term; Sinkhorn derivative terms
+    have the per-term schema and a measured witness, but the wider claim catalogue is unaudited;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
   2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
   `hyper_residual`, `route`, `sinkhorn`, the routed-linear
@@ -474,7 +472,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
-       Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate

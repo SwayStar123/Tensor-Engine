@@ -86,11 +86,13 @@ class Sinkhorn(Primitive):
             return []
         rules._bounded(ctx, op, dx, "input change")
         # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n
-        return SINKHORN_STEP_DERIVATIVE.exponent(v=dx, size=op.attrs["rows"].size)
+        return SINKHORN_STEP_DERIVATIVE.upper_bound(
+            (0,), "copied streams give a column-constant change, which Sinkhorn annihilates",
+            v=dx, size=op.attrs["rows"].size)
 
     def backward(self, op, xs, g, p, factor, a):
         # the adjoint of the change map: the same bound
-        return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
+        return SINKHORN_STEP_DERIVATIVE.exponent_terms((0,), v=g, size=op.attrs["rows"].size)
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
