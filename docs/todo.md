@@ -139,10 +139,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gradient (`copies.centered`) is an upper bound for ops neither affine nor bilinear (stated `COPY_DEVIATION`); copy
        axes are matched by name; `copies.onset` reads every step at init scale (the sums the steps align are not
        followed) and needs each transform's `copy_power` (Muon's not stated: orthogonalisation lifts a small deviating
-       direction, likely beta = 0); finite read gates sit 0.1-0.15 above their -1 asymptote up to 1024 wide; V4's
-       undamped onset does not close at step 2 and its damped steps recover 0.2-0.3 (findings 2026-10-11); an affine op's
+       direction, likely beta = 0); finite read gates sit 0.1-0.15 above their -1 asymptote up to 1024 wide; the
+       replicas' undamped onset does not close at step 2 and their damped steps recover 0.1-0.3 (findings 2026-10-11); an affine op's
        centered gradient reads its per-copy parameter's relative deviation, which is unset for a zero-init parameter
        (correct for a bias, whose Jacobian ignores it; an under-estimate for a zero-init per-copy weight);
+       the Lean rule model checks every deviation-channel rule call, but not `copies` itself (flows, the deviation
+       rounds of `solve._sweep`, centered gradients) nor `sinkhorn` / `hyper_residual` (not modelled);
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step;

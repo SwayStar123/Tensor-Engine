@@ -167,7 +167,7 @@ before they are relied on.
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 - **mHC streams' deviation from copies (2026-10-11):** later blocks' read gates and collapse n^-1, Sinkhorn gate n^-3/2
   at init (first / second order in the copies' r^-½ deviation, `copies`), measured on the conformance graph and
-  DeepSeek-V4 within 0.1. Open: V4's undamped onset (no closing at step 2), damped steps' partial recovery.
+  DeepSeek-V4 within 0.1. Open: the replicas' undamped step 2 (no closing; step 1 matches on V4.1), damped steps' partial recovery.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum keeps β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has

@@ -37,10 +37,12 @@ sublayer zero (base_pre 4e-9, base_res 3e-16); the decoder's first block reads d
 engine has it (base_pre -0.98, base_res -1.56). Step 0: base_pre -1.02 (pred -1; null -0.61), base_res -1.45 (-1.5;
 null -0.86), collapses -0.89 (-1; null -0.43), base_post -0.46 (-0.5). Damped steps 1, 2: base_pre -0.95 / -0.93,
 base_res -1.29 / -1.30, collapses -0.84 / -0.73.
-V41_UNDAMPED
+Undamped: symmetric-minus-null gap at step 1 base_pre -0.26, base_res -0.32 (pred -¼ each; V4: -0.46, -0.48), collapses
+-0.49; at step 2 it widens again (-0.87, -0.59, -0.79) where the model predicts 0, with the null itself falling
+(base_pre -0.61, -0.75, -1.17): the same step-2 failure as V4.
 
-**Gaps (open, todo P0.5 / mHC):** V4's undamped onset (the model reads every step at init scale; at this lr the null
-moves too, so the operating point is not the init one); damped steps' partial recovery (0.2-0.3 above prediction);
+**Gaps (open, todo P0.5 / mHC):** the replicas' undamped step 2 (the model reads every step at init scale; at this lr
+the null moves too, so the operating point is not the init one); damped steps' partial recovery (0.1-0.3 above prediction);
 the random-bias null's base_res at -0.84, not -0.5 (the control is not fully generic); the Sinkhorn gate's layer
 profile; raw Sinkhorn-input gradient L^-0.47 along depth; depth lr transfer with the mixing's L^0 unmeasured.
 
