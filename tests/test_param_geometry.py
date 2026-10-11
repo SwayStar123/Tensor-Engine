@@ -69,15 +69,21 @@ def test_dense_growing_input_and_image_stems():
     assert both_fans_grow(geo["time_in"]) and geo["time_in"].input_norm == "RMS"
     cifar = lambda m: (torch.randn(2, 3, 32, 32),)        # noqa: E731
     torch.manual_seed(0)
-    vit = trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
-                stacks={"blocks": "depth"}, check=False).graph
-    resnet = trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
-                   stacks={"blocks": "depth"}, check=False).graph
-    for graph, stem in ((vit, "patch_embed.weight"), (resnet, "stem.weight")):
-        g = param_geometry(graph)[stem]
-        assert str(g) == "RMS[1]\u2192RMS[n]"
-        assert HYPERP.manifold_for(graph.params[stem], g) is None
-        assert HYPERP.transform_for(graph.params[stem], g) == ADAM.transform
+    class Stem(torch.nn.Module):
+        def __init__(self, projection):
+            super().__init__()
+            self.projection = projection
+
+        def forward(self, x):
+            return self.projection(x).flatten(2).transpose(1, 2)
+
+    for build, stem, widths in ((ViT, "patch_embed", (64, 128)), (ResNet, "stem", (16, 32))):
+        graph = trace(lambda width: Stem(getattr(build(width, n_layer=1), stem)), cifar, widths,
+                      {"x": "BCHW"}).graph
+        geometry = param_geometry(graph)["projection.weight"]
+        assert str(geometry) == "RMS[1]\u2192RMS[n]"
+        assert HYPERP.manifold_for(graph.params["projection.weight"], geometry) is None
+        assert HYPERP.transform_for(graph.params["projection.weight"], geometry) == ADAM.transform
 
 
 

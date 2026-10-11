@@ -757,3 +757,49 @@ def test_gelu_claims_numerically():
     assert lip.max().item() <= 1.25
     for v in (0.01, 1.0, 9.0):
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
+
+
+@pytest.mark.parametrize("kind", ["add", "mul", "lerp", "residual"])
+@pytest.mark.parametrize("positions", [4, 16, 64])
+def test_elementwise_position_broadcast_backward_sums_repeated_rows(kind, positions):
+    """A one-row operand used at every position receives the sum of those rows' gradients."""
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    d = graph.dim("d")
+    full = graph.input("full", d, encoding="dense")
+    one = graph.input("one", d, encoding="dense")
+    full.position_sizes = (Mono.of(seq=1),)
+    one.position_sizes = (ONE,)
+    if kind == "add":
+        output = graph.add(full, one, "broadcast")
+        p, factor = None, None
+    elif kind == "mul":
+        output = graph.mul(full, one, "broadcast")
+        p, factor = None, None
+    elif kind == "lerp":
+        output = graph.lerp(full, one, "broadcast", "weight")
+        p, factor = SimpleNamespace(sigma=ONE), None
+    else:
+        output = graph.residual(graph.stream(full, "stream", ONE), one, "broadcast", scale=ONE)
+        p, factor = None, ONE
+    op = output.producer
+    gradient = Mono.of(seq=-1)
+    backward = of(op).backward(op, [ONE, ONE], gradient, p, factor, TRAINING)
+    assert backward[1] == ONE
+
+    rows = torch.full((1, positions, 3), 2.0, dtype=torch.float64)
+    repeated = torch.ones(1, 1, 3, dtype=torch.float64, requires_grad=True)
+    if kind == "add":
+        result, expected = rows + repeated, 1.0
+    elif kind == "mul":
+        result, expected = rows * repeated, 2.0
+    elif kind == "lerp":
+        result, expected = rows + 0.25 * (repeated - rows), 0.25
+    else:
+        result, expected = rows + 0.5 * repeated, 0.5
+    objective = result.sum() / positions
+    actual, = torch.autograd.grad(objective, repeated)
+    torch.testing.assert_close(actual, torch.full_like(actual, expected))

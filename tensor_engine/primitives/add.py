@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
+from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from .base import SHIFTS, Primitive, mix, passes
@@ -13,7 +13,7 @@ class Add(Primitive):
     equivariant = True
     sums_operands = True
 
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
+    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("add",)
 
@@ -30,7 +30,13 @@ class Add(Primitive):
         return rules._present(ADD_BOUND, a=dxs[0], b=dxs[1])
 
     def backward(self, op, xs, g, p, factor, a):
-        return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
+        from .base import broadcast_backward
+        gradients = [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
+        return [broadcast_backward(op, x, dx, a) for x, dx in zip(op.inputs, gradients)]
+
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
 
     def carried(self, op):
         return op.inputs
@@ -61,6 +67,8 @@ class Add(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from .base import require_no_position_broadcast
+        require_no_position_broadcast(op, "first-step gradients")
         from ..step_constants import StepRule, mix_uses, sum_kurtosis
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         return StepRule(lambda g: (g, g), kurt=sum_kurtosis(xs[0], xs[1]), uses=uses)     # claims.ADD_BACKWARD

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import NORM_EPS_DOMINANCE, Coherence, Stated
-from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+from ..claims import (ADD_BACKWARD, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
@@ -32,6 +32,7 @@ class Residual(Primitive):
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
+    claims += ("BROADCAST_BACKWARD_SUM",)
 
     builders = ("residual",)
 
@@ -109,12 +110,18 @@ class Residual(Primitive):
         return rules._keep(stream_change, *(rules._sum(k, gain, branch_change) for gain in over_depth), *own)
 
     def backward(self, op, xs, g, p, factor, a):
+        from .base import broadcast_backward
         claim = NORMALIZED_RESIDUAL_BACKWARD if _normalized(op) else RESIDUAL_BACKWARD
-        return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
+        gradients = [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
+        return [broadcast_backward(op, x, dx, a) for x, dx in zip(op.inputs, gradients)]
 
     def param_activation(self, op, xs, a, factor=ONE):          # the learned step of a normalised residual
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
                                                         noise=ONE), a)
+
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
 
     def carried(self, op):
         return op.inputs
@@ -171,6 +178,8 @@ class Residual(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from .base import require_no_position_broadcast
+        require_no_position_broadcast(op, "first-step gradients")
         from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
         if _normalized(op):
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
@@ -191,7 +200,7 @@ class Residual(Primitive):
         import torch
 
         from .. import torch_ops
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
         moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)

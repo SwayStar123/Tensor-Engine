@@ -103,9 +103,12 @@ class DepthRead(Primitive):
             raise ValueError(f"{name}: depth_read needs a depth stack (graph.depth_stack), not {stack.name}")
         if partial is not None:
             graph._same(stack, partial)
+            if partial.position_sizes != stack.position_sizes[:-1]:
+                raise ValueError(f"depth_read {name}: partial requires the stack position layout")
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
-        return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
+        return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p, position_axes=stack.position_axes - 1,
+                         position_sizes=stack.position_sizes[:-1],
                          positions=graph.positions if positions is None else positions)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -175,6 +178,9 @@ class DepthRead(Primitive):
         return provenance.par_generic(*xs)
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def position_lengths(self, op, inputs, ctx):
+        return inputs[0][:-1]
+
     def run(self, op, xs, w, ctx):
         return depth_read(xs[0], w, xs[1] if _partial(op) else None)
 
@@ -216,7 +222,7 @@ class DepthRead(Primitive):
         grows = tuple(d for d in dims if model.layout.grows(d))
         logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
         weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
-        return tape.bilinear(mix_sources, weights, values, model.act_axes(dims), name=name)
+        return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

@@ -403,6 +403,7 @@ def _structural() -> Graph:
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     kv, grp, kernel = g.dim("kv", width=1), g.dim("grp"), g.dim("kernel")
     x = g.input("x", d_in)
+    g.spatial_pool(x, "spatial", "avg_pool2d", (2,), {}, (1, 1))
     h1 = g.act(g.conv(x, n, kernel, "C1"), "tanh", "t1")
     h2 = g.act(g.linear(x, n, "W2"), "sigmoid", "s2")
     cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")

@@ -26,7 +26,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import require_positions, Primitive, visible_queries
 from .softmax import MASKS, softmax_keys
 
 
@@ -49,6 +49,7 @@ class SinkSoftmax(Primitive):
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
         ``mask``: "causal" or "none" (`Graph.softmax`; "none" for keys restricted upstream, e.g. by a `keymask`).
         ``keys``: as `Graph.softmax`."""
+        require_positions(SinkSoftmax.kind, name, (x,), 2)
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
@@ -89,6 +90,9 @@ class SinkSoftmax(Primitive):
 
     def visible_keys(self, op):
         return op.attrs["keys"]
+
+    def visible_queries(self, op):
+        return visible_queries(op.inputs[0])
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

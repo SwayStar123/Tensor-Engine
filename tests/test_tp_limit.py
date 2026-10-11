@@ -281,6 +281,7 @@ def test_standard_parameterization_blows_up():
     d = derive_for(g, ADAM)
     rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
     model = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=64, sample=256)
+    model.objective_targets = TARGETS
     model.forward(TOKENS)
     model.backward(TARGETS)
     model.step(1)

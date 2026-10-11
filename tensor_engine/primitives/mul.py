@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..claims import MUL_BACKWARD, MUL_FORWARD
+from ..claims import BROADCAST_BACKWARD_SUM, MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
@@ -12,7 +12,7 @@ class Mul(Primitive):
     kind = "mul"
     equivariant = True
 
-    claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)
+    claims = ("MUL_FORWARD", "MUL_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("mul",)
 
@@ -30,10 +30,16 @@ class Mul(Primitive):
         return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
 
     def backward(self, op, xs, g, p, factor, a):
-        return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
+        from .base import broadcast_backward
+        gradients = [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
+        return [broadcast_backward(op, x, dx, a) for x, dx in zip(op.inputs, gradients)]
 
     def homogeneous(self, op):
         return (0, 1)
+
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
 
     def carried(self, op):
         return op.inputs
@@ -63,6 +69,8 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from .base import require_no_position_broadcast
+        require_no_position_broadcast(op, "first-step gradients")
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
@@ -74,4 +82,4 @@ class Mul(Primitive):
                         kurt=a.kurt * b.kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

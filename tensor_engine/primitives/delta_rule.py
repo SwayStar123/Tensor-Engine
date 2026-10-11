@@ -32,7 +32,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import require_positions, Primitive
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -113,6 +113,7 @@ class DeltaRule(Primitive):
         ``memory``: how the effective number of past positions the state holds grows (default fixed; e.g. the
         graph's ``seq`` for linear attention without decay). ``erase``: the delta rule's erasure (False: plain gated
         linear attention)."""
+        require_positions(DeltaRule.kind, name, tuple(x for x in (q, k, v, decay, beta) if x is not None), 1)
         if q.dims != k.dims or not q.dims:
             raise ValueError(f"delta_rule: q {q.dims} and k {k.dims} must have the same, nonempty dims")
         lead = q.dims[:-1]
@@ -288,7 +289,7 @@ class DeltaRule(Primitive):
             if beta is not None:
                 scores = tape.bilinear(source_gate, beta, scores, scores.axes)
             read = tape.bilinear(read_sources, scores, v, ("B",) + lead_axes + (dv,))
-            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output.dims))
+            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output))
             out = part if out is None else tape.add(out, part)
         out.name = name
         return out

@@ -500,6 +500,24 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
+    ("loss", "forward", "passthrough", 0, "1"): "exact",
+    ("loss", "forward", "passthrough", 0, "2*x0"):
+        "upper_only: MSE needs prediction minus target not to cancel (noncancellation assumption)",
+    ("loss", "delta", "passthrough", 0, "dx0"):
+        "upper_only: MSE differences need not cancel (noncancellation assumption)",
+    ("loss", "delta", "passthrough", 0, "2*dx0"):
+        "upper_only: MSE differences need not cancel (noncancellation assumption)",
+    ("loss", "delta", "passthrough", 0, "2*dx1"):
+        "upper_only: MSE differences need not cancel (noncancellation assumption)",
+    ("loss", "delta", "passthrough", 0, "dx0+x0"):
+        "upper_only: MSE differences need not cancel (noncancellation assumption)",
+    ("loss", "delta", "passthrough", 0, "dx1+x0"):
+        "upper_only: MSE differences need not cancel (noncancellation assumption)",
+    ("loss", "backward", "passthrough", 0, "in0: g"): "exact",
+    ("loss", "backward", "passthrough", 0, "in0: g+x0"):
+        "upper_only: MSE prediction minus target needs not to cancel (noncancellation assumption)",
+    ("loss", "backward", "passthrough", 0, "in1: g+x0"):
+        "upper_only: MSE prediction minus target needs not to cancel (noncancellation assumption)",
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
@@ -867,6 +885,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
+    # ----- spatial_pool -----
+    ('spatial_pool', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
+    ('spatial_pool', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
+    ('spatial_pool', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '

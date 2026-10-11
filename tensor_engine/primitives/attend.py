@@ -11,7 +11,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, visible_keys
+from .base import Primitive, visible_keys, visible_queries
 
 
 class Attend(Primitive):
@@ -28,11 +28,18 @@ class Attend(Primitive):
         """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
         are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
+        for operand, axes in ((probs, 2), (v, 1)):
+            if operand.position_axes != axes:
+                raise ValueError(f"attend {name}: operand {operand.name} requires {axes} position axes")
+        if probs.position_sizes[1] != v.position_sizes[0]:
+            raise ValueError(f"attend {name}: keys and values require matching position layouts")
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         if keys is None:
             keys = visible_keys(probs)
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, position_axes=1,
+                         position_sizes=(probs.position_sizes[0],),
+                         keys=probs.position_sizes[1] if keys is None else keys, queries=visible_queries(probs))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -60,9 +67,9 @@ class Attend(Primitive):
         d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
         # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
         # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
-        g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
+        queries = op.attrs["queries"]
+        g_common = -rules._effective_count(queries, Coherence.ALIGNED if training else a.value_independence) / 2
+        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=queries, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 
     def homogeneous(self, op):
@@ -132,7 +139,7 @@ class Attend(Primitive):
         return StepRule(backward, rho_across=across, uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def attend(p, v):

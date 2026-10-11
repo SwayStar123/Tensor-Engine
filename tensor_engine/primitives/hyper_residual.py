@@ -238,6 +238,10 @@ class HyperResidual(Primitive):
         return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
+
     def run(self, op, xs, w, ctx):
         return hyper_update(*xs, factor=ctx.factor(op))
 
@@ -253,7 +257,7 @@ class HyperResidual(Primitive):
         residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
         its backward sums over the growing features, which the tape counts)."""
         stream, mixing, write, branch = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         tape = model.tape
         mixed = tape.bilinear(mix_streams, mixing, stream, axes)
         written = tape.bilinear(write_streams, write, branch, axes)

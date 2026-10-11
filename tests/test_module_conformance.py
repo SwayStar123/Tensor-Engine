@@ -184,7 +184,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             self.conv = nn.Conv2d(width, width, 3, padding=1, groups=count, bias=False)
 
         def forward(self, x):
-            return self.conv(x)
+            return self.conv(x).flatten(2).transpose(1, 2)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, check=False)

@@ -22,74 +22,79 @@ theorem upper_max2 (hr : ∀ a, 0 ≤ r a) {q q1 q2 : ℝ → ℝ} {e1 e2 : Exp}
     (h2 : Upper A r q2 e2) (hq : ∀ N : ℝ, 1 ≤ N → q N ≤ q1 N + q2 N) : Upper A r q (e1.max e2) :=
   upper_of_upperSum hr (upperSum_append (upperSum_single h1) (upperSum_single h2) hq) rfl
 
-/-- `backward` of a score contraction: claims.CONTRACT_BACKWARD_KEYS to the queries (da_q = Σ_k dS_qk k b_k over the
-    n = N^keys keys) and claims.CONTRACT_BACKWARD_QUERIES to the keys: each E[·²] = k² ((Σ dS m)² + Σ dS² s²), read
-    as K (kk n² qg qm + kk n qg qs) with the other operand's common part m of the model's scale (other - K_eff/2,
-    `hmb` / `hma`: the coherence assumption) and its noise s of the operand's scale. -/
+/-- `backward` of a score contraction: claims.CONTRACT_BACKWARD_KEYS sums over the keys for the query gradient, while
+    claims.CONTRACT_BACKWARD_QUERIES sums over the queries for the key gradient. Each uses its own count and effective
+    count in K (kk n² qg qm + kk n qg qs), with the other operand's common part m and noise s. -/
 theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "contract") (a : Assumptions)
-    (eff k g x y : Exp) (heff : effectiveCount (op.keys.getD one)
-      (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure eff)
+    (effK effQ k g x y : Exp) (heffK : effectiveCount (op.keys.getD one)
+      (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effK)
+    (heffQ : effectiveCount op.queries
+      (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effQ)
     (xr : List Exp) (p : Option ParamScales) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (x :: y :: xr) g p (some k) a).run s = .ok (out, s'))
-    (qga qgb qg kk n qma qmb qx qy : ℝ → ℝ) (hg : Upper A r qg g) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.keys.getD one))
-    (hmb : Upper A r qmb (y.add ((eff.neg).smul (1 / 2)))) (hy : Upper A r qy y)
-    (hma : Upper A r qma (x.add ((eff.neg).smul (1 / 2)))) (hx : Upper A r qx x)
+    (qga qgb qg kk nK nQ qma qmb qx qy : ℝ → ℝ) (hg : Upper A r qg g) (hkk : Upper A r kk k)
+    (hnK : ∀ N : ℝ, 1 ≤ N → nK N = N ^ val A r (op.keys.getD one))
+    (hnQ : ∀ N : ℝ, 1 ≤ N → nQ N = N ^ val A r op.queries)
+    (hmb : Upper A r qmb (y.add ((effK.neg).smul (1 / 2)))) (hy : Upper A r qy y)
+    (hma : Upper A r qma (x.add ((effQ.neg).smul (1 / 2)))) (hx : Upper A r qx x)
     (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qma ∧ Nonneg qmb ∧ Nonneg qx ∧ Nonneg qy) (K : ℝ)
-    (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * n N ^ 2 * qg N * qmb N + kk N * n N * qg N * qy N))
-    (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * n N ^ 2 * qg N * qma N + kk N * n N * qg N * qx N)) :
+    (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * nK N ^ 2 * qg N * qmb N + kk N * nK N * qg N * qy N))
+    (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * nQ N ^ 2 * qg N * qma N + kk N * nQ N * qg N * qx N)) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
-  by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at heff <;>
-  · simp [backward, hk, htr, heff, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+  by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at heffK heffQ <;>
+  · simp [backward, hk, htr, heffK, heffQ, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ng, nkk, nma, nmb, nx, ny⟩ := h0
-    have nn : Nonneg n := count_nonneg hn
-    have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
+    have nnK : Nonneg nK := count_nonneg hnK
+    have nnQ : Nonneg nQ := count_nonneg hnQ
+    have nnK2 : Nonneg (fun N => nK N ^ 2) := fun N _ => sq_nonneg _
+    have nnQ2 : Nonneg (fun N => nQ N ^ 2) := fun N _ => sq_nonneg _
     refine ⟨_, _, rfl, ?_, ?_⟩
-    · refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * n N ^ 2 * qg N * qmb N))
-        (q2 := fun N => max K 0 * (kk N * n N * qg N * qy N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
-        (upper_mul hkk (upper_count hn) nkk nn2) hg (nonneg_mul nkk nn2) ng) hmb (nonneg_mul (nonneg_mul nkk nn2) ng) nmb)
-        K (nonneg_mul (nonneg_mul (nonneg_mul nkk nn2) ng) nmb)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hn) nkk nn) hg
-        (nonneg_mul nkk nn) ng) hy (nonneg_mul (nonneg_mul nkk nn) ng) ny) K
-        (nonneg_mul (nonneg_mul (nonneg_mul nkk nn) ng) ny)) (by simp; ring)) (fun N hN => ?_)
+    · refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * nK N ^ 2 * qg N * qmb N))
+        (q2 := fun N => max K 0 * (kk N * nK N * qg N * qy N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
+        (upper_mul hkk (upper_count hnK) nkk nnK2) hg (nonneg_mul nkk nnK2) ng) hmb (nonneg_mul (nonneg_mul nkk nnK2) ng) nmb)
+        K (nonneg_mul (nonneg_mul (nonneg_mul nkk nnK2) ng) nmb)) (by simp; ring))
+        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hnK) nkk nnK) hg
+        (nonneg_mul nkk nnK) ng) hy (nonneg_mul (nonneg_mul nkk nnK) ng) ny) K
+        (nonneg_mul (nonneg_mul (nonneg_mul nkk nnK) ng) ny)) (by simp; ring)) (fun N hN => ?_)
       have := hida N hN
-      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (n N))) (ng N hN)) (nmb N hN)
-      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nn N hN)) (ng N hN)) (ny N hN)
+      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (nK N))) (ng N hN)) (nmb N hN)
+      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nnK N hN)) (ng N hN)) (ny N hN)
       nlinarith [le_max_left K 0, le_max_right K 0]
-    · refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * n N ^ 2 * qg N * qma N))
-        (q2 := fun N => max K 0 * (kk N * n N * qg N * qx N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
-        (upper_mul hkk (upper_count hn) nkk nn2) hg (nonneg_mul nkk nn2) ng) hma (nonneg_mul (nonneg_mul nkk nn2) ng) nma)
-        K (nonneg_mul (nonneg_mul (nonneg_mul nkk nn2) ng) nma)) (by simp; ring))
-        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hn) nkk nn) hg
-        (nonneg_mul nkk nn) ng) hx (nonneg_mul (nonneg_mul nkk nn) ng) nx) K
-        (nonneg_mul (nonneg_mul (nonneg_mul nkk nn) ng) nx)) (by simp; ring)) (fun N hN => ?_)
+    · refine upper_max2 hr (q1 := fun N => max K 0 * (kk N * nQ N ^ 2 * qg N * qma N))
+        (q2 := fun N => max K 0 * (kk N * nQ N * qg N * qx N)) (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul
+        (upper_mul hkk (upper_count hnQ) nkk nnQ2) hg (nonneg_mul nkk nnQ2) ng) hma (nonneg_mul (nonneg_mul nkk nnQ2) ng) nma)
+        K (nonneg_mul (nonneg_mul (nonneg_mul nkk nnQ2) ng) nma)) (by simp; ring))
+        (upper_of_val_eq (upper_const_mul (upper_mul (upper_mul (upper_mul hkk (upper_count_half hnQ) nkk nnQ) hg
+        (nonneg_mul nkk nnQ) ng) hx (nonneg_mul (nonneg_mul nkk nnQ) ng) nx) K
+        (nonneg_mul (nonneg_mul (nonneg_mul nkk nnQ) ng) nx)) (by simp; ring)) (fun N hN => ?_)
       have := hidb N hN
-      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (n N))) (ng N hN)) (nma N hN)
-      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nn N hN)) (ng N hN)) (nx N hN)
+      have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (sq_nonneg (nQ N))) (ng N hN)) (nma N hN)
+      have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nnQ N hN)) (ng N hN)) (nx N hN)
       nlinarith [le_max_left K 0, le_max_right K 0]
 
 /-- `backward` of the attention average: claims.ATTEND_BACKWARD_PROBS to the weights (dp_qk = Σ_c g_qc v_kc over
     the D = N^(v - p) value dims: K (D² qg qvm + D qg qv)) and claims.ATTEND_BACKWARD_VALUES to the values
-    (dv_kc = Σ_q g_qc p_qk over the T = N^keys queries: K (T² qw qgm + T qw qg)), each common part of the model's
+    (dv_kc = Σ_q g_qc p_qk over the T = N^queries queries: K (T² qw qgm + T qw qg)), each common part of the model's
     scale (`hvm`, `hgm`: the coherence assumptions). -/
 theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (a : Assumptions)
-    (ps vs kx e1 e2 g w v : Exp) (hsz : op.inputSizes = [ps, vs]) (hkeys : op.keys = some kx)
+    (ps vs e1 e2 g w v : Exp) (hsz : op.inputSizes = [ps, vs])
     (he1 : effectiveCount (vs.sub ps) (if a.gradientScale = "training" then "aligned" else "independent") = pure e1)
-    (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
+    (he2 : effectiveCount op.queries (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
     (xr : List Exp) (p : Option ParamScales) (f : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op (w :: v :: xr) g p f a).run s = .ok (out, s'))
     (qgp qgv qg qv qvm qw qgm D T : ℝ → ℝ) (hg : Upper A r qg g) (hv : Upper A r qv v)
     (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
     (hgm : Upper A r qgm (g.add ((e2.neg).smul (1 / 2))))
-    (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
+    (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps))
+    (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r op.queries)
     (h0 : Nonneg qg ∧ Nonneg qv ∧ Nonneg qvm ∧ Nonneg qw ∧ Nonneg qgm) (K : ℝ)
     (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
     (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :
     ∃ mp mv, out = [some mp, some mv] ∧ Upper A r qgp mp ∧ Upper A r qgv mv := by
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
-  · simp [backward, hk, htr, he1, he2, hsz, hkeys, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+  · simp [backward, hk, htr, he1, he2, hsz, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     obtain ⟨ng, nv, nvm, nw, ngm⟩ := h0

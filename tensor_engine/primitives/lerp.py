@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
+from ..claims import BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
@@ -15,7 +15,7 @@ class Lerp(Primitive):
     kind = "lerp"
     sums_operands = True
 
-    claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
+    claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT", "BROADCAST_BACKWARD_SUM")
 
     builders = ("lerp",)
 
@@ -36,13 +36,19 @@ class Lerp(Primitive):
                               grown=p.grown)
 
     def backward(self, op, xs, g, p, factor, a):
+        from .base import broadcast_backward
         # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
         (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
-        return [g.max(to_end), to_end]
+        return [broadcast_backward(op, op.inputs[0], g.max(to_end), a),
+                broadcast_backward(op, op.inputs[1], to_end, a)]
 
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
                                                         noise=ONE), a)
+
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
 
     def carried(self, op):
         return op.inputs
@@ -77,6 +83,8 @@ class Lerp(Primitive):
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
     def first_step(self, op, xs, y, sc):
+        from .base import require_no_position_broadcast
+        require_no_position_broadcast(op, "first-step gradients")
         from dataclasses import replace
 
         import numpy as np
@@ -130,7 +138,7 @@ class Lerp(Primitive):
         from ..tp.series import Scalar
         tape = model.tape
         a, b = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)

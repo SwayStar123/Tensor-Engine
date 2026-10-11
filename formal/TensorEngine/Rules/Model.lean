@@ -73,6 +73,15 @@ structure OpInfo where
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
   selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
+  actionPositions : Exp := Exp.one
+  backwardPositions : Exp := Exp.one
+  queries : Exp := Exp.one
+  lossKind : String := "cross_entropy"
+  classSize : Exp := Exp.one
+  rows : Exp := Exp.one
+  reductionSize : Exp := Exp.one
+  assumedTarget : Bool := false
+  identical : Bool := false
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -299,13 +308,18 @@ def dropoutNoiseChannel (op : OpInfo) : String :=
 def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
+  if kind == "loss" then
+    if op.lossKind == "cross_entropy" then return [Exp.one]
+    if op.identical then return []
+    let target ← if op.assumedTarget then pure x else nth xs 1 "xs[1]"
+    return [x.smul 2, x.add target, target.smul 2]
   if kind == "linear" then
     let (fi, fo) := fans op
     let k ← ctxFactor ctx
     let p ← need p "op.param"
     match p.sigma with
     | none =>
-      let gains ← updateGains fi fo (← structureOf op ctx.assumptions) (positionsOf op) (← rankOf op ctx.assumptions)
+      let gains ← updateGains fi fo (← structureOf op ctx.assumptions) op.actionPositions (← rankOf op ctx.assumptions)
       let outs ← gains.mapM fun gain => do
         LINEAR_ZERO_INIT_GROWN.exponent [("grown", ← need p.grown "grown"), ("gain", gain), ("x", x), ("factor", k)]
       return outs.flatten
@@ -417,11 +431,17 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   let dx ← nth dxs 0 "dxs[0]"
   let mu := p.bind (·.mu)
   let kind := op.kind
+  if kind == "loss" then
+    if op.lossKind == "cross_entropy" then return dx.toList
+    if op.identical then return []
+    let target ← if op.assumedTarget then pure x else nth xs 1 "xs[1]"
+    let changes := dxs.filterMap id
+    return [x, target].flatMap (fun value => changes.map (value.add ·)) ++ changes.map (fun d => d.add d)
   if kind == "linear" then
     let (fi, fo) := fans op
     let k ← ctxFactor ctx
     let p ← need p "op.param"
-    let updates := (← updateGains fi fo (← structureOf op a) (positionsOf op) (← rankOf op a)).map (·.add k)
+    let updates := (← updateGains fi fo (← structureOf op a) op.actionPositions (← rankOf op a)).map (·.add k)
     let mut random := sumOpt [p.sigma, some (← propagationGain fi fo (shareOf op a)), dx, some k]
     if ctx.channel == "shared" then
       if let some r := random then
@@ -583,6 +603,14 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   let kind := op.kind
   let training := a.gradientScale == "training"
+  if kind == "loss" then
+    if op.lossKind == "cross_entropy" then
+      return [some ((g.sub (op.classSize.smul (1 / 2))).sub op.rows)]
+    if op.identical then return []
+    let x ← nth xs 0 "xs[0]"
+    let target ← if op.assumedTarget then pure x else nth xs 1 "xs[1]"
+    let scale := (x.max target).sub op.reductionSize
+    return [some (g.add scale), some (g.add scale)]
   if kind == "linear" then
     let (fi, fo) := fans op
     let structure_ ← structureOf op a
@@ -598,7 +626,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
             [("grown", grown), ("fan_out", fo), ("g", g), ("factor", ← need factor "factor")])
         else
           let k ← need factor "factor"
-          terms := terms ++ (← updateGains fo fi structure_ (positionsOf op) (← rankOf op a)).map fun gain =>
+          terms := terms ++ (← updateGains fo fi structure_ op.backwardPositions (← rankOf op a)).map fun gain =>
             ((g.add k).add grown).add gain
     return [Exp.maxList terms]
   let somes (ts : List Exp) : List (Option Exp) := ts.map some
@@ -646,11 +674,12 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "scale" then return somes (← GAIN_BACKWARD.exponent [("g", g), ("sigma", ← need factor "factor")])
   if kind == "contract" then
     let keys := op.keys.getD Exp.one
-    let common := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
     let k ← need factor "factor"
     let mut out := []
-    for (claim, other) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]"), (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]")] do
-      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", keys),
+    for (claim, other, count) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]", keys),
+                                  (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]", op.queries)] do
+      let common := (← effectiveCount count (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
+      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", count),
                                                       ("mean", other.add common), ("noise", other)]))]
     return out
   if kind == "attend" then
@@ -659,9 +688,8 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let v ← nth xs 1 "xs[1]"
     let dProbs ← ATTEND_BACKWARD_PROBS.exponent [("grad", g), ("count", summed), ("mean", v.add vCommon),
                                                   ("noise", v)]
-    let keys ← need op.keys "attrs[keys]"
-    let gCommon := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
-    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
+    let gCommon := (← effectiveCount op.queries (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
+    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", op.queries),
                                                     ("mean", g.add gCommon), ("noise", g)]
     return [some (← maxOf dProbs), some (← maxOf dValues)]
   if kind == "dropout" then    -- m g / q: the same identity as the forward

@@ -16,6 +16,7 @@ from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
+from .rules import ParamScales
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -23,7 +24,7 @@ from .solve import Derivation, ParamResult
 class Gauge:
     name = "gauge"
 
-    def multiplier(self, r: ParamResult) -> Mono:
+    def multiplier(self, r: ParamResult | ParamScales) -> Mono:
         raise NotImplementedError
 
 
@@ -32,7 +33,7 @@ class MultiplierFree(Gauge):
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
 
-    def multiplier(self, r: ParamResult) -> Mono:
+    def multiplier(self, r: ParamResult | ParamScales) -> Mono:
         return ONE
 
 
@@ -40,7 +41,7 @@ class UnitInit(Gauge):
     """Every stored weight has unit-scale init; the multiplier carries sigma (u-muP style)."""
     name = "unit"
 
-    def multiplier(self, r: ParamResult) -> Mono:
+    def multiplier(self, r: ParamResult | ParamScales) -> Mono:
         return ONE if r.sigma is None else r.sigma
 
 
@@ -86,26 +87,31 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     rules = {}
-    for name, r in d.params.items():
+    for name, p in d.graph.params.items():
+        r = d.params.get(name)
+        if r is None:
+            if p.trainable:
+                raise ValueError(f"parameter {name!r}: does not affect the loss; freeze it before parameterizing")
+            r = d.scales[name]
         alpha = gauge.multiplier(r)
-        shape = " x ".join(dim.name for dim in r.param.shape)
+        shape = " x ".join(dim.name for dim in p.shape)
         init = None if r.sigma is None else r.sigma - alpha
-        if not r.param.trainable:
+        if not p.trainable:
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, plain_step=False)
             continue
         extra = None
         if training:
-            e, p = optimizer.noise_powers(r.param, r.geometry)
-            extra = schedule(scale=training, update_power=e, eps_power=p,
-                             normalises_after_filter=optimizer.normalises_after_filter(r.param, r.geometry))
+            update_power, eps_power = optimizer.noise_powers(p, r.geometry)
+            extra = schedule(scale=training, update_power=update_power, eps_power=eps_power,
+                             normalises_after_filter=optimizer.normalises_after_filter(p, r.geometry))
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
         if extra:
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
-        transform = optimizer.transform_for(r.param, r.geometry)
-        plain = (optimizer.manifold_for(r.param, r.geometry) is None
+        transform = optimizer.transform_for(p, r.geometry)
+        plain = (optimizer.manifold_for(p, r.geometry) is None
                  and transform.executable and transform.entrywise)
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta,
                            assumes=() if extra is None else extra.assumes, plain_step=plain)

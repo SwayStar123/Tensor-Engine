@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from .assumptions import Stated
 from .activations import of_scale
-from .exponents import ONE, Mono, Number
+from .exponents import ONE, Mono, Number, mono_max
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,10 @@ class Tensor:
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+    loss: "Op | None" = field(default=None, repr=False)
+    input_scale_from: "Tensor | None" = field(default=None, repr=False)  # supplied particle coefficients at this scale
+    position_axes: int = 1
+    position_sizes: tuple[Mono, ...] = ()
 
     @property
     def size(self) -> Mono:
@@ -167,6 +171,7 @@ class Graph:
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.losses: dict[Tensor, Op] = {}
         self.return_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
@@ -248,10 +253,6 @@ class Graph:
             if n in multipliers and pretrained:
                 multipliers[n].attrs["pretrained"] = pretrained
 
-    def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
-        self.loss_inputs.append(logits)
-
     # ----- internals ----------------------------------------------------------------
     @staticmethod
     def _same(a: Tensor, b: Tensor) -> None:
@@ -269,7 +270,7 @@ class Graph:
     def _tensor(self, name: str, dims: tuple[Dim, ...], producer: Op | None) -> Tensor:
         if name in self.tensors:
             raise ValueError(f"duplicate tensor {name!r}")
-        t = Tensor(name, dims, producer)
+        t = Tensor(name, dims, producer, position_sizes=(self.seq,))
         self.tensors[name] = t
         return t
 
@@ -281,10 +282,31 @@ class Graph:
         self.params[name] = p
         return p
 
+    @staticmethod
+    def _check_inputs(inputs: tuple[Tensor, ...], name: str) -> None:
+        from .primitives import of
+        for tensor in inputs:
+            if tensor.producer is not None and of(tensor.producer).terminal:
+                raise ValueError(f"{name}: terminal tensor {tensor.name!r} cannot be a primitive input")
+
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
-            param: Param | None = None, **attrs) -> Tensor:
+            param: Param | None = None, position_axes: int | None = None,
+            position_sizes: tuple[Mono, ...] | None = None, **attrs) -> Tensor:
+        self._check_inputs(inputs, name)
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
+        op.output.position_axes = (max((x.position_axes for x in inputs), default=1)
+                                   if position_axes is None else position_axes)
+        if position_sizes is None:
+            layouts = [x.position_sizes for x in inputs]
+            if not layouts:
+                op.output.position_sizes = (self.seq,)
+            elif len({len(layout) for layout in layouts}) != 1:
+                raise ValueError(f"{name}: inputs have incompatible position layouts")
+            else:
+                op.output.position_sizes = tuple(mono_max(axis) for axis in zip(*layouts))
+        else:
+            op.output.position_sizes = position_sizes
         self.ops.append(op)
         return op.output
 
@@ -304,6 +326,8 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.depth_dilution = mapped(g.seq), mapped(g.positions), mapped(g.depth_dilution)
+        for tensor in g.tensors.values():
+            tensor.position_sizes = tuple(mapped(size) for size in tensor.position_sizes)
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for op in g.ops:
