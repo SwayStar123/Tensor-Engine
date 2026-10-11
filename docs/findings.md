@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Reductions and selections need verified physical layouts](findings_log.md#2026-10-11--reductions-and-selections-need-verified-physical-layouts)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -54,7 +55,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-11)
+
+The frontend executes reductions, pools and selections only in verified canonical layouts and rejects the rest; growing pooled counts, position-mean moments and max pooling in TP are open (findings 2026-10-11).
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

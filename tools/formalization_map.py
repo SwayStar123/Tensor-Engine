@@ -78,6 +78,8 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
+    "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }

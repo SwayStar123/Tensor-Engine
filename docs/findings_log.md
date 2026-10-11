@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Reductions and selections need verified physical layouts
+
+Fixed counts preserve exponents but not moments or layouts, so the frontend now rejects what it cannot verify:
+- position means accept only the verified position axis of canonical `(batch, position, *features)` storage; spatial
+  pools only canonical `(batch, feature, height, width)` with the declared feature on the channel axis; feature means,
+  chained or unverified reductions, and position selection or feature repetition in noncanonical storage reject;
+- reduction guards check the executed reduced dimensions, not `Graph.seq`: growing pooled counts reject (independent
+  inputs average to RMS count^-1/2, so preserving the exponent was wrong);
+- moments: three independent unit-RMS positions average to RMS 1/sqrt(3), identical ones keep 1, so position-mean
+  moments reject until position covariance is derived; max pooling is not odd (`[1, 4, 3, 2]` routes its gradient to
+  the second entry) and rejects in TP.
+Logical axes can differ from storage axes; execution must materialize the layout.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

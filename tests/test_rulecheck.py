@@ -53,7 +53,7 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"delta_rule", "hyper_residual", "route", "sinkhorn"}
+NOT_YET_MODELLED_KINDS = {"delta_rule", "hyper_residual", "position_mean", "route", "sinkhorn", "spatial_pool"}
 MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus", "relu6", "hardsigmoid", "hardswish"}
 
