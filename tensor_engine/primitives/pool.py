@@ -45,10 +45,6 @@ SPREAD_POOLING = Stated(
 
 class Pool(Primitive):
     kind = "pool"
-    first_step_excluded = (
-        "the output has seq / r positions (one per block), so the parameters downstream are used at fewer "
-        "positions than `StepContext.uses` assumes, and its block-softmax weights have no first-step energy "
-        "yet")
 
     claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_POOLING,)
@@ -146,6 +142,41 @@ class Pool(Primitive):
         # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
         share = (1 - rho) * mean_sum_p2(n, round(z_rms, 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Column, GradientLaw, Stat, StepRule, mixed_gaussian, product_stat, scaled
+
+        values, logits = xs
+        block = sc.ctx.size(op.attrs["block"])
+        pooled = (sc.seq_len if values.positions is None else values.positions) // block
+        if pooled <= 0:
+            raise ValueError(f"pool {op.output.name} has no complete block")
+        entries = block * (2 if op.attrs["overlap"] else 1)
+        # Spread weights give sum_j p_j^2 = 1 / entries.  The logit derivative additionally multiplies by
+        # (v_j - out); under the primitive's independent-position law its mean square is v^2 (1 - 1 / entries).
+        weight_ms = 1.0 / entries ** 2
+        centered_ms = values.rms ** 2 * (1.0 - 1.0 / entries)
+
+        def backward(g):
+            dv = mixed_gaussian(g, g.rms ** 2 * weight_ms)
+            dz = mixed_gaussian(g, g.rms ** 2 * weight_ms * centered_ms)
+            positions = pooled * block
+            return (Stat(**{**dv.__dict__, "positions": positions}),
+                    Stat(**{**dz.__dict__, "positions": positions}))
+
+        gradient = None
+        if op.param is not None:
+            rows = sc.ctx.numel(op.param.shape)
+
+            def gradient(g):
+                delta = product_stat(sc, g, scaled(Stat(math.sqrt(centered_ms)), 1.0 / entries))
+                uses = sc.batch * pooled * block * sc.ctx.numel(op.output.dims) / rows
+                ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses())
+                return GradientLaw(rows, (Column(1, uses, math.sqrt(uses)),), sc.ctx.multiplier(op), delta,
+                                   uses, False, ones, coherence=sc.coherence(ones, delta))
+
+        return StepRule(backward, gradient=gradient, positions=float(pooled))
 
     def limit(self, op, model, xs, layer, name):
         """A smooth map of the values (linear), the logits (bounded) and the positional bias (bounded), expanded in the

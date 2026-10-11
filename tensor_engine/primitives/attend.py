@@ -158,15 +158,19 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal") -> tuple[np.nd
 
 
 def _rows(seq_len: int, score_rms: float, mask):
-    if not isinstance(mask, str):
-        raise NotImplementedError("attention correlations for a key restriction other than causal / none")
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    visibility = None if isinstance(mask, str) else mask.mask(seq_len)
     rows = []
     for t in range(seq_len):
-        allowed = np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)
+        allowed = (np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)) \
+            if visibility is None else visibility[t]
         keys = int(allowed.sum())
-        rows.append((allowed, energy[t] / keys,
-                     (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0, keys))
+        if not isinstance(mask, str) and mask.sink is not None:
+            from .sink_softmax import visible_weight_moments
+            _, _, pair = visible_weight_moments(keys, score_rms, mask.sink)
+        else:
+            pair = (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0
+        rows.append((allowed, energy[t] / keys if keys else 0.0, pair, keys))
     return rows
 
 

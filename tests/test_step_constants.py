@@ -45,6 +45,21 @@ def check(sc, ms, names, tol):
             assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
 
 
+def test_pool_and_position_concat_carry_each_tensors_position_count():
+    """A downstream weight is used once per actual output position, not once per original sequence position."""
+    g = Graph()
+    source, width = g.dim("source"), g.dim("width", width=1)
+    block, classes = g.dim("block"), g.dim("classes")
+    h = g.linear(g.input("x", source, encoding="dense"), width, "W_in")
+    pooled = g.pool(h, g.linear(h, width, "W_pool", zero_init=True), block, "pooled", bias=False)
+    joined = g.concat([h, pooled], (width,), "joined", along="positions")
+    g.loss(g.linear(joined, classes, "W_out"))
+    constants = predict(g, ADAM, {"source": 8, "width": 16, "block": 2, "classes": 4}, {"width": 1}, 3, 8)
+    assert constants.forward["pooled"][0].positions == 4
+    assert constants.forward["joined"][0].positions == 12
+    assert constants.params[("W_out", 0)].law.uses == 36
+
+
 # ----- the coverage gate ------------------------------------------------------------------------------------------------
 
 def test_every_primitive_has_a_first_step_rule_or_says_why_not():

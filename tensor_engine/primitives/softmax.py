@@ -161,6 +161,9 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
 
 
 def _row_mean(per_row, seq_len: int, mask) -> float:
+    if not isinstance(mask, str):
+        visible = mask.mask(seq_len)
+        return float(np.mean([per_row(int(row.sum()), mask.sink) for row in visible]))
     if mask == "none":
         return per_row(seq_len)
     if mask != "causal":
@@ -172,7 +175,10 @@ def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> flo
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
 
-    def row(keys: int) -> float:
+    def row(keys: int, sink=None) -> float:
+        if sink is not None:
+            from .sink_softmax import mean_visible_weight_energy
+            return mean_visible_weight_energy(keys, score_rms, sink)
         if keys == 1:
             return 1.0
         if score_rms < 1e-6:
@@ -185,10 +191,16 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
     """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
 
-    def row(keys: int) -> float:
-        if keys == 1:
+    def row(keys: int, sink=None) -> float:
+        if keys == 1 and sink is None:
             return 0.0
-        if score_rms < 1e-6:
+        if score_rms < 1e-6 and sink is None:
             return float(row_energy(np.full(keys, 1.0 / keys)))
-        return float(row_energy(softmax_draws(keys, score_rms)).mean())
+        draws = softmax_draws(keys, score_rms)
+        if sink is not None:
+            scores = np.random.default_rng(0).standard_normal((20000, keys)) * score_rms
+            top = np.maximum(scores.max(axis=1, keepdims=True), sink)
+            e = np.exp(scores - top)
+            draws = e / (e.sum(axis=1, keepdims=True) + np.exp(sink - top))
+        return float(row_energy(draws).mean())
     return _row_mean(row, seq_len, mask)

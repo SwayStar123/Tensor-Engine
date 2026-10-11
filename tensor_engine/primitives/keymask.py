@@ -47,11 +47,6 @@ SELECTION_FIXED = Stated(
 
 class Keymask(Primitive):
     kind = "keymask"
-    first_step_excluded = (
-        "a restricted key set (`keymask.Visibility`) reaches the softmax and attend rules, whose first-step "
-        "energies (`softmax_forward_energy`, `softmax_backward_energy`, `attend_*`) are written for "
-        "the causal and unmasked rows only; the top-k selector additionally gets no gradient through the "
-        "selection")
 
     claims = ("KEYMASK_RESTRICTION", "KEYMASK_VISIBLE_COUNTS")
     assumes = (SELECTION_FIXED,)
@@ -145,6 +140,13 @@ class Keymask(Primitive):
                                           block=ctx.size(block) if block is not None else 1,
                                           within=within if isinstance(within, Visibility) else None)
         return xs[0]
+
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+
+        # The selection is fixed over a step.  Visible score coordinates pass unchanged; the selector is discrete and
+        # receives no gradient, matching ``backward`` above (a shorter result deliberately omits that input).
+        return StepRule(lambda g: (g,), inherit=True)
 
     limit_masked = True
 
@@ -349,7 +351,8 @@ class Visibility:
         import numpy as np
         V = self.mask(seq_len).astype(float)
         n = V.sum(axis=1)
-        from .sink_softmax import mean_visible_weight_energy
-        S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])
-        mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
+        from .sink_softmax import visible_weight_moments
+        moments = [visible_weight_moments(int(c), score_rms, self.sink) for c in n]
+        S = np.array([m[0] for m in moments])
+        mean = np.array([m[1] for m in moments])
         return S, (V @ V.T) * np.outer(mean, mean)
