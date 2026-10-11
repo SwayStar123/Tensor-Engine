@@ -511,6 +511,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`docs/done.md`). Open: extend positivity to Adam's coupled, non-jointly-Gaussian recursion at steps t >= 2;
        the missing lemma is non-cancellation of the history-dependent coordinatewise Adam feature sum. TP IVb's false
        Lemma 3.1.5 and gelu-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
+       Parked 2026-10-11 after one gpt-6-astra round (branch `w-adam2`): it reached only a scalar two-step bound
+       under same-sign gradients, which fail on ~19% of coordinates in practice. Missing: a positive-measure event for
+       the executed two-step Adam history on which the coordinatewise feature sum does not cancel.
     - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
       noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
