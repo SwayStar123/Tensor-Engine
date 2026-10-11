@@ -46,7 +46,7 @@ import pytest
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
-from tensor_engine.update_norms import Balanced
+from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
@@ -62,6 +62,9 @@ from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summe
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
+from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
+from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -188,6 +191,20 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
+def route_graph(*, normalize: bool = True) -> Graph:
+    g = Graph()
+    members = g.dim("members", experts=1)
+    top = Mono.of(experts=Fraction(1, 2))
+    hidden = g.dim("hidden", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.linear(source, members, "W_scores")
+    values = g.linear(source, (members, hidden), "W_values")
+    routed = g.route(scores, values, members, top, "routed", normalize=normalize,
+                     scale=Mono.of(experts=Fraction(-1, 3)))
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    return g
+
+
 def routed_linear_graph(*, transpose: bool = False) -> Graph:
     """A linear map routed over one of its growing output blocks."""
     g = Graph()
@@ -221,6 +238,11 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    "frontier_route": route_graph,
+    "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_sinkhorn": sinkhorn_graph,
+    "frontier_delta_rule": delta_rule_graph,
+    "frontier_hyper_residual": hyper_residual_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -266,6 +288,12 @@ GRAPHS = {
     # dropout mask in one graph, an op whose input never changes
     "mlp2_identity": lambda: M.mlp(2, "identity"),
     "mlp2_sin": lambda: M.mlp(2, "sin"),
+    "mlp2_bounded_decay": lambda: M.mlp(2, "bounded_decay"),
+    "mlp2_softplus": lambda: M.mlp(2, "softplus"),
+    "mlp2_sqrt_softplus": lambda: M.mlp(2, "sqrt_softplus"),
+    "mlp2_relu6": lambda: M.mlp(2, "relu6"),
+    "mlp2_hardsigmoid": lambda: M.mlp(2, "hardsigmoid"),
+    "mlp2_hardswish": lambda: M.mlp(2, "hardswish"),
     "shared_qk_attention": shared_qk_attention,
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
@@ -275,7 +303,9 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM
         # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
         # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
-        "balanced": Chain(Balanced())}
+        "balanced": Chain(Balanced()),
+        # fixed shape-rescaling of Muon's entries; represented by the resulting parameter scales and flat structure
+        "muon_rms": Chain(UnitRMS())}
 ASSUME = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
@@ -289,10 +319,11 @@ ASSUME = {
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
         "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
-        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random"}
+        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",
+        "frontier_route", "frontier_route_unnormalized", "frontier_sinkhorn"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
-RANK_OPTS = ("muon_rank", "balanced")
+RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -350,6 +381,7 @@ def _op_fields(op) -> dict:
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
+         "normalize": "1" if at.get("normalize") else "0",
          "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
@@ -357,6 +389,8 @@ def _op_fields(op) -> dict:
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
+    f["top"] = _o(at.get("top"))
+    f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
@@ -369,6 +403,16 @@ def _op_fields(op) -> dict:
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
     f["batched"] = "1" if at.get("batched") else "0"
+    f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
+    f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"
+    f["value_size"] = _m(op.inputs[2].dims[-1].size) if op.kind == "delta_rule" else "_"
+    f["memory"] = _o(at.get("memory")) if op.kind == "delta_rule" else "_"
+    f["erase"] = "1" if at.get("erase") else "0"
+    f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
+        op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
+    f["copies"] = "1" if at.get("copies") else "0"
+    f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
+    f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -994,6 +1038,8 @@ NEW_KIND_GRAPHS = {
     "grouped": grouped_block,
     "shortconv": shortconv_graph,
     "sink_softmax": sink_softmax_graph,
+    "route": route_graph,
+    "sinkhorn": sinkhorn_graph,
 }
 
 
@@ -1535,9 +1581,11 @@ def _attribute_encoding_witnesses():
 
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
-        "per": ("coordinate", "example"), "normalized": (False, True),
+        "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
-        "batched": (False, True), "transpose": (False, True),
+        "batched": (False, True), "transpose": (False, True), "erase": (False, True),
+        "copies": (False, True),
+        "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
     witnesses = {}
@@ -1568,7 +1616,7 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block"}:
+                elif attr in {"over", "kernel", "block", "rows"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
@@ -1586,7 +1634,7 @@ def _attribute_encoding_witnesses():
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "support_over"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:

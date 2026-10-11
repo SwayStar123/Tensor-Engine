@@ -48,14 +48,23 @@ def test_backward_linear_soundness_tracks_model_positions_and_routing():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
-                  "grouped", "shortconv", "sink_softmax"}
+                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"delta_rule", "hyper_residual", "route", "sinkhorn"}
-MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
-NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus", "relu6", "hardsigmoid", "hardswish"}
+NOT_YET_MODELLED_KINDS = set()
+MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
+                        "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
+NOT_YET_MODELLED_ACTIVATIONS = set()
+
+# Frontier optimizer-calculus features reviewed with this model. UnitRMS and Balanced determine the parameter scales,
+# structures and rank caps that the differential corpus passes to the rules. ScoreClip is an executed, coefficient-only
+# post-step operation, not a calculus Transform; under its stated bounded-score assumption it changes no exponent.
+MODELLED_CALCULUS_TRANSFORMS = {"UnitRMS", "Balanced"}
+NOT_MODELLED_CALCULUS_TRANSFORMS = {
+    "ScoreClip": "post-step coefficient rescaling has no exponent rule for the rule model to evaluate",
+}
 
 
 def test_every_kind_is_modelled_or_listed():
@@ -73,6 +82,18 @@ def test_every_kind_is_modelled_or_listed():
     model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
     for kind in MODELLED_KINDS:
         assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but Rules/Model.lean never names it"
+
+
+def test_frontier_calculus_transforms_are_modelled_or_listed():
+    """The rule-model corpus covers exponent-visible frontier transforms; exponent-invisible ones stay explicit."""
+    from tensor_engine.update_norms import Balanced, UnitRMS
+    from tests import test_rulecheck_differential as differential
+
+    transforms = [getattr(opt, "transform", None) for opt in differential.OPTS.values()]
+    modelled = {type(transform).__name__ for transform in transforms if isinstance(transform, (Balanced, UnitRMS))}
+    assert modelled == MODELLED_CALCULUS_TRANSFORMS
+    assert set(NOT_MODELLED_CALCULUS_TRANSFORMS) == {"ScoreClip"}
+    assert all(NOT_MODELLED_CALCULUS_TRANSFORMS.values())
 
 
 def _modelled_claims() -> set[str]:
@@ -111,10 +132,11 @@ def test_model_reads_the_claims_rules_py_reads():
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
-_OWN_CLAIM = ("an activation with its own Lipschitz / backward claim (softplus, sqrt_softplus): not yet modelled "
-              "(NOT_YET_MODELLED_ACTIVATIONS; todo P0.8.1)")
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
+
+_FRONTIER_VARIANTS = ("supplemental delta-rule or hyper-residual structural configuration not constructed by the "
+                      "frontier corpus; the model covers the branch and differential mutation tests cover the rule direction")
 
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
@@ -124,9 +146,21 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
-    ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
-    ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.backward", "ifexp", "_scalar_decay(op)", "true"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.backward", "ifexp",
+     "a.gradient_scale == GradientScale.TRAINING", "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.backward", "ifexp", 'op.attrs["erase"]', "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.delta", "if", 'op.attrs["erase"]', "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", '"decay" in x', "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "not memory.le(ONE)", "true"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", 'op.attrs["erase"]', "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "ifexp", "coherent", "true"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/hyper_residual.py", "HyperResidual.delta", "ifexp", 'op.attrs.get("copies")', "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/hyper_residual.py", "HyperResidual.backward", "ifexp", "training", "false"): _FRONTIER_VARIANTS,
+    ("tensor_engine/primitives/hyper_residual.py", "HyperResidual.backward", "ifexp", "training #2", "false"): _FRONTIER_VARIANTS,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

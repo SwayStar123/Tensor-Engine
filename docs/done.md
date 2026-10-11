@@ -1,4 +1,6 @@
 # Done
+- **P0.8.1 batch 2 (2026-10-11).** Modelled every rule direction for delta-rule, hyper-residual, route and Sinkhorn, and all six remaining activations; their attributes are serialized and consumed under differential gates. UnitRMS and Balanced are covered through derived parameter scales; ScoreClip is explicitly coefficient-only and outside the exponent model. Soundness proofs remain open in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
