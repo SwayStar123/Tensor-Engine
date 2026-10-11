@@ -9,6 +9,17 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Position means require recorded layout verification](findings_log.md#2026-10-11--position-means-require-recorded-layout-verification)
+- [Copy expansion requires canonical physical storage](findings_log.md#2026-10-11--copy-expansion-requires-canonical-physical-storage)
+- [Spatial pools require verified canonical axis roles](findings_log.md#2026-10-11--spatial-pools-require-verified-canonical-axis-roles)
+- [Position means require verified canonical axis roles](findings_log.md#2026-10-11--position-means-require-verified-canonical-axis-roles)
+- [Fixed feature means require output dimensions](findings_log.md#2026-10-11--fixed-feature-means-require-output-dimensions)
+- [Reduction guards require physical dimensions](findings_log.md#2026-10-11--reduction-guards-require-physical-dimensions)
+- [Fixed-count reductions must reject scaling counts](findings_log.md#2026-10-11--fixed-count-reductions-must-reject-scaling-counts)
+- [Position selection requires canonical storage](findings_log.md#2026-10-11--position-selection-requires-canonical-storage)
+- [Logical axes can differ from storage axes](findings_log.md#2026-10-11--logical-axes-can-differ-from-storage-axes)
+- [Position means require covariance statistics](findings_log.md#2026-10-11--position-means-require-covariance-statistics)
+- [Spatial max pooling is nonlinear](findings_log.md#2026-10-11--spatial-max-pooling-is-nonlinear)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -54,7 +65,25 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-11)
+
+Copy expansion removes singleton physical positions before introducing feature copies; feature repetition requires canonical storage.
+Spatial pools require canonical `(batch, feature, height, width)` storage and exact channel-feature correspondence.
+Feature-axis pools and unverified channel layouts reject before construction.
+Position means accept exactly the verified position axis of canonical `(batch, position, *features)` inputs.
+Missing layout verification, spatial-pool outputs, integer physical dimensions, chained means and noncanonical mean layouts reject before construction.
+Fixed feature means reject until output dimensions are represented; spatial pooling rejects in TP pending physical layouts.
+Reduction guards validate physical reduced dimensions. Growing or unverified reductions and
+concatenation with multiple position axes reject.
+
+Equal native shapes do not guarantee equal execution layouts; binary operations reconcile layouts first.
+Executing handlers materialize virtual axes using stored rank and axis order, or reject unsupported physical operations.
+Feature and position selection require canonical `(batch, position, *features)` storage.
+
+Graph position means and adaptive spatial pools reject scaling pooled counts; their growing-count rules remain open.
+Position-mean moments require position covariance statistics and reject until derived.
+
+Fixed-count spatial max pooling preserves exponents but not odd parity; its TP execution and spatial-pool moment statistics remain unsupported.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

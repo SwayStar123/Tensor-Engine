@@ -39,6 +39,14 @@ class Linear(Primitive):
 
     builders = ("linear", "conv")
 
+    def output_layout(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if ("kernel" not in op.attrs and layout is not None and len(layout) == 2 + len(x.dims)
+                and layout[0] == "batch" and isinstance(layout[1], Mono) and layout[2:] == x.dims):
+            return (*layout[:2], *op.output.dims)
+        return None
+
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ((TESTED_USE_NONCANCELLATION,)
