@@ -11,7 +11,6 @@ the act primitive's per-activation forward claims, looked up from `activations`)
 from __future__ import annotations
 
 import ast
-import importlib
 import inspect
 import textwrap
 from functools import cache
@@ -74,6 +73,8 @@ def readers() -> dict[str, tuple[str, ...]]:
     ``primitives.linear.Linear.forward``)."""
     from . import calculus, claims, rules, step_constants
     from .primitives import PRIMITIVES
+    from . import sde
+    from .tp import claim_bridge
     names = claim_names()
     found: dict[str, list[str]] = {}
     scanned: set[str] = set()      # labels already read (the transforms are in `calculus`, a rule module, too)
@@ -111,8 +112,8 @@ def readers() -> dict[str, tuple[str, ...]]:
     for module in transform_modules.values():
         for name, fn in functions(module):
             scan(f"{_module_label(module)}.{name}", fn)
-    for name in RULE_MODULES:
-        for label, fn in module_functions(importlib.import_module(f"tensor_engine.{name}")):
+    for module in (sde, calculus, claim_bridge):
+        for label, fn in module_functions(module):
             scan(label, fn)
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):

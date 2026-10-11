@@ -30,7 +30,6 @@ match it.
 """
 from __future__ import annotations
 
-import importlib
 import math
 from dataclasses import dataclass
 from functools import lru_cache
@@ -188,8 +187,19 @@ def resolve(ref: Callable | str) -> Any:
     """A callable, or the object a dotted path names (e.g. "torch.nn.functional.relu")."""
     if not isinstance(ref, str):
         return ref
-    module, _, attr = ref.rpartition(".")
-    return getattr(importlib.import_module(module), attr)
+    parts = ref.split(".")
+    if parts[:2] == ["tensor_engine", "activations"]:
+        value: Any = globals()[parts[2]]
+        remaining = parts[3:]
+    elif parts and parts[0] == "torch":
+        import torch
+        value = torch
+        remaining = parts[1:]
+    else:
+        raise ValueError(f"activation function path is not local or in torch: {ref!r}")
+    for part in remaining:
+        value = getattr(value, part)
+    return value
 
 
 @lru_cache(maxsize=None)

@@ -5,8 +5,6 @@ Other modules (tensor_engine.solve and so on) are importable by path for the rep
 tests, tools and experiments, but are private by convention.  Torch-backed public
 entry points are loaded on first access so importing :mod:`tensor_engine` stays light.
 """
-from importlib import import_module
-
 from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
@@ -32,19 +30,19 @@ __all__ = [
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
 
-_LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
-         "FrontendError": ("frontend", "FrontendError"),
-         "EngineOptimizer": ("torch_optim", "EngineOptimizer")}
-_LAZY["linear_effective_positions"] = ("probes", "linear_effective_positions")
-
-
 def __getattr__(name):
     """Load optional torch-facing public modules and names on first access."""
-    if name in ("codegen", "validate"):
-        value = import_module(f".{name}", __name__)
-    elif name in _LAZY:
-        module, attribute = _LAZY[name]
-        value = getattr(import_module(f".{module}", __name__), attribute)
+    if name == "codegen":
+        from . import codegen as value
+    elif name == "validate":
+        from . import validate as value
+    elif name in ("trace", "Traced", "FrontendError"):
+        from . import frontend
+        value = getattr(frontend, name)
+    elif name == "EngineOptimizer":
+        from .torch_optim import EngineOptimizer as value
+    elif name == "linear_effective_positions":
+        from .probes import linear_effective_positions as value
     else:
         raise AttributeError(name)
     globals()[name] = value
