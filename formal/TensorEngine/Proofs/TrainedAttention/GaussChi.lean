@@ -1,7 +1,9 @@
 /- Chi-square lower tail (area TrainedAttention, the Gaussian witness): for n independent standard Gaussians
    P(Σ Z_i² ≤ n/2) ≤ (e^(1/4)/√2)^n ≈ 0.908^n (Chernoff with E exp(-Z²/2) = 1/√2). This is the probability bound of the
    embedding's norm-input lower-bound event (the embedding output at a position is a Gaussian column). -/
-import Mathlib
+import TensorEngine.MathSubset
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Probability.Moments.Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -65,10 +67,11 @@ theorem chi_lower {μ : Measure Ω} [IsProbabilityMeasure μ] {n : ℕ} {Z : Fin
   have hmgf : mgf (fun ω => ∑ i, Z i ω ^ 2) μ (-(1/2)) = (1 / Real.sqrt 2) ^ n := by
     have := hind2.mgf_sum (t := -(1/2)) (fun i => (hmeas i).pow_const 2) Finset.univ
     have e : (∑ i : Fin n, (fun ω => Z i ω ^ 2)) = fun ω => ∑ i, Z i ω ^ 2 := by
-      funext ω; simp [Finset.sum_apply]
+      funext ω
+      simp only [Finset.sum_apply]
     rw [e] at this
     rw [this, Finset.prod_congr rfl (fun i _ => mgf_sq_half (hlaw i))]
-    simp
+    simp only [Finset.prod_const, Finset.card_univ, Fintype.card_fin]
   rw [hmgf] at h
   refine h.trans (le_of_eq ?_)
   have e1 : Real.exp (- -(1/2 : ℝ) * ((n : ℝ) / 2)) = Real.exp (1/4) ^ n := by

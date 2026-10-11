@@ -1,6 +1,6 @@
 /- Round 3, composition: the pre-norm attention stream at init (the theorem; the deterministic and measurability
    lemmas are in `AttnStream.lean`). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Composition3.AttnStream
 
 open MeasureTheory ProbabilityTheory

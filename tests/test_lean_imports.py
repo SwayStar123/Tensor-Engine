@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1] / "formal" / "TensorEngine"
 COMMANDS = {"def", "theorem", "lemma", "open", "namespace", "section", "variable", "set_option", "noncomputable",
             "universe", "instance", "structure", "inductive", "abbrev", "example", "attribute", "macro", "syntax",
             "private", "protected", "class", "end", "module"}
+MATH_SUBSET_IMPORTS = {
+    "Mathlib.Basic.Real.Basic",
+    "Mathlib.Tactic",
+}
 
 
 def _strip_comments(source):
@@ -28,25 +32,32 @@ def _strip_comments(source):
     return "".join(out)
 
 
-def _imports_mathlib(source):
-    """Whether the module header (the leading `[public] import A B ...` commands) names `Mathlib` itself."""
+def _header_imports(source):
+    """Return module names from the leading `[public] import A B ...` commands."""
+    imports = []
     importing = False
     for token in _strip_comments(source).split():
-        if token == "public":
+        if token in ("public", "prelude"):
             continue
         if token == "import":
             importing = True
         elif not importing or token in COMMANDS or not all(p.isidentifier() for p in token.split(".")):
-            return False
-        elif token == "Mathlib":
-            return True
-    return False
+            break
+        else:
+            imports.append(token)
+    return imports
+
+
+def _imports_mathlib(source):
+    """Whether the module header names the all-modules `Mathlib` umbrella itself."""
+    return "Mathlib" in _header_imports(source)
 
 
 @pytest.mark.parametrize("source", [
     "import Mathlib\n", "import Mathlib -- comment\n", "import Mathlib Other.Module\n",
     "import Other.Module Mathlib\n", "import Mathlib", "public import Mathlib\n",
     "import /- nested /- comment -/ -/ Mathlib\n", "import\n  Mathlib\n", "/- -- comment -/\nimport Mathlib\n",
+    "prelude\nimport Mathlib\n",
 ])
 def test_broad_import_spellings(source):
     assert _imports_mathlib(source)
@@ -64,18 +75,29 @@ def test_narrow_imports_and_comments(source):
 def test_lean_files_use_narrow_mathlib_imports():
     broad = [path.relative_to(ROOT).as_posix() for path in ROOT.rglob("*.lean")
              if _imports_mathlib(path.read_text(encoding="utf-8"))]
-    baseline = (ROOT / "BroadMathlibImports.txt").read_text(encoding="utf-8").splitlines()
-    assert sorted(broad) == sorted(baseline), (
-        "direct `import Mathlib` changed; migrate removals into the baseline and use TensorEngine.MathSubset or "
-        "specific Mathlib modules for additions")
+    assert not broad, f"direct `import Mathlib` is forbidden; use specific Mathlib modules: {sorted(broad)}"
 
 
-def test_math_subset_broad_import_requires_baseline(tmp_path, monkeypatch):
+def test_math_subset_only_has_small_common_imports():
+    imports = set(_header_imports((ROOT / "MathSubset.lean").read_text(encoding="utf-8")))
+    unexpected = imports - MATH_SUBSET_IMPORTS
+    assert not unexpected, (
+        "MathSubset is shared by every generated claim; keep analysis and probability imports local: "
+        f"{sorted(unexpected)}")
+
+
+def test_broad_import_has_no_allowlist(tmp_path, monkeypatch):
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
     (tmp_path / "MathSubset.lean").write_text("import Mathlib", encoding="utf-8")
-    baseline = tmp_path / "BroadMathlibImports.txt"
-    baseline.write_text("", encoding="utf-8")
-    with pytest.raises(AssertionError, match="direct `import Mathlib` changed"):
+    with pytest.raises(AssertionError, match="direct `import Mathlib` is forbidden"):
         test_lean_files_use_narrow_mathlib_imports()
-    baseline.write_text("MathSubset.lean\n", encoding="utf-8")
-    test_lean_files_use_narrow_mathlib_imports()
+
+
+def test_math_subset_allowlist_rejects_heavy_import(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    (tmp_path / "MathSubset.lean").write_text(
+        "import Mathlib.Basic.Real.Basic Mathlib.Probability.Independence.Integration\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="keep analysis and probability imports local"):
+        test_math_subset_only_has_small_common_imports()

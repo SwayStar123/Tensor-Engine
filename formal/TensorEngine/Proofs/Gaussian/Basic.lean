@@ -14,6 +14,7 @@
    * `map_linear_law`: the executed `Ops.linear κ W x` has iid N(0, v κ² Σ x_j²) coordinates.
    * `law_map_transpose`: the transpose of an iid N(0, v) matrix is an iid N(0, v) matrix. -/
 import TensorEngine.Proofs.Gaussian.Defs
+import Mathlib.Probability.Distributions.Gaussian.Multivariate
 
 open MeasureTheory ProbabilityTheory Matrix
 

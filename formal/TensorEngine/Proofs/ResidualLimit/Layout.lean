@@ -9,7 +9,7 @@
        W_l on δ_(l+1)^t.
    `Role` is the decoded meaning of an instruction index; every use of a matrix W_l is one of its forward / transposed
    uses, every other instruction has its own placeholder matrix and the constant input 1. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 noncomputable section
 

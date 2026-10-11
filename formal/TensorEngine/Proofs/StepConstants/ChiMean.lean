@@ -5,6 +5,8 @@
    a constant C times the radial integral of y^(K-1) h(y) exp(-y^2/2); the constant is fixed by total mass 1 (h = 1), and
    the two radial integrals are Gamma integrals (`integral_rpow_mul_exp_neg_mul_rpow`). -/
 import TensorEngine.Proofs.AdamPositions.Defs
+import Mathlib.MeasureTheory.Constructions.HaarToSphere
+import Mathlib.MeasureTheory.Integral.Gamma
 
 open MeasureTheory ProbabilityTheory ENNReal
 

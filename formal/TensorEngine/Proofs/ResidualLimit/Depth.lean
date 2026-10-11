@@ -2,7 +2,7 @@
    With the engine's multiplier c = L^-α and γ = c² σ², l ≤ L blocks: bounded uniformly in L when α ≥ ½ and
    F(q) ≤ C q (relu, tanh, any Lipschitz act with act 0 = 0); exactly q_0 (1 + γ/2)^l for relu; unbounded in L for
    α < ½ when F(q) ≥ C' q > 0. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open Filter Topology
 

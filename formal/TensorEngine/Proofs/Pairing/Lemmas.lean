@@ -2,7 +2,7 @@
    helpers): double sums over matrix entries, the damped elementwise pairing g * g / (|g| + eps), Frobenius inner
    products of rotated / SVD-form matrices, positive-definite pairing, the clamped damped inverse root (Shampoo),
    Newton-Schulz of zero, and the second moment of a sum of pairwise independent terms. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.Updates
