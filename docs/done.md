@@ -1,4 +1,13 @@
 # Done
+- **Frozen / pretrained SGD onset (2026-10-11).** A calibrated three-seed CPU check at widths 64--1024 confirms the
+  adapter stack's O(log n) onset and approximately the limit's geometric growth factor; exact independent-within-seed
+  permutation and threshold
+  sensitivity controls accompany the shipped-path measurement. Representing the delay in the calculus remains open.
+
+- **P0.11 post-filter SDE validation (2026-10-11).** A three-seed Welch test on shipped-path tail energy, with
+  held-out old-rule controls, found that the short-horizon fixed-beta batch discrepancy is real while duration
+  comparison detected no difference.  Longer-horizon convergence remains in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

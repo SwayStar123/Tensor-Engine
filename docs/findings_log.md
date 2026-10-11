@@ -3,6 +3,37 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — The finite-width SGD adapter onset is logarithmic
+
+The shipped `GraphModel` / `EngineOptimizer` path confirms the near-saddle onset in the pretrained frozen adapter
+stack at widths 64, 128, 256, 512 and 1024 (SGD lr 0.5, three seeds). Defining onset as the first step whose first
+residual-block RMS change exceeds 0.25 gives steps 7/8/9/10/11, 6/7/9/10/12 and 6/8/9/11/11. The mean slope is
+1.27 steps per width doubling; an exact null that independently permutes widths within each seed gives one-sided
+p = 2/1,728,000. Fixed thresholds 0.125 and 0.5 give slopes 1.27 and 1.13 (p = 2/1,728,000 and 309/1,728,000).
+Synthetic flat and reversed-delay controls verify that the statistic does not manufacture a positive onset slope.
+
+The median consecutive growth factor over steps 3--6 is 1.629 (per-seed medians 1.649, 1.646 and 1.576): close to,
+though not uniformly inside, the TP limit's 1.64--1.68 range. Thus the
+finite model settles the qualitative question: onset is logarithmic, not a width-independent transient. Its observed
+crossing delay is closer to 1.2 steps/doubling than the rough limit extrapolation's 0.69; threshold sensitivity and
+finite-width/pretraining effects preclude promoting that coefficient to an engine rule. The exponent calculus remains
+a fixed-step asymptotic and should state its trained adapter orders as applying after O(log n) SGD steps.
+
+## 2026-10-11 — Fixed beta has a real short-horizon batch-transfer error
+
+The shipped `GraphModel` / `param_groups` / `EngineOptimizer` Muon path was tested on a width-16 noise model with
+coupled decay.  A two-sided Welch test on log tail energy calibrates the shared-geometric-mean transfer null at the
+operating point; each condition has three seeds.  Batch transfer was the predeclared primary test, with Holm's 0.025
+cutoff for the two transfer comparisons.  At 512 tokens, changing batch 4 to 16 gives an energy ratio 0.672 and
+rejects equality (p = 0.0118).  This repeats the earlier held-out discrepancy with much lower measurement noise:
+it is a real finite-horizon error, not an unlucky factor-two check.  Duration transfer from 512 to 2048 tokens at
+batch 4 gives ratio 0.984; the secondary test detects no difference (p = 0.859), rather than establishing equality.
+
+Held-out seeds 3--5 establish power in both directions.  Applying the old rule $1-\beta\propto B/D$ gives ratio
+0.197 for the batch control (p = 0.000190) and 4.49 for the duration control (p = 0.000561).  Thus fixed beta remains
+necessary, but it is not sufficient for exact batch transfer at only 32 large-batch
+steps.  Whether the 0.672 ratio converges to one with a longer common operating horizon remains open.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
