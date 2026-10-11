@@ -27,7 +27,7 @@ def test_generated_claims_file_is_fresh():
 # a `route` op marks the linear's output) are not modelled yet: their claims are left out of the comparison.
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
-                  "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix"}
+                  "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix", "loss"}
 NOT_MODELLED_BRANCHES = {"SPARSE_ALIGNED_SUM", "KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
@@ -123,6 +123,7 @@ needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,
 
 
 @needs_monitoring
+@pytest.mark.slow
 def test_every_branch_of_a_modelled_rule_is_exercised():
     from tests import test_rulecheck_differential as differential
     queries, failed, arms = differential.collected()

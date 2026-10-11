@@ -37,10 +37,18 @@ class Contract(Primitive):
         tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
         derive, varying only along ``free_axes`` (default: all axes).
         """
+        for operand in (a, b):
+            if operand.position_axes != 1:
+                raise ValueError(f"contract {name}: operand {operand.name} requires exactly one position axis")
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
-        return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys)
+        return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, position_axes=2,
+                         position_sizes=(a.position_sizes[0], b.position_sizes[0]), over=over,
+                         factor=scale, free_axes=free_axes, keys=b.position_sizes[0] if keys is None else keys,
+                         queries=a.position_sizes[0])
+
+    def position_lengths(self, op, inputs, ctx):
+        return (inputs[0][0], inputs[1][0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -72,9 +80,14 @@ class Contract(Primitive):
         # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
         keys = op.attrs.get("keys", ONE)
         training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
-                for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
+        queries = op.attrs["queries"]
+        terms = []
+        for claim, other, count in ((CONTRACT_BACKWARD_KEYS, xs[1], keys),
+                                    (CONTRACT_BACKWARD_QUERIES, xs[0], queries)):
+            common = -rules._effective_count(count, Coherence.ALIGNED if training else a.value_independence) / 2
+            terms.append(mono_max(claim.exponent(grad=g, factor=factor, count=count,
+                                                mean=other + common, noise=other)))
+        return terms
 
     def homogeneous(self, op):
         return (0, 1)  # bilinear
@@ -165,7 +178,7 @@ class Contract(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs
-        axes = ("B", "P", "K") + tuple(op.output.dims)
+        axes = model.act_axes(op.output)
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
         fn = model.fn(op)
         node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)

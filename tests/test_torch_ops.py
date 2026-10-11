@@ -95,3 +95,12 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     expected_gradient = torch.tensor(backward.value({"width": 2}), dtype=torch.float64)
     torch.testing.assert_close(outputs[1] / outputs[0], expected_output)
     torch.testing.assert_close(gradients[1] / gradients[0], expected_gradient)
+
+
+@pytest.mark.parametrize("distribution", [False, True])
+def test_cross_entropy_rejects_flattenable_wrong_target_layout(distribution):
+    from tensor_engine.torch_ops import cross_entropy
+    prediction = torch.zeros(2, 4, 3)
+    target = torch.zeros(2, 3, 4) if distribution else torch.zeros(4, 2, dtype=torch.long)
+    with pytest.raises(ValueError, match="cross_entropy: cross-entropy target shape"):
+        cross_entropy(prediction, target)

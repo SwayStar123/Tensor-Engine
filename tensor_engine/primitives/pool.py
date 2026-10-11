@@ -64,6 +64,11 @@ class Pool(Primitive):
         from the first), so ``out`` (the output dims) must halve that dim. ``bias``: a learned positional bias of dims
         (block, *channels) added to the logits (True: named ``{name}_bias``; a str: that name; False: none), zero at
         init by default (uniform pooling)."""
+        for operand in (values, logits):
+            if operand.position_axes != 1:
+                raise ValueError(f"pool {name}: operand {operand.name} requires exactly one position axis")
+        if values.position_sizes != logits.position_sizes:
+            raise ValueError(f"pool {name}: operands require matching position layouts")
         graph._same(values, logits)
         if out is None:
             if overlap:
@@ -76,7 +81,12 @@ class Pool(Primitive):
         if bias:
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
-        return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap)
+        positions = values.position_sizes[0] - block.size
+        return graph._op(Pool.kind, (values, logits), out, name, param=param,
+                         position_sizes=(positions,), block=block, overlap=overlap)
+
+    def position_lengths(self, op, inputs, ctx):
+        return (inputs[0][0] // ctx.size(op.attrs["block"]),)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -156,7 +166,7 @@ class Pool(Primitive):
         if op.param is not None:
             inputs.append(model.param(op, layer))
         return model.tape.smooth(lambda v, z, *b: pool(v, z, block, *b, overlap=overlap), inputs,
-                                 [1, None, None][:len(inputs)], model.act_axes(op.output.dims), name=name, linear=0)
+                                 [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
         from ..validate import ConformanceCase

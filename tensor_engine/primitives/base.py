@@ -73,11 +73,50 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     return ALL if ANY in out else out & frozenset(kinds)
 
 
+def position_lengths(tensor, ctx, input_lengths=None):
+    """Resolve a tensor's executed positions through primitive layout rules."""
+    from functools import cache
+    from . import of
+
+    @cache
+    def lengths(t):
+        if t.producer is None:
+            if input_lengths is not None and t in input_lengths:
+                return input_lengths[t]
+            return (ctx.seq_len,) * t.position_axes
+        op = t.producer
+        return of(op).position_lengths(op, [lengths(x) for x in op.inputs], ctx)
+
+    return lengths(tensor)
+
+
+def require_positions(kind, name, operands, axes):
+    """Reject layouts whose implicit axes the executor cannot interpret."""
+    for tensor in operands:
+        if tensor.position_axes != axes:
+            raise ValueError(f"{kind} {name}: operand {tensor.name!r} requires {axes} position axes, "
+                             f"got {tensor.position_axes}")
+
+
+def broadcast_positions(op, inputs, ctx):
+    """Broadcast position prefixes with the same trailing-axis alignment as execution."""
+    from itertools import zip_longest
+    result = []
+    for axis in zip_longest(*(reversed(layout) for layout in inputs), fillvalue=1):
+        sizes = set(axis) - {1}
+        if len(sizes) > 1:
+            raise ValueError(f"{op.kind} {op.output.name}: incompatible position lengths {inputs}")
+        result.append(next(iter(sizes), 1))
+    return tuple(reversed(result))
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+    measured: bool = True                   # whether its output is an executable activation statistic
+    terminal: bool = False                  # output is a terminal result, not a network activation
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
@@ -91,6 +130,10 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
+
+    def equal_at_init(self, op: Op, other: Op, ctx=None) -> bool | None:
+        """Whether two distinct outputs are known to be identical at shipped initialization, or unknown."""
+        return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
@@ -186,6 +229,16 @@ class Primitive:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
         ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
         return None
+
+    def position_lengths(self, op, inputs, ctx):
+        """Executed position lengths carried by this operation."""
+        lengths = inputs[0] if inputs else (ctx.seq_len,)
+        if op.output.position_axes > len(lengths):
+            raise NotImplementedError(f"{op.output.name}: position layout needs an explicit primitive rule")
+        return lengths[:op.output.position_axes]
+
+    def visible_queries(self, op):
+        return op.output.position_sizes[0]
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
@@ -362,6 +415,12 @@ def visible_keys(t) -> "Mono | None":
     """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
     from . import of
     return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+
+
+def visible_queries(t) -> Mono:
+    """Growth of the queries contributing to each key's backward sum."""
+    from . import of
+    return t.position_sizes[0] if t.producer is None else of(t.producer).visible_queries(t.producer)
 
 
 def mix(a: Moments, b: Moments) -> Moments:

@@ -157,7 +157,12 @@ def opInfo (f : Fields) : Except String OpInfo := do
            block := ← opt f "block", summed := ← opt f "summed",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
-           selects := bool f "selects" }
+           selects := bool f "selects", actionPositions := (← opt f "action_positions").getD Exp.one,
+           backwardPositions := (← opt f "backward_positions").getD Exp.one,
+           queries := (← opt f "queries").getD Exp.one, lossKind := str f "loss" "cross_entropy",
+           classSize := (← opt f "class_size").getD Exp.one, rows := (← opt f "rows").getD Exp.one,
+           reductionSize := (← opt f "reduction_size").getD Exp.one,
+           assumedTarget := bool f "assumed_target", identical := bool f "identical" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
@@ -247,6 +252,13 @@ def answerSweep (f : Fields) : Except String String := do
       | some n => pure n
       | none => throw "bad n_in"
     pure (ops, nIn)
+  let ops ← if name == "-" then pure ops else
+    match ops.getLast? with
+    | none => throw "builtin graph has no prediction"
+    | some last => pure (ops ++ [{
+        op := { kind := "loss", inputSizes := [last.op.outputSize],
+                classSize := last.op.outputSize, outputName := "objective" },
+        inputs := [nIn + ops.length - 1], p := none, ctx := last.ctx }])
   let cap ← match lookupField f "cap" with
     | none => pure MAX_STREAM_ITERATIONS
     | some c => match c.toNat? with

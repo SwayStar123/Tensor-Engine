@@ -7,78 +7,84 @@ namespace TensorEngine.Solver.MlpSgd
 
 open TensorEngine.Solver
 
-/-- Axis width: 54 rows, 30 variables, 9 steps. -/
+/-- Axis width: 60 rows, 33 variables, 9 steps. -/
 def lp0 : Certificate where
-  names := ["Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"]
+  names := ["Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[b_out_cross_entropy]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[b_out_cross_entropy]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[b_out_cross_entropy]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
-    ⟨[(14, (-1)), (28, 1)], 0⟩,  -- 0: term of F[W_in]
-    ⟨[(14, 1)], 0⟩,  -- 1: W_in is O(1) at init
-    ⟨[(6, (-1)), (22, 1)], 0⟩,  -- 2: term of Dshared[W_in]
-    ⟨[(6, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
-    ⟨[(14, 1), (17, (-1))], 0⟩,  -- 4: term of F[b_in]
-    ⟨[(17, (-1)), (25, 1)], 0⟩,  -- 5: term of F[b_in]
-    ⟨[(17, 1)], 0⟩,  -- 6: b_in is O(1) at init
-    ⟨[(6, 1), (9, (-1))], 0⟩,  -- 7: term of Dshared[b_in]
-    ⟨[(9, (-1)), (25, 1)], 0⟩,  -- 8: term of Dshared[b_in]
-    ⟨[(9, 1)], 0⟩,  -- 9: b_in changes by O(1) per step
-    ⟨[(17, 1), (19, (-1))], 0⟩,  -- 10: term of F[h0]
-    ⟨[(19, 1)], 0⟩,  -- 11: h0 is O(1) at init
-    ⟨[(9, 1), (11, (-1))], 0⟩,  -- 12: term of Dshared[h0]
-    ⟨[(11, 1)], 0⟩,  -- 13: h0 changes by O(1) per step
-    ⟨[(13, (-1)), (19, 1), (27, 1)], (-1/2)⟩,  -- 14: term of F[W_h1]
-    ⟨[(13, 1)], 0⟩,  -- 15: W_h1 is O(1) at init
-    ⟨[(5, (-1)), (19, 1), (21, 1)], (-1)⟩,  -- 16: term of Dshared[W_h1]
-    ⟨[(5, (-1)), (11, 1), (21, 1)], (-1)⟩,  -- 17: term of Dshared[W_h1]
-    ⟨[(5, 1)], 0⟩,  -- 18: W_h1 changes by O(1) per step
-    ⟨[(0, (-1)), (11, 1), (27, 1)], (-1/2)⟩,  -- 19: term of Dlocal[W_h1]
+    ⟨[(16, (-1)), (31, 1)], 0⟩,  -- 0: term of F[W_in]
+    ⟨[(16, 1)], 0⟩,  -- 1: W_in is O(1) at init
+    ⟨[(7, (-1)), (25, 1)], 0⟩,  -- 2: term of Dshared[W_in]
+    ⟨[(7, 1)], 0⟩,  -- 3: W_in changes by O(1) per step
+    ⟨[(16, 1), (19, (-1))], 0⟩,  -- 4: term of F[b_in]
+    ⟨[(19, (-1)), (28, 1)], 0⟩,  -- 5: term of F[b_in]
+    ⟨[(19, 1)], 0⟩,  -- 6: b_in is O(1) at init
+    ⟨[(7, 1), (10, (-1))], 0⟩,  -- 7: term of Dshared[b_in]
+    ⟨[(10, (-1)), (28, 1)], 0⟩,  -- 8: term of Dshared[b_in]
+    ⟨[(10, 1)], 0⟩,  -- 9: b_in changes by O(1) per step
+    ⟨[(19, 1), (22, (-1))], 0⟩,  -- 10: term of F[h0]
+    ⟨[(22, 1)], 0⟩,  -- 11: h0 is O(1) at init
+    ⟨[(10, 1), (13, (-1))], 0⟩,  -- 12: term of Dshared[h0]
+    ⟨[(13, 1)], 0⟩,  -- 13: h0 changes by O(1) per step
+    ⟨[(15, (-1)), (22, 1), (30, 1)], (-1/2)⟩,  -- 14: term of F[W_h1]
+    ⟨[(15, 1)], 0⟩,  -- 15: W_h1 is O(1) at init
+    ⟨[(6, (-1)), (22, 1), (24, 1)], (-1)⟩,  -- 16: term of Dshared[W_h1]
+    ⟨[(6, (-1)), (13, 1), (24, 1)], (-1)⟩,  -- 17: term of Dshared[W_h1]
+    ⟨[(6, 1)], 0⟩,  -- 18: W_h1 changes by O(1) per step
+    ⟨[(0, (-1)), (13, 1), (30, 1)], (-1/2)⟩,  -- 19: term of Dlocal[W_h1]
     ⟨[(0, 1)], 0⟩,  -- 20: W_h1 changes by O(1) per step
-    ⟨[(13, 1), (16, (-1))], 0⟩,  -- 21: term of F[b_h1]
-    ⟨[(16, (-1)), (24, 1)], 0⟩,  -- 22: term of F[b_h1]
-    ⟨[(16, 1)], 0⟩,  -- 23: b_h1 is O(1) at init
-    ⟨[(5, 1), (8, (-1))], 0⟩,  -- 24: term of Dshared[b_h1]
-    ⟨[(8, (-1)), (24, 1)], 0⟩,  -- 25: term of Dshared[b_h1]
-    ⟨[(8, 1)], 0⟩,  -- 26: b_h1 changes by O(1) per step
+    ⟨[(15, 1), (18, (-1))], 0⟩,  -- 21: term of F[b_h1]
+    ⟨[(18, (-1)), (27, 1)], 0⟩,  -- 22: term of F[b_h1]
+    ⟨[(18, 1)], 0⟩,  -- 23: b_h1 is O(1) at init
+    ⟨[(6, 1), (9, (-1))], 0⟩,  -- 24: term of Dshared[b_h1]
+    ⟨[(9, (-1)), (27, 1)], 0⟩,  -- 25: term of Dshared[b_h1]
+    ⟨[(9, 1)], 0⟩,  -- 26: b_h1 changes by O(1) per step
     ⟨[(0, 1), (2, (-1))], 0⟩,  -- 27: term of Dlocal[b_h1]
     ⟨[(2, 1)], 0⟩,  -- 28: b_h1 changes by O(1) per step
-    ⟨[(16, 1), (20, (-1))], 0⟩,  -- 29: term of F[h1]
-    ⟨[(20, 1)], 0⟩,  -- 30: h1 is O(1) at init
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 31: term of Dshared[h1]
-    ⟨[(12, 1)], 0⟩,  -- 32: h1 changes by O(1) per step
-    ⟨[(2, 1), (4, (-1))], 0⟩,  -- 33: term of Dlocal[h1]
-    ⟨[(4, 1)], 0⟩,  -- 34: h1 changes by O(1) per step
-    ⟨[(15, (-1)), (20, 1), (29, 1)], (-1/2)⟩,  -- 35: term of F[W_out]
-    ⟨[(15, 1)], 0⟩,  -- 36: W_out is O(1) at init
-    ⟨[(7, (-1)), (20, 1), (23, 1)], (-1)⟩,  -- 37: term of Dshared[W_out]
-    ⟨[(7, (-1)), (12, 1), (23, 1)], (-1)⟩,  -- 38: term of Dshared[W_out]
-    ⟨[(7, 1)], 0⟩,  -- 39: W_out changes by O(1) per step
-    ⟨[(1, (-1)), (4, 1), (29, 1)], (-1)⟩,  -- 40: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (4, 1), (23, 1)], (-1)⟩,  -- 41: term of Dlocal[W_out]
-    ⟨[(1, (-1)), (12, 1), (29, 1)], (-1)⟩,  -- 42: term of Dlocal[W_out]
+    ⟨[(18, 1), (23, (-1))], 0⟩,  -- 29: term of F[h1]
+    ⟨[(23, 1)], 0⟩,  -- 30: h1 is O(1) at init
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 31: term of Dshared[h1]
+    ⟨[(14, 1)], 0⟩,  -- 32: h1 changes by O(1) per step
+    ⟨[(2, 1), (5, (-1))], 0⟩,  -- 33: term of Dlocal[h1]
+    ⟨[(5, 1)], 0⟩,  -- 34: h1 changes by O(1) per step
+    ⟨[(17, (-1)), (23, 1), (32, 1)], (-1/2)⟩,  -- 35: term of F[W_out]
+    ⟨[(17, 1)], 0⟩,  -- 36: W_out is O(1) at init
+    ⟨[(8, (-1)), (23, 1), (26, 1)], (-1)⟩,  -- 37: term of Dshared[W_out]
+    ⟨[(8, (-1)), (14, 1), (26, 1)], (-1)⟩,  -- 38: term of Dshared[W_out]
+    ⟨[(8, 1)], 0⟩,  -- 39: W_out changes by O(1) per step
+    ⟨[(1, (-1)), (5, 1), (32, 1)], (-1)⟩,  -- 40: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (5, 1), (26, 1)], (-1)⟩,  -- 41: term of Dlocal[W_out]
+    ⟨[(1, (-1)), (14, 1), (32, 1)], (-1)⟩,  -- 42: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 43: W_out changes by O(1) per step
-    ⟨[(15, 1), (18, (-1))], 0⟩,  -- 44: term of F[b_out]
-    ⟨[(18, (-1)), (26, 1)], 0⟩,  -- 45: term of F[b_out]
-    ⟨[(18, 1)], 0⟩,  -- 46: b_out is O(1) at init
-    ⟨[(7, 1), (10, (-1))], 0⟩,  -- 47: term of Dshared[b_out]
-    ⟨[(10, (-1)), (26, 1)], 0⟩,  -- 48: term of Dshared[b_out]
-    ⟨[(10, 1)], 0⟩,  -- 49: b_out changes by O(1) per step
+    ⟨[(17, 1), (20, (-1))], 0⟩,  -- 44: term of F[b_out]
+    ⟨[(20, (-1)), (29, 1)], 0⟩,  -- 45: term of F[b_out]
+    ⟨[(20, 1)], 0⟩,  -- 46: b_out is O(1) at init
+    ⟨[(8, 1), (11, (-1))], 0⟩,  -- 47: term of Dshared[b_out]
+    ⟨[(11, (-1)), (29, 1)], 0⟩,  -- 48: term of Dshared[b_out]
+    ⟨[(11, 1)], 0⟩,  -- 49: b_out changes by O(1) per step
     ⟨[(1, 1), (3, (-1))], 0⟩,  -- 50: term of Dlocal[b_out]
     ⟨[(3, 1)], 0⟩,  -- 51: b_out changes by O(1) per step
-    ⟨[(22, (-1)), (28, 1)], 0⟩,  -- 52: W_in's own change is not below its init scale
-    ⟨[(9, (-1)), (17, 1)], 0⟩  -- 53: h0's own change is not below its init scale
+    ⟨[(21, (-1))], 0⟩,  -- 52: term of F[b_out_cross_entropy]
+    ⟨[(21, 1)], 0⟩,  -- 53: b_out_cross_entropy is O(1) at init
+    ⟨[(11, 1), (12, (-1))], 0⟩,  -- 54: term of Dshared[b_out_cross_entropy]
+    ⟨[(12, 1)], 0⟩,  -- 55: b_out_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 56: term of Dlocal[b_out_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 57: b_out_cross_entropy changes by O(1) per step
+    ⟨[(25, (-1)), (31, 1)], 0⟩,  -- 58: W_in's own change is not below its init scale
+    ⟨[(10, (-1)), (19, 1)], 0⟩  -- 59: h0's own change is not below its init scale
   ]
   pins := []
-  loss := [3, 10, 18]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, (-1), 0, (-1), 0, 0, 0, (-1/2), 0, (-1)]
+  loss := [3, 11, 20]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, (-1), 0, (-1), 0, 0, 0, (-1/2), 0, (-1)]
   steps := [
-    ⟨28, [(2, 1), (3, 1), (52, 1)]⟩,  -- max sigma[W_in] = 0
-    ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨25, [(8, 1), (9, 1)]⟩,  -- max mu[b_in] = 0
-    ⟨27, [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩,  -- max sigma[W_h1] = -1/2
-    ⟨21, [(8, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1
-    ⟨24, [(25, 1), (26, 1)]⟩,  -- max mu[b_h1] = 0
-    ⟨29, [(25, 1), (31, 1), (42, 1), (43, 1)]⟩,  -- max sigma[W_out] = -1
-    ⟨23, [(8, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩,  -- max mu[W_out] = -1
-    ⟨26, [(48, 1), (49, 1)]⟩  -- max mu[b_out] = 0
+    ⟨31, [(2, 1), (3, 1), (58, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨25, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
+    ⟨28, [(8, 1), (9, 1)]⟩,  -- max mu[b_in] = 0
+    ⟨30, [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩,  -- max sigma[W_h1] = -1/2
+    ⟨24, [(2, 1), (7, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1
+    ⟨27, [(25, 1), (26, 1)]⟩,  -- max mu[b_h1] = 0
+    ⟨32, [(25, 1), (31, 1), (42, 1), (43, 1)]⟩,  -- max sigma[W_out] = -1
+    ⟨26, [(2, 1), (7, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩,  -- max mu[W_out] = -1
+    ⟨29, [(48, 1), (49, 1)]⟩  -- max mu[b_out] = 0
   ]
 
 def certificates : List Certificate := [lp0]
@@ -90,82 +96,83 @@ theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by d
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
-  [⟨[(6, (-1)), (14, 1)], 0⟩, ⟨[(14, 1), (25, (-1))], 0⟩],  -- 0: b_in's own change is not below its init scale
-  [⟨[(6, (-1)), (25, 1)], 0⟩, ⟨[], 0⟩],  -- 1: b_in's own change is not below its init scale
-  [⟨[(21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1), (21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1)], 0⟩],  -- 2: W_h1's own change is not below its init scale
-  [⟨[(5, (-1)), (13, 1)], 0⟩, ⟨[(13, 1), (24, (-1))], 0⟩, ⟨[(0, (-1)), (13, 1)], 0⟩],  -- 3: b_h1's own change is not below its init scale
-  [⟨[(5, (-1)), (24, 1)], 0⟩, ⟨[], 0⟩, ⟨[(0, (-1)), (24, 1)], 0⟩],  -- 4: b_h1's own change is not below its init scale
-  [⟨[(8, (-1)), (16, 1)], 0⟩, ⟨[(2, (-1)), (16, 1)], 0⟩],  -- 5: h1's own change is not below its init scale
-  [⟨[(23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1)], (1/2)⟩],  -- 6: W_out's own change is not below its init scale
-  [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩],  -- 7: b_out's own change is not below its init scale
-  [⟨[(7, (-1)), (26, 1)], 0⟩, ⟨[], 0⟩, ⟨[(1, (-1)), (26, 1)], 0⟩]  -- 8: b_out's own change is not below its init scale
+  [⟨[(7, (-1)), (16, 1)], 0⟩, ⟨[(16, 1), (28, (-1))], 0⟩],  -- 0: b_in's own change is not below its init scale
+  [⟨[(7, (-1)), (28, 1)], 0⟩, ⟨[], 0⟩],  -- 1: b_in's own change is not below its init scale
+  [⟨[(24, (-1)), (30, 1)], (1/2)⟩, ⟨[(13, (-1)), (22, 1), (24, (-1)), (30, 1)], (1/2)⟩, ⟨[(13, (-1)), (22, 1)], 0⟩],  -- 2: W_h1's own change is not below its init scale
+  [⟨[(6, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (27, (-1))], 0⟩, ⟨[(0, (-1)), (15, 1)], 0⟩],  -- 3: b_h1's own change is not below its init scale
+  [⟨[(6, (-1)), (27, 1)], 0⟩, ⟨[], 0⟩, ⟨[(0, (-1)), (27, 1)], 0⟩],  -- 4: b_h1's own change is not below its init scale
+  [⟨[(9, (-1)), (18, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩],  -- 5: h1's own change is not below its init scale
+  [⟨[(26, (-1)), (32, 1)], (1/2)⟩, ⟨[(14, (-1)), (23, 1), (26, (-1)), (32, 1)], (1/2)⟩, ⟨[(5, (-1)), (23, 1)], (1/2)⟩, ⟨[(5, (-1)), (23, 1), (26, (-1)), (32, 1)], (1/2)⟩, ⟨[(14, (-1)), (23, 1)], (1/2)⟩],  -- 6: W_out's own change is not below its init scale
+  [⟨[(8, (-1)), (17, 1)], 0⟩, ⟨[(17, 1), (29, (-1))], 0⟩, ⟨[(1, (-1)), (17, 1)], 0⟩],  -- 7: b_out's own change is not below its init scale
+  [⟨[(8, (-1)), (29, 1)], 0⟩, ⟨[], 0⟩, ⟨[(1, (-1)), (29, 1)], 0⟩],  -- 8: b_out's own change is not below its init scale
+  [⟨[(11, (-1))], 0⟩, ⟨[(3, (-1))], 0⟩]  -- 9: b_out_cross_entropy's own change is not below its init scale
 ]
 
 /-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l0 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(2, 1), (3, 1), (52, 1)]⟩
+def u0_l0 : Bnd := ⟨[(31, 1)], [], Proof.leaf [(2, 1), (3, 1), (58, 1)]⟩
 
 /-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l1 : Bnd := ⟨[(22, 1)], [28], Proof.leaf [(2, 1), (3, 1)]⟩
+def u0_l1 : Bnd := ⟨[(25, 1)], [31], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[b_in] given the earlier objectives: at most 0 (leaf). -/
-def u0_l2 : Bnd := ⟨[(25, 1)], [28, 22], Proof.leaf [(8, 1), (9, 1)]⟩
+def u0_l2 : Bnd := ⟨[(28, 1)], [31, 25], Proof.leaf [(8, 1), (9, 1)]⟩
 
 /-- max sigma[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l3 : Bnd := ⟨[(27, 1)], [28, 22, 25], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
+def u0_l3 : Bnd := ⟨[(30, 1)], [31, 25, 28], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
 
 /-- max mu[W_h1] given the earlier objectives: at most -1 (leaf). -/
-def u0_l4 : Bnd := ⟨[(21, 1)], [28, 22, 25, 27], Proof.leaf [(8, 1), (12, 1), (17, 1), (18, 1)]⟩
+def u0_l4 : Bnd := ⟨[(24, 1)], [31, 25, 28, 30], Proof.leaf [(2, 1), (7, 1), (12, 1), (17, 1), (18, 1)]⟩
 
 /-- max mu[b_h1] given the earlier objectives: at most 0 (leaf). -/
-def u0_l5 : Bnd := ⟨[(24, 1)], [28, 22, 25, 27, 21], Proof.leaf [(25, 1), (26, 1)]⟩
+def u0_l5 : Bnd := ⟨[(27, 1)], [31, 25, 28, 30, 24], Proof.leaf [(25, 1), (26, 1)]⟩
 
 /-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
-def u0_l6 : Bnd := ⟨[(29, 1)], [28, 22, 25, 27, 21, 24], Proof.leaf [(25, 1), (31, 1), (42, 1), (43, 1)]⟩
+def u0_l6 : Bnd := ⟨[(32, 1)], [31, 25, 28, 30, 24, 27], Proof.leaf [(25, 1), (31, 1), (42, 1), (43, 1)]⟩
 
 /-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
-def u0_l7 : Bnd := ⟨[(23, 1)], [28, 22, 25, 27, 21, 24, 29], Proof.leaf [(8, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩
+def u0_l7 : Bnd := ⟨[(26, 1)], [31, 25, 28, 30, 24, 27, 32], Proof.leaf [(2, 1), (7, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩
 
 /-- max mu[b_out] given the earlier objectives: at most 0 (leaf). -/
-def u0_l8 : Bnd := ⟨[(26, 1)], [28, 22, 25, 27, 21, 24, 29, 23], Proof.leaf [(48, 1), (49, 1)]⟩
+def u0_l8 : Bnd := ⟨[(29, 1)], [31, 25, 28, 30, 24, 27, 32, 26], Proof.leaf [(48, 1), (49, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
-def u0_b0 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(2, 1), (3, 1), (52, 1)]⟩
+def u0_b0 : Bnd := ⟨[(31, 1)], [], Proof.leaf [(2, 1), (3, 1), (58, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
-def u0_b1 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (7, 1), (9, 1)]⟩
+def u0_b1 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(2, 1), (7, 1), (9, 1)]⟩
 
 /-- mu[b_in] given []: at most 0 (leaf). -/
-def u0_b2 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(8, 1), (9, 1)]⟩
+def u0_b2 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(8, 1), (9, 1)]⟩
 
 /-- sigma[W_h1] given ['sigma[W_in]']: at most -1/2 (leaf). -/
-def u0_b3 : Bnd := ⟨[(27, 1)], [28], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
+def u0_b3 : Bnd := ⟨[(30, 1)], [31], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
 
 /-- mu[W_h1] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
-def u0_b4 : Bnd := ⟨[(21, 1)], [28, 27], Proof.leaf [(0, 1), (4, 1), (12, 1), (17, 1), (18, 1), (53, 1)]⟩
+def u0_b4 : Bnd := ⟨[(24, 1)], [31, 30], Proof.leaf [(0, 1), (4, 1), (12, 1), (17, 1), (18, 1), (59, 1)]⟩
 
 /-- mu[b_h1] given []: at most 0 (leaf). -/
-def u0_b5 : Bnd := ⟨[(24, 1)], [], Proof.leaf [(25, 1), (26, 1)]⟩
+def u0_b5 : Bnd := ⟨[(27, 1)], [], Proof.leaf [(25, 1), (26, 1)]⟩
 
 /-- sigma[W_out] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
-def u0_b6 : Bnd := ⟨[(29, 1)], [28, 27], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (27, 1), (33, 1), (40, 1), (43, 1), (53, 1)]⟩
+def u0_b6 : Bnd := ⟨[(32, 1)], [31, 30], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (27, 1), (33, 1), (40, 1), (43, 1), (59, 1)]⟩
 
 /-- mu[W_out] given ['sigma[W_in]', 'sigma[W_h1]']: at most -1 (leaf). -/
-def u0_b7 : Bnd := ⟨[(23, 1)], [28, 27], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1), (53, 1)]⟩
+def u0_b7 : Bnd := ⟨[(26, 1)], [31, 30], Proof.leaf [(0, 1), (4, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1), (59, 1)]⟩
 
 /-- mu[b_out] given []: at most 0 (leaf). -/
-def u0_b8 : Bnd := ⟨[(26, 1)], [], Proof.leaf [(48, 1), (49, 1)]⟩
+def u0_b8 : Bnd := ⟨[(29, 1)], [], Proof.leaf [(48, 1), (49, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_in]. -/
-def u0_g0 : Gauge := ⟨28, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (6, -1), (8, -1), (9, -1), (11, -1), (12, -1), (13, -1), (14, -1), (16, -1), (17, -1), (19, -1), (20, -1), (22, -1), (23, 1), (24, -1), (25, -1), (28, -1), (29, 1)]⟩
+def u0_g0 : Gauge := ⟨31, dense 33 [(0, -1), (2, -1), (5, -1), (6, -1), (7, -1), (9, -1), (10, -1), (13, -1), (14, -1), (15, -1), (16, -1), (18, -1), (19, -1), (22, -1), (23, -1), (25, -1), (26, 1), (27, -1), (28, -1), (31, -1), (32, 1)]⟩
 
 /-- A symmetry that lowers sigma[W_h1]. -/
-def u0_g1 : Gauge := ⟨27, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1), (12, -1), (13, -1), (16, -1), (20, -1), (21, -1), (23, 1), (24, -1), (27, -1), (29, 1)]⟩
+def u0_g1 : Gauge := ⟨30, dense 33 [(0, -1), (2, -1), (5, -1), (6, -1), (9, -1), (14, -1), (15, -1), (18, -1), (23, -1), (24, -1), (26, 1), (27, -1), (30, -1), (32, 1)]⟩
 
 /-- Uniqueness data of `lp0`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 9 bounds, 18 face bounds. -/
 def u0 : Uniqueness where
   lp := lp0
   disjunctions := u0_disj
-  pivots := [28, 27]
+  pivots := [31, 30]
   lex := [
     u0_l0,  -- sigma[W_in]
     u0_l1,  -- mu[W_in]
@@ -194,24 +201,24 @@ def u0 : Uniqueness where
   ]
   tradeoffs := []
   face := [
-    ⟨[(21, 1)], []⟩,  -- 1 mu[W_h1] <= -1
-    ⟨[(21, (-1))], []⟩,  -- (-1) mu[W_h1] <= 1
-    ⟨[(22, 1)], []⟩,  -- 1 mu[W_in] <= 0
-    ⟨[(22, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
-    ⟨[(23, 1)], []⟩,  -- 1 mu[W_out] <= -1
-    ⟨[(23, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
-    ⟨[(24, 1)], []⟩,  -- 1 mu[b_h1] <= 0
-    ⟨[(24, (-1))], []⟩,  -- (-1) mu[b_h1] <= 0
-    ⟨[(25, 1)], []⟩,  -- 1 mu[b_in] <= 0
-    ⟨[(25, (-1))], []⟩,  -- (-1) mu[b_in] <= 0
-    ⟨[(26, 1)], []⟩,  -- 1 mu[b_out] <= 0
-    ⟨[(26, (-1))], []⟩,  -- (-1) mu[b_out] <= 0
-    ⟨[(27, 1)], []⟩,  -- 1 sigma[W_h1] <= -1/2
-    ⟨[(27, (-1))], []⟩,  -- (-1) sigma[W_h1] <= 1/2
-    ⟨[(28, 1)], []⟩,  -- 1 sigma[W_in] <= 0
-    ⟨[(28, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
-    ⟨[(29, 1)], []⟩,  -- 1 sigma[W_out] <= -1
-    ⟨[(29, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
+    ⟨[(24, 1)], []⟩,  -- 1 mu[W_h1] <= -1
+    ⟨[(24, (-1))], []⟩,  -- (-1) mu[W_h1] <= 1
+    ⟨[(25, 1)], []⟩,  -- 1 mu[W_in] <= 0
+    ⟨[(25, (-1))], []⟩,  -- (-1) mu[W_in] <= 0
+    ⟨[(26, 1)], []⟩,  -- 1 mu[W_out] <= -1
+    ⟨[(26, (-1))], []⟩,  -- (-1) mu[W_out] <= 1
+    ⟨[(27, 1)], []⟩,  -- 1 mu[b_h1] <= 0
+    ⟨[(27, (-1))], []⟩,  -- (-1) mu[b_h1] <= 0
+    ⟨[(28, 1)], []⟩,  -- 1 mu[b_in] <= 0
+    ⟨[(28, (-1))], []⟩,  -- (-1) mu[b_in] <= 0
+    ⟨[(29, 1)], []⟩,  -- 1 mu[b_out] <= 0
+    ⟨[(29, (-1))], []⟩,  -- (-1) mu[b_out] <= 0
+    ⟨[(30, 1)], []⟩,  -- 1 sigma[W_h1] <= -1/2
+    ⟨[(30, (-1))], []⟩,  -- (-1) sigma[W_h1] <= 1/2
+    ⟨[(31, 1)], []⟩,  -- 1 sigma[W_in] <= 0
+    ⟨[(31, (-1))], []⟩,  -- (-1) sigma[W_in] <= 0
+    ⟨[(32, 1)], []⟩,  -- 1 sigma[W_out] <= -1
+    ⟨[(32, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
 def uniqueness : List Uniqueness := [u0]

@@ -44,6 +44,10 @@ class Lerp(Primitive):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
                                                         noise=ONE), a)
 
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
+
     def carried(self, op):
         return op.inputs
 
@@ -130,7 +134,7 @@ class Lerp(Primitive):
         from ..tp.series import Scalar
         tape = model.tape
         a, b = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)

@@ -21,6 +21,7 @@ from ..claims import LINEAR_BACKWARD_RANDOM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from .linear import Linear, sparse_grown
+from .base import require_positions
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -55,11 +56,14 @@ class Grouped(Linear):
                          positions=graph.positions if positions is None else positions)
 
     @staticmethod
-    def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
+    def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str, channels: Dim,
                      zero_init: bool = False, positions: Mono | None = None) -> Tensor:
         """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
+        require_positions(Grouped.kind, name, (x,), 2)
+        if channels.size != group.size + out.size:
+            raise ValueError(f"grouped convolution {name}: channels must combine group and output sizes")
         p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
-        return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
+        return graph._op(Grouped.kind, (x,), (channels,), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions)
 
@@ -134,11 +138,11 @@ class Grouped(Linear):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import BASE_EPS, ConformanceCase
         return ConformanceCase(
             graph=grouped_block, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"), tol=0.25,
             kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 3),
-                    ("gradient_scale", "init")),
+                    ("gradient_scale", "init"), ("base_eps", BASE_EPS / 64)),
             expected=GROUPED_EXPECTED)
 
 

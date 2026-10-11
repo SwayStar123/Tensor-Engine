@@ -24,7 +24,7 @@ from ..assumptions import Stated
 from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, visible_queries
 
 PER = ("coordinate", "example")
 
@@ -96,6 +96,9 @@ class Dropout(Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def visible_queries(self, op):
+        return visible_queries(op.inputs[0])
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # the mask's mean is 1

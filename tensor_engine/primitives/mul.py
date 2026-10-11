@@ -35,6 +35,10 @@ class Mul(Primitive):
     def homogeneous(self, op):
         return (0, 1)
 
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
+
     def carried(self, op):
         return op.inputs
 
@@ -74,4 +78,4 @@ class Mul(Primitive):
                         kurt=a.kurt * b.kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

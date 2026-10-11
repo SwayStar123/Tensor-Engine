@@ -32,6 +32,10 @@ class Add(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
 
+    def position_lengths(self, op, inputs, ctx):
+        from .base import broadcast_positions
+        return broadcast_positions(op, inputs, ctx)
+
     def carried(self, op):
         return op.inputs
 

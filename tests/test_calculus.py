@@ -168,13 +168,11 @@ def _tiny_model(optimizer):
 def _train(model, opt, steps=5):
     import torch
 
-    from tensor_engine.torch_model import loss_fn
-
     torch.manual_seed(1)
     for _ in range(steps):
         tokens = torch.randint(0, 32, (4, 16))
         opt.zero_grad()
-        loss_fn(model(tokens)[0], tokens).backward()
+        model.objective(model(tokens)[0], tokens).backward()
         opt.step()
 
 

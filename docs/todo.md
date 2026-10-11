@@ -16,6 +16,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+0.8.6. Kernel-check retained runtime search certificates and the enforced union corpus case; rendering and Python checks are done.
+
+0.9. **UD10 loss primitive.** Remaining: rebuild and check the Lean mean-objective rule model and adapt its soundness bridges to separate action/query counts (P0.8.1),
+MSE and selected-position first-step statistics (per-tensor executed uses and scattered backward signals),
+growing-axis position selection (sparse backward rules) and reverse position slices,
+coefficient certificates, pairwise feature-class CE, growing-position key CE and key-objective TP/first-step statistics,
+traced categorical targets as graph operands, growing-position tracing,
+physical mean pooling, spatial-objective module conformance, spatial-pooling moments/first-step/TP rules and non-input fixed projections,
+and growing-class TP CE (logarithmic objectives and target laws). Sum reductions, pairwise MSE, weights, and ignored targets are deliberately unsupported until the differential matrix verifies them.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -288,11 +298,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
    second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
-   Coverage is voluntary: the model has 27 modelled kinds; seven frontier kinds remain explicitly excluded.
-   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
-      registered kind and activation is modelled or in an explicit not-yet-modelled list). Open: model the listed
-      frontier kinds (7) and activations (3) and the linear's routed branch, with differential-test queries, and
-      extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model).
+   1. Model the kinds and branches listed in `tests/test_rulecheck.py`; extend differential coverage to calculus transforms.
    2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
       arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
       it, as the claims already are. "The engine is what we proved" then holds by construction.
@@ -341,9 +347,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
-   - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
-     dim. Deferred: implementing it requires changing frontend tracing and dispatch beyond the single `Graph.loss` call
-     site, while another branch is rewriting `frontend.py`.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's
@@ -417,7 +420,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - the delta rule's output gradient has a heavy tail (max / median 40-2500 over (position, head) vectors, largest at the
       first position): not an engine quantity (P0.5, wave 2).
   - **Open, compression:**
-    - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
+    - the indexer's pairwise objective is unsupported (UD10). V4 does not publish its loss;
       V3.2 used a KL;
     - RoPE (and V4's inverse RoPE on the output) is not in the replicas.
   - **Open, AttnRes (DepthMix):**
@@ -471,12 +474,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        so LoRA's desiderata case split stays within the certified limit.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
+    3. **Frontend reach.** The community-model corpus records trace outcomes, including successful ResNet execution.
        Keyword tuple inputs are supported (P0.10.3; `docs/done.md`). Open:
+       Pre-existing on master: virtual axes on both broadcast operands lose the outer position product before flatten (BTF inputs: (2,9,4) becomes (2,3,4)).
        Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
-       physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
+       feature broadcast expansion beyond one batch and one position axis;
        scalar-buffer multiplication preserves metadata-only singleton axes), runtime-ID comparison execution,
-       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
+       growing-feature-axis unbind (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.

@@ -359,7 +359,7 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
     sigma2 = g.rms ** 2 * sc.batch ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / sc.batch
+    return multiplier * sigma2 * energy_derivative / (sc.batch * sc.loss_divisor)
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -449,11 +449,13 @@ class StepContext:
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
-    loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
+    loss_energy: float = 0.0                            # normalised loss-gradient energy
+    loss_divisor: float = 1.0                           # executed positions averaged by the objective
+    positions: int | None = None                       # all executed positions of this parameter use
 
     def uses(self, op) -> float:
-        """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * self.seq_len)
+        """K: the independent uses of an op's parameter per step, batch x executed positions."""
+        return float(self.batch * (self.seq_len if self.positions is None else self.positions))
 
     def uses_of(self, x: Stat) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
@@ -544,6 +546,15 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
+        signal_noise = coh.signals.within - coh.signals.across * np.ones_like(coh.signals.within)
+        input_noise = coh.inputs.within - coh.inputs.across * np.ones_like(coh.inputs.within)
+        if np.count_nonzero(signal_noise) == 0 and np.count_nonzero(input_noise) == 0:
+            signals = np.zeros((m, k))
+            inputs = np.zeros((int(law.cols), k))
+            scale = math.sqrt(k)
+            signals[:, :1] = draw(coh.signals, 1, m, rng, _spectrum(law.delta, m))[:, :1] * scale
+            inputs[:, :1] = draw(coh.inputs, 1, int(law.cols), rng, _spectrum(law.x, int(law.cols)))[:, :1] * scale
+            return signals, inputs
         return (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m)),
                 draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
     if k > 8 * max(m, int(law.cols)):                    # many uses: the sum is an i.i.d. Gaussian matrix
@@ -775,9 +786,7 @@ class ParamStep:
 
 @dataclass
 class StepConstants:
-    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
-    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (loss summed over positions, averaged
-    over the batch), ``classes`` the logits V."""
+    """First-step parameter coefficients and activation statistics; ``loss_gradient_ms`` uses the declared mean objective."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
@@ -790,6 +799,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    loss_divisor: float = 1.0
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -819,7 +829,7 @@ class StepConstants:
 
     @property
     def uses(self) -> float:
-        return float(self.batch * self.seq_len)
+        return float(self.batch * self.loss_divisor)
 
     def _selected(self, names):
         return [p for key, p in self.params.items() if names is None or key[0] in names]
@@ -836,11 +846,12 @@ class StepConstants:
         uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
         up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
         parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
-        (p = 1/V, so the cross-entropy's Hessian on the logits is (1/B V) (I - 11'/V) per use) for an isotropic change:
-        K (1 - 1/V) rms^2 / B (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
+        (p = 1/V, so the cross-entropy's Hessian on the logits is (1/B R V) (I - 11'/V) per objective row)
+        for an isotropic change: K (1 - 1/V) rms^2 / (B R), with R executed rows per example (a lower bound, as rms is).
+        ``greedy``: gain / curvature, the lr that minimises the quadratic model
         of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms)."""
         params = self._selected(names)
-        k, v = self.uses, self.classes
+        k, v = self.batch * self.loss_divisor, self.classes
         gain = sum(p.gain for p in params)
         grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
@@ -862,7 +873,7 @@ class StepConstants:
                for p in params]
         total = coherent + sum(own)
         rms_sq = total / (k * v)
-        curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
+        curvature = k * (1 - 1 / v) * rms_sq / (self.batch * self.loss_divisor) if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 
@@ -884,22 +895,27 @@ class StepConstants:
 def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
                    probe: SpectralProbe | None = None, base_lr: float = 1.0,
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
-    """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
-    primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
-    batch the gradient is summed over (loss summed over positions, averaged over the batch, as `validate.measure`);
-    ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
-    structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
-    part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
-    (`assumptions.SpectralProbe`), which spectral transforms read for validation-only diagnostics; default flat.
-    Group constants always use the unprobed theory. Dense inputs default to independent zero-mean Gaussian coordinates
-    with their encoding's RMS; ``input_stats`` supplies named input moments and correlations instead. These laws are
-    reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
-    can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
+    """Compose first-step statistics from primitive and optimizer rules.
+
+    Input laws are stated assumptions; spectral probes are validation diagnostics.
+    Group constants use unprobed theory. Depth-shared parameters are unsupported.
+    """
     from .primitives import of
     from .torch_model import param_groups
     from .torch_ops import ENCODINGS
+    from .primitives.base import position_lengths
 
     graph = model.graph
+    pending = [op for op in graph.ops if of(op).terminal]
+    seen = set()
+    while pending:
+        op = pending.pop()
+        if op in seen:
+            continue
+        seen.add(op)
+        if "position_index" in op.attrs:
+            raise NotImplementedError(f"{op.kind} {op.output.name}: selected-position first-step statistics are unsupported")
+        pending.extend(t.producer for t in op.inputs if t.producer is not None)
     if graph.depth_tied:
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
@@ -914,6 +930,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             state[t] = None
 
     def record(op, layer):
+        if of(op).terminal:
+            return
         instances.append((op, layer, [state.get(t) for t in op.inputs]))
         state[op.output] = len(instances) - 1
     model._walk(record, state)
@@ -924,14 +942,26 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    inputs = {t: input_stats.get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
+    def tensor_context(t):
+        lengths = position_lengths(t, ctx)
+        return replace(sc, seq_len=lengths[0] if lengths else 1, positions=math.prod(lengths))
+
+    inputs = {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            local = tensor_context(t)
+            stat = input_stats.get(t.name, _input_stat(t, local))
+            inputs[t] = replace(stat, uses=local.uses_of(stat))
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
+    contexts = []
     for op, layer, ins in instances:
+        local = tensor_context(op.output)
+        contexts.append(local)
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
-        rule = of(op).first_step(op, xs, y, sc)
+        rule = of(op).first_step(op, xs, y, local)
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
             if op.output in ctx.notes:
@@ -947,6 +977,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
                     spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
+        stat = replace(stat, uses=local.uses_of(stat))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -954,13 +985,15 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
     (t,) = graph.loss_inputs
     classes = ctx.numel(t.dims)
-    raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
-    loss_ms = raw / batch ** 2
-    # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
+    seed, iid, loss_ms, energy = of(graph.losses[t]).first_step_seeds(
+        graph.losses[t], logits, sc, data.targets)
     sc.loss = seed.uses
-    sc.loss_energy = classes * raw
+    sc.loss_energy = energy
+    for local in contexts:
+        local.loss = sc.loss
+        local.loss_energy = energy
+        local.loss_divisor = sc.loss_divisor
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -980,11 +1013,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
-    loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
+    loss_unit = energy / batch ** 2
     groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
@@ -1008,17 +1040,18 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
-    reported_inputs = {t.name: stat for t, stat in inputs.items()
+    reported_inputs = {t.name: input_stats.get(t.name, stat) for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, overridden_inputs=frozenset(input_stats),
+                         loss_divisor=sc.loss_divisor)
 
 
-def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
+def _loss_stat(classes: int, ms: float, seq_len: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
-    """The cross-entropy gradient's entries (p - onehot(y)) / batch (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
+    """The unreduced cross-entropy gradient's entries p - onehot(y) (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
     `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
     with pi the targets' law (uniform by default), a POPULATION gradient (the gradient of the expected loss) that each use
     has on top of its target noise e_y - pi (independent across uses). It has two parts: 1/V - pi, the same for every use (a
@@ -1026,7 +1059,7 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
     vanishing logits, the infinite-width limit of a muP readout, but not at a finite base width: logits of RMS 1 at init
     give (e - 1) / V of the energy of one use, which K correlated uses sum coherently). For logits Gaussian per class with
     variance s^2 and correlation r between two uses, the softmax deviations have correlation (e^(s^2 r) - 1) / (e^(s^2) - 1)
-    (log-normal). ``energy``: E |p - onehot|^2 of one use before the batch normalisation; ``logits``: the logits' statistics
+    (log-normal). ``energy``: E |p - onehot|^2 of one use before the objective normalisation; ``logits``: the logits' statistics
     and ``uses`` their correlation structure (None: the population part's logit-following share is not included, as for an
     i.i.d. loss gradient)."""
     v = classes
@@ -1055,7 +1088,7 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
     w_within = (noise * np.eye(t) + follow * within + skew * np.ones((t, t))) / energy
     w_across = (follow * across + skew) / energy
     rho = mean_offdiagonal(w_within)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, w_across, Uses(w_within, w_across))
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2, m4 / m2 ** 2, w_across, Uses(w_within, w_across))
 
 
 def _total(parts: list[Stat]) -> Stat:

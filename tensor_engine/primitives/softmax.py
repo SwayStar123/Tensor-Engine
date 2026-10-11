@@ -10,7 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, passes, visible_keys
+from .base import require_positions, KEYS, Primitive, passes, visible_keys, visible_queries
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -26,8 +26,9 @@ class Softmax(Primitive):
     @staticmethod
     def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them; default: the visible keys of a key-restricted
-        input (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees itself and
+        input (`Primitive.visible_keys`), else the input's key position size). ``mask``: "causal" (each query sees itself and
         earlier positions) or "none" (every query sees every key, or every key a restricted input leaves visible)."""
+        require_positions(Softmax.kind, name, (x,), 2)
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask)
@@ -54,6 +55,9 @@ class Softmax(Primitive):
 
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+
+    def visible_queries(self, op):
+        return visible_queries(op.inputs[0])
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -116,14 +120,14 @@ def _mask(op) -> str:
 
 def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
     """The keys a softmax over ``x`` normalises over: given, else a key-restricted input's visible keys
-    (`Primitive.visible_keys`), else the graph's ``seq``. A restricted input already sets which keys each query sees,
+    (`Primitive.visible_keys`), else the input's key position size. A restricted input already sets which keys each query sees,
     so its softmax takes no mask of its own."""
     visible = visible_keys(x)
     if visible is not None and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     if keys is not None:
         return keys
-    return graph.seq if visible is None else visible
+    return x.position_sizes[1] if visible is None else visible
 
 
 def causal_softmax(scores):

@@ -14,7 +14,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.geometry import HYPERP
-from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -544,10 +544,35 @@ def test_large_correlated_gradient_draw_keeps_rank_one():
     assert Orthogonal().first_step(law).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
 
 
+def test_correlated_gradient_draw_compresses_only_exact_shared_covariance():
+    from dataclasses import replace
+    from tensor_engine.step_constants import _gradient_draw
+    from tensor_engine.use_kernels import Uses, coherence
+    exact = Uses(np.ones((1, 1)), 1.0)
+    nearly = Uses(np.array([[1.0]]), 1.0 - 1e-9)
+    law = _law(uses=5000, rows=4, cols=4)
+
+    exact_law = replace(law, coherence=coherence(exact, exact, 5000, inputs=4))
+    near_law = replace(law, coherence=coherence(nearly, nearly, 5000, inputs=4))
+    exact_a, exact_x = _gradient_draw(exact_law, np.random.default_rng(0))
+    near_a, near_x = _gradient_draw(near_law, np.random.default_rng(0))
+
+    assert np.linalg.matrix_rank(exact_a @ exact_x.T) == 1
+    assert np.linalg.matrix_rank(near_a @ near_x.T) > 1
+
+
+def test_correlated_draw_retains_the_smallest_representable_independent_covariance():
+    from tensor_engine.use_kernels import Uses, draw
+    across = np.nextafter(1.0, 0.0)
+    samples = draw(Uses(np.array([[1.0]]), across), batch=5, rows=3, rng=np.random.default_rng(0))
+
+    assert np.any(samples[:, 1:] != samples[:, :1])
+
+
 def test_op_scales_are_composed_in_forward_and_backward_constants():
     model = _small_model()
     original = step_constants(model, ADAM)
-    op = model.graph.ops[-1]
+    op = next(op for op in reversed(model.graph.ops) if not of(op).terminal)
     model.op_scale[(op, 0)] = 2.0
     scaled_result = step_constants(model, ADAM)
     assert scaled_result.forward[op.output.name][0].rms == pytest.approx(2 * original.forward[op.output.name][0].rms)
@@ -577,7 +602,8 @@ def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
     op = model.graph.ops[0]
-    probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
+    output_op = next(op for op in reversed(model.graph.ops) if not of(op).terminal)
+    probe = SpectralProbe(forward={(output_op.inputs[0].name, 0): np.array([16.] + [0.] * 15)})
     pure = step_constants(model, MUON, batch=8)
     measured = step_constants(model, MUON, batch=8, probe=probe)
     groups = {"first": ["W_in"], "head": ["W_out"]}
@@ -670,3 +696,105 @@ def test_input_reports_identify_supplied_correlations():
                    for w, v in ((within, spread), (correlation, spread), (within, changed_spread))]
         assert len(set(reports)) == 3
         assert all(len(statement.statement) < 500 for report in reports for statement in report)
+
+
+@pytest.mark.parametrize("seq", [1, 4, 16])
+@pytest.mark.parametrize("layout", ["ordinary", "pooled"])
+def test_mean_ce_curvature_matches_autograd_hessian(seq, layout):
+    from dataclasses import replace
+    from tensor_engine.step_constants import Stat, StepContext
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    y = graph.linear(x, d, "W")
+    graph.loss(y)
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape({"d": 3}, {}, {}))
+    result = step_constants(model, ADAM, batch=2, seq_len=seq)
+    rows = seq
+    if layout != "ordinary":
+        # Exercise layout-changing objective seeds independently of their parameter rules.
+        pooled_graph = Graph()
+        features, block = pooled_graph.dim("d"), pooled_graph.dim("block")
+        values = pooled_graph.input("x", features, encoding="dense")
+        pooled = pooled_graph.pool(values, values, block, "pooled", bias=False)
+        op = pooled_graph.loss(pooled).producer
+        pooled_model = GraphModel(pooled_graph, None, {}, Shape({"d": 3, "block": 2}, {}, {}))
+        context = StepContext(pooled_model.ctx, 2, 2 * seq)
+        _, _, ms, _ = of(op).first_step_seeds(op, Stat(0), context)
+        result = replace(result, loss_gradient_ms=ms, loss_divisor=context.loss_divisor)
+        rows = seq
+    assert result.loss_divisor == rows
+    fs = result.function_space()
+    logits = torch.zeros(2 * rows * 3, dtype=torch.float64, requires_grad=True)
+    targets = torch.zeros(2 * rows, dtype=torch.long)
+    hessian = torch.autograd.functional.hessian(
+        lambda value: F.cross_entropy(value.reshape(-1, 3), targets), logits, vectorize=True)
+    # Average the quadratic form over orthogonal coordinate directions of equal RMS.
+    curvature = hessian.diagonal().sum().item() * fs["rms"] ** 2
+    assert fs["curvature"] == pytest.approx(curvature)
+    assert fs["greedy"] == pytest.approx(fs["gain"] / curvature)
+
+
+@pytest.mark.parametrize("seq", [4, 16])
+@pytest.mark.parametrize("before_linear", [False, True])
+@pytest.mark.parametrize("index", [0, [0], slice(0, 1)])
+def test_selected_objective_path_rejected_before_statistics(seq, before_linear, index, monkeypatch):
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    if before_linear:
+        x = graph.slice(x, x.dims, "selected", position_index=(1, index))
+    y = graph.linear(x, d, "W")
+    if not before_linear:
+        y = graph.slice(y, y.dims, "selected", position_index=(1, index))
+    graph.loss(y)
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape({"d": 3}, {}, {}))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("statistics computed before rejecting selection")
+
+    monkeypatch.setattr(np, "eye", unexpected)
+    with pytest.raises(NotImplementedError, match="reshape selected: selected-position"):
+        step_constants(model, ADAM, batch=2, seq_len=seq)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("encoding", ["dense", "one_hot"])
+def test_position_free_first_step_matches_executed_mlp(encoding):
+    from tensor_engine.frontend import trace
+
+    traced = trace(lambda width: torch.nn.Sequential(torch.nn.Linear(4, width, bias=False),
+                                                    torch.nn.ReLU(), torch.nn.Linear(width, 3, bias=False)),
+                   lambda _: (torch.zeros(8, 4),), (128, 256), {"input_1": "BF"})
+    graph = traced.graph
+    source = next(t for t in graph.tensors.values() if t.producer is None)
+    source.encoding = encoding
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, {"width": 1}, {}))
+    results = [step_constants(model, ADAM, batch=8, seq_len=seq) for seq in (1, 4, 16)]
+    baseline = results[0]
+    groups = {name: [name] for name, _ in baseline.params}
+    reference = next(iter(groups))
+    for result in results:
+        assert result.loss_divisor == 1
+        assert result.uses == 8
+        assert result.loss_gradient_ms == baseline.loss_gradient_ms
+        assert result.forward == baseline.forward
+        assert result.backward == baseline.backward
+        assert result.function_space() == baseline.function_space()
+        assert result.group_constants(groups, reference) == baseline.group_constants(groups, reference)
+        for key, param in result.params.items():
+            assert param.gain == baseline.params[key].gain
+            assert param.law.uses == 8
+        for stats in result.forward.values():
+            assert all(stat.uses.within.shape == (1, 1) for stat in stats)
+    measurements = [measure_first_step(graph, ADAM, traced.base_sizes, {"width": 1},
+                                       batch=8, seq=seq, seed=0) for seq in (1, 4, 16)]
+    for measured in measurements:
+        assert measured.gain == measurements[0].gain
+    measured = measure(graph, ADAM, traced.base_sizes, {"width": 1}, 8, 4, seeds=6)
+    check(baseline, measured, {key[0] for key in baseline.params}, 0.15)

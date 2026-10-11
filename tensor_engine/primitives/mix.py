@@ -17,13 +17,14 @@ scale w g.
 from __future__ import annotations
 
 import math
+from itertools import zip_longest
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import ALL, SCALE, Primitive, passes
+from .base import require_positions, ALL, SCALE, Primitive, broadcast_positions, passes
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -81,8 +82,24 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: the weights' dims {weights.dims} must be the summed dims {over}")
         if values.dims[:len(over)] != over:
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
+        if keys is None and weights.position_axes != values.position_axes:
+            raise ValueError(f"mix {name}: operands require matching position ranks")
+        positions = weights.position_sizes
+        if keys is not None:
+            require_positions(Mix.kind, name, (weights,), 1)
+            require_positions(Mix.kind, name, (values,), 2)
+            positions = positions[:1] + (ONE,) + positions[1:]
+        positions = tuple(reversed([
+            mono_max(axis) for axis in zip_longest(reversed(positions), reversed(values.position_sizes), fillvalue=ONE)
+        ]))
         return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
-                         free_axes=free_axes, keys=keys)
+                         free_axes=free_axes, keys=keys, position_axes=len(positions), position_sizes=positions)
+
+    def position_lengths(self, op, inputs, ctx):
+        weights, values = inputs
+        if op.attrs.get("keys") is not None:
+            weights = weights[:1] + (1,) + weights[1:]
+        return broadcast_positions(op, [weights, values], ctx)
 
     def invariance(self, op, out, copies):
         """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: a change of the weights
@@ -192,8 +209,7 @@ class Mix(Primitive):
         integrand is exactly zero in the LLN limit and, for a fixed-size output, kept as its CLT fluctuation)."""
         weights, values = xs
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
-        pairs = op.attrs.get("keys") is not None
-        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         fn = model.fn(op)
         node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name)
         f = model.factor(op)

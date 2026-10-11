@@ -26,7 +26,7 @@ from experiments.calculus_transfer import OPTIMIZERS, chain_groups
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
 from tensor_engine.param_geometry import both_fans_grow, param_geometry
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
 
@@ -53,7 +53,7 @@ def probe(model, opt, hidden, tokens, targets, base_lr, h=1e-3):
     names = {id(p): g["name"] for g in opt.param_groups for p in g["params"]}
     saved_state, saved_params = copy.deepcopy(opt.state), [p.detach().clone() for p in params]
     opt.zero_grad()
-    loss_fn(model(tokens)[0], targets).backward()
+    model.objective(model(tokens)[0], targets).backward()
     opt.step()
     with torch.no_grad():
         delta = [(p0 - p.detach()) / base_lr for p, p0 in zip(params, saved_params)]   # step per unit base lr
@@ -91,7 +91,7 @@ def run(kind: str, width: float, steps: int, seed: int, split):
         for g, b in zip(opt.param_groups, base):
             g["lr"] = b * min(1.0, (step + 1) / warmup)
         tokens, targets = batch(split, rng, False)
-        loss = loss_fn(model(tokens)[0], targets)
+        loss = model.objective(model(tokens)[0], targets)
         opt.zero_grad()
         loss.backward()
         opt.step()
