@@ -32,7 +32,12 @@ Damped steps 1, 2: base_pre -0.77 / -0.82, base_res -1.20 / -1.27, collapse -0.4
 (pred: unchanged). Undamped (eps 1e-10, lr 0.05): the null itself moves (base_res null -0.84, -0.75, -1.58), and the
 symmetric-minus-null gap stays -0.3..-0.6 at steps 1-2 (base_pre -0.33, -0.46, -0.56; base_res -0.58, -0.48, -0.67):
 **the predicted closing at step 2 is not seen on V4**.
-V4_1_PLACEHOLDER
+**Measured, DeepSeek-V4.1** (same protocol, 7 later sublayers of the encoder and decoder streams): encoder's first
+sublayer zero (base_pre 4e-9, base_res 3e-16); the decoder's first block reads deviating streams and is live, as the
+engine has it (base_pre -0.98, base_res -1.56). Step 0: base_pre -1.02 (pred -1; null -0.61), base_res -1.45 (-1.5;
+null -0.86), collapses -0.89 (-1; null -0.43), base_post -0.46 (-0.5). Damped steps 1, 2: base_pre -0.95 / -0.93,
+base_res -1.29 / -1.30, collapses -0.84 / -0.73.
+V41_UNDAMPED
 
 **Gaps (open, todo P0.5 / mHC):** V4's undamped onset (the model reads every step at init scale; at this lr the null
 moves too, so the operating point is not the init one); damped steps' partial recovery (0.2-0.3 above prediction);

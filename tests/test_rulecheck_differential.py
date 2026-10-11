@@ -221,6 +221,9 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    # copies (`copies`): the deviation channel, mix with target dims, a residual and a stream on a copy axis
+    "frontier_hyper_connections": lambda: M.multi_stream(mixing="sigmoid"),
+    "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -365,6 +368,7 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
@@ -566,8 +570,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
     calls = []
     real = solve._propagate
 
-    def spy(g, scales, ctx, streams, *rest):
-        out = real(g, scales, ctx, streams, *rest)
+    def spy(g, scales, ctx, streams):
+        out = real(g, scales, ctx, streams)
         calls.append((scales, ctx, dict(streams), out))
         return out
 
@@ -576,6 +580,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
         solve.evaluate(*args)
     finally:
         solve._propagate = real
+    # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
+    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
@@ -1568,12 +1574,12 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block"}:
+                elif attr in {"over", "kernel", "block", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr == "over":
+                if attr in {"over", "targets"}:
                     pair = tuple((value,) for value in pair)
                 calls = []
                 for value in pair:
@@ -1586,7 +1592,7 @@ def _attribute_encoding_witnesses():
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "support_over"}:
+                    if attr in {"over", "kernel", "block", "support_over", "targets"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:

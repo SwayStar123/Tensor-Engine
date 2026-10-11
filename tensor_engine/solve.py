@@ -1558,14 +1558,32 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
-    point (a stream feeds its own blocks). ``injected``: changes entering at given tensors besides the parameters'
-    updates (`provenance.built_parts`). Returns the evaluation context (with its issues), forward scales, changes per
-    channel and the streams' changes."""
-    streams: dict = {}
+    point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
+    read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
+    tensors besides the parameters' updates (`provenance.built_parts`). Returns the evaluation context (with its issues
+    and deviations), forward scales, changes per channel and the streams' changes."""
     flows = copies.flows(graph)
+    deviations = {(t, f.axis): ONE if t.producer is None else None
+                  for f in flows for t in graph.tensors.values() if t.name in f.tensors}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations)
+        found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
+        if found == deviations:
+            return ctx, fwd, change, streams
+        deviations = found
+    ctx.issues.append(f"copy deviations did not reach a fixed point within {MAX_STREAM_ITERATIONS} rounds")
+    return ctx, fwd, change, streams
+
+
+def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+                   injected: dict[Tensor, Mono] | None, deviations: dict):
+    """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
+    streams: dict = {}
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx = _EvalContext(assumptions, factors)
-        fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, flows)
+        ctx.deviations = deviations
+        fwd, change, updated = (_propagate(graph, scales, ctx, streams) if injected is None
+                                else _propagate(graph, scales, ctx, streams, injected))
         if updated == streams:
             break
         streams = updated
@@ -1574,6 +1592,17 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                           f"sweeps: {updated}")
     return ctx, fwd, change, streams
+
+
+def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx) -> dict:
+    """By (tensor, copy axis) the trained deviation (`copies.deviations` at the trained scales, the per-copy parameters'
+    updates deviating fully)."""
+    trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
+    out = {}
+    for flow in flows:
+        updates = {name: scales[name].mu for name in flow.per_copy}
+        out.update({(t, flow.axis): v for t, v in copies.deviations(graph, flow, trained, scales, updates, ctx).items()})
+    return out
 
 
 def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
@@ -1598,7 +1627,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
     noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
     for name, value in streams.items():
-        if isinstance(name, str) and value is not None:    # None: nothing changes the stream (e.g. all of it frozen)
+        if value is not None:    # None: nothing changes the stream (e.g. all of it frozen)
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
@@ -1784,18 +1813,16 @@ def _in_stream(op: Op) -> bool:
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict,
-               injected: dict[Tensor, Mono] | None = None, flows=()):
-    """One forward sweep. Returns scales per tensor and the updated stream changes (and deviations, `_deviate`).
+               injected: dict[Tensor, Mono] | None = None):
+    """One forward sweep. Returns scales per tensor and the updated stream changes.
     ``injected``: a change entering at a tensor (a random rotation of an upstream change: the "local" channel) besides
-    the parameters' updates. ``flows``: the graph's copy axes (`copies.flows`), whose deviations go to ``ctx.deviations``."""
+    the parameters' updates."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
-    for flow in flows:
-        ctx.deviations.update({(t, flow.axis): ONE for t in copies.inputs(graph, flow)})
     updated = dict(streams)
     for op in graph.ops:
         out = op.output
@@ -1816,33 +1843,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             change[out] = {**NO_CHANGE, Channel.PROP: streams.get(stream, updated[stream])}
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
-        for flow in flows:
-            if out.name in flow.tensors:
-                _deviate(graph, op, fwd, change, scales, ctx, flow, streams, updated)
     return fwd, change, updated
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:
     return mono_max([fwd] + [v for v in change.values() if v is not None])
-
-
-def _deviate(graph: Graph, op: Op, fwd: dict, change: dict, scales: dict, ctx, flow, streams: dict, updated: dict):
-    """The trained deviation of op's output along the flow's axis (`copies`; the per-copy parameters' updates deviating
-    fully) into ``ctx.deviations``; a stream op's is the stream's single one, iterated to its fixed point with the
-    stream's change (key (stream, axis))."""
-    out, axis = op.output, flow.axis
-    p = scales.get(op.param.name) if op.param else None
-    value = copies.deviation_of(op, _trained_scale(fwd[out], change[out]),
-                                [_trained_scale(fwd[t], change[t]) for t in op.inputs],
-                                [ctx.deviations.get((t, axis)) for t in op.inputs], p, None if p is None else p.mu,
-                                ctx, flow)
-    if not _in_stream(op):
-        ctx.deviations[(out, axis)] = value
-        return
-    key = (graph.stream_of(out).name, axis)
-    values = [v for v in (value, streams.get(key), updated.get(key)) if v is not None]
-    updated[key] = mono_max(values) if values else None
-    ctx.deviations[(out, axis)] = streams.get(key, updated[key])
 
 
 def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, fwd: dict,
