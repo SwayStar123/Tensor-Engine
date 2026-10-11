@@ -144,7 +144,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        centered gradient reads its per-copy parameter's relative deviation, which is unset for a zero-init parameter
        (correct for a bias, whose Jacobian ignores it; an under-estimate for a zero-init per-copy weight);
        the Lean rule model checks every deviation-channel rule call, but not `copies` itself (flows, the deviation
-       rounds of `solve._sweep`, centered gradients) nor `sinkhorn` / `hyper_residual` (not modelled);
+       rounds of `solve._sweep`, centered gradients) nor `sinkhorn` / `hyper_residual` (not modelled), nor so `mix`'s
+       fixed-sum branch (`FIXED_SUM_ANNIHILATION`, listed in `tests/test_rulecheck.py`);
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step;
