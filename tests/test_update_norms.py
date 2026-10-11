@@ -100,6 +100,32 @@ def test_executed_rms_matching_is_the_published_formula():
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
 
 
+def test_rms_matching_uses_each_stacked_members_shape():
+    """A stack is a collection of independent transform domains: each block is orthogonalised and multiplied by
+    gamma sqrt(max(rows, cols)), rather than treating the members times rows as one full-matrix fan-out."""
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_precond import _muon
+
+    gen = torch.Generator().manual_seed(4)
+    members, rows, cols, gamma = 5, 7, 11, 0.2
+    gradient = torch.randn(members, rows, cols, generator=gen)
+    weight = torch.nn.Parameter(torch.zeros_like(gradient))
+    weight.grad = gradient.clone()
+    optimizer = EngineOptimizer([{
+        "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
+        "group_ndim": 1, "out_ndim": 1,
+    }])
+    optimizer.step()
+
+    expected = torch.stack([
+        gamma * math.sqrt(max(rows, cols)) * _muon(block, {}, 1, 1e-7, 0.95)
+        for block in gradient
+    ])
+    assert torch.allclose(-weight, expected, atol=1e-6)
+    flattened_scale = gamma * math.sqrt(max(members * rows, cols))
+    assert not torch.allclose(-weight, expected * flattened_scale / (gamma * math.sqrt(max(rows, cols))))
+
+
 def test_rank_one_gradient_rms_by_shape_and_by_actual():
     """A rank-one gradient: by shape the step's RMS is gamma / sqrt(min(n, m)) times the executed Newton-Schulz's
     singular value (claims.ORTHOGONAL_FULL_RANK_RMS at r = 1; the quintic leaves a lone singular value at p^5(1) ~ 0.70,
@@ -241,6 +267,30 @@ def test_clip_plan_is_read_from_the_graph():
     g.loss(g.linear(g.reshape(g.attend(g.softmax(s, "p"), q, "o"), (d,), "m"), g.dims["vocab"], "head"))
     (op,) = [op for op in g.ops if op.kind == "contract"]
     assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 1.0, True)]
+
+
+def test_clip_plan_requires_a_proved_coordinate_route():
+    """A plain regrouping preserves flattened output-row coordinates, but an ordered reshape is not guessed. If a
+    shared projection reaches the score by both routes, clipping falls back to one global quadratic factor."""
+    from tensor_engine.score_clip import _retains_rows, clip_plan
+
+    g = Graph()
+    source, heads, feature = g.dim("source"), g.dim("heads"), g.dim("feature")
+    flat = g.dim("flat")
+    x = g.input("x", source)
+    projected = g.linear(x, flat, "W")
+    plain = g.reshape(projected, (heads, feature), "plain")
+    ordered = g.reshape(projected, (heads, feature), "ordered", order=(0, 1, 2, 3))
+    use = projected.producer
+    assert _retains_rows(plain, use, {heads})
+    assert not _retains_rows(ordered, use, {heads})
+    rotated = g.rope(plain, "rotated", over=feature)
+    assert _retains_rows(rotated, use, {heads})
+    assert not _retains_rows(rotated, use, {feature})
+
+    score = g.contract(plain, ordered, over=feature, name="score")
+    plan = clip_plan(g, score.producer)
+    assert [(name, share, per) for name, _, share, per in plan.entries] == [("W", 0.5, False)]
 
 
 def _scores(model, tokens):

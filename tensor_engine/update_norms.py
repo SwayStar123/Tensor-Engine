@@ -3,8 +3,10 @@
 
 * `UnitRMS(inner, gamma)`: update-RMS matching, Q'(G) = gamma Q(G) / rho. Moonlight / Kimi K2's Muon
   (0.2 sqrt(max(n, m)) NS(M)) and DeepSeek-V4's (gamma = 0.18) are ``UnitRMS(Orthogonal(), gamma)`` with the
-  published ``by="shape"``: rho is the RMS a full-rank orthogonalised update has at that shape, 1/sqrt(max(n, m))
-  (`claims.ORTHOGONAL_FULL_RANK_RMS`), not the actual RMS. The two differ for a rank-deficient update (a rank-r
+  published ``by="shape"``: rho is the RMS a full-rank orthogonalised update at that shape, 1/sqrt(max(n, m))
+  (`claims.ORTHOGONAL_FULL_RANK_RMS`), not the actual RMS. Here the shape is the transform's matrix domain: for a
+  stack of independent matrices it is one member's shape, not the shape obtained by flattening the stack into one
+  matrix. The two differ for a rank-deficient update (a rank-r
   update's published step has RMS gamma sqrt(r / min(n, m))). ``by="actual"`` divides by the measured RMS (exactly
   gamma for every update). The published form is a fixed per-shape rescaling of the inner transform, so it keeps
   Muon's rank-independent lr; the actual form makes the step's effect depend on the gradient's rank (its entries are

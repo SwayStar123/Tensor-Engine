@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize
 from tensor_engine.calculus import MUON
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph, hyper_residual, hyper_update
@@ -389,6 +389,31 @@ def test_mla_shared_rope_key_traces_and_derives():
     assert heads.size == Mono.of(width=1)                               # copies along the (growing) heads
     for opt in (ADAM, MUON):
         assert derive_for(t.graph, opt).issues == []
+
+
+def test_score_clip_scales_decoupled_rope_scores_per_head():
+    """A flattened query projection can clip each replica even when the key concatenates per-head NoPE rows with a
+    shared RoPE projection. Scaling the whole query head by eta covers both dot-product parts exactly."""
+    from tensor_engine.score_clip import ScoreClip
+
+    traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
+    model, _ = _build_check_graph(traced, MLAKey(32))
+    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
+    clip = ScoreClip(model, tau=1.0)
+    assert [(name, share, per) for name, _, share, per in clip.plans[score].entries] == \
+        [("q.weight", 1.0, True)]
+
+    query = model.params[model.key("q.weight", 0)]
+    rope_key = model.params[model.key("k_pe.weight", 0)]
+    before_query, before_rope_key = query.clone(), rope_key.clone()
+    maxima = torch.tensor([2.0, 4.0, 1.0, 8.0], dtype=query.dtype)
+    model.output_max[(score, 0)] = maxima
+    assert clip.apply() == {score.output.name: 3}
+
+    factors = maxima.reciprocal().clamp(max=1.0)
+    expected = before_query.view(4, -1, before_query.shape[-1]) * factors[:, None, None]
+    assert torch.allclose(query.view_as(expected), expected)
+    assert torch.equal(rope_key, before_rope_key)
 
 
 class Ambiguous(nn.Module):
