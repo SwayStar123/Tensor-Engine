@@ -132,8 +132,7 @@ CASES = (
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"},
                "traced", None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"},
-               "frontend error",
-               "graph check could not run an engine op: mat1 and mat2 shapes cannot be multiplied (4096x1 and 2048x3)"),
+               "traced", None),
     CorpusCase(
         "diffusers_unet",
         "diffusers",
@@ -162,7 +161,7 @@ def test_community_model_corpus(case, record_property):
     pytest.importorskip(case.package, reason=f"community corpus requires {case.package}")
     error = None
     try:
-        trace(case.build, case.example, (8, 16), case.layouts)
+        traced = trace(case.build, case.example, (8, 16), case.layouts)
     except FrontendError as caught:
         error = caught
     status = _status(error)
@@ -171,5 +170,8 @@ def test_community_model_corpus(case, record_property):
     assert (None if error is None else str(error)) == case.expected_diagnostic
     if error is None:
         assert status == case.expected_category
+        if case.name == "torchvision_resnet":
+            from tensor_engine import ADAM, derive_for
+            assert derive_for(traced.graph, ADAM).issues == []
     else:
         assert status.startswith(f"{case.expected_category}: ")

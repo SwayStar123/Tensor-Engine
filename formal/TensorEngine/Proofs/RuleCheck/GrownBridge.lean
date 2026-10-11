@@ -30,7 +30,7 @@ theorem map_none_cons {α : Type} (x : α) (xr : List α) : ((x :: xr).map fun _
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
     {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+    (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)

@@ -90,6 +90,8 @@ class Route(Primitive):
         ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5)."""
+        if scores.position_sizes != values.position_sizes:
+            raise ValueError(f"route {name}: operands require matching position layouts")
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -157,8 +159,16 @@ class Route(Primitive):
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def position_lengths(self, op, inputs, ctx):
+        if inputs[0] != inputs[1]:
+            raise ValueError(f"route {op.output.name}: operands require matching position lengths")
+        return inputs[0]
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        prefixes = [x.shape[:-len(tensor.dims)] for x, tensor in zip(xs, op.inputs)]
+        if prefixes[0] != prefixes[1]:
+            raise ValueError(f"route {op.output.name}: operands require matching position lengths")
         return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
 
     def predict(self, op, xs, ctx):
@@ -189,7 +199,7 @@ class Route(Primitive):
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:
             weights = selected
-        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output.dims))
+        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output))
         f = model.factor(op)
         return tape.scale(out, Scalar(op.attrs["base_scale"] * f.coef, f.exp), name)
 

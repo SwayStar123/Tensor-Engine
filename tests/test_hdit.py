@@ -1,4 +1,6 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -10,6 +12,68 @@ from .models import hdit_graph
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
+
+
+def test_batch_position_layer_norm_matches_native_gradients_near_zero_variance():
+    from tensor_engine import torch_ops
+
+    x = torch.tensor([[1.000001, -3.00001, 5.0001], [1.000002, -3.00002, 5.0002]],
+                     dtype=torch.float64).reshape(2, 3, 1, 1).requires_grad_()
+    gain = torch.tensor([.5, 1., 2.], dtype=torch.float64, requires_grad=True)
+    actual = torch_ops.norm(x, 1, gain, eps=1e-5, kind="layer", batch_positions=True, feature_axis=1)
+    expected = torch.nn.functional.batch_norm(x, None, None, weight=gain, training=True, eps=1e-5)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    actual_grad = torch.autograd.grad(actual.square().sum(), (x, gain), retain_graph=True)
+    expected_grad = torch.autograd.grad(expected.square().sum(), (x, gain))
+    for value, reference in zip(actual_grad, expected_grad):
+        torch.testing.assert_close(value, reference, rtol=0, atol=0)
+
+
+def test_functional_spatial_pooling_resolves_fixed_shape_options():
+    class Spatial(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = torch.nn.Conv2d(3, width, 1)
+            self.head = torch.nn.Linear(width, 2)
+
+        def forward(self, x):
+            x = self.conv(x)
+            return self.head(torch.nn.functional.avg_pool2d(x, x.shape[-2:]).flatten(1))
+
+    traced = trace(Spatial, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
+    assert traced.graph.loss_inputs[0].position_sizes == ()
+
+
+def test_fixed_projection_of_a_scaled_input_keeps_position_free_layout():
+    class Projection(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.register_buffer("matrix", torch.ones(1, width))
+
+        def forward(self, x):
+            return (2 * x) @ self.matrix
+
+    traced = trace(Projection, lambda _: (torch.randn(2, 1),), (4, 8), {"x": "BF"})
+    assert traced.graph.loss_inputs[0].position_sizes == ()
+    assert traced.graph.loss_inputs[0].dims[0].size == n(1)
+
+
+@pytest.mark.parametrize("pool", [torch.nn.MaxPool2d(2), torch.nn.AvgPool2d(2),
+                                  torch.nn.AdaptiveAvgPool2d((2, 2)), torch.nn.AdaptiveMaxPool2d((2, 2))])
+def test_fixed_spatial_pools_execute_with_spatial_objective_rows(pool):
+    class Spatial(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = torch.nn.Conv2d(3, width, 1)
+            self.pool = pool
+
+        def forward(self, x):
+            return self.pool(self.conv(x)).movedim(1, -1)
+
+    traced = trace(Spatial, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
+    prediction = traced.graph.loss_inputs[0]
+    assert prediction.position_axes == 1 and prediction.position_sizes == (Mono(),)
+    assert traced.graph.return_inputs[0].position_axes == 2
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +93,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    Full execution still rejects the scalar skip parameter and physical QKV slices; their diagnostics are tested below.
+    Full execution still rejects the scalar skip parameter; its diagnostic is tested below.
     """
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph)
@@ -169,7 +233,7 @@ def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
 
 
 @pytest.mark.slow
-def test_hdit_attention_remaining_slice_diagnostic_names_op():
+def test_hdit_attention_executes_physical_qkv_slices():
     from .hdit import SelfAttentionBlock
 
     def build(width):
@@ -179,6 +243,8 @@ def test_hdit_attention_remaining_slice_diagnostic_names_op():
             torch.nn.init.normal_(block.norm.linear.weight, std=0.1)
         return block
 
-    with pytest.raises(FrontendError, match=r"slice getitem_5 changes the number of features \(192 -> 32\): not executed"):
-        trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
-              (32, 64), {"x": "BHWF", "cond": "BF"})
+    traced = trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
+                   (32, 64), {"x": "BHWF", "cond": "BF"})
+    selections = {interval for op in traced.graph.ops for interval in op.attrs.get("select", {}).values()}
+    assert {(Fraction(0), Fraction(1, 3)), (Fraction(1, 3), Fraction(2, 3)),
+            (Fraction(2, 3), Fraction(1))} <= selections

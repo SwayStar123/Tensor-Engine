@@ -20,7 +20,7 @@ import torch
 
 from tensor_engine import ADAM, derive, parameterize
 from experiments.prodigy import ScaledProdigy
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
 from experiments.position_correlation import DATA, windows
@@ -40,7 +40,7 @@ def evaluate(model, data):
         for _ in range(8):
             seq = windows(data, 32, SEQ, rng)
             logits, _ = model(seq[:, :-1])
-            losses.append(loss_fn(logits, seq[:, 1:]).item())
+            losses.append(model.objective(logits, seq[:, 1:]).item())
     return float(np.mean(losses))
 
 
@@ -64,7 +64,7 @@ def run(method, graph, d, rules, ratios, data, tokens, lr=None, seed=0):
     for step in range(steps):
         seq = windows(data["train"], BATCH, SEQ, rng)
         logits, _ = model(seq[:, :-1])
-        loss = loss_fn(logits, seq[:, 1:])
+        loss = model.objective(logits, seq[:, 1:])
         if not torch.isfinite(loss):
             return float("nan"), d_trace
         opt.zero_grad()

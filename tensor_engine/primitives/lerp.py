@@ -8,7 +8,7 @@ from .. import provenance, rules
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, require_same_positions
 
 
 class Lerp(Primitive):
@@ -23,6 +23,7 @@ class Lerp(Primitive):
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
+        require_same_positions(Lerp.kind, name, (a, b))
         p = graph.params.get(param_name) or graph._param(param_name, dims)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p)
 
@@ -130,7 +131,7 @@ class Lerp(Primitive):
         from ..tp.series import Scalar
         tape = model.tape
         a, b = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)

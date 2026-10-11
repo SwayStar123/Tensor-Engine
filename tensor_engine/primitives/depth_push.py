@@ -43,7 +43,10 @@ class DepthPush(Primitive):
         if start.kind != DepthStack.kind:
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
         graph._same(stack, entry)
-        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name)
+        if entry.position_sizes != stack.position_sizes[:-1]:
+            raise ValueError(f"depth_push {name}: entry requires the stack position layout")
+        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name,
+                         position_axes=stack.position_axes, position_sizes=stack.position_sizes)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -87,6 +90,12 @@ class DepthPush(Primitive):
         return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def position_lengths(self, op, inputs, ctx):
+        return inputs[0][:-1] + (inputs[0][-1] + 1,)
+
+    def position_layout(self, op, inputs):
+        return inputs[0]
+
     def run(self, op, xs, w, ctx):
         return depth_push(xs[0], xs[1])
 
@@ -128,4 +137,3 @@ def depth_push(stack, entry):
     The torch-level function a model calls; the frontend traces it to a depth_push op."""
     import torch
     return torch.cat([stack, entry.unsqueeze(2)], dim=2)
-

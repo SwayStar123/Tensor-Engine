@@ -5,7 +5,7 @@ from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import SHIFTS, Primitive, mix, passes
+from .base import SHIFTS, Primitive, mix, passes, require_same_positions
 
 
 class Add(Primitive):
@@ -20,6 +20,7 @@ class Add(Primitive):
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)
+        require_same_positions(Add.kind, name or f"{a.name}+{b.name}", (a, b))
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -30,7 +31,8 @@ class Add(Primitive):
         return rules._present(ADD_BOUND, a=dxs[0], b=dxs[1])
 
     def backward(self, op, xs, g, p, factor, a):
-        return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
+        gradients = [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
+        return gradients
 
     def carried(self, op):
         return op.inputs

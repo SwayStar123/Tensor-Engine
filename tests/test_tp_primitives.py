@@ -8,6 +8,9 @@ operations (bilinear moments, smooth maps, fixed linear maps, a selection), so t
 backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
+import ast
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -45,6 +48,33 @@ def assert_converges(cmp, names=None):
     if both:
         mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
         assert mean(1) <= mean(0) + 0.03
+
+
+def test_loss_limit_mse_objective_value_matches_finite_execution():
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    target = graph.input("target", d, encoding="dense")
+    op = graph.loss(prediction, kind="mse", target=target).producer
+    prediction_value = torch.tensor([[[1.0, 3.0]]], dtype=torch.float64)
+    target_value = torch.tensor([[[2.0, -1.0]]], dtype=torch.float64)
+    prediction_series = Series.of(prediction_value) + Series.of(torch.ones_like(prediction_value), -0.5)
+    layout = Layout(graph, {"d": 2}, 1)
+    model = SimpleNamespace(tape=Tape(layout), dtype=torch.float64)
+    nodes = [Node(prediction_series, ("B", "P", d), prediction_value.shape),
+             Node(Series.of(target_value), ("B", "P", d), target_value.shape)]
+    actual = of(op).limit(op, model, nodes, 0, "loss").value
+    for ratio in (1.0, 4.0):
+        value = prediction_value + torch.ones_like(prediction_value) / ratio ** 0.5
+        expected = torch.nn.functional.mse_loss(value, target_value).item()
+        total = sum(term.coef * ratio ** float(exp) for exp, term in actual.terms.items())
+        assert total.item() == pytest.approx(expected)
 
 
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
@@ -167,12 +197,12 @@ def test_delta_rule_limit():
 
 
 def test_compressed_attention_limit():
-    """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
-    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together)."""
+    """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an explicitly frozen
+    selector (stop_gradient, concat, keymask, pool, softmax, attend together)."""
     from tensor_engine.primitives.keymask import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
+    cmp = limit_vs_finite(conformance_graph(train_selector=False), ADAM, base, tokens, targets, 1, inputs=inputs)
     assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
                                    "scores_far"}, at_least=8)
 
@@ -293,9 +323,13 @@ VALUE_CHECKED = {
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "loss": ("test_loss_limit_mse_objective_value_matches_finite_execution",
+             "test_loss_limit_cross_entropy_objective_value_matches_finite_execution"),
 }
 # primitives with no limit, with the reason (empty: every registered primitive has one)
-NO_LIMIT: dict[str, str] = {}
+NO_LIMIT: dict[str, str] = {
+    "spatial_pool": "spatial pooling needs correlation-aware Tensor Program laws",
+}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():
@@ -311,6 +345,14 @@ def test_every_primitive_limit_has_a_value_check():
     from tensor_engine.primitives import PRIMITIVES
     assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
+    for references in VALUE_CHECKED.values():
+        for reference in references if isinstance(references, tuple) else (references,):
+            path = Path(reference) if reference.endswith(".py") else Path(__file__)
+            tests = {node.name for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")}
+            assert tests, f"{reference}: no tests exist"
+            if not reference.endswith(".py"):
+                assert reference in tests, f"coverage references nonexistent test {reference}"
 
 
 def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient():
@@ -329,3 +371,75 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
         rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
     assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
     assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
+
+
+@pytest.mark.parametrize("vanishing", [False, True])
+def test_loss_limit_cross_entropy_objective_value_matches_finite_execution(vanishing):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    d = graph.dim("d")
+    prediction = graph.input("prediction", d, encoding="dense")
+    op = graph.loss(prediction).producer
+    value = torch.tensor([[[0.2, -0.4, 0.7], [-0.3, 0.6, 0.1]]], dtype=torch.float64)
+    target = torch.tensor([[0, 2]])
+    series = Series.of(value, -0.5 if vanishing else 0)
+    model = SimpleNamespace(tape=Tape(Layout(graph, {"d": 3}, 1)), dtype=torch.float64,
+                            objective_targets=target, objective_samples={})
+    node = Node(series, ("B", "P", d), value.shape)
+    actual = of(op).limit(op, model, [node], 0, "loss").value
+    errors = []
+    for ratio in (100.0, 400.0):
+        logits = value / ratio ** 0.5 if vanishing else value
+        expected = torch.nn.functional.cross_entropy(logits.flatten(0, 1), target.flatten()).item()
+        total = sum(term.coef * ratio ** float(exp) for exp, term in actual.terms.items()).item()
+        if vanishing:
+            errors.append(abs(total - expected))
+            assert total == pytest.approx(expected, abs=2e-5 / (ratio / 100) ** 1.5)
+        else:
+            assert total == pytest.approx(expected, abs=1e-14)
+    if vanishing:
+        assert errors[1] < errors[0] / 7
+
+
+
+def test_value_coverage_gate_rejects_nonexistent_test(monkeypatch):
+    monkeypatch.setitem(VALUE_CHECKED, "loss", "test_fabricated_objective_coverage")
+    with pytest.raises(AssertionError, match="nonexistent test"):
+        test_every_primitive_limit_has_a_value_check()
+
+
+@pytest.mark.parametrize("kind", ["linear", "gain", "relu"])
+@pytest.mark.parametrize("invalid_axes", [False, True])
+def test_operations_after_position_selection_keep_execution_axes(kind, invalid_axes, monkeypatch):
+    from tensor_engine.graph import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    selected = graph.slice(x, x.dims, "selected", position_index=(1, 0))
+    if kind == "linear":
+        y = graph.linear(selected, d, "W")
+    elif kind == "gain":
+        y = graph.gain(selected, "scaled", (d,))
+    else:
+        y = graph.act(selected, "relu")
+    graph.loss(y)
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM, {"d": 3}, virtual=2)
+    model.objective_targets = torch.zeros(2, dtype=torch.long)
+    if invalid_axes:
+        axes = model.act_axes
+        monkeypatch.setattr(model, "act_axes", lambda tensor: ("B", "P", d) if tensor is y else axes(tensor))
+        with pytest.raises(ValueError, match=f"{y.producer.kind} .*3 axis labels for execution rank 2"):
+            model.forward(torch.zeros(2, 4, dtype=torch.long), inputs={"x": torch.randn(2, 4, 3)})
+        return
+    values = model.forward(torch.zeros(2, 4, dtype=torch.long), inputs={"x": torch.randn(2, 4, 3)})
+    node = values[(y.name, 0)]
+    assert node.shape == (2, 3)
+    assert node.axes == ("B", d)

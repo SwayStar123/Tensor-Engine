@@ -5,14 +5,14 @@ from .. import provenance, rules
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, require_same_positions
 
 
 class Mul(Primitive):
     kind = "mul"
     equivariant = True
 
-    claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)
+    claims = ("MUL_FORWARD", "MUL_BACKWARD")
 
     builders = ("mul",)
 
@@ -20,6 +20,7 @@ class Mul(Primitive):
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         """Elementwise product of two activations (e.g. a GLU gate)."""
         graph._same(a, b)
+        require_same_positions(Mul.kind, name or f"{a.name}*{b.name}", (a, b))
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -30,7 +31,8 @@ class Mul(Primitive):
         return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
 
     def backward(self, op, xs, g, p, factor, a):
-        return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
+        gradients = [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
+        return gradients
 
     def homogeneous(self, op):
         return (0, 1)
@@ -74,4 +76,4 @@ class Mul(Primitive):
                         kurt=a.kurt * b.kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

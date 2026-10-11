@@ -29,6 +29,28 @@ class Gain(Primitive):
 
     builders = ("gain",)
 
+    def equal_at_init(self, op, other, ctx=None):
+        if (other.kind != self.kind or op.inputs != other.inputs or op.param.shape != other.param.shape
+                or op.param.zero_init or other.param.zero_init):
+            return False
+        left = self._initial_value(op, ctx)
+        right = self._initial_value(other, ctx)
+        return None if left is None or right is None else left == right
+
+    @staticmethod
+    def _initial_value(op, ctx):
+        if ctx is None:
+            # A retained map is applied to the engine-scaled parameter, whose
+            # value is unavailable until a concrete execution context exists.
+            return 1.0 if "parameter_map" not in op.attrs else None
+        value = ctx.init_scale(op)
+        if value is None:
+            return None
+        value *= ctx.multiplier(op)
+        if "parameter_map" in op.attrs:
+            value, _ = mapped_parameter(op.attrs["parameter_map"], value)
+        return value
+
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
@@ -112,7 +134,7 @@ class Gain(Primitive):
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

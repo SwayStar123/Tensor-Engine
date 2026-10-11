@@ -7,342 +7,377 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- Axis depth: 47 rows, 21 variables, 6 steps. -/
+/-- Axis depth: 54 rows, 24 variables, 6 steps. -/
 def lp0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop[v_cross_entropy]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "Dshared[v_cross_entropy]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "F[v_cross_entropy]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(9, (-1)), (21, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(9, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(5, (-1)), (18, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(5, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(14, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(5, 1), (17, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(12, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(12, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (17, 1)], 0⟩,  -- 10: term of Dprop[ln]
     ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[(12, 1)], 0⟩,  -- 12: input of act a must be O(1)
     ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(11, 1)], 0⟩,  -- 15: a is O(1) at init
     ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
     ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
     ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
+    ⟨[(10, (-1)), (11, 1), (22, 1)], 0⟩,  -- 19: term of F[W]
+    ⟨[(10, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (19, 1)], 0⟩,  -- 21: term of Dshared[W]
+    ⟨[(6, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (22, 1)], 0⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 24: term of Dprop[W]
     ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(21, (-1)), (22, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(13, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(6, 1), (17, (-1))], (-1/2)⟩,  -- 30: change of stream stream
     ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
+    ⟨[(0, 1), (17, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(13, 1), (15, (-1)), (23, 1)], 0⟩,  -- 34: term of F[v]
+    ⟨[(15, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(7, (-1)), (13, 1), (20, 1)], 0⟩,  -- 36: term of Dshared[v]
+    ⟨[(7, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (17, 1), (23, 1)], 0⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (17, 1), (20, 1)], 0⟩,  -- 39: term of Dprop[v]
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(16, (-1))], 0⟩,  -- 41: term of F[v_cross_entropy]
+    ⟨[(16, 1)], 0⟩,  -- 42: v_cross_entropy is O(1) at init
+    ⟨[(7, 1), (8, (-1))], 0⟩,  -- 43: term of Dshared[v_cross_entropy]
+    ⟨[(8, 1)], 0⟩,  -- 44: v_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 45: term of Dprop[v_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 46: v_cross_entropy changes by O(1) per step
+    ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 47: U's own change is not below its init scale
+    ⟨[(17, (-1))], 0⟩,  -- 48: ln's own change is not below its init scale
+    ⟨[], 0⟩,  -- 49: ln is Theta(1) at init (read by a)
+    ⟨[(2, (-1))], 0⟩,  -- 50: a's own change is not below its init scale
+    ⟨[(19, (-1)), (22, 1)], 0⟩,  -- 51: W's own change is not below its init scale
+    ⟨[(20, (-1)), (23, 1)], 0⟩,  -- 52: v's own change is not below its init scale
+    ⟨[(7, (-1))], 0⟩  -- 53: v_cross_entropy's own change is not below its init scale
   ]
   pins := []
   frozen := [10, 11]
-  loss := [3, 6, 13]
-  point := [(-1/2), 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
+  loss := [3, 7, 15]
+  point := [(-1/2), 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
   steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨16, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = 0
-    ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = 0
+    ⟨21, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
+    ⟨18, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨22, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (51, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -1/2
+    ⟨23, [(0, 1), (4, 1), (28, 1), (36, 1), (37, 1), (52, 1)]⟩,  -- max sigma[v] = 0
+    ⟨20, [(39, 1), (40, 1), (48, 1)]⟩  -- max mu[v] = 0
   ]
 
-/-- Axis width: 47 rows, 21 variables, 6 steps. -/
+/-- Axis width: 54 rows, 24 variables, 6 steps. -/
 def lp1 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop[v_cross_entropy]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "Dshared[v_cross_entropy]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "F[v_cross_entropy]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(9, (-1)), (21, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(9, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(5, (-1)), (18, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(5, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(14, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(5, 1), (17, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(12, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(12, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (17, 1)], 0⟩,  -- 10: term of Dprop[ln]
     ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[(12, 1)], 0⟩,  -- 12: input of act a must be O(1)
     ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(11, 1)], 0⟩,  -- 15: a is O(1) at init
     ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
     ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
     ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], (-1/2)⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], (-1)⟩,  -- 24: term of Dprop[W]
+    ⟨[(10, (-1)), (11, 1), (22, 1)], (-1/2)⟩,  -- 19: term of F[W]
+    ⟨[(10, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (19, 1)], (-1)⟩,  -- 21: term of Dshared[W]
+    ⟨[(6, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (22, 1)], (-1/2)⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (19, 1)], (-1)⟩,  -- 24: term of Dprop[W]
     ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], (-1/2)⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], 0⟩,  -- 30: change of stream stream
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(21, (-1)), (22, 1)], (-1/2)⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(13, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(6, 1), (17, (-1))], 0⟩,  -- 30: change of stream stream
     ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], (-1/2)⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], (-1)⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], (-1)⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], (-1)⟩,  -- 39: term of Dprop[v]
+    ⟨[(0, 1), (17, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(13, 1), (15, (-1)), (23, 1)], (-1/2)⟩,  -- 34: term of F[v]
+    ⟨[(15, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(7, (-1)), (13, 1), (20, 1)], (-1)⟩,  -- 36: term of Dshared[v]
+    ⟨[(7, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (17, 1), (23, 1)], (-1)⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (17, 1), (20, 1)], (-1)⟩,  -- 39: term of Dprop[v]
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 46: v's own change is not below its init scale
+    ⟨[(16, (-1))], 0⟩,  -- 41: term of F[v_cross_entropy]
+    ⟨[(16, 1)], 0⟩,  -- 42: v_cross_entropy is O(1) at init
+    ⟨[(7, 1), (8, (-1))], 0⟩,  -- 43: term of Dshared[v_cross_entropy]
+    ⟨[(8, 1)], 0⟩,  -- 44: v_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 45: term of Dprop[v_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 46: v_cross_entropy changes by O(1) per step
+    ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 47: U's own change is not below its init scale
+    ⟨[(17, (-1))], 0⟩,  -- 48: ln's own change is not below its init scale
+    ⟨[], 0⟩,  -- 49: ln is Theta(1) at init (read by a)
+    ⟨[(2, (-1))], 0⟩,  -- 50: a's own change is not below its init scale
+    ⟨[(19, (-1)), (22, 1)], (1/2)⟩,  -- 51: W's own change is not below its init scale
+    ⟨[(20, (-1)), (23, 1)], (1/2)⟩,  -- 52: v's own change is not below its init scale
+    ⟨[(7, (-1))], 0⟩  -- 53: v_cross_entropy's own change is not below its init scale
   ]
   pins := []
   frozen := [10, 11]
-  loss := [3, 6, 13]
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), (-1), 0, (-1/2), (-1)]
+  loss := [3, 7, 15]
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
   steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(8, 1), (14, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨16, [(17, 1), (24, 1), (25, 1), (44, 1)]⟩,  -- max mu[W] = -1
-    ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = -1
-    ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = -1
+    ⟨21, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
+    ⟨18, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨22, [(27, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(8, 1), (14, 1), (21, 1), (22, 1)]⟩,  -- max mu[W] = -1
+    ⟨23, [(38, 1), (40, 1), (48, 1)]⟩,  -- max sigma[v] = -1
+    ⟨20, [(39, 1), (40, 1), (48, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Axis depth: 1, width: 1: 47 rows, 21 variables, 3 steps. -/
+/-- Axis depth: 1, width: 1: 54 rows, 24 variables, 3 steps. -/
 def lp2 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop[v_cross_entropy]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "Dshared[v_cross_entropy]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "F[v_cross_entropy]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(9, (-1)), (21, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(9, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(5, (-1)), (18, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(5, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(14, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(5, 1), (17, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(12, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(12, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (17, 1)], 0⟩,  -- 10: term of Dprop[ln]
     ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[(12, 1)], 0⟩,  -- 12: input of act a must be O(1)
     ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(11, 1)], 0⟩,  -- 15: a is O(1) at init
     ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
     ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
     ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], (-1/2)⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], (-1)⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], (-1/2)⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], (-1)⟩,  -- 24: term of Dprop[W]
+    ⟨[(10, (-1)), (11, 1), (22, 1)], (-1/2)⟩,  -- 19: term of F[W]
+    ⟨[(10, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (19, 1)], (-1)⟩,  -- 21: term of Dshared[W]
+    ⟨[(6, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (22, 1)], (-1/2)⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (19, 1)], (-1)⟩,  -- 24: term of Dprop[W]
     ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], (-1/2)⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(21, (-1)), (22, 1)], (-1/2)⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(13, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(6, 1), (17, (-1))], (-1/2)⟩,  -- 30: change of stream stream
     ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], (-1/2)⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], (-1)⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], (-1)⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], (-1)⟩,  -- 39: term of Dprop[v]
+    ⟨[(0, 1), (17, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(13, 1), (15, (-1)), (23, 1)], (-1/2)⟩,  -- 34: term of F[v]
+    ⟨[(15, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(7, (-1)), (13, 1), (20, 1)], (-1)⟩,  -- 36: term of Dshared[v]
+    ⟨[(7, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (17, 1), (23, 1)], (-1)⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (17, 1), (20, 1)], (-1)⟩,  -- 39: term of Dprop[v]
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 46: v's own change is not below its init scale
+    ⟨[(16, (-1))], 0⟩,  -- 41: term of F[v_cross_entropy]
+    ⟨[(16, 1)], 0⟩,  -- 42: v_cross_entropy is O(1) at init
+    ⟨[(7, 1), (8, (-1))], 0⟩,  -- 43: term of Dshared[v_cross_entropy]
+    ⟨[(8, 1)], 0⟩,  -- 44: v_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 45: term of Dprop[v_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 46: v_cross_entropy changes by O(1) per step
+    ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 47: U's own change is not below its init scale
+    ⟨[(17, (-1))], 0⟩,  -- 48: ln's own change is not below its init scale
+    ⟨[], 0⟩,  -- 49: ln is Theta(1) at init (read by a)
+    ⟨[(2, (-1))], 0⟩,  -- 50: a's own change is not below its init scale
+    ⟨[(19, (-1)), (22, 1)], (1/2)⟩,  -- 51: W's own change is not below its init scale
+    ⟨[(20, (-1)), (23, 1)], (1/2)⟩,  -- 52: v's own change is not below its init scale
+    ⟨[(7, (-1))], 0⟩  -- 53: v_cross_entropy's own change is not below its init scale
   ]
-  pins := [18, 19, 20]
+  pins := [21, 22, 23]
   frozen := [10, 11]
-  loss := [3, 6, 13]
-  point := [(-1/2), 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, (-3/2), (-1), 0, (-1), (-1)]
+  loss := [3, 7, 15]
+  point := [(-1/2), 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, (-3/2), (-1), 0, (-1), (-1)]
   steps := [
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨16, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -3/2
-    ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = -1
+    ⟨18, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨19, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -3/2
+    ⟨20, [(39, 1), (40, 1), (48, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Axis search5Leaf0: 47 rows, 21 variables, 7 steps. -/
+/-- Axis search5Leaf0: 54 rows, 24 variables, 7 steps. -/
 def search5Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop[v_cross_entropy]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "Dshared[v_cross_entropy]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "F[v_cross_entropy]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(9, (-1)), (21, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(9, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(5, (-1)), (18, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(5, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(14, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(5, 1), (17, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(12, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(12, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (17, 1)], 0⟩,  -- 10: term of Dprop[ln]
     ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[(12, 1)], 0⟩,  -- 12: input of act a must be O(1)
     ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(11, 1)], 0⟩,  -- 15: a is O(1) at init
     ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
     ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
     ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
+    ⟨[(10, (-1)), (11, 1), (22, 1)], 0⟩,  -- 19: term of F[W]
+    ⟨[(10, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (19, 1)], 0⟩,  -- 21: term of Dshared[W]
+    ⟨[(6, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (22, 1)], 0⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 24: term of Dprop[W]
     ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(21, (-1)), (22, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(13, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(6, 1), (17, (-1))], (-1/2)⟩,  -- 30: change of stream stream
     ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
+    ⟨[(0, 1), (17, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(13, 1), (15, (-1)), (23, 1)], 0⟩,  -- 34: term of F[v]
+    ⟨[(15, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(7, (-1)), (13, 1), (20, 1)], 0⟩,  -- 36: term of Dshared[v]
+    ⟨[(7, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (17, 1), (23, 1)], 0⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (17, 1), (20, 1)], 0⟩,  -- 39: term of Dprop[v]
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(16, (-1))], 0⟩,  -- 41: term of F[v_cross_entropy]
+    ⟨[(16, 1)], 0⟩,  -- 42: v_cross_entropy is O(1) at init
+    ⟨[(7, 1), (8, (-1))], 0⟩,  -- 43: term of Dshared[v_cross_entropy]
+    ⟨[(8, 1)], 0⟩,  -- 44: v_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 45: term of Dprop[v_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 46: v_cross_entropy changes by O(1) per step
+    ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 47: U's own change is not below its init scale
+    ⟨[(17, (-1))], 0⟩,  -- 48: ln's own change is not below its init scale
+    ⟨[], 0⟩,  -- 49: ln is Theta(1) at init (read by a)
+    ⟨[(2, (-1))], 0⟩,  -- 50: a's own change is not below its init scale
+    ⟨[(19, (-1)), (22, 1)], 0⟩,  -- 51: W's own change is not below its init scale
+    ⟨[(20, (-1)), (23, 1)], 0⟩,  -- 52: v's own change is not below its init scale
+    ⟨[(7, (-1))], 0⟩  -- 53: v_cross_entropy's own change is not below its init scale
   ]
   pins := []
-  point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
+  point := [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
   steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨14, [(33, 1)]⟩,  -- max S[stream] = 0
-    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨16, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨20, [(38, 1), (40, 1)]⟩,  -- max sigma[v] = 0
-    ⟨17, [(39, 1), (40, 1)]⟩  -- max mu[v] = 0
+    ⟨21, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
+    ⟨18, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨17, [(33, 1)]⟩,  -- max S[stream] = 0
+    ⟨22, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (51, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
+    ⟨23, [(39, 1), (40, 1), (52, 1)]⟩,  -- max sigma[v] = 0
+    ⟨20, [(39, 1), (40, 1)]⟩  -- max mu[v] = 0
   ]
 
 def search5 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
+  rows := [⟨[(9, (-1)), (21, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(5, (-1)), (18, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(5, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(2, (-1)), (17, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (22, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (22, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(10, 1), (14, (-1))], 0⟩, ⟨[(21, (-1)), (22, 1)], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, 1), (17, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(13, 1), (15, (-1)), (23, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(7, (-1)), (13, 1), (20, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(3, (-1)), (17, 1), (23, 1)], 0⟩, ⟨[(3, (-1)), (17, 1), (20, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(7, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(17, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(19, (-1)), (22, 1)], 0⟩, ⟨[(20, (-1)), (23, 1)], 0⟩, ⟨[(7, (-1))], 0⟩]
   pins := []
   pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
+  objectives := [21, 18, 17, 22, 19, 23, 20]
   disjunctions := []
   tree := SearchTree.leaf search5Leaf0
-  result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
+  result := some [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
 
-/-- Axis search6Leaf0: 47 rows, 21 variables, 6 steps. -/
+/-- Axis search6Leaf0: 54 rows, 24 variables, 6 steps. -/
 def search6Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop[v_cross_entropy]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "Dshared[v_cross_entropy]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "F[v_cross_entropy]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(9, (-1)), (21, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(9, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(5, (-1)), (18, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(5, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(9, 1), (14, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(14, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(5, 1), (17, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(12, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(12, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (17, 1)], 0⟩,  -- 10: term of Dprop[ln]
     ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[(12, 1)], 0⟩,  -- 12: input of act a must be O(1)
     ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(11, 1)], 0⟩,  -- 15: a is O(1) at init
     ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
     ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
     ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
+    ⟨[(10, (-1)), (11, 1), (22, 1)], 0⟩,  -- 19: term of F[W]
+    ⟨[(10, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (19, 1)], 0⟩,  -- 21: term of Dshared[W]
+    ⟨[(6, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (22, 1)], 0⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 24: term of Dprop[W]
     ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1), (12, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
+    ⟨[(10, 1), (14, (-1))], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(21, (-1)), (22, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(13, (-1)), (14, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(13, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(6, 1), (17, (-1))], (-1/2)⟩,  -- 30: change of stream stream
     ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
+    ⟨[(0, 1), (17, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(17, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(13, 1), (15, (-1)), (23, 1)], 0⟩,  -- 34: term of F[v]
+    ⟨[(15, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(7, (-1)), (13, 1), (20, 1)], 0⟩,  -- 36: term of Dshared[v]
+    ⟨[(7, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (17, 1), (23, 1)], 0⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (17, 1), (20, 1)], 0⟩,  -- 39: term of Dprop[v]
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(16, (-1))], 0⟩,  -- 41: term of F[v_cross_entropy]
+    ⟨[(16, 1)], 0⟩,  -- 42: v_cross_entropy is O(1) at init
+    ⟨[(7, 1), (8, (-1))], 0⟩,  -- 43: term of Dshared[v_cross_entropy]
+    ⟨[(8, 1)], 0⟩,  -- 44: v_cross_entropy changes by O(1) per step
+    ⟨[(3, 1), (4, (-1))], 0⟩,  -- 45: term of Dprop[v_cross_entropy]
+    ⟨[(4, 1)], 0⟩,  -- 46: v_cross_entropy changes by O(1) per step
+    ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 47: U's own change is not below its init scale
+    ⟨[(17, (-1))], 0⟩,  -- 48: ln's own change is not below its init scale
+    ⟨[], 0⟩,  -- 49: ln is Theta(1) at init (read by a)
+    ⟨[(2, (-1))], 0⟩,  -- 50: a's own change is not below its init scale
+    ⟨[(19, (-1)), (22, 1)], 0⟩,  -- 51: W's own change is not below its init scale
+    ⟨[(20, (-1)), (23, 1)], 0⟩,  -- 52: v's own change is not below its init scale
+    ⟨[(7, (-1))], 0⟩  -- 53: v_cross_entropy's own change is not below its init scale
   ]
   pins := []
-  point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
+  point := [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
   steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨16, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = 0
-    ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = 0
+    ⟨21, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
+    ⟨18, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
+    ⟨22, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (51, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
+    ⟨23, [(39, 1), (40, 1), (48, 1), (52, 1)]⟩,  -- max sigma[v] = 0
+    ⟨20, [(39, 1), (40, 1), (48, 1)]⟩  -- max mu[v] = 0
   ]
 
 def search6 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
+  rows := [⟨[(9, (-1)), (21, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(5, (-1)), (18, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(9, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(5, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(2, (-1)), (17, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (22, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (22, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(10, 1), (14, (-1))], 0⟩, ⟨[(21, (-1)), (22, 1)], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, 1), (17, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (17, (-1))], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(13, 1), (15, (-1)), (23, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(7, (-1)), (13, 1), (20, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(3, (-1)), (17, 1), (23, 1)], 0⟩, ⟨[(3, (-1)), (17, 1), (20, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(7, 1), (8, (-1))], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(18, (-1)), (21, 1)], 0⟩, ⟨[(17, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(19, (-1)), (22, 1)], 0⟩, ⟨[(20, (-1)), (23, 1)], 0⟩, ⟨[(7, (-1))], 0⟩]
   pins := []
   pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
+  objectives := [21, 18, 22, 19, 23, 20]
   disjunctions := []
   tree := SearchTree.leaf search6Leaf0
-  result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
+  result := some [0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
 
 def searches : List SearchCertificate := [search5, search6]
 
@@ -362,40 +397,40 @@ def u0_disj : List (List Row) := [
 ]
 
 /-- max sigma[U] given the earlier objectives: at most 0 (leaf). -/
-def u0_l0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
+def u0_l0 : Bnd := ⟨[(21, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- max mu[U] given the earlier objectives: at most 0 (leaf). -/
-def u0_l1 : Bnd := ⟨[(15, 1)], [18], Proof.leaf [(2, 1), (3, 1)]⟩
+def u0_l1 : Bnd := ⟨[(18, 1)], [21], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l2 : Bnd := ⟨[(19, 1)], [18, 15], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩
+def u0_l2 : Bnd := ⟨[(22, 1)], [21, 18], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (51, 1)]⟩
 
 /-- max mu[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l3 : Bnd := ⟨[(16, 1)], [18, 15, 19], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
+def u0_l3 : Bnd := ⟨[(19, 1)], [21, 18, 22], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
 
 /-- max sigma[v] given the earlier objectives: at most 0 (leaf). -/
-def u0_l4 : Bnd := ⟨[(20, 1)], [18, 15, 19, 16], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
+def u0_l4 : Bnd := ⟨[(23, 1)], [21, 18, 22, 19], Proof.leaf [(0, 1), (4, 1), (28, 1), (36, 1), (37, 1), (52, 1)]⟩
 
 /-- max mu[v] given the earlier objectives: at most 0 (leaf). -/
-def u0_l5 : Bnd := ⟨[(17, 1)], [18, 15, 19, 16, 20], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u0_l5 : Bnd := ⟨[(20, 1)], [21, 18, 22, 19, 23], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- sigma[U] given []: at most 0 (leaf). -/
-def u0_b0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
+def u0_b0 : Bnd := ⟨[(21, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
-def u0_b1 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u0_b1 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W] given []: at most -1/2 (leaf). -/
-def u0_b2 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩
+def u0_b2 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (51, 1)]⟩
 
 /-- mu[W] given []: at most -1/2 (leaf). -/
-def u0_b3 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
+def u0_b3 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
 
 /-- sigma[v] given []: at most 0 (leaf). -/
-def u0_b4 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
+def u0_b4 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(38, 1), (40, 1), (48, 1)]⟩
 
 /-- mu[v] given []: at most 0 (leaf). -/
-def u0_b5 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u0_b5 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- Uniqueness data of `lp0`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u0 : Uniqueness where
@@ -421,18 +456,18 @@ def u0 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(15, 1)], []⟩,  -- 1 mu[U] <= 0
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[U] <= 0
-    ⟨[(16, 1)], []⟩,  -- 1 mu[W] <= -1/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W] <= 1/2
-    ⟨[(17, 1)], []⟩,  -- 1 mu[v] <= 0
-    ⟨[(17, (-1))], []⟩,  -- (-1) mu[v] <= 0
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[U] <= 0
-    ⟨[(18, (-1))], []⟩,  -- (-1) sigma[U] <= 0
-    ⟨[(19, 1)], []⟩,  -- 1 sigma[W] <= -1/2
-    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W] <= 1/2
-    ⟨[(20, 1)], []⟩,  -- 1 sigma[v] <= 0
-    ⟨[(20, (-1))], []⟩  -- (-1) sigma[v] <= 0
+    ⟨[(18, 1)], []⟩,  -- 1 mu[U] <= 0
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[U] <= 0
+    ⟨[(19, 1)], []⟩,  -- 1 mu[W] <= -1/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) mu[W] <= 1/2
+    ⟨[(20, 1)], []⟩,  -- 1 mu[v] <= 0
+    ⟨[(20, (-1))], []⟩,  -- (-1) mu[v] <= 0
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[U] <= 0
+    ⟨[(21, (-1))], []⟩,  -- (-1) sigma[U] <= 0
+    ⟨[(22, 1)], []⟩,  -- 1 sigma[W] <= -1/2
+    ⟨[(22, (-1))], []⟩,  -- (-1) sigma[W] <= 1/2
+    ⟨[(23, 1)], []⟩,  -- 1 sigma[v] <= 0
+    ⟨[(23, (-1))], []⟩  -- (-1) sigma[v] <= 0
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
@@ -440,40 +475,40 @@ def u1_disj : List (List Row) := [
 ]
 
 /-- max sigma[U] given the earlier objectives: at most 0 (leaf). -/
-def u1_l0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
+def u1_l0 : Bnd := ⟨[(21, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- max mu[U] given the earlier objectives: at most 0 (leaf). -/
-def u1_l1 : Bnd := ⟨[(15, 1)], [18], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_l1 : Bnd := ⟨[(18, 1)], [21], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l2 : Bnd := ⟨[(19, 1)], [18, 15], Proof.leaf [(8, 1), (14, 1), (19, 1), (20, 1)]⟩
+def u1_l2 : Bnd := ⟨[(22, 1)], [21, 18], Proof.leaf [(27, 1)]⟩
 
 /-- max mu[W] given the earlier objectives: at most -1 (leaf). -/
-def u1_l3 : Bnd := ⟨[(16, 1)], [18, 15, 19], Proof.leaf [(17, 1), (24, 1), (25, 1), (44, 1)]⟩
+def u1_l3 : Bnd := ⟨[(19, 1)], [21, 18, 22], Proof.leaf [(8, 1), (14, 1), (21, 1), (22, 1)]⟩
 
 /-- max sigma[v] given the earlier objectives: at most -1 (leaf). -/
-def u1_l4 : Bnd := ⟨[(20, 1)], [18, 15, 19, 16], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
+def u1_l4 : Bnd := ⟨[(23, 1)], [21, 18, 22, 19], Proof.leaf [(38, 1), (40, 1), (48, 1)]⟩
 
 /-- max mu[v] given the earlier objectives: at most -1 (leaf). -/
-def u1_l5 : Bnd := ⟨[(17, 1)], [18, 15, 19, 16, 20], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u1_l5 : Bnd := ⟨[(20, 1)], [21, 18, 22, 19, 23], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- sigma[U] given []: at most 0 (leaf). -/
-def u1_b0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
+def u1_b0 : Bnd := ⟨[(21, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
-def u1_b1 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u1_b1 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W] given []: at most -1/2 (leaf). -/
-def u1_b2 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(2, 1), (3, 1), (27, 1), (41, 1)]⟩
+def u1_b2 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(17, 1), (23, 1), (25, 1), (50, 1)]⟩
 
 /-- mu[W] given []: at most -1 (leaf). -/
-def u1_b3 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(17, 1), (24, 1), (25, 1), (44, 1)]⟩
+def u1_b3 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(8, 1), (14, 1), (21, 1), (22, 1)]⟩
 
 /-- sigma[v] given []: at most -1 (leaf). -/
-def u1_b4 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
+def u1_b4 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(38, 1), (40, 1), (48, 1)]⟩
 
 /-- mu[v] given []: at most -1 (leaf). -/
-def u1_b5 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u1_b5 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- Uniqueness data of `lp1`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u1 : Uniqueness where
@@ -499,18 +534,18 @@ def u1 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(15, 1)], []⟩,  -- 1 mu[U] <= 0
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[U] <= 0
-    ⟨[(16, 1)], []⟩,  -- 1 mu[W] <= -1
-    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W] <= 1
-    ⟨[(17, 1)], []⟩,  -- 1 mu[v] <= -1
-    ⟨[(17, (-1))], []⟩,  -- (-1) mu[v] <= 1
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[U] <= 0
-    ⟨[(18, (-1))], []⟩,  -- (-1) sigma[U] <= 0
-    ⟨[(19, 1)], []⟩,  -- 1 sigma[W] <= -1/2
-    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W] <= 1/2
-    ⟨[(20, 1)], []⟩,  -- 1 sigma[v] <= -1
-    ⟨[(20, (-1))], []⟩  -- (-1) sigma[v] <= 1
+    ⟨[(18, 1)], []⟩,  -- 1 mu[U] <= 0
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[U] <= 0
+    ⟨[(19, 1)], []⟩,  -- 1 mu[W] <= -1
+    ⟨[(19, (-1))], []⟩,  -- (-1) mu[W] <= 1
+    ⟨[(20, 1)], []⟩,  -- 1 mu[v] <= -1
+    ⟨[(20, (-1))], []⟩,  -- (-1) mu[v] <= 1
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[U] <= 0
+    ⟨[(21, (-1))], []⟩,  -- (-1) sigma[U] <= 0
+    ⟨[(22, 1)], []⟩,  -- 1 sigma[W] <= -1/2
+    ⟨[(22, (-1))], []⟩,  -- (-1) sigma[W] <= 1/2
+    ⟨[(23, 1)], []⟩,  -- 1 sigma[v] <= -1
+    ⟨[(23, (-1))], []⟩  -- (-1) sigma[v] <= 1
   ]
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
@@ -518,22 +553,22 @@ def u2_disj : List (List Row) := [
 ]
 
 /-- max mu[U] given the earlier objectives: at most 0 (leaf). -/
-def u2_l0 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u2_l0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max mu[W] given the earlier objectives: at most -3/2 (leaf). -/
-def u2_l1 : Bnd := ⟨[(16, 1)], [15], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
+def u2_l1 : Bnd := ⟨[(19, 1)], [18], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
 
 /-- max mu[v] given the earlier objectives: at most -1 (leaf). -/
-def u2_l2 : Bnd := ⟨[(17, 1)], [15, 16], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u2_l2 : Bnd := ⟨[(20, 1)], [18, 19], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
-def u2_b0 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+def u2_b0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W] given []: at most -3/2 (leaf). -/
-def u2_b1 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
+def u2_b1 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
 
 /-- mu[v] given []: at most -1 (leaf). -/
-def u2_b2 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(39, 1), (40, 1), (42, 1)]⟩
+def u2_b2 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(39, 1), (40, 1), (48, 1)]⟩
 
 /-- Uniqueness data of `lp2`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u2 : Uniqueness where
@@ -553,18 +588,18 @@ def u2 : Uniqueness where
   gauge := []
   tradeoffs := []
   face := [
-    ⟨[(15, 1)], []⟩,  -- 1 mu[U] <= 0
-    ⟨[(15, (-1))], []⟩,  -- (-1) mu[U] <= 0
-    ⟨[(16, 1)], []⟩,  -- 1 mu[W] <= -3/2
-    ⟨[(16, (-1))], []⟩,  -- (-1) mu[W] <= 3/2
-    ⟨[(17, 1)], []⟩,  -- 1 mu[v] <= -1
-    ⟨[(17, (-1))], []⟩,  -- (-1) mu[v] <= 1
-    ⟨[(18, 1)], []⟩,  -- 1 sigma[U] <= 0
-    ⟨[(18, (-1))], []⟩,  -- (-1) sigma[U] <= 0
-    ⟨[(19, 1)], []⟩,  -- 1 sigma[W] <= -1
-    ⟨[(19, (-1))], []⟩,  -- (-1) sigma[W] <= 1
-    ⟨[(20, 1)], []⟩,  -- 1 sigma[v] <= -1
-    ⟨[(20, (-1))], []⟩  -- (-1) sigma[v] <= 1
+    ⟨[(18, 1)], []⟩,  -- 1 mu[U] <= 0
+    ⟨[(18, (-1))], []⟩,  -- (-1) mu[U] <= 0
+    ⟨[(19, 1)], []⟩,  -- 1 mu[W] <= -3/2
+    ⟨[(19, (-1))], []⟩,  -- (-1) mu[W] <= 3/2
+    ⟨[(20, 1)], []⟩,  -- 1 mu[v] <= -1
+    ⟨[(20, (-1))], []⟩,  -- (-1) mu[v] <= 1
+    ⟨[(21, 1)], []⟩,  -- 1 sigma[U] <= 0
+    ⟨[(21, (-1))], []⟩,  -- (-1) sigma[U] <= 0
+    ⟨[(22, 1)], []⟩,  -- 1 sigma[W] <= -1
+    ⟨[(22, (-1))], []⟩,  -- (-1) sigma[W] <= 1
+    ⟨[(23, 1)], []⟩,  -- 1 sigma[v] <= -1
+    ⟨[(23, (-1))], []⟩  -- (-1) sigma[v] <= 1
   ]
 
 def uniqueness : List Uniqueness := [u0, u1, u2]

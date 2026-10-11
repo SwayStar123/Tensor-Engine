@@ -90,9 +90,29 @@ class Linear(Primitive):
              positions: Mono | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions)."""
+        if not x.position_axes:
+            raise ValueError(f"convolution {name}: operand {x.name!r} requires position axes")
         p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
                          positions=graph.positions if positions is None else positions)
+
+    def position_lengths(self, op, inputs, ctx):
+        if "kernel" not in op.attrs:
+            return super().position_lengths(op, inputs, ctx)
+        spatial = op.attrs.get("spatial")
+        if spatial is None:
+            raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
+        lengths = inputs[0]
+        padding = spatial.get("padding", (0, 0))
+        if padding == "same":
+            return lengths
+        if padding == "valid":
+            padding = (0, 0)
+        stride = spatial.get("stride", (1, 1))
+        dilation = spatial.get("dilation", (1, 1))
+        return tuple((length + 2 * pad - dil * (kernel - 1) - 1) // step + 1
+                     for length, pad, dil, kernel, step in
+                     zip(lengths, padding, dilation, spatial["kernel_size"], stride))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -295,7 +315,7 @@ def _product(op, model, x, layer: int, name: str):
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
-    axes = model.act_axes(op.output.dims)
+    axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))

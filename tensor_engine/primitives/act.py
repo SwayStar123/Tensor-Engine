@@ -124,4 +124,4 @@ class Act(Primitive):
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)

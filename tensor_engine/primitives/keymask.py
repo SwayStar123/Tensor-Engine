@@ -10,8 +10,8 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   complete earlier blocks: DeepSeek-V4's compressed keys, any causal pooled / chunked memory);
 * "topk": the top k keys of a separate *selector* score tensor (the lightning indexer of DeepSeek-V3.2 / V4, any
   routed or retrieval attention), among its finite entries (so a selector masked first restricts the choice). The
-  selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
-  own, `objective`), and its discrete change over a step is a stated assumption.
+  selection is piecewise constant: the selector gets NO gradient through it; pairwise objectives are unsupported.
+  Its discrete change over a step is a stated assumption.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible count (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) is
@@ -33,7 +33,7 @@ from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import require_positions, Primitive, visible_queries
 
 MODES = ("window", "blocks", "topk")
 
@@ -68,6 +68,9 @@ class Keymask(Primitive):
         every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). The producing contraction's ``keys`` becomes the visible count."""
+        require_positions(Keymask.kind, name, (scores,) if selector is None else (scores, selector), 2)
+        if selector is not None and selector.position_sizes != scores.position_sizes:
+            raise ValueError(f"keymask {name}: selector requires the scores position layout")
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
         if (mode == "topk") != (selector is not None):
@@ -77,7 +80,7 @@ class Keymask(Primitive):
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
+            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=scores.position_sizes[0], ratio=block.size)[0]
         else:
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
@@ -87,8 +90,10 @@ class Keymask(Primitive):
         if producer is not None and "keys" in producer.attrs:
             # the masked scores' gradient is zero: the contraction's backward sums over the visible keys only
             producer.attrs["keys"] = keys
+            producer.attrs["queries"] = keys if mode == "window" else scores.position_sizes[0]
         inputs = (scores,) if selector is None else (scores, selector)
-        return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, count=count, block=block)
+        return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, count=count, block=block,
+                         position_sizes=scores.position_sizes)
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -105,6 +110,9 @@ class Keymask(Primitive):
 
     def visible_keys(self, op):
         return op.attrs["keys"]
+
+    def visible_queries(self, op):
+        return op.attrs["keys"] if op.attrs["mode"] == "window" else visible_queries(op.inputs[0])
 
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
@@ -173,24 +181,21 @@ class Keymask(Primitive):
                 1, scores.shape[1], scores.shape[2], *([1] * extra))
         if scores.mask is not None:
             keep = keep & ~scores.mask
-        axes = ("B", "P", "K") + tuple(op.output.dims)
+        axes = model.act_axes(op.output)
         out = model.tape.linear_map(scores, lambda a: a * keep, axes, name)
         out.mask = ~keep.expand(out.shape)
         return out
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import BASE_EPS, ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-        first_step = ("the indexer's query / key are readout-like projections (width -> a fixed size, init n^-1, so "
-                      "n^-1/2 at init) followed by a parameter-free norm: the engine reads the normalised change at "
-                      "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
-                      "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
-                      "(the selector passes the index scores' change exactly)")
-        # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
+        first_step = ("the fixed-size projections start at width^-1/2 before their parameter-free norms; "
+                      "the training-scale change uses their grown O(1) activations, so the first-step relative "
+                      "change grows as min(1, sqrt(width) lr) before saturation")
         return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2),
-                                                          ("gradient_scale", "init")),
-                               expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
-                                                                                            "selector")))
+                                                          ("gradient_scale", "init"), ("base_eps", BASE_EPS / 8)),
+                               expected=tuple((("delta", name), first_step)
+                                              for name in ("qi", "ki", "index", "selector")))
 
     # ----- frontend ----------------------------------------------------------------------------------------------------
     def traced(self):
@@ -200,7 +205,7 @@ class Keymask(Primitive):
         from ..frontend import FrontendError, Value
         if node.target is objective:
             x = args[0]
-            builder.g.loss(x.tensor)
+            builder.g.loss(x.tensor, name=node.name, auxiliary=True)
             return x
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
@@ -216,12 +221,11 @@ class Keymask(Primitive):
         return Value(out, list(scores.axes))
 
 
-def conformance_graph() -> Graph:
+def conformance_graph(*, train_selector: bool = True) -> Graph:
     """DeepSeek-V4-style attention in miniature: heads of a fixed size, a causal window over the raw keys and
     block-pooled keys selected by a top-k over an indexer's scores, one softmax over both key sets (scores concatenated
     along keys), values = keys. The indexer (one fixed-size head, RMS-normalised query and pooled key as V4.1's indexer
-    key) reads the stream detached and is trained by an objective of its own on its scores masked to the complete
-    earlier blocks (DeepSeek-V3.2's indexer loss, `objective`)."""
+    key) reads the stream detached, with a mean visible-key objective when trained and explicit freezing otherwise."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     di, block = g.dim("index_dim"), g.dim("block")
@@ -231,10 +235,13 @@ def conformance_graph() -> Graph:
     near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
     detached = g.stop_gradient(h, "h_detached")
     qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
-    ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
+    ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=train_selector), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
-    g.loss(selector)
+    if train_selector:
+        g.loss(selector, auxiliary=True)
+    else:
+        g.freeze("W_qi", "W_ki", "W_zi")
     far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")
@@ -282,9 +289,7 @@ def keymask(scores, mode: str, count: int | None = None, block: int | None = Non
 
 
 def objective(x):
-    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
-    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
-    KL loss), which the language-model loss cannot give it through the selection."""
+    """Declare a mean categorical objective over visible keys of fixed-position scores during tracing."""
     return x
 
 

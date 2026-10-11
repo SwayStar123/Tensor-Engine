@@ -24,6 +24,27 @@ from .primitives.base import Moments
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
 
+def validate_ce_target(shape, target: torch.Tensor, name: str):
+    expected = tuple(shape) if target.is_floating_point() else tuple(shape[:-1])
+    if tuple(target.shape) != expected:
+        raise ValueError(f"{name}: cross-entropy target shape {tuple(target.shape)} does not match "
+                         f"prediction layout {expected}")
+
+
+def cross_entropy(prediction: torch.Tensor, target: torch.Tensor, reduction: str = "mean",
+                  *, name: str = "cross_entropy") -> torch.Tensor:
+    """Cross-entropy over the trailing prediction dimension."""
+    validate_ce_target(prediction.shape, target, name)
+    classes = prediction.shape[-1]
+    target = target.reshape(-1, classes) if target.is_floating_point() else target.reshape(-1)
+    return F.cross_entropy(prediction.reshape(-1, classes), target, reduction=reduction)
+
+
+def mse_loss(prediction: torch.Tensor, target: torch.Tensor, reduction: str = "mean") -> torch.Tensor:
+    """Mean-squared error with PyTorch's ordinary broadcasting semantics."""
+    return F.mse_loss(prediction, target, reduction=reduction)
+
+
 def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: float = 1.0,
            transpose: bool = False) -> torch.Tensor:
     """y = factor * W x over the trailing ``n_in`` dims of x (``transpose``: W^T x over ``n_out``)."""
@@ -129,6 +150,12 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
+        if kind == "layer" and len(features) == 1:
+            from torch.nn import functional as F
+            axis = features[0]
+            return F.batch_norm(x.movedim(axis, 1), None, None,
+                                weight=None if gain is None else gain.reshape(-1),
+                                training=True, eps=eps).movedim(1, axis)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
@@ -239,7 +266,10 @@ class Encoding:
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
-    ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
+    positions = math.prod(tokens.shape[1:])
+    if positions > size:
+        raise ValueError(f"position_index: {positions} positions exceed vocabulary size {size}")
+    ids = torch.arange(positions, device=tokens.device).reshape(tokens.shape[1:]).expand_as(tokens)
     return F.one_hot(ids, size).float()
 
 

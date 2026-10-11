@@ -23,7 +23,7 @@ from .. import rules
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import require_positions, Primitive
 
 
 def stack_start(t: Tensor):
@@ -54,7 +54,9 @@ class DepthStack(Primitive):
         the graph describes ONE representative block: the ops after this one that read the stack, up to its last
         `depth_push`, are repeated ``depth`` times. ``dilution``: K, where K^-1/2 is the relative size of the direction
         the blocks' backward signals share (default: the graph's ``depth_dilution``)."""
-        return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth,
+        require_positions(DepthStack.kind, name, (x,), 1)
+        return graph._op(DepthStack.kind, (x,), x.dims, name, position_axes=2,
+                         position_sizes=x.position_sizes + (depth,), depth=depth,
                          dilution=graph.depth_dilution if dilution is None else dilution)
 
     # ----- theory: the first entry; what it is read as is `depth_read`'s ---------------------------------------------
@@ -95,6 +97,12 @@ class DepthStack(Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def position_lengths(self, op, inputs, ctx):
+        return inputs[0] + (1,)
+
+    def position_layout(self, op, inputs):
+        return inputs[0] + (("depth_entry", op.output),)
+
     def run(self, op, xs, w, ctx):
         return depth_stack(xs[0])
 

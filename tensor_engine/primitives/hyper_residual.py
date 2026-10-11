@@ -124,6 +124,8 @@ class HyperResidual(Primitive):
         if branch.dims != stream.dims[1:]:
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "
                              f"{stream.dims[1:]}")
+        from .base import require_same_positions
+        require_same_positions(HyperResidual.kind, name, (stream, mixing, write, branch))
         producer = mixing.producer
         if producer is None or not getattr(of(producer), "doubly_stochastic", False):
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from a doubly-stochastic op "
@@ -253,7 +255,7 @@ class HyperResidual(Primitive):
         residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
         its backward sums over the growing features, which the tape counts)."""
         stream, mixing, write, branch = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         tape = model.tape
         mixed = tape.bilinear(mix_streams, mixing, stream, axes)
         written = tape.bilinear(write_streams, write, branch, axes)

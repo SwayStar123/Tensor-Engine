@@ -122,7 +122,7 @@ theorem muQ_scale' {qmu : ℝ → ℝ} {mu : Option Exp} (h : OptScale A r qmu m
     step's action, the local and prop channels the frozen parameter's action on their changes. -/
 theorem deltaChannels_linear_sound_none (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
-    (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
+    (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dL dP : Option Exp) (xr : List Exp) (dr1 dr2 dr3 : List (Option Exp)) (s : Effects)
     (tS tL tP : List Exp) (s' : Effects)
@@ -192,7 +192,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     {qmu qG s2 kk Gq P : ℝ → ℝ}
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+    (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
     (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
@@ -509,7 +509,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       {qz : ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
       (hrank : rankOf op ctx.assumptions = pure rk)
-      (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+      (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (hf : ctx.factor = some k)
       (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
       (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
       (hGq : UpperSum A r Gq gs)

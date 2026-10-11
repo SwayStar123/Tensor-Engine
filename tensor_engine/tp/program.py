@@ -1,6 +1,7 @@
 """Train an engine graph in the infinite-width limit (Tensor Programs), under the engine's rules.
 
-`LimitModel` runs the network `torch_model.GraphModel` runs (cross-entropy loss, `EngineOptimizer`'s
+Objectives execute through their primitives.
+`LimitModel` runs the network `torch_model.GraphModel` runs (`EngineOptimizer`'s
 Adam / Muon / SGD with the engine's per-parameter lr and eps), but every tensor is a `Series` in the
 width ratio r: the exact limit of (tensor / r^e) for each order e, sampled over particles. Matrices
 whose two sides grow are never materialised: their init part is a `GaussianMatrix` (NETSOR-transpose),
@@ -45,7 +46,7 @@ from ..calculus import Transform, with_settings
 from ..exponents import Envelope, Mono
 from ..graph import Graph, Op, Tensor
 from ..primitives import of
-from ..primitives.base import weight_std
+from ..primitives.base import position_lengths, weight_std
 from ..torch_model import Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
@@ -229,6 +230,8 @@ class LimitModel:
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
                  dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
+        self.input_scales = {t: to_scalar(derivation.forward[t.input_scale_from.name], ratios or {})
+                             for t in graph.tensors.values() if t.input_scale_from is not None}
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
@@ -245,6 +248,8 @@ class LimitModel:
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
+            if name not in rules:
+                raise ValueError(f"parameter {name!r}: missing execution rule")
             r = rules[name]
             if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
@@ -366,13 +371,21 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
-        self.batch, self.positions = tokens.shape
+        self.objective_samples = {}
+        if tokens.ndim not in (1, 2):
+            raise ValueError("limit tokens: expected a batch vector or batch/position matrix")
+        self.batch = tokens.shape[0]
+        self.positions = tokens.shape[1] if tokens.ndim == 2 else 1
+        self.ctx.seq_len = self.positions
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
+        input_lengths = {t: tuple(given[t.name].shape[1:1 + t.position_axes])
+                         for t in self.graph.tensors.values()
+                         if t.producer is None and t.input_scale_from is None and t.name in given}
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
-            if any(self.layout.grows(d) for d in t.dims):
+            if any(self.layout.grows(d) for d in t.dims) and t not in self.input_scales:
                 raise NotImplementedError(f"input {t.name!r} has a width-growing dim")
             if t.name in given:
                 x = given[t.name]
@@ -380,9 +393,19 @@ class LimitModel:
                 build = ops.ENCODINGS[t.encoding].build
                 if build is None:
                     raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
+                if tokens.ndim != 1 + t.position_axes:
+                    raise ValueError(f"input {t.name!r}: token rank {tokens.ndim} does not match "
+                                     f"{t.position_axes} position axes")
                 x = build(tokens, self.layout.base[t.dims[0].name])
             x = x.to(self.dtype)
-            values[(t.name, 0)] = Node(Series.of(x), ("B", "P") + t.dims, tuple(x.shape), t.name)
+            axes = self.act_axes(t)
+            positions = (position_lengths(t.input_scale_from, self.ctx, input_lengths)
+                         if t.input_scale_from is not None else (self.positions,) * t.position_axes)
+            expected = (self.batch,) + positions + tuple(self.layout.vsize(d) for d in t.dims)
+            if t in self.input_scales and tuple(x.shape) != expected:
+                raise ValueError(f"input {t.name!r}: particle law requires shape {expected}, got {tuple(x.shape)}")
+            scale = self.input_scales.get(t, Scalar(1.0))
+            values[(t.name, 0)] = Node(Series.of(x).scale(scale.coef, scale.exp), axes, tuple(x.shape), t.name)
         done = set()
         self._fluct_step = step
         for op in self.graph.ops:
@@ -431,8 +454,9 @@ class LimitModel:
     def is_grown(w) -> bool:
         return isinstance(w, (GrownMatrix, GroupedMatrix))
 
-    def act_axes(self, dims) -> tuple:
-        return ("B", "P") + tuple(dims)
+    def act_axes(self, tensor) -> tuple:
+        positions = tuple(("P", "K")[i] if i < 2 else f"P{i}" for i in range(tensor.position_axes))
+        return ("B",) + positions + tuple(tensor.dims)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -460,7 +484,14 @@ class LimitModel:
         try:
             out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
         except Saturated as e:
+            if primitive.terminal:
+                self.issue(f"{op.kind} {op.output.name} (layer {layer}): {e}")
+                return
             raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}") from None
+        if primitive.terminal:
+            return
+        if len(out.axes) != len(out.shape):
+            raise ValueError(f"{op.kind} {op.output.name}: {len(out.axes)} axis labels for execution rank {len(out.shape)}")
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
@@ -554,47 +585,19 @@ class LimitModel:
 
     # ----- loss, backward, update ----------------------------------------------------------------
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None) -> None:
-        """Seed every loss input and differentiate the tape once. A loss input is the cross-entropy over its classes
-        against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
-        queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
-        cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
-        averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
-        instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
-        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        """Differentiate registered objectives using targets retained during forward. Weighted objectives are unsupported."""
+        if weights is not None:
+            raise NotImplementedError("weighted objectives are unsupported")
         seeds = []
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
                 raise RuntimeError(f"logits {t.name} grow like r^{lead}")
-            base = node.value.coef(0)
-            base = node.zeros(self.dtype) if base is None else base
-            par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-            if len(node.shape) == 3 + len(t.dims):
-                grad = self._objective_seed(node, base)
-            elif weights is not None:
-                goal = targets[:, :node.shape[1]]
-                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
-                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
-            else:
-                goal = targets[:, :node.shape[1]]
-                norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]
-                grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
-            seeds.append((node, Series.of(grad, 0, par_generic(par))))
+            op = self.graph.losses[t]
+            nodes = [self.values[(operand.name, self._final_layer(operand))] for operand in op.inputs]
+            seeds.extend(of(op).limit_seeds(op, self, nodes, targets))
         self.tape.backward(seeds)
-
-    def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
-        """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
-        visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
-        rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
-        live = rows.any(1, keepdim=True)
-        logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
-        p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
-        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
-        grad = (p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live) / node.shape[0]
-        shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
-        return grad.reshape(shape).movedim(-1, 2)
 
     def _final_layer(self, t: Tensor) -> int:
         return self._key(t, 0, None)[1]
@@ -642,6 +645,7 @@ class LimitModel:
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
+        self.objective_targets = targets
         take_unreached()
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues

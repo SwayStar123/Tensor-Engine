@@ -20,7 +20,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, weight_std
+from .base import require_positions, Primitive, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -41,6 +41,7 @@ class ShortConv(Primitive):
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
         a parameter of dims (*x.dims, kernel)."""
+        require_positions(ShortConv.kind, name, (x,), 1)
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel)
 
@@ -144,7 +145,7 @@ class ShortConv(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
 
     def base_gain(self, op, ctx):

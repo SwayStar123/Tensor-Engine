@@ -1,6 +1,6 @@
 """Compressed / sparse attention primitives: pool (softmax pooling over blocks), keymask (window / block-causal / top-k
 key restriction), sink_softmax (a learned sink slot) and stop_gradient; their rules on tiny graphs, their torch
-computations against closed forms, the executor (joint softmax over concatenated key sets, auxiliary objectives), and a
+computations against closed forms, the executor (joint softmax over concatenated key sets), and a
 DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 
 """
@@ -162,7 +162,7 @@ def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
     r = parameterize(d, ADAM)
     assert r["pooled_bias"].init_std is None and r["pooled_bias"].lr == Mono()
     # gradients through the pooling shrink like 1 / r: Adam's eps follows them
-    assert r["W_v"].eps == Mono.of(width=-1, compression=-1)
+    assert r["W_v"].eps == Mono.of(width=-1)
 
 
 # ----- keymask: torch computation --------------------------------------------------------------------------------------
@@ -233,6 +233,44 @@ def test_visible_keys_reach_the_contraction_softmax_and_attend():
     assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
 
 
+def test_compressed_attention_backward_sums_keys_and_queries_separately():
+    _, ops = _keymask_graph("blocks")
+    assert ops["scores"].output.position_sizes == (T, T - R)
+    assert ops["att"].output.position_sizes == (T,)
+    # The componentwise envelope keeps the CLT compression exponent and the coherent sequence exponent.
+    assert rules.backward(ops["scores"], [Mono(), Mono()], Mono(), None, Mono(), Assumptions()) == [T - R / 2, T]
+    assert rules.backward(ops["att"], [Mono(), Mono()], Mono(), None, None, Assumptions()) == [Mono(), T]
+    _, ops = _keymask_graph("window")
+    assert rules.backward(ops["scores"], [Mono(), Mono()], Mono(), None, Mono(), Assumptions()) == [Mono(), Mono()]
+    assert rules.backward(ops["att"], [Mono(), Mono()], Mono(), None, None, Assumptions()) == [Mono(), Mono()]
+
+
+def test_compressed_attention_executor_matches_rectangular_attention_and_gradients():
+    from tensor_engine.primitives.base import position_lengths
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph(seq=T)
+    dim, block = graph.dim("features"), graph.dim("block", compression=1)
+    query = graph.input("query", dim, encoding="dense")
+    keys = graph.input("keys", dim, encoding="dense")
+    logits = graph.input("logits", dim, encoding="dense")
+    pooled = graph.pool(keys, logits, block, "pooled", bias=False)
+    scores = graph.contract(query, pooled, dim, "scores")
+    prediction = graph.attend(graph.softmax(scores, "probs", mask="none"), pooled, "attended")
+    graph.loss(prediction)
+    model = GraphModel(graph, None, {}, Shape({"features": 3, "block": 2}, {"compression": 1}, {})).double()
+    given = {name: torch.randn(2, 6, 3, dtype=DT, requires_grad=True) for name in ("query", "keys", "logits")}
+    outputs, _ = model(None, inputs=given, record=True)
+    kv = pool(given["keys"], given["logits"], 2)
+    reference = torch.einsum("bts,bsc->btc", torch.einsum("btc,bsc->bts", given["query"], kv).softmax(-1), kv)
+    torch.testing.assert_close(outputs[0], reference)
+    actual_grad = torch.autograd.grad(outputs[0].square().sum(), tuple(given.values()), retain_graph=True)
+    expected_grad = torch.autograd.grad(reference.square().sum(), tuple(given.values()))
+    for actual, expected in zip(actual_grad, expected_grad):
+        torch.testing.assert_close(actual, expected)
+    assert position_lengths(prediction, model.ctx, {query: (6,), keys: (6,), logits: (6,)}) == (6,)
+
+
 def test_a_restricted_softmax_takes_no_mask_of_its_own():
     g, ops = _keymask_graph("window")
     with pytest.raises(ValueError, match="mask='none'"):
@@ -270,8 +308,45 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
     probs = g.softmax(g.keymask(s, "m", "topk", selector=sel, count=2), "p", mask="none")
     g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
     assert set(onset(g).unused) == {"W_a", "W_b"}
-    g.loss(sel)                                                      # its own objective trains it
-    assert onset(g).unused == []
+    from copy import deepcopy
+    frozen = deepcopy(g)
+    frozen.freeze("W_a", "W_b")
+    d = derive_for(frozen, ADAM)
+    assert d.issues == []
+    assert parameterize(d, ADAM)["W_a"].lr is None
+    g.loss(sel, auxiliary=True)
+    assert not onset(g).unused
+
+
+def test_mean_key_objective_matches_visible_row_cross_entropy():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, over=d, name="scores")
+    objective = g.loss(scores, auxiliary=True).producer
+    y = torch.tensor([[[float("-inf"), float("-inf")], [1.0, 2.0]],
+                      [[3.0, float("-inf")], [4.0, 5.0]]], dtype=DT, requires_grad=True)
+    primitive = of(objective)
+    target = primitive.validation_target(objective, y)
+    got = primitive.objective(objective, y, target)
+    rows = y.reshape(-1, 2)
+    retained = torch.isfinite(rows).any(dim=1)
+    want = Fn.cross_entropy(rows[retained], target[retained])
+    assert torch.equal(got, want)
+    got.backward()
+    assert torch.equal(y.grad[0, 0], torch.zeros(2, dtype=DT))
+    with pytest.raises(ValueError, match="no visible categorical objective rows"):
+        empty = torch.full_like(y, float("-inf"))
+        primitive.objective(objective, empty, primitive.validation_target(objective, empty))
+
+
+def test_key_objective_rejects_growing_positions():
+    g = Graph(seq=T)
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(x, x, over=d, name="scores")
+    with pytest.raises(NotImplementedError, match="scores_cross_entropy: key objective requires fixed"):
+        g.loss(scores, auxiliary=True)
 
 
 def test_derivation_states_the_fixed_selection():
@@ -296,7 +371,7 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
 
 def test_the_v4_style_graph_executes_with_its_objective():
     """One forward / backward / step of the keymask conformance graph: the joint softmax over the window and the
-    selected compressed keys, the indexer trained only by its objective (detached input)."""
+    selected compressed keys, with a separately trained selector (detached input)."""
     from tensor_engine.primitives.keymask import conformance_graph
     from tensor_engine.validate import measure
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
@@ -404,7 +479,7 @@ class CompressedAttention(nn.Module):
     """V4-style core attention in miniature: queries from a low-rank latent with a parameter-free per-head RMSNorm,
     one shared K = V head (RMSNorm), a causal window over the raw keys, block-pooled (overlapped, positional-bias)
     compressed keys selected by a top-k over a one-head indexer (detached input, RMS-normalised, its scores masked to
-    complete earlier blocks and trained by an objective of its own), one softmax over both key sets with a per-head
+    complete earlier blocks), one softmax over both key sets with a per-head
     sink, scale head_dim^-1/2."""
 
     def __init__(self, width, head_dim=8, ratio=2, window=4, topk=2, index_dim=8):
@@ -510,6 +585,7 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
     assert {op.attrs["mode"] for op in g.ops if op.kind == "keymask"} == {"window", "blocks", "topk"}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_compressed_block_derives_without_issues(traced, optimizer):
     d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
