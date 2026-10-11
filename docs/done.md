@@ -1,4 +1,12 @@
 # Done
+- **P0.9 L2 (2026-10-11).** Migrated every direct `Mathlib` import to the small shared algebra/tactic subset or a
+  consumer-local focused import; the test now requires zero umbrella imports and bounds the shared subset. On this
+  machine with Lean 4.34.1 and `LEAN_NUM_THREADS=6`, three cold target builds (target `.olean`/`.ilean` removed, the
+  same prebuilt dependency cache) of `Proofs/AttnCalc/SoftmaxBound.lean` via `lake env lean ... -o /tmp/softmax.olean
+  -i /tmp/softmax.ilean` took 67.562/55.494/12.915 s at parent `677f8e3`, versus 47.708/74.685/15.975 s after the
+  migration: median 55.494 s to 47.708 s (14.0% faster). Raw timings are reported because filesystem-cache noise is
+  large; full `lake build TensorEngine` also passes.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

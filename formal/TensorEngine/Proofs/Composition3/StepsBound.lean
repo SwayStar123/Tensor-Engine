@@ -6,7 +6,7 @@
    * `integral_le_sqrt_mul_sqrt`: E[c √F G] ≤ c √(E F) √(E G²) (Cauchy–Schwarz in L², via Hölder 2, 2);
    * `mixed_cross_zero`: E[f(W) e_b] = 0 when e_b is mean zero and independent of W (the cross term between the
      backprop-correlated part and an independent part of an input change). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory

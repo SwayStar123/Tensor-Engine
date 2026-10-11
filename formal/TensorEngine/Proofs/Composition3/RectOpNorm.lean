@@ -6,7 +6,7 @@
    net pairs then ‖W‖ ≤ t / (1 − 2/4) (`rect_opNorm_of_net`, deterministic); each uᵀ W v is N(0, |u|²|v|²)
    (`Stab.map_sum_gaussian`) with tail e^{−t²/2} (`Stab.gaussian_tail`); t = 4 √(m + p) and a union bound give
    P(‖W‖² > 64 (m + p)) ≤ (9 e^{−8})^{m+p}. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.Programs.Stability.Tail

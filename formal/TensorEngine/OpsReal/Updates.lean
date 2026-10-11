@@ -3,7 +3,7 @@
    algebra; the ops take and return functions `Fin p → Fin q → ℝ`, converted to and from
    `Matrix (Fin p) (Fin q) ℝ` with `Matrix.of` / `Matrix.of.symm` (identities, so that every term is
    type-correct without unfolding `Matrix`). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Updates
 

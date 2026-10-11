@@ -1,7 +1,7 @@
 /- Generic non-cancellation lemmas for the Positivity area (`Proofs/Positivity.lean`): the lower-bound dual of the
    max reading of sums. Sums of nonnegatively correlated terms are at least each term; a strictly dominant term
    survives any other (reverse triangle inequality); and Jensen's (E Z)² ≤ E Z² for Z in L². -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Sums
 
 open MeasureTheory ProbabilityTheory

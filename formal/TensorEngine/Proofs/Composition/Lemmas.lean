@@ -2,7 +2,7 @@
    are products of two independent random vectors, symmetric laws (joint symmetry from independent symmetric
    coordinates), and the filtration argument (a stream built from the first l weights is independent of the
    l-th). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.Common

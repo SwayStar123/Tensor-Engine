@@ -1,7 +1,7 @@
 /- Norm lower bounds for the Positivity area (`Proofs/Positivity.lean`): the executed RMS / unit-L2 norms attain their
    gain's scale when the input is above eps, and at init (a gradient with uncorrelated coordinates) their backward maps
    lose only the radial share 1/n. Built on the exact identities of `Proofs/Norm.lean`. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Sums
 

@@ -3,7 +3,7 @@
    `Limits.weightLaw`, which is the case v = 1), and the orthogonal-complement projection
    P^⊥ = I - X (Xᵀ X)⁻¹ Xᵀ of the column span of X. No proofs here; they are in
    `Proofs/Gaussian/Basic.lean` and `Proofs/Gaussian.lean`. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory Matrix
