@@ -22,6 +22,24 @@ from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED, SHIPPED
 
+
+def test_certificate_loss_seed_dispatches_through_primitive(monkeypatch):
+    from tensor_engine import ADAM, derive
+    from tensor_engine.primitives.loss import Loss
+    from .models import mlp
+
+    graph = mlp()
+    derivation = derive(graph)
+    cfg = cc.Config(graph, derivation, parameterize(derivation, ADAM))
+    forward = cc.forward_readings(cfg)
+
+    def poisoned(self, op, prediction, readings, config):
+        raise RuntimeError(f"{op.output.name}: poisoned certificate seed")
+
+    monkeypatch.setattr(Loss, "certificate_seed", poisoned)
+    with pytest.raises(RuntimeError, match="poisoned certificate seed"):
+        cc.backward_readings(cfg, forward)
+
 Q = Fraction
 
 

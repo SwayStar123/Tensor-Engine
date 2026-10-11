@@ -64,7 +64,7 @@ theorem flatten_map_singleton {α β : Type} (f : α → β) (l : List α) : (l.
 theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
     (st : String) (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp)
     (hrank : rankOf op ctx.assumptions = pure rk) (gs : List Exp) (hgs : gs ≠ [])
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (x k gr : Exp) (rest : List Exp)
+    (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (x k gr : Exp) (rest : List Exp)
     (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qy qG qx kk Gq : ℝ → ℝ) (hG : Upper A r qG gr) (hx : Upper A r qx x) (hkk : Upper A r kk k)

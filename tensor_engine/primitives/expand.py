@@ -94,7 +94,7 @@ class Expand(Primitive):
         dims_in = op.inputs[0].dims
         copies = tuple(d for d, src in zip(op.output.dims, copy_map(dims_in, op.output.dims))
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output), name, sums=copies)
 
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:

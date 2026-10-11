@@ -1,5 +1,15 @@
 # Done
 
+- **P0.9 / P0.10.3 executed-layout review (2026-10-11):** Executed-layout fixes cover fixed projections, spatial
+  pooling, normalization, ResNet, HDiT slices, and rectangular attention.
+
+- P0.10.1 first-step review: position-free paths use executed tensor kernels and parameter counts; dense and one-hot BF MLP coefficients agree across seq_len 1, 4, and 16 and with first-step measurements.
+
+- P0.9: primitive-owned mean CE/MSE and execution-layout regressions; remaining work is in `docs/todo.md`.
+
+- **P0.8.6 certificate refresh (2026-10-11).** Retained searches and the enforced union case rendered;
+  Python freshness and exact-arithmetic checks pass. Targeted Lean builds remain open.
+
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections

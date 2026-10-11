@@ -93,6 +93,38 @@ def test_mix_weights_shape_errors():
         g.mix(g.input("w", (m,), encoding="dense"), x, m, "bad")
 
 
+def test_successive_feature_mixes_preserve_pair_positions():
+    """Summing feature axes does not sum either position axis of pair-valued tensors."""
+    g = Graph(seq=Mono.of(query=1))
+    h1, h2 = g.dim("h1"), g.dim("h2")
+    scores = g.input("scores", (h1, h2), encoding="dense")
+    scores.position_axes = 2
+    scores.position_sizes = (Mono.of(query=1), Mono())
+    first = g.mix(g.input("w1", h1, encoding="dense"), scores, h1, "first", keys=Mono())
+    second = g.mix(g.input("w2", h2, encoding="dense"), first, h2, "second", keys=Mono())
+    prediction = g.slice(second, (), "prediction", position_index=(2, 0))
+    g.loss(prediction, kind="mse")
+    expected = (Mono.of(query=1), Mono())
+    assert scores.position_sizes == first.position_sizes == second.position_sizes == expected
+    assert scores.position_axes == first.position_axes == second.position_axes == 2
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    for queries, keys in ((2, 7), (5, 3)):
+        inputs = {"w1": torch.randn(1, queries, 3, requires_grad=True),
+                  "w2": torch.randn(1, queries, 4, requires_grad=True),
+                  "scores": torch.randn(1, queries, keys, 3, 4, requires_grad=True),
+                  "prediction_mse_target": torch.zeros(1, queries)}
+        model = GraphModel(g, derivation, rules, Shape({"h1": 3, "h2": 4}, {}, {}))
+        _, records = model(None, inputs=inputs, record=True, retain_grad=True)
+        actual = records["second"][0]
+        reference = torch.einsum("bqi,bqkij,bqj->bqk", inputs["w1"], inputs["scores"], inputs["w2"])
+        torch.testing.assert_close(actual, reference)
+        operands = [inputs[name] for name in ("w1", "scores", "w2")]
+        for observed, expected_gradient in zip(torch.autograd.grad(actual.square().sum(), operands),
+                                               torch.autograd.grad(reference.square().sum(), operands)):
+            torch.testing.assert_close(observed, expected_gradient)
+
+
 def test_sinkhorn_requires_bounded_logits():
     """Like softmax, the projection needs O(1) logits: a logit growing with width is refused."""
     g = Graph()
@@ -401,8 +433,8 @@ class Ambiguous(nn.Module):
         return self.head(x.unsqueeze(1).expand(-1, 4, -1))
 
 
-def test_copies_without_a_position_axis_are_refused():
-    with pytest.raises(FrontendError, match="ambiguous"):
+def test_position_mean_rejects_before_copy_expansion():
+    with pytest.raises(FrontendError, match="mean: mean over non-feature axes has no physical execution"):
         trace(Ambiguous, TOKENS, (32, 64), {"idx": "BT"})
 
 

@@ -32,7 +32,6 @@ class Residual(Primitive):
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
-
     builders = ("residual",)
 
     @staticmethod
@@ -50,6 +49,8 @@ class Residual(Primitive):
         """
         from . import of
         graph._same(stream, branch)
+        from .base import require_same_positions
+        require_same_positions(Residual.kind, name, (stream, branch))
         start = graph.stream_of(stream)
         param = None
         if normalized is not None:
@@ -110,7 +111,8 @@ class Residual(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         claim = NORMALIZED_RESIDUAL_BACKWARD if _normalized(op) else RESIDUAL_BACKWARD
-        return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
+        gradients = [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
+        return gradients
 
     def param_activation(self, op, xs, a, factor=ONE):          # the learned step of a normalised residual
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
@@ -191,7 +193,7 @@ class Residual(Primitive):
         import torch
 
         from .. import torch_ops
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
         moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)

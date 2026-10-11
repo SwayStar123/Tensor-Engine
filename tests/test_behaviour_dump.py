@@ -57,3 +57,12 @@ def test_table_dump_distinguishes_executed_contents():
     assert "(1, 2):torch.float32:" in "\n".join(first)
     y.producer.attrs["table_value"] = [[1.0, 3.0]]
     assert first != behaviour_dump.graph_lines(graph)
+
+
+@pytest.mark.slow
+def test_training_losses_match_existing_execution_golden(one_thread):
+    golden = behaviour_dump.golden_path("execution").read_text(encoding="utf-8")
+    actual = behaviour_dump.model_section(behaviour_dump._load_frozen())
+    assert not any("train ERROR" in line for line in actual)
+    assert [line for line in actual if "train losses" in line] == [
+        line for line in golden.splitlines() if "train losses" in line]

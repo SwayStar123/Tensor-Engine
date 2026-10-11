@@ -39,7 +39,7 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
   | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option Exp} {gs xs : List Exp}
       {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
       (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
-      (hrank : rankOf op a = pure rk) (hug : updateGains (fans op).2 (fans op).1 st (positionsOf op) rk = pure gs)
+      (hrank : rankOf op a = pure rk) (hug : updateGains (fans op).2 (fans op).1 st op.backwardPositions rk = pure gs)
       (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)
       (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
@@ -73,25 +73,29 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hqa : Upper A r qa σs) (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qa) (K : ℝ)
       (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qa N * qg N)) :
       BwdHyp A r op xs (some ⟨some σs, μ, gr⟩) (some k) a qg [qgs, qgb]
-  | contract {op : OpInfo} {a : Assumptions} {eff k x y : Exp} {xr : List Exp} {p : Option ParamScales}
-      {qg qga qgb kk n qma qmb qx qy : ℝ → ℝ} (hk : op.kind = "contract")
-      (heff : effectiveCount (op.keys.getD one)
-        (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure eff)
-      (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.keys.getD one))
-      (hmb : Upper A r qmb (y.add ((eff.neg).smul (1 / 2)))) (hy : Upper A r qy y)
-      (hma : Upper A r qma (x.add ((eff.neg).smul (1 / 2)))) (hx : Upper A r qx x)
+  | contract {op : OpInfo} {a : Assumptions} {effK effQ k x y : Exp} {xr : List Exp} {p : Option ParamScales}
+      {qg qga qgb kk nK nQ qma qmb qx qy : ℝ → ℝ} (hk : op.kind = "contract")
+      (heffK : effectiveCount (op.keys.getD one)
+        (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effK)
+      (heffQ : effectiveCount op.queries
+        (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effQ)
+      (hkk : Upper A r kk k) (hnK : ∀ N : ℝ, 1 ≤ N → nK N = N ^ val A r (op.keys.getD one))
+      (hnQ : ∀ N : ℝ, 1 ≤ N → nQ N = N ^ val A r op.queries)
+      (hmb : Upper A r qmb (y.add ((effK.neg).smul (1 / 2)))) (hy : Upper A r qy y)
+      (hma : Upper A r qma (x.add ((effQ.neg).smul (1 / 2)))) (hx : Upper A r qx x)
       (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qma ∧ Nonneg qmb ∧ Nonneg qx ∧ Nonneg qy) (K : ℝ)
-      (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * n N ^ 2 * qg N * qmb N + kk N * n N * qg N * qy N))
-      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * n N ^ 2 * qg N * qma N + kk N * n N * qg N * qx N)) :
+      (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (kk N * nK N ^ 2 * qg N * qmb N + kk N * nK N * qg N * qy N))
+      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * nQ N ^ 2 * qg N * qma N + kk N * nQ N * qg N * qx N)) :
       BwdHyp A r op (x :: y :: xr) p (some k) a qg [qga, qgb]
-  | attend {op : OpInfo} {a : Assumptions} {ps vs kx e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
+  | attend {op : OpInfo} {a : Assumptions} {ps vs e1 e2 w v : Exp} {xr : List Exp} {p : Option ParamScales}
       {f : Option Exp} {qg qgp qgv qv qvm qw qgm D T : ℝ → ℝ} (hk : op.kind = "attend")
-      (hsz : op.inputSizes = [ps, vs]) (hkeys : op.keys = some kx)
+      (hsz : op.inputSizes = [ps, vs])
       (he1 : effectiveCount (vs.sub ps) (if a.gradientScale = "training" then "aligned" else "independent") = pure e1)
-      (he2 : effectiveCount kx (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
+      (he2 : effectiveCount op.queries (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
       (hv : Upper A r qv v) (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
       (Kg : ℝ) (hgm : ∀ N : ℝ, 1 ≤ N → qgm N * N ^ val A r e2 ≤ Kg * qg N)
-      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps)) (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r kx)
+      (hD : ∀ N : ℝ, 1 ≤ N → D N = N ^ val A r (vs.sub ps))
+      (hT : ∀ N : ℝ, 1 ≤ N → T N = N ^ val A r op.queries)
       (h0 : Nonneg qg ∧ Nonneg qv ∧ Nonneg qvm ∧ Nonneg qw ∧ Nonneg qgm) (K : ℝ)
       (hidp : ∀ N : ℝ, 1 ≤ N → qgp N ≤ K * (D N ^ 2 * qg N * qvm N + D N * qg N * qv N))
       (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :
@@ -213,11 +217,11 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   | residualNormalized hk hn hkk hqa h0 K hids hidb =>
     exact slots2 (backward_residual_normalized_sound op hk hn _ g _ _ _ _ a {} out s' h _ _ qg _ _ hg hkk hqa h0 K
       hids hidb)
-  | contract hk heff hkk hn hmb hy hma hx h0 K hida hidb =>
-    exact slots2 (backward_contract_sound hr op hk a _ _ g _ _ heff _ _ {} out s' h _ _ qg _ _ _ _ _ _ hg hkk hn hmb
+  | contract hk heffK heffQ hkk hnK hnQ hmb hy hma hx h0 K hida hidb =>
+    exact slots2 (backward_contract_sound hr op hk a _ _ _ g _ _ heffK heffQ _ _ {} out s' h _ _ qg _ _ _ _ _ _ _ hg hkk hnK hnQ hmb
       hy hma hx h0 K hida hidb)
-  | attend hk hsz hkeys he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
-    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ _ g _ _ hsz hkeys he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _ _ _
+  | attend hk hsz he1 he2 hv hvm hw Kg hgm hD hT h0 K hidp hidv =>
+    exact slots2 (backward_attend_sound hr op hk a _ _ _ _ g _ _ hsz he1 he2 _ _ _ {} out s' h _ _ qg _ _ _ _ _ _
       hg hv hvm hw (upper_common' hg Kg hgm h0.1) hD hT h0 K hidp hidv)
   | expand hk hin hn h0 K hid =>
     exact slots1 (backward_expand_sound op hk a one _ hin _ g _ _ {} out s' h _ qg _ hg hn h0 K hid)

@@ -124,9 +124,13 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     ratios = (1, 2, 4, 8, 16, 32)
     x = np.log(ratios)
     r = np.array([4 * k for k in ratios], dtype=float)         # heads at base width 32
+    from tensor_engine.param_geometry import param_geometry
+    graph = M.copy_sum()
+    power, _ = optimizer.noise_powers(graph.params["V"], param_geometry(graph)["V"])
+    lr = 0.1 * 8 ** float(power)     # preserve the training point after averaging the eight objective rows
 
     def run(case, steps):
-        grads, fractions = mean_fractions(case, optimizer, steps, 0.1, 32, ratios, 3)
+        grads, fractions = mean_fractions(case, optimizer, steps, lr, 32, ratios, 3)
         return np.polyfit(x, np.log(grads), 1)[0], np.array(fractions) * np.sqrt(r)
     for case in ("copy_sum", "copy_sum_frozen"):
         slope, fraction = run(case, 0)

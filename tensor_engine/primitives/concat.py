@@ -28,13 +28,30 @@ class Concat(Primitive):
         ``along="positions"`` along the implicit positions (e.g. a CLS token before the patches): every part
         then has the output's dims, and a fixed fraction of the positions comes from each. Either way the
         output's scale is the max of the parts' and each part's gradient is its slice of the output's."""
+        if not xs:
+            raise ValueError(f"concat {name}: requires operands")
+        if len({(x.position_axes, x.position_sizes) for x in xs}) != 1:
+            raise ValueError(f"concat {name}: operands require matching position layouts")
         if along not in ("features", "positions"):
-            raise ValueError(f"unknown concat axis {along!r}")
+            raise ValueError(f"concat {name}: unknown axis {along!r}")
         if along == "positions":
+            if not xs[0].position_axes:
+                raise ValueError(f"concat {name}: operands require position axes")
             if any(x.dims != dims for x in xs):
                 raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
             return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
         return graph._op(Concat.kind, tuple(xs), dims, name)
+
+    def position_lengths(self, op, inputs, ctx):
+        lengths = list(inputs[0])
+        if op.attrs.get("along") == "positions":
+            axis = op.output.position_axes - 1
+            if any(layout[:axis] != inputs[0][:axis] for layout in inputs):
+                raise ValueError(f"concat {op.output.name}: incompatible position lengths {inputs}")
+            lengths[axis] = sum(layout[axis] for layout in inputs)
+        elif any(layout != inputs[0] for layout in inputs):
+            raise ValueError(f"concat {op.output.name}: incompatible position lengths {inputs}")
+        return tuple(lengths)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -89,7 +106,7 @@ class Concat(Primitive):
         import torch
         if op.attrs.get("along") == "positions":
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
-            return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+            return torch.cat(xs, dim=op.output.position_axes)
         lead = xs[0].dim() - len(op.inputs[0].dims)
         candidates = [i for i, out_dim in enumerate(op.output.dims)
                       if ctx.size(out_dim) == sum(ctx.size(inp.dims[i]) for inp in op.inputs)]
@@ -115,9 +132,8 @@ class Concat(Primitive):
         if op.attrs.get("along") != "positions":
             raise NotImplementedError(f"concat {op.output.name} along features is not executed")
         import torch
-        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
-        dim = 2 if pairwise else 1
-        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
+        dim = op.output.position_axes
+        axes = model.act_axes(op.output)
         out = model.tape.concat(xs, dim, axes, name)
         if any(x.mask is not None for x in xs):
             out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
@@ -131,11 +147,6 @@ def _scale(op, parts: list) -> list:
     (None) contributes nothing."""
     return [term for part, x in zip(parts, op.inputs) if part is not None
             for term in rules._present(CONCAT_FORWARD, a=part, size_a=x.size, total=total(op))]
-
-
-def _pairwise(op, x) -> bool:
-    """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
-    return x.dim() == 3 + len(op.output.dims)
 
 
 def total(op) -> Mono:

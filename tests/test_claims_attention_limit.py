@@ -376,7 +376,7 @@ def test_program_is_sgd():
 def test_engine_rules_are_this_network():
     d = derive_for(_engine_graph(), SGD)
     rules = parameterize(d, SGD)
-    val = lambda mono, n: mono.value({"width": float(n)})
+    val = lambda mono, n: mono.value({"width": float(n), "seq": 1.0})
     n = 64
     for name in ("W_q", "W_k", "W_v", "W_o"):
         assert math.isclose(val(rules[name].init_std, n), n ** -0.5)

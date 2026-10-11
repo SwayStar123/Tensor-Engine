@@ -757,3 +757,26 @@ def test_gelu_claims_numerically():
     assert lip.max().item() <= 1.25
     for v in (0.01, 1.0, 9.0):
         assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v
+
+
+@pytest.mark.parametrize("kind", ["add", "mul", "lerp", "residual", "contract", "mix"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_primitives_reject_position_broadcast_at_construction(kind, reverse):
+    graph = Graph()
+    d = graph.dim("d")
+    full = graph.input("full", d, encoding="dense")
+    one = graph.input("one", d, encoding="dense")
+    full.position_sizes = (Mono.of(seq=1),)
+    one.position_sizes = (ONE,)
+    a, b = (one, full) if reverse else (full, one)
+    with pytest.raises(ValueError, match=f"{kind} broadcast: positional broadcasting is not supported"):
+        if kind in ("add", "mul"):
+            getattr(graph, kind)(a, b, "broadcast")
+        elif kind == "lerp":
+            graph.lerp(a, b, "broadcast", "weight")
+        elif kind == "residual":
+            graph.residual(graph.stream(a, "stream", ONE), b, "broadcast", scale=ONE)
+        elif kind == "contract":
+            graph.contract(a, b, d, "broadcast")
+        else:
+            graph.mix(a, b, d, "broadcast")

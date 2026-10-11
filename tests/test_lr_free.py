@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 
 from .models import deep_transformer
@@ -47,8 +47,8 @@ def test_lr_free_trains_and_sets_its_own_angle():
     tokens = torch.randint(0, 32, (4, 16))
     losses = []
     for _ in range(40):
-        (logits,), _ = model(tokens)
-        loss = loss_fn([logits], tokens)
+        outputs, _ = model(tokens)
+        loss = model.objective(outputs, tokens)
         opt.zero_grad()
         loss.backward()
         opt.step()
@@ -116,9 +116,9 @@ def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=(8.0, 2.0), window=50, check_every=10)
     tokens = torch.randint(0, 32, (4, 16))
     for _ in range(600):
-        (logits,), _ = model(tokens)
+        outputs, _ = model(tokens)
         opt.zero_grad()
-        loss_fn([logits], tokens).backward()
+        model.objective(outputs, tokens).backward()
         opt.step()
     assert opt.t0 is not None and opt.window < opt.t0 < 600
     assert opt.angle == pytest.approx(opt.eta0 * (601 / opt.t0) ** -0.5)
@@ -186,9 +186,9 @@ def test_anytime_fires_at_different_steps_across_conditions():
         fixed = torch.randint(0, 32, (4, 16), generator=gen)
         for _ in range(300):
             tokens = fixed if mode == "fixed" else torch.randint(0, 32, (4, 16), generator=gen)
-            (logits,), _ = model(tokens)
+            outputs, _ = model(tokens)
             opt.zero_grad()
-            loss_fn([logits], tokens).backward()
+            model.objective(outputs, tokens).backward()
             opt.step()
             if opt.t0 is not None:
                 break

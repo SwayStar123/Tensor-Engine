@@ -139,7 +139,7 @@ theorem linearChange_bounds (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : 
 theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ : Exp} {mu gr : Option Exp}
     {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp}
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+    (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℝ)
     (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)

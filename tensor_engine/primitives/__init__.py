@@ -25,6 +25,7 @@ from .hyper_residual import HyperResidual
 from .keymask import Keymask
 from .lerp import Lerp
 from .linear import Linear
+from .loss import Loss
 from .mix import Mix
 from .mul import Mul
 from .norm import Norm
@@ -39,13 +40,14 @@ from .shortconv import ShortConv
 from .sink_softmax import SinkSoftmax
 from .sinkhorn import Sinkhorn
 from .softmax import Softmax
+from .spatial_pool import SpatialPool
 from .stop_gradient import StopGradient
 from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
-    Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
+    Linear(), Loss(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
-    Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
+    Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), SpatialPool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter

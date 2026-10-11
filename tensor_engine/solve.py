@@ -174,7 +174,11 @@ class Derivation(DesiderataReport):
     def noise_ratio(self) -> dict[str, Mono]:
         """Noise-to-signal exponent of every tensor the noise reaches: its noise minus its trained scale. 0: the
         noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
-        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
+        def activation(name):
+            producer = self.graph.tensors[name].producer
+            return producer is None or not primitives.of(producer).terminal
+
+        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None and activation(t)}
 
     def noise_target(self, name: str) -> Mono:
         """An alternative desideratum, stated: keep the noise ratio of tensor ``name`` (e.g. a residual stream) Theta(1)
@@ -1570,7 +1574,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                                            ctx.factor(op) if op.has_factor else ONE) + tied.get(op.param.name, ONE))
     for name, param in graph.params.items():
         if name not in uses:
-            ctx.issues.append(f"parameter {name} does not affect the loss")
+            if param.trainable:
+                ctx.issues.append(f"parameter {name} does not affect the loss")
             continue
         s = scales[name]
         # A shared parameter's gradient sums its uses; its scale is that of the largest.
@@ -1697,8 +1702,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
         fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
-        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
-        if out in graph.unit_tensors and fwd[out] != ONE:
+        if fwd[out] is not None:
+            ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
+        elif not primitives.of(op).terminal:
+            raise ValueError(f"{out.name}: non-terminal op emitted no forward terms")
+        if out in graph.unit_tensors and fwd[out] is not None and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
         if injected and out in injected:
@@ -1787,7 +1795,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
+        seeds = {graph.losses[t].output: [ONE] for t in graph.loss_inputs}
     for t, values in seeds.items():
         contributions[t].extend(values)
     grad: dict[Tensor, Mono | None] = {}

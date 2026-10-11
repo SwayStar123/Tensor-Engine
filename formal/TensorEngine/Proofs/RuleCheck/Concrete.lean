@@ -142,7 +142,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     {rk : Option Exp} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
+    (hug : updateGains (fans op).1 (fans op).2 st op.actionPositions rk = pure gs)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by

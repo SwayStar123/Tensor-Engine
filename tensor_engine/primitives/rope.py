@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import require_positions, Primitive
 
 
 class Rope(Primitive):
@@ -18,6 +18,7 @@ class Rope(Primitive):
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles. Orthogonal at every position, so scales, changes and gradients
         pass through unchanged."""
+        require_positions(Rope.kind, name, (x,), 1)
         graph._suffix(x, (over,))
         return graph._op(Rope.kind, (x,), x.dims, name, over=over)
 
@@ -68,7 +69,7 @@ class Rope(Primitive):
         return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))                            # a rotation preserves the sum of squares (claim ROPE_ROTATION)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output), name)   # a fixed linear map
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

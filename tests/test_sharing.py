@@ -31,7 +31,7 @@ def test_shared_parameter_must_fit_the_use():
 
 
 def test_tied_model_runs_with_one_shared_tensor():
-    from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+    from tensor_engine.torch_model import GraphModel, Shape
     graph = deep_transformer(tied=True)
     d = derive(graph, init_independent_of=("depth",))
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
@@ -39,5 +39,5 @@ def test_tied_model_runs_with_one_shared_tensor():
     assert sum(1 for k in model.params if k.startswith("embed")) == 1
     tokens = torch.randint(0, 32, (2, 8))
     logits, _ = model(tokens)
-    loss_fn(logits, torch.randint(0, 32, (2, 8))).backward()
+    model.objective(logits, torch.randint(0, 32, (2, 8))).backward()
     assert model.params["embed__0"].grad is not None

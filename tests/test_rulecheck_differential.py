@@ -61,14 +61,13 @@ from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summe
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
-pytestmark = requires_lean
-
 
 def depth_stack_graph() -> Graph:
     g = Graph()
     d = g.dim("hidden", width=1)
     x = g.linear(g.input("x", d), d, "W")
-    g.loss(g.depth_stack(x, "stack", depth=Mono.of(depth=1)))
+    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+    g.loss(g.depth_read(stack, "read"))
     return g
 
 
@@ -92,16 +91,6 @@ def random_query_depth_read_graph() -> Graph:
     return g
 
 
-def keyed_mix_graph() -> Graph:
-    """A mix whose coefficient gradient also sums over broadcast key positions."""
-    g = Graph()
-    n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
-    weights = g.input("weights", n, encoding="dense")
-    values = g.input("values", (n, d), encoding="dense")
-    g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
-    return g
-
-
 def growing_mix_graph() -> Graph:
     """A mix whose summation dimension has a nonzero exponent."""
     g = Graph()
@@ -118,7 +107,8 @@ def diluted_depth_graph() -> Graph:
     d = g.dim("hidden", width=1)
     stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1),
                           dilution=Mono.of(positions=1))
-    g.loss(g.depth_push(stack, g.input("entry", d), "push"))
+    pushed = g.depth_push(stack, g.input("entry", d), "push")
+    g.loss(g.depth_read(pushed, "read"))
     return g
 
 
@@ -160,7 +150,6 @@ GRAPHS = {
     "frontier_attnres": attnres_graph,
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
-    "frontier_mix_keyed": keyed_mix_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -295,6 +284,20 @@ def _op_fields(op) -> dict:
          "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
+    f["action_positions"] = _m(at.get("action_positions", at.get("positions", Mono())))
+    f["backward_positions"] = _m(at.get("backward_action_positions", at.get("action_positions", at.get("positions", Mono()))))
+    f["queries"] = _m(at.get("queries", op.inputs[0].position_sizes[0] if op.inputs[0].position_axes else Mono()))
+    if op.kind == "loss":
+        prediction = op.inputs[0]
+        key_class = at.get("class_position")
+        f["loss"] = at["loss"]
+        f["class_size"] = _m(prediction.position_sizes[1] if key_class else
+                             prediction.dims[-1].size if prediction.dims else Mono())
+        f["rows"] = _m(total_size(prediction.dims) + prediction.position_sizes[0] if key_class else
+                       total_size(prediction.dims[:-1]) + sum(prediction.position_sizes, Mono()))
+        f["reduction_size"] = _m(prediction.size + sum(prediction.position_sizes, Mono()))
+        f["assumed_target"] = str(int(bool(at.get("assumed_target_scale"))))
+        f["identical"] = str(int(bool(at.get("identical_operands"))))
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
@@ -633,6 +636,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                         rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
             queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
                                          assumptions=assumptions))
+    if graphs is None:
+        queries.update(_loss_queries())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -712,6 +717,7 @@ def _mismatches(queries: dict) -> list[str]:
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
 
 
+@requires_lean
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
     lines = list(queries)
@@ -766,6 +772,7 @@ WIRING_BUGS = {
 
 
 @pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
+@requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     name, value = WIRING_BUGS[bug]
     if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
@@ -782,6 +789,7 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     assert _mismatches(queries), bug
 
 
+@requires_lean
 def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
     and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
@@ -810,6 +818,7 @@ def _dropout_queries() -> dict:
     return queries
 
 
+@requires_lean
 def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     """The dropout cases are compared: with the real rules the dropout graphs agree, and a per-example mask injecting
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
@@ -827,6 +836,7 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
 
 
 @pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
+@requires_lean
 def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypatch):
     """Every newly modelled direction is present and a one-axis exponent mutation is rejected."""
     queries: dict = {}
@@ -863,6 +873,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 @pytest.mark.parametrize("coefficient", (Fraction(0), Fraction(1)))
+@requires_lean
 def test_comparison_sees_depth_stack_weight_dropped_or_reversed(coefficient, monkeypatch):
     """The nonempty delta queries reject both omission and reversal of the uniform depth coefficient."""
     original = claims.DEPTHMIX_UNIFORM_WEIGHTS
@@ -892,6 +903,7 @@ NEW_KIND_GRAPHS = {
     for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
                       else ("forward", "delta", "backward"))
 ])
+@requires_lean
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
     """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
     args = _final_evaluation(NEW_KIND_GRAPHS[kind](), ADAM, Assumptions())
@@ -937,6 +949,7 @@ def _direct_pool_queries(dxs, p, assumptions) -> dict:
     return {q: expected}
 
 
+@requires_lean
 def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     """A partially correlated value field rejects a pool model that retains only its independent noise mean."""
     graph = pool_graph()
@@ -964,6 +977,7 @@ def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     assert _mismatches(changed)
 
 
+@requires_lean
 def test_pool_delta_sees_independent_activation_gain(monkeypatch):
     """Independent activation alignment rejects a pool model that always uses coherent weight changes."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
@@ -988,6 +1002,7 @@ def test_pool_delta_sees_independent_activation_gain(monkeypatch):
     ([None, Mono.of(depth=Fraction(-1, 3))], None),
     ([None, None], rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), Mono())),
 ])
+@requires_lean
 def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, monkeypatch):
     """Logits-only and bias-only changes contribute even when the pooled values themselves do not change."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
@@ -1014,7 +1029,37 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
     return {q: expected}
 
 
+def _loss_queries() -> dict:
+    queries = {}
+    for kind in ("cross_entropy", "mse", "assumed_mse", "identical_mse", "key_cross_entropy"):
+        graph = Graph(seq=Mono.of(seq=1) if kind != "key_cross_entropy" else Mono())
+        dim = graph.dim("classes", width=1)
+        prediction = graph.input("prediction", dim, encoding="dense")
+        if kind == "key_cross_entropy":
+            prediction = graph.contract(prediction, prediction, dim, "scores")
+            graph.loss(prediction, auxiliary=True)
+        elif kind == "cross_entropy":
+            graph.loss(prediction)
+        else:
+            target = (prediction if kind == "identical_mse" else
+                      graph.input("target", dim, encoding="dense") if kind == "mse" else None)
+            graph.loss(prediction, kind="mse", target=target)
+        op = graph.ops[-1]
+        xs = [Mono.of(width=1), Mono.of(width=-2)][:len(op.inputs)]
+        for direction in ("forward", "backward"):
+            queries.update(_direct_query(graph, "loss", direction, xs))
+        for changes in ([None] * len(xs), [Mono.of(depth=1)] * len(xs)):
+            queries.update(_direct_query(graph, "loss", "delta", xs, dxs=changes))
+    return queries
+
+
+@requires_lean
+def test_mean_objective_rules_include_target_and_reduction_metadata():
+    assert not _mismatches(_loss_queries())
+
+
 @pytest.mark.parametrize(("coherent", "alignment"), [(False, "independent"), (True, "aligned")])
+@requires_lean
 def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
     """A growing sum distinguishes coherent/orthogonal forward and aligned/independent changes."""
     graph = growing_mix_graph()
@@ -1050,6 +1095,7 @@ def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_mix_delta_isolates_each_input(changed, monkeypatch):
     """Each mix operand changes alone with a distinct exponent, and dropping either contribution is detected."""
     graph = growing_mix_graph()
@@ -1072,6 +1118,7 @@ def test_mix_delta_isolates_each_input(changed, monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
     """The stack and partial changes each contribute alone, under nondefault alignment assumptions."""
     graph = partial_depth_read_graph()
@@ -1095,6 +1142,7 @@ def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
 
 
 @pytest.mark.parametrize("contribution", ("query_update", "grown_query"))
+@requires_lean
 def test_depth_read_delta_separates_query_contributions(contribution, monkeypatch):
     """Both query-change paths resolve the per-use positions rank cap like the Lean model."""
     graph = partial_depth_read_graph()
@@ -1121,6 +1169,7 @@ def test_depth_read_delta_separates_query_contributions(contribution, monkeypatc
                                      assumptions=assumptions))
 
 
+@requires_lean
 def test_depth_push_delta_uses_growing_dilution(monkeypatch):
     """Diluted depth alignment reads the stack's independently growing dilution exponent."""
     graph = diluted_depth_graph()
@@ -1140,6 +1189,7 @@ def test_depth_push_delta_uses_growing_dilution(monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
     """The inherited stack and pushed entry changes are each observable alone."""
     graph = diluted_depth_graph()
@@ -1162,6 +1212,7 @@ def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
                                      assumptions=assumptions))
 
 
+@requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
     """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
     while the query keeps the real cap."""
@@ -1180,6 +1231,7 @@ def _lookup_queries() -> dict:
     return queries
 
 
+@requires_lean
 def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
     sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""
@@ -1191,3 +1243,14 @@ def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))
     assert _mismatches(_lookup_queries())
+
+
+def test_keyed_mix_collector_queries():
+    graph = keyed_mix_graph()
+    mixed = graph.tensors["mix"]
+    assert mixed.position_sizes == (graph.seq, graph.seq)
+    queries, failed = collect(graphs=["frontier_mix_keyed"], builtin=False)
+    assert failed == []
+    for direction in ("forward", "delta", "backward"):
+        assert any(q.startswith(direction + " ") and " kind=mix " in q for q in queries)
+    assert any(q.startswith("sweep ") for q in queries)

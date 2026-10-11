@@ -3,6 +3,56 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Positional broadcasting is outside the supported calculus
+
+Elementwise, residual, mix, and contraction primitives now reject positional broadcasting at graph construction.
+Spatial-pooling scale readings are unavailable until pooling-specific laws exist.
+
+## 2026-10-11 — Broadcast operands require adjoint position sums
+
+Forward elementwise broadcasting repeats an operand across executed positions, so its adjoint sums the repeated output
+gradients. Copying the output gradient understated the operand's gradient scale. Elementwise primitives now derive the
+sum from the operand/output position ratio; the separately tracked virtual-axis frontend bug remains excluded.
+
+## 2026-10-11 — Batch-position normalization needs the native gradient kernel
+
+Native batch-position normalization fixes a 0.000215 ResNet gradient mismatch near zero variance; exact value/gradient regression added.
+
+## 2026-10-11 — Position axes distinguish spatial rows from attention sums
+
+Two spatial axes are independent objective rows, not query/key scores: canonicalize and flatten them before mean CE.
+Fixed-size spatial pooling preserves exponents and records its executed lengths; its moment and first-step laws
+remain unsupported. Fixed projections of O(1)-scaled inputs remain input-like when the contracting dimension is fixed.
+
+Compressed attention has T queries and T/r keys. The score gradient sums over T/r for queries and T for keys;
+the value gradient sums over T queries. Window masks instead restrict both backward sums to the window size.
+These counts must be separate from the softmax normalization count. Regression checks cover rectangular execution
+and autograd, spatial pools, and the existing HDiT/ResNet corpus.
+
+## 2026-10-11 — Mean objectives normalize executed coordinates
+
+CE and MSE are primitive-owned mean reductions over executed rows, so gradients, first-step curvature and seeds
+carry the executed row count (a mean over T positions contributes seq^-1; position-free BF tensors contribute one
+row at every requested seq_len). Position metadata follows executed layouts: before this, BF traces inherited a
+nonexistent position axis (CE seed RMS 0.0589 instead of autograd's 0.2357 at batch 2, three classes, seq_len 4).
+Unsupported cases reject by name rather than deriving ordinary scales: growing-axis, reverse and eventually empty
+position selections, featureless CE, weighted or broadcast MSE, mismatched physical class axes, and
+selected-position first-step statistics (`docs/todo.md`).
+
+## 2026-10-10 — Nearly shared covariance retains its spectral modes
+
+A nonzero independent covariance component, however small, is genuine structure consumed by spectral optimizer
+transforms. Only exactly shared signals may use the rank-one draw; tolerance-based compression incorrectly erased the
+remaining modes.
+
+## 2026-10-09 — Objectives have scalar scales distinct from their predictions
+
+An MSE objective scales as the square of the dominant prediction/target scale, while cross-entropy remains scalar
+Theta(1). Treating the objective as prediction-shaped hid this distinction even when its backward gradient was right.
+An automatically generated MSE target must be scaled in execution as well as derivation. Objective RMS cannot in
+general be recovered from the operands' separate RMS values: it also requires their correlation, so the engine now
+rejects that statistic rather than fabricating it.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

@@ -9,12 +9,24 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
-from experiments.models.vit import ViT
+from experiments.models.vit import ViT as MeanViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
-                                    _symbolic_trace, trace)
+                                    _run_check_graph, _symbolic_trace, trace)
 
 from .hdit import HDiT
 from .torch_models import CNN, GPT, MLP
+
+
+class ViT(MeanViT):
+    """Token predictions keep layout tests independent of unsupported mean pooling."""
+
+    def forward(self, x):
+        x = self.patch_embed(x).flatten(2).transpose(1, 2)
+        x = x + self.pos_embed(torch.arange(0, x.shape[1], device=x.device))
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.ln_f(x))
+
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -31,7 +43,7 @@ def test_generated_position_comparison_is_an_exact_fixed_table():
             positions = torch.arange(x.shape[1], device=x.device)
             causal = positions[:, None] <= positions[None, :]
             scores = self.proj(x) @ self.proj(x).transpose(-1, -2)
-            return scores * causal
+            return x, scores * causal
 
     trace(CausalTable, lambda m: (torch.randn(2, 4, m.proj.in_features),), (8, 16), {"x": "BTF"})
 
@@ -60,7 +72,7 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
             super().__init__()
 
         def forward(self, x):
-            return x.unbind(dim)[0]
+            return x, x.unbind(dim)[0]
 
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
 
@@ -77,7 +89,7 @@ def test_selection_first_step_rejects_sparse_executor_gradients(operation):
 
         def forward(self, x):
             if operation == "unbind":
-                return x.unbind(-1)[0]
+                return x, x.unbind(-1)[0]
             if operation == "split":
                 return x.split(1, -1)[0]
             if operation == "chunk":
@@ -113,7 +125,7 @@ def test_tuple_slice_keyword_input_executes_exactly(operation):
                 pieces = torch.chunk(input=x, chunks=3, dim=-1)
             else:
                 pieces = torch.tensor_split(input=x, sections=3, dim=-1)
-            return pieces[0]
+            return (x, pieces[0]) if operation == "unbind" else pieces[0]
 
     trace(Selection, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
 
@@ -184,7 +196,7 @@ def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
         trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
 
 
-@pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
+@pytest.mark.parametrize("selection", [0, [0], slice(0, 1), slice(-3, 2), slice(2, -3)])
 @pytest.mark.parametrize("check", [False, True])
 def test_growing_position_selection_is_rejected(selection, check):
     class Selection(nn.Module):
@@ -242,7 +254,7 @@ def test_sym_size_on_physical_layout_is_metadata_only():
 
         def forward(self, x):
             height = torch.ops.aten.sym_size.int(x, 2)
-            return x * height
+            return (x * height).flatten(2).transpose(1, 2)
 
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
@@ -255,7 +267,7 @@ def test_batch_norm_training_statistics_execute_exactly():
             self.norm = nn.BatchNorm2d(width, track_running_stats=False)
 
         def forward(self, x):
-            return self.norm(x)
+            return self.norm(x).flatten(2).transpose(1, 2)
 
     trace(BatchNorm, lambda m: (torch.randn(2, m.norm.num_features, 4, 4),), (8, 16), {"x": "BCHW"})
 
@@ -272,7 +284,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     def example(model):
         width = model.proj.in_features
         row = torch.arange(1, width + 1, dtype=torch.float32)
-        return (row.repeat(1, width, 1),)
+        return (row.repeat(1, 8, 1),)
 
     def loss(output):
         return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
@@ -280,7 +292,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
-    assert op.attrs["probed_effective_positions"][1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["probed_effective_positions"][1] == pytest.approx((8.0, 8.0))
     assert op.attrs["positions"] == Mono()
     assert "action_positions" not in op.attrs
     assert "backward_action_positions" not in op.attrs
@@ -351,14 +363,14 @@ def test_backward_action_positions_changes_the_transposed_derivation():
         def forward(self, x):
             return self.second(self.first(x))
 
-    traced = trace(Projection, lambda m: (torch.ones(1, m.first.in_features, m.first.in_features),),
+    traced = trace(Projection, lambda m: (torch.ones(1, 8, m.first.in_features),),
                    (4, 8), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.kind == "linear" and op.param.name == "second.weight")
     baseline = derive_for(traced.graph, ADAM)
     op.attrs["backward_action_positions"] = Mono.of(width=1)
     changed = derive_for(traced.graph, ADAM)
-    assert baseline.grad["first.weight"] == Mono()
-    assert changed.grad["first.weight"] == Mono.of(width="-1/2")
+    assert baseline.grad["first.weight"] == Mono.of(width=-0.5)
+    assert changed.grad["first.weight"] == Mono.of(width=-1)
 
 
 @pytest.mark.parametrize("selection", [-1, [-1], slice(1, None)])
@@ -497,6 +509,51 @@ def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
         trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
 
 
+@pytest.mark.parametrize("module", [False, True], ids=["functional", "module"])
+def test_cross_entropy_traces_as_loss_primitive(module):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.readout = nn.Linear(width, 7)
+            self.loss = nn.CrossEntropyLoss()
+
+        def forward(self, x, target):
+            logits = self.readout(x)
+            return self.loss(logits, target) if module else F.cross_entropy(logits, target)
+
+    traced = trace(Model, lambda m: (torch.randn(6, m.readout.in_features), torch.randint(0, 7, (6,))),
+                   (8, 16), {"x": "BF", "target": "B"})
+    loss = traced.graph.losses[traced.graph.loss_inputs[0]]
+    assert loss.kind == "loss" and loss.attrs["loss"] == "cross_entropy"
+
+
+def test_cross_entropy_rejects_label_smoothing():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, logits, target):
+            return F.cross_entropy(logits, target, label_smoothing=0.5)
+
+    with pytest.raises(FrontendError, match="label_smoothing"):
+        trace(Model, lambda _: (torch.randn(2, 3), torch.zeros(2, dtype=torch.long)),
+              (8, 16), {"logits": "BF", "target": "B"}, check=False)
+
+
+def test_mse_traces_as_loss_primitive():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 5)
+
+        def forward(self, x, target):
+            return F.mse_loss(self.proj(x), target)
+
+    traced = trace(Model, lambda m: (torch.randn(2, 3, m.proj.in_features), torch.randn(2, 3, 5)),
+                   (8, 16), {"x": "BTF", "target": "BTF"})
+    assert traced.graph.losses[traced.graph.loss_inputs[0]].attrs["loss"] == "mse"
+
+
 @pytest.mark.parametrize("input_scale", [1e-8, 1e-10])
 def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypatch, input_scale):
     from tensor_engine.torch_model import GraphModel
@@ -510,7 +567,9 @@ def test_graph_check_detects_forward_corruption_in_small_output_entries(monkeypa
         corruption = torch.zeros_like(value)
         corruption[..., 1:] = 0.2 * value[..., 1:].detach()
         recorded[name][-1] = value + corruption
-        outputs[0] = outputs[0] + corruption
+        from tensor_engine.torch_model import ForwardPredictions
+        operands = [(outputs[0] + corruption, *outputs.operands[0][1:]), *outputs.operands[1:]]
+        outputs = ForwardPredictions(self, operands)
         return outputs, recorded
 
     monkeypatch.setattr(GraphModel, "forward", wrong_small_entries)
@@ -1209,12 +1268,9 @@ def test_gpt_heads_scaling_is_mup():
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_cnn_channel_normalization_requires_execution_opt_out(check):
-    if check:
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
-        return
-    trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=check)
+def test_cnn_channel_normalization_executes_pooling(check):
+    traced = trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=check)
+    assert traced.graph.loss_inputs[0].position_axes == 0
 
 
 class DepthwiseSeparableCNN(nn.Module):
@@ -1236,13 +1292,10 @@ class DepthwiseSeparableCNN(nn.Module):
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_depthwise_separable_cnn_pooling_requires_execution_opt_out(check):
-    if check:
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-        return
-    trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16),
-              {"x": "BCHW"}, check=check)
+def test_depthwise_separable_cnn_pooling_executes(check):
+    traced = trace(DepthwiseSeparableCNN, lambda _: (torch.randn(2, 3, 8, 8),), (8, 16),
+                   {"x": "BCHW"}, check=check)
+    assert traced.graph.loss_inputs[0].position_axes == 0
 
 
 class GroupedCNN(nn.Module):
@@ -1252,7 +1305,7 @@ class GroupedCNN(nn.Module):
         self.conv = nn.Conv2d(width, multiplier * width, 3, groups=groups, bias=False)
 
     def forward(self, x):
-        return self.conv(x)
+        return self.conv(x).flatten(2).transpose(1, 2)
 
 
 @pytest.mark.parametrize(("groups", "multiplier", "member_shape", "dimensions", "fan", "group_scale", "exponents", "concrete_fans"), [
@@ -1333,7 +1386,9 @@ def test_hand_built_grouped_convolution_requires_spatial_attributes():
     g = Graph()
     groups, out, inp, kernel = (g.dim(name) for name in ("groups", "out", "inp", "kernel"))
     x = g.input("x", (groups, inp), encoding="dense")
-    y = g.grouped_conv(x, groups, out, inp, kernel, "weight")
+    x.position_axes = 2
+    x.position_sizes = (Mono(), Mono())
+    y = g.grouped_conv(x, groups, out, inp, kernel, "weight", out)
     with pytest.raises(NotImplementedError, match="grouped convolution weight: spatial attributes were not recorded"):
         Grouped().run(y.producer, [torch.randn(1)], torch.randn(1), None)
 
@@ -1344,7 +1399,7 @@ def test_hand_built_grouped_convolution_requires_spatial_attributes():
     (nn.AdaptiveAvgPool2d, F.adaptive_avg_pool2d, (1, 1)),
     (nn.AdaptiveMaxPool2d, F.adaptive_max_pool2d, (1, 1)),
 ])
-def test_spatial_pooling_requires_execution_opt_out(module, functional, argument):
+def test_spatial_pooling_executes(module, functional, argument):
     class Pool(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1360,19 +1415,10 @@ def test_spatial_pooling_requires_execution_opt_out(module, functional, argument
             return self.head(functional(self.conv(x), argument).flatten(1))
 
     example = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
-    module_trace = trace(Pool, example, (8, 16), {"x": "BCHW"}, check=False)
-    functional_trace = trace(FunctionalPool, example, (8, 16), {"x": "BCHW"}, check=False)
-    def structure(traced):
-        return [(op.kind, tuple(x.dims for x in op.inputs), op.output.dims,
-                 None if op.param is None else (op.param.name, op.param.out_dims, op.param.in_dims),
-                 {key: value for key, value in op.attrs.items() if key != "parameter_map"})
-                for op in traced.graph.ops]
-
-    assert structure(module_trace) == structure(functional_trace)
-    assert parameterize(derive(module_trace.graph), ADAM) == parameterize(derive(functional_trace.graph), ADAM)
     for build in (Pool, FunctionalPool):
-        with pytest.raises(FrontendError, match="graph check"):
-            trace(build, example, (8, 16), {"x": "BCHW"})
+        for check in (False, True):
+            traced = trace(build, example, (8, 16), {"x": "BCHW"}, check=check)
+            assert traced.graph.loss_inputs[0].position_axes == 0
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -1413,10 +1459,12 @@ def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, mo
 
 def test_batchnorm_channel_layout_check_modes():
     for check in (False, True):
-        for training in (False, True):
-            with pytest.raises(FrontendError, match="BatchNorm in eval|graph check") if not training or check else nullcontext():
-                trace(lambda width: CNN(width).train(training), lambda _: (torch.randn(2, 3, 8, 8),),
-                      (8, 16), {"x": "BCHW"}, check=check)
+        with pytest.raises(FrontendError, match="BatchNorm in eval"):
+            trace(lambda width: CNN(width).eval(), lambda _: (torch.randn(2, 3, 8, 8),),
+                  (8, 16), {"x": "BCHW"}, check=check)
+        traced = trace(lambda width: CNN(width).train(), lambda _: (torch.randn(2, 3, 8, 8),),
+                       (8, 16), {"x": "BCHW"}, check=check)
+        assert any(op.kind == "spatial_pool" for op in traced.graph.ops)
 
 
 class MeanPooled(nn.Module):
@@ -1434,8 +1482,8 @@ def test_pooling_needs_a_fixed_number_of_pooled_positions():
     with pytest.raises(FrontendError, match="pools over positions"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
-    # Position means are exponent-only: the fixed pooled count is not retained for execution.
-    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=False)
+    with pytest.raises(FrontendError, match="mean.*no physical execution"):
+        trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=False)
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
 
@@ -1465,7 +1513,7 @@ class FlattenViT(ViT):
         x = x + self.pos_embed(torch.arange(0, x.shape[1], device=x.device))
         for block in self.blocks:
             x = block(x)
-        return self.head(self.ln_f(x).mean(dim=1))
+        return self.head(self.ln_f(x))
 
 
 def test_flattening_position_axes_gives_one_position_axis():
@@ -1486,7 +1534,7 @@ class TableViT(FlattenViT):
         x = self.patch_embed(x).flatten(2).transpose(1, 2) + self.pos + self.shift
         for block in self.blocks:
             x = block(x)
-        return self.head(self.ln_f(x).mean(dim=1))
+        return self.head(self.ln_f(x))
 
 
 def test_a_parameter_added_is_a_position_table_or_a_bias():
@@ -1682,7 +1730,20 @@ class PositionIds(nn.Module):
 
 
 @pytest.mark.parametrize("form", ["plain", "index", "unsqueeze", "expand"])
-def test_position_ids_keep_their_encoding_through_indexing(form):
+def test_position_ids_keep_their_encoding_through_indexing(form, monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    original = GraphModel.forward
+
+    def check_metadata(self, *args, **kwargs):
+        outputs, records = original(self, *args, **kwargs)
+        for name, values in records.items():
+            tensor = self.graph.tensors[name]
+            for value in values:
+                assert value.ndim == 1 + tensor.position_axes + len(tensor.dims), name
+        return outputs, records
+
+    monkeypatch.setattr(GraphModel, "forward", check_metadata)
     t = trace(lambda w: PositionIds(w, form), TOKENS, (32, 64), {"idx": "BT"})
     assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["one_hot", "position_index"]
 
@@ -1702,7 +1763,12 @@ def test_sdpa_softmax_mask_follows_is_causal():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
-    # Full HDiT execution still rejects scalar skip storage and physical QKV slices.
+    class UnmaskedAttention(nn.Module):
+        def forward(self, x):
+            return F.scaled_dot_product_attention(x, x, x)
+
+    assert masks(trace(lambda _: UnmaskedAttention(), lambda _: (torch.randn(2, 4, 3),),
+                       (4, 8), {"x": "BTF"})) == {"none"}
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
     with pytest.raises(FrontendError, match="attn_mask"):
         trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
@@ -1935,7 +2001,7 @@ def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_vie
     traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
     rule = rules["fc.weight"]
     assert derivation.issues == []
-    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono.of(width=-0.5), Mono())
 
 
 def test_a_single_scaled_use_is_fused_into_its_producer():
@@ -1951,7 +2017,7 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
     assert not any(op.kind == "scale" for op in traced.graph.ops)
     rule = rules["fc.weight"]
     assert derivation.issues == []
-    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1), n(-1))
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1.5), n(-1))
 
 
 @pytest.mark.parametrize("form", ["view", "chain"])
@@ -1969,7 +2035,7 @@ def test_scalar_fusion_uses_the_complete_alias_closure(form):
 
     _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
     assert derivation.issues == []
-    expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
+    expected = (n(1), n(1), n(-1.5), n(-1)) if form == "view" else (n(2), n(2), n(-2.5), n(-2))
     rule = rules["fc.weight"]
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == expected
 
@@ -2197,7 +2263,8 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
                                   dilation=(1, 2), groups=groups)
 
         def forward(self, x):
-            return self.conv(x)
+            y = self.conv(x)
+            return y.flatten(2).transpose(1, 2), y
 
     traced = trace(Convolution, lambda _m: (torch.randn(2, 4, 9, 10),), (4, 8), {"x": "BCHW"})
     convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
@@ -2217,7 +2284,8 @@ def test_conv2d_rejects_unsupported_options_before_check(option, value, message)
             self.conv = nn.Conv2d(3, width, 3, padding=1, **{option: value})
 
         def forward(self, x):
-            return self.conv(x)
+            y = self.conv(x)
+            return y.flatten(2).transpose(1, 2), y
 
     with pytest.raises(FrontendError, match=message):
         trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=False)
@@ -2230,7 +2298,8 @@ def test_conv2d_string_padding_executes():
             self.conv = nn.Conv2d(3, width, 3, padding="same")
 
         def forward(self, x):
-            return self.conv(x)
+            y = self.conv(x)
+            return y.flatten(2).transpose(1, 2), y
 
     trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"})
 
@@ -2259,7 +2328,8 @@ def test_depthwise_convolution_executes_at_second_width():
             self.conv = nn.Conv2d(width, width, 3, padding=1, groups=width)
 
         def forward(self, x):
-            return self.conv(x)
+            y = self.conv(x)
+            return y.flatten(2).transpose(1, 2), y
 
     traced = trace(Depthwise, lambda m: (torch.randn(2, m.conv.in_channels, 5, 5),),
                    (4, 8), {"x": "BCHW"})
@@ -2861,7 +2931,8 @@ def test_convolution_spatial_variation_reject(check, option, first, second):
             self.conv = nn.Conv2d(3, width, **options)
 
         def forward(self, x):
-            return self.conv(x)
+            y = self.conv(x)
+            return y.flatten(2).transpose(1, 2), y
 
     with pytest.raises(FrontendError, match=f"conv: Conv2d {option} differs"):
         trace(Model, lambda _: (torch.randn(2, 3, 5, 5),), (4, 8), {"x": "BCHW"}, check=check)
@@ -2959,7 +3030,8 @@ def test_singleton_axis_is_inserted_before_fixed_table_multiplication():
             self.register_buffer("table", torch.tensor([[[1.]], [[2.]], [[3.]]]))
 
         def forward(self, x):
-            return self.proj(x).unsqueeze(2) * self.table
+            y = self.proj(x).unsqueeze(2) * self.table
+            return F.mse_loss(x, x), y
 
     trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
 
@@ -3004,12 +3076,11 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
 
 
 @pytest.mark.slow
-def test_golden_vit_position_inputs_reach_mean_pool_graph_check():
-    build = lambda width: ViT(width, n_layer=1)
-    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=False)
-    assert "pos_embed_ids" in traced.integer_inputs
-    with pytest.raises(FrontendError, match=r"graph check output differs.*module shape \(2, 10\), graph shape \(2, 64, 10\)"):
-        trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+def test_mean_pooled_vit_rejects_before_graph_check():
+    build = lambda width: MeanViT(width, n_layer=1)
+    for check in (False, True):
+        with pytest.raises(FrontendError, match="mean.*no physical execution"):
+            trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=check)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -3020,11 +3091,11 @@ def test_spatial_position_permutation_executes(check):
             self.width = width
 
         def forward(self, x):
-            return x.transpose(1, 2)
+            return x.reshape(x.shape[0], -1, x.shape[-1]), x.transpose(1, 2)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
                    (4, 8), {"x": "BHWF"}, check=check)
-    assert traced.graph.return_inputs[0].producer.attrs["order"] == (0, 2, 1, 3)
+    assert traced.graph.return_inputs[-1].producer.attrs["order"] == (0, 2, 1, 3)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -3071,7 +3142,8 @@ def test_spatial_feature_position_interleave_executes(check):
             self.width = width
 
         def forward(self, x):
-            return x.reshape(2, 3, 5, 2, self.width // 2).permute(0, 1, 3, 2, 4).reshape(2, 6, 5, self.width // 2)
+            y = x.reshape(2, 3, 5, 2, self.width // 2).permute(0, 1, 3, 2, 4).reshape(2, 6, 5, self.width // 2)
+            return y.reshape(2, 30, self.width // 2), y
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
                    (4, 8), {"x": "BHWF"}, check=check)
@@ -3086,7 +3158,8 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
             self.width = width
 
         def forward(self, x):
-            return x.transpose(0, 1).reshape(3, 2, 5, self.width)
+            y = x.transpose(0, 1).reshape(3, 2, 5, self.width)
+            return y.permute(1, 0, 2, 3).reshape(2, 15, self.width), y
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),), (4, 8),
                    {"x": "BHWF"}, check=check)
@@ -3199,7 +3272,11 @@ def _assert_traced_input_gradient(traced, model, inputs):
     expected_input = inputs[0].double().clone().requires_grad_()
     actual_input = expected_input.detach().clone().requires_grad_()
     expected = model(expected_input)
-    actual = engine(None, inputs={"x": actual_input})[0][0]
+    gm = _symbolic_trace(model, (actual_input,))
+    recorder = _Recorder(gm)
+    recorder.run(actual_input)
+    _, outputs = _run_check_graph(traced, model, engine, (actual_input,), gm, recorder.values)
+    actual = outputs[0]
     projection = torch.randn_like(expected)
     expected_gradient, = torch.autograd.grad((expected * projection).sum(), expected_input)
     actual_gradient, = torch.autograd.grad((actual * projection).sum(), actual_input)
@@ -3301,16 +3378,7 @@ _SCALAR_LAYOUT_CONSTRUCTS = {
 @pytest.mark.parametrize("construct", _SCALAR_LAYOUT_CONSTRUCTS)
 @pytest.mark.parametrize("order", ["before", "after"])
 @pytest.mark.parametrize("unsqueeze", [False, True])
-def test_frontend_constructs_scalar_buffer_layout_composition(construct, order, unsqueeze, request):
-    if construct in {"embedding", "functional_embedding"}:
-        request.node.add_marker(pytest.mark.xfail(
-            strict=True, raises=StopIteration,
-            reason="frontend.regroup loses the batch axis when reshaping a position embedding"))
-    if unsqueeze and order == "after" and construct in {"chunk", "split", "tensor_split"}:
-        request.node.add_marker(pytest.mark.xfail(
-            strict=True, raises=FrontendError,
-            reason="frontend split selectors after scalar multiplication omit physical slice execution"))
-
+def test_frontend_constructs_scalar_buffer_layout_composition(construct, order, unsqueeze):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -3417,7 +3485,7 @@ def test_table_after_metadata_transpose(check, tokens, operation):
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
     _assert_traced_input_gradient(traced, model, inputs)
-    assert traced.graph.ops[-1].output.dims == traced.graph.params["proj.weight"].out_dims
+    assert traced.graph.return_inputs[0].dims == traced.graph.params["proj.weight"].out_dims
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -3517,3 +3585,336 @@ def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("module", [False, True])
+def test_cross_entropy_rejects_probability_targets(module):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.loss = nn.CrossEntropyLoss()
+
+        def forward(self, logits, target):
+            return self.loss(logits, target) if module else F.cross_entropy(logits, target)
+
+    with pytest.raises(FrontendError, match=".*: cross_entropy requires integer class targets"):
+        trace(Model, lambda _: (torch.randn(2, 3), torch.full((2, 3), 1 / 3)),
+              (4, 8), {"logits": "BF", "target": "BF"}, check=False)
+
+
+def test_graph_check_mse_checks_both_parameter_branches():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.p = nn.Linear(width, 3, bias=False).double()
+            self.t = nn.Linear(width, 3, bias=False).double()
+
+        def forward(self, x):
+            return F.mse_loss(self.p(x), self.t(x))
+
+    traced = trace(Model, lambda m: (torch.randn(2, m.p.in_features, dtype=torch.float64),),
+                   (4, 8), {"x": "BF"})
+    assert set(traced.graph.params) == {"p.weight", "t.weight"}
+
+
+@pytest.mark.parametrize("selector", [slice(None, 3, -1), slice(3, None, -1), slice(None, None, -1),
+                                      slice(None, -3, -1), slice(3, 0, -1), slice(0, 3, -2)])
+def test_negative_step_position_slice_names_frontend_op(selector):
+    class Selected(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+
+        def forward(self, x):
+            return self.proj(x)[:, selector, :]
+
+    with pytest.raises(FrontendError, match="getitem.*slice.*negative step"):
+        trace(Selected, lambda _m: (torch.randn(2, 8, 4),), (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("positional", [False, True])
+@pytest.mark.parametrize("equal_residuals", [False, True])
+@pytest.mark.parametrize("check", [False, True])
+def test_weighted_mse_rejects_at_construction(positional, equal_residuals, check):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x, target, weight):
+            if positional:
+                return F.mse_loss(x, target, None, None, "mean", weight)
+            return F.mse_loss(x, target, weight=weight)
+
+    prediction = torch.tensor([[[1., 1. if equal_residuals else 3.]]])
+    example = lambda _: (prediction, torch.zeros_like(prediction), torch.tensor([[[1., 2.]]]))
+    with pytest.raises(FrontendError, match="mse_loss.*weight"):
+        trace(Model, example, (8, 16), {"x": "BTF", "target": "BTF", "weight": "BTF"}, check=check)
+
+
+@pytest.mark.parametrize("module", [False, True])
+@pytest.mark.parametrize("classes,positions", [(3, 3), (4, 3)])
+def test_cross_entropy_physical_axis_rejects_value_and_gradient_mismatch(module, classes, positions):
+    from tensor_engine import torch_ops
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.loss = nn.CrossEntropyLoss()
+
+        def forward(self, prediction, target):
+            return self.loss(prediction, target) if module else F.cross_entropy(prediction, target)
+
+    prediction = torch.arange(classes * positions, dtype=torch.float64).reshape(1, classes, positions)
+    prediction = (prediction.sin() * 3).requires_grad_()
+    target = torch.tensor([[0, 1, 2]])
+    expected = F.cross_entropy(prediction, target)
+    canonical = torch_ops.cross_entropy(prediction.transpose(1, 2), target)
+    torch.testing.assert_close(canonical, expected)
+    torch.testing.assert_close(torch.autograd.grad(canonical, prediction, retain_graph=True)[0],
+                               torch.autograd.grad(expected, prediction, retain_graph=True)[0])
+    if classes == positions:
+        wrong = torch_ops.cross_entropy(prediction, target)
+        assert not torch.allclose(wrong, expected)
+        assert not torch.allclose(torch.autograd.grad(wrong, prediction)[0],
+                                  torch.autograd.grad(expected, prediction)[0])
+    with pytest.raises(FrontendError, match=".*: cross_entropy requires the physical class axis"):
+        trace(Model, lambda _: (prediction.detach(), target), (8, 16),
+              {"prediction": "BTF", "target": "BT"}, check=False)
+
+
+@pytest.mark.parametrize("transform", ["insert", "remove", "split", "permute"])
+def test_physical_position_metadata_matches_execution(transform):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import position_lengths
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Layout(nn.Module):
+        def forward(self, x, target):
+            if transform == "insert":
+                return x.reshape(x.shape[0], 1, x.shape[-1])
+            if transform == "remove":
+                return x.reshape(x.shape[0], x.shape[-1])
+            if transform == "split":
+                return torch.nn.functional.mse_loss(target, target), x.reshape(x.shape[0], 2, 3, x.shape[-1])
+            return torch.nn.functional.mse_loss(target, target), x.permute(0, 2, 1, 3)
+
+    shape = {"insert": (2, 4), "remove": (2, 1, 4), "split": (2, 6, 4), "permute": (2, 2, 3, 4)}[transform]
+    layout = {"insert": "BF", "remove": "BTF", "split": "BTF", "permute": "BTSF"}[transform]
+    example = torch.arange(math.prod(shape), dtype=torch.float64).reshape(shape)
+    traced = trace(lambda _: Layout(), lambda _: (example, torch.ones(2, 4)), (4, 8), {"x": layout, "target": "BF"}, check=False)
+    graph = traced.graph
+    prediction = graph.return_inputs[-1]
+    model = GraphModel(graph, None, {}, Shape(traced.base_sizes, {}, {}))
+    outputs, records = model(None, record=True, inputs={"x": example, "target": torch.ones(2, 4)})
+    actual = records[prediction.name][0]
+    expected = Layout()(example, torch.ones(2, 4))
+    expected = expected[-1] if isinstance(expected, tuple) else expected
+    torch.testing.assert_close(actual, expected)
+    lengths = position_lengths(prediction, model.ctx, {graph.tensors["x"]: shape[1:-1]})
+    assert prediction.position_axes == len(lengths) == len(prediction.position_sizes)
+    assert actual.shape == (2, *lengths, *(model.ctx.size(d) for d in prediction.dims))
+
+
+@pytest.mark.parametrize("layout", ["BF", "BTF", "BT"])
+def test_placeholder_position_metadata(layout):
+    class Input(nn.Module):
+        def forward(self, x):
+            return torch.nn.functional.mse_loss(x, x)
+
+    shape = {"BF": (2, 3), "BTF": (2, 4, 3), "BT": (2, 4)}[layout]
+    traced = trace(lambda _: Input(), lambda _: (torch.ones(shape),), (4, 8), {"x": layout})
+    tensor = traced.graph.tensors["x"]
+    assert tensor.position_axes == layout.count("T")
+    assert tensor.position_sizes == (traced.graph.seq,) * layout.count("T")
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_position_free_embedding_metadata(functional):
+    class Embedding(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embedding = nn.Embedding(5, width)
+            self.head = nn.Linear(width, 3)
+
+        def forward(self, ids):
+            x = F.embedding(ids, self.embedding.weight) if functional else self.embedding(ids)
+            return self.head(x)
+
+    traced = trace(Embedding, lambda _: (torch.tensor([1, 2]),), (4, 8), {"ids": "B"})
+    for tensor in traced.graph.tensors.values():
+        assert tensor.position_axes == 0
+        assert tensor.position_sizes == ()
+
+
+def test_fixed_projection_keeps_bf_input_metadata():
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.register_buffer("projection", torch.ones(4, 3))
+
+        def forward(self, x):
+            return x @ self.projection
+
+    traced = trace(Projection, lambda _: (torch.ones(2, 4),), (4, 8), {"x": "BF"}, check=False)
+    prediction = traced.graph.loss_inputs[0]
+    assert prediction.position_axes == 0
+    assert prediction.position_sizes == ()
+
+
+@pytest.mark.parametrize("groups", [1, 2])
+@pytest.mark.parametrize("padding", [(1, 2), "same", "valid"])
+def test_convolution_position_lengths_match_physical_execution(groups, padding):
+    from tensor_engine.primitives.base import position_lengths
+
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(4, width, (3, 2), stride=1 if padding == "same" else (2, 1),
+                                  padding=padding, dilation=(1, 2), groups=groups, bias=False)
+
+        def forward(self, x):
+            return self.conv(x).flatten(2).transpose(1, 2)
+
+    traced = trace(Convolution, lambda _: (torch.ones(2, 4, 7, 8),), (4, 8), {"x": "BCHW"})
+    tensor = next(op.output for op in traced.graph.ops if op.param is not None)
+    from tensor_engine.frontend import _build_check_graph
+    model, _ = _build_check_graph(traced, Convolution(4))
+    lengths = position_lengths(tensor, model.ctx, {traced.graph.tensors["x"]: (7, 8)})
+    expected = Convolution(4).conv(torch.ones(2, 4, 7, 8)).shape
+    assert lengths == expected[2:]
+    assert tensor.position_axes == 2
+    assert len(tensor.dims) == 1
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_position_free_convolution_rejects_by_name(grouped):
+    from tensor_engine import Graph
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.slice(graph.input("x", d, encoding="dense"), (d,), "selected", position_index=(1, 0))
+    with pytest.raises(ValueError, match="convolution_op.*position"):
+        if grouped:
+            graph.grouped_conv(x, d, d, d, d, "convolution_op", d)
+        else:
+            graph.conv(x, d, d, "convolution_op")
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_query_concat_rejects_before_execution(check):
+    class Concat(nn.Module):
+        def forward(self, x):
+            scores = x @ x.transpose(-1, -2)
+            return F.mse_loss(x, x), torch.cat([scores, scores], dim=1)
+
+    with pytest.raises(FrontendError, match="cat.*last position axis"):
+        trace(lambda _: Concat(), lambda _: (torch.ones(2, 4, 3),), (4, 8), {"x": "BTF"}, check=check)
+
+
+@pytest.mark.parametrize("layout,shape", [("FF", (2, 3)), ("BBF", (2, 2, 3)),
+                                         ("BF", (2, 4, 3)), ("BTF", (2, 3))])
+def test_invalid_placeholder_layout_rejects_by_input_name(layout, shape):
+    class Objective(nn.Module):
+        def forward(self, x):
+            return F.mse_loss(x, x)
+
+    with pytest.raises(FrontendError, match="x.*batch axis.*recorded rank"):
+        trace(lambda _: Objective(), lambda _: (torch.ones(shape),), (4, 8), {"x": layout}, check=False)
+
+
+def test_bf_virtual_position_axis_does_not_survive_physical_reshape():
+    class Layout(nn.Module):
+        def forward(self, x):
+            return x[:, None, :].reshape(2, 3)
+
+    traced = trace(lambda _: Layout(), lambda _: (torch.zeros(2, 3),), (4, 8), {"x": "BF"})
+    prediction = traced.graph.loss_inputs[0]
+    assert prediction.position_axes == 0
+    assert prediction.position_sizes == ()
+
+
+@pytest.mark.parametrize("kind", ["add", "mul", "lerp"])
+def test_virtual_position_broadcast_is_rejected_by_name(kind):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.tensor(0.5))
+
+        def forward(self, x, value):
+            value = value[:, None, None, :]
+            if kind == "add":
+                y = x + value
+            elif kind == "mul":
+                y = x * value
+            else:
+                y = torch.lerp(x, value, self.weight)
+            return y.reshape(2, 12, 3)
+
+    with pytest.raises(FrontendError, match=f"{kind}.*positional broadcasting is not supported"):
+        trace(Model, lambda _: (torch.randn(2, 3, 4, 3), torch.randn(2, 3)),
+              (4, 8), {"x": "BHWF", "value": "BF"}, check=False)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_embedding_rejects_feature_axes_in_indices_by_name(functional):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embedding = nn.Embedding(5, width)
+
+        def forward(self, x):
+            y = F.embedding(x, self.embedding.weight) if functional else self.embedding(x)
+            return F.mse_loss(y, y)
+
+    with pytest.raises(FrontendError, match="embedding.*batch/position axes"):
+        trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"x": "BF"}, check=False)
+
+
+@pytest.mark.parametrize("objective", [False, True])
+def test_growing_position_layout_rejects_by_input_name(objective):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.mse_loss(x, x) if objective else x
+
+    with pytest.raises(FrontendError, match="input x.*growing position layouts"):
+        trace(Model, lambda model: (torch.ones(2, model.width, 3),), (4, 8), {"x": "BTF"}, check=False)
+
+
+def test_fixed_projection_preserves_multiple_feature_axes():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.register_buffer("projection", torch.ones(3, 2))
+
+        def forward(self, x):
+            y = x @ self.projection
+            return F.mse_loss(y, y)
+
+    traced = trace(Model, lambda _: (torch.ones(2, 4, 3),), (4, 8), {"x": "BFF"})
+    tensor = traced.graph.loss_inputs[0]
+    assert tensor.position_axes == 0
+    assert tuple(traced.base_sizes[d.name] for d in tensor.dims) == (4, 2)
+
+
+@pytest.mark.parametrize("case", ["parameter", "changing_buffer", "position"])
+def test_fixed_projection_rejects_unmodeled_dependencies_or_layouts(case):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.linear = nn.Linear(3, 3)
+            self.register_buffer("projection", torch.ones(width if case == "changing_buffer" else 3, 2))
+
+        def forward(self, x):
+            x = self.linear(x) if case == "parameter" else x.transpose(1, 2) if case == "position" else x
+            y = x @ self.projection
+            return F.mse_loss(y, y)
+
+    example = lambda model: (torch.ones(2, 3, 4) if case == "position" else
+                             torch.ones(2, model.width if case == "changing_buffer" else 3),)
+    with pytest.raises(FrontendError, match="matmul.*fixed projection"):
+        trace(Model, example, (4, 8), {"x": "BTF" if case == "position" else "BF"}, check=False)

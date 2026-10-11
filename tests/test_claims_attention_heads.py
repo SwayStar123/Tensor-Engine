@@ -406,7 +406,7 @@ def test_engine_rules():
     g = _engine_graph()
     d = derive_for(g, SGD)
     rules = parameterize(d, SGD)
-    val = lambda mono, n: mono.value({"width": float(n)})                         # noqa: E731
+    val = lambda mono, n: mono.value({"width": float(n), "seq": 1.0})             # noqa: E731
     for n in (64, 256):
         assert math.isclose(val(rules["E"].init_std, n), 1.0) and math.isclose(val(rules["E"].lr, n), float(n))
         for name in ("W_q", "W_k", "W_v", "W_o"):

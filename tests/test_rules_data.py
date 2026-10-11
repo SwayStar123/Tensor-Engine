@@ -429,8 +429,8 @@ def test_diluted_depth_alignment_reports_independent_alternative():
     assert not baseline.issues and not baseline.unmet()
     assert not alternative.issues and not alternative.unmet()
     rules = parameterize(baseline, ADAM)
-    assert rules["block"].eps == Mono.of(depth=-1)
-    assert parameterize(alternative, ADAM)["block"].eps == Mono.of(depth="-1/2")
+    assert rules["block"].eps == Mono.of(depth=-1, width=-0.5)
+    assert parameterize(alternative, ADAM)["block"].eps == Mono.of(depth="-1/2", width="-1/2")
     data = export_rules(baseline, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4},
                         include_provenance=True)
     assert "assumption:depth_alignment" in data["parameters"]["block"]["entries"]["eps"]["depends_on"]

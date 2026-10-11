@@ -828,6 +828,8 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
             hi = _q_add(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)          # E out^2 = E x^2 + a^2 E b^2 (orthogonal)
         return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+    if k == "spatial_pool":
+        return Unavailable(f"{op.output.name}: spatial pooling has no coefficient reading")
     if k == "reshape":
         return xs[0]
     if k == "contract":
@@ -962,21 +964,6 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
 
 # ----- backward (init) ----------------------------------------------------------------------------------------
 
-def _loss_gradient(t, fwd, cfg: Config):
-    logits = fwd[t.name]
-    if isinstance(logits, Unavailable):
-        return Unavailable(f"loss gradient: {logits.reason}")
-    if not _dominated(logits.ms.x, Mono()):
-        return Unavailable(f"loss gradient: logits are Theta(1) at init (scale {logits.ms.x}): E|p - y| has no "
-                           "closed form")
-    v = cfg.size(t.dims)
-    vi = v.inv()
-    one_minus = Q(sub(ONE_E, vi.e))
-    return _reading(vi * one_minus, None, "deterministic", ("cross_entropy_uniform_gradient",),
-                    ("vanishing_logits",),
-                    abs_=vi * one_minus * C(2), exact=True)
-
-
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
     k, p = op.kind, op.param.name if op.param is not None else None
     if k == "linear":
@@ -986,6 +973,8 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
         return _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
                         g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
                         exact=g.exact)
+    if k == "spatial_pool":
+        return Unavailable(f"backward through {op.output.name}: spatial pooling has no coefficient reading")
     if k in ("bias", "reshape"):
         return g
     if k == "act" and op.attrs["fn"] == "relu":
@@ -1086,7 +1075,11 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
 def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
     """Readings of the loss gradient of each tensor (one sample, one loss position, at init)."""
     graph = cfg.graph
-    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    from ..primitives import of
+    out: dict[str, Reading | Unavailable] = {
+        t.name: of(graph.losses[t]).certificate_seed(graph.losses[t], t, fwd, cfg)
+        for t in graph.loss_inputs
+    }
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):
         if op.output.name not in out:
