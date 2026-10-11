@@ -330,6 +330,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         if t.producer is None:
             fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
             noise[t], trained[t] = {c: None for c in noisy}, ONE
+    for flow in flows:
+        ctx.deviations.update({(t, flow.axis): trained[t] for t in copies.inputs(graph, flow)})
 
     for op in graph.ops:
         out = op.output
@@ -1609,11 +1611,14 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     centered_uses: dict[str, list[Mono]] = {}
     tied = _tied_gradient_gains(graph, assumptions)
-    for op in graph.ops:
-        if op.param is None or op.attrs.get("parameter_detached"):
-            continue
-        g = grad[op.output]
-        if g is not None:
+
+    def param_uses(grad, centered, symmetry, names):
+        for op in graph.ops:
+            if op.param is None or op.param.name not in names or op.attrs.get("parameter_detached"):
+                continue
+            g = grad[op.output]
+            if g is None:
+                continue
             xs = [acts[t] for t in op.inputs]
             activation = rules.param_activation(op, xs, assumptions, ctx.factor(op) if op.has_factor else ONE)
             uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
@@ -1623,13 +1628,19 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                 for axis, part in parts.items():
                     centered_uses.setdefault((op.param.name, axis), []).extend(
                         [] if part is None else [part + tied.get(op.param.name, ONE)])
-    from .onset import first_block_null
-    null = first_block_null(graph) if symmetry is not None else frozenset()
+
+    param_uses(grad, centered, symmetry, set(graph.params))
+    null = set() if symmetry is None else set(graph.params) - set(uses)
+    if null:
+        # zero at the copies' symmetric point only: the rule is the reading with the copies broken
+        param_uses(_backward(graph, acts, scales, ctx)[0], {}, None, null)
     for name, param in graph.params.items():
         if name not in uses:
-            ctx.issues.append(f"parameter {name}'s gradient is identically zero (exact copies, `onset.first_block_null`)"
-                              if name in null else f"parameter {name} does not affect the loss")
+            ctx.issues.append(f"parameter {name} does not affect the loss")
             continue
+        if name in null:
+            ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "
+                              "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         # A shared parameter's gradient sums its uses; its scale is that of the largest.
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
@@ -1783,6 +1794,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
+    for flow in flows:
+        ctx.deviations.update({(t, flow.axis): ONE for t in copies.inputs(graph, flow)})
     updated = dict(streams)
     for op in graph.ops:
         out = op.output

@@ -87,26 +87,32 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     return tuple(out)
 
 
+def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
+    """The graph inputs on the flow: no op derived them from the copies, so they deviate fully (their own scale)."""
+    return [t for t in graph.tensors.values() if t.producer is None and t.name in flow.tensors]
+
+
 def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update, ctx, flow: Flow) -> list:
     """Terms of the deviation of op's output along ``flow``'s axis: its change rule in `Channel.DEVIATION` (the axis in
     ``ctx.deviation_axis``) on the inputs' deviations ``devs`` (None: exact copies or off the flow) at the input scales
     ``xs``, with a per-copy parameter deviating by its random part (a fresh draw: `rules.noise_assumptions`) and by
     ``update`` (its updates' deviation, read with the update's own structure; None: none)."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
-    parts = [(rules.noise_assumptions(ctx.assumptions, Channel.NOISE),
-              p.sigma if per_copy and flow.per_copy[op.param.name] else None),
-             (ctx.assumptions, update if per_copy else None)]
-    saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis), []
+    none = [None] * len(devs)
+    parts = [(ctx.assumptions, devs, update if per_copy else None),
+             (rules.noise_assumptions(ctx.assumptions, Channel.NOISE), none,
+              p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
+    saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
     try:
-        for i, (assumptions, deviation) in enumerate(parts):
-            if deviation is None and (i or all(d is None for d in devs)):
+        for assumptions, ins, deviation in parts:
+            if deviation is None and all(d is None for d in ins):
                 continue
             ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
             ctx.emitted = {c: [] for c in Channel}
             q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
-            terms += rules.delta(op, xs, devs, q, ctx) + ctx.emitted[Channel.DEVIATION]
+            terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
     finally:
-        ctx.assumptions, ctx.channel, ctx.deviation_axis = saved
+        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
     return terms
 
 
@@ -128,8 +134,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
     for op in graph.ops:
         if of(op).stream_role == "update":
             starts.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
-    dev: dict[Tensor, Mono | None] = {}
-    for _ in range(MAX_SWEEPS):
+    from .solve import MAX_STREAM_ITERATIONS
+    dev: dict[Tensor, Mono | None] = {t: scale[t] for t in inputs(graph, flow)}
+    for _ in range(MAX_STREAM_ITERATIONS):
         previous = dict(dev)
         for op in graph.ops:
             if op.output.name not in flow.tensors:
@@ -141,10 +148,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
             dev[op.output] = mono_max(values) if values else None
         if dev == previous:
             return dev
-    raise RuntimeError(f"copies: the deviations along {flow.axis} did not reach a fixed point")
-
-
-MAX_SWEEPS = 200
+    ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                      "sweeps")
+    return dev
 
 
 # ----- gradients ----------------------------------------------------------------------------------------------------
@@ -179,7 +185,7 @@ class Symmetry:
 
     def at(self, op: Op, out_scale: Mono, centered_part: dict) -> OpSymmetry:
         def devs(t):
-            return {a: self.deviations.get((t, a)) for a in self.axes(t)}
+            return {a: self.deviations[(t, a)] for a in self.axes(t)}
         name = op.param.name if op.param else None
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
@@ -233,8 +239,8 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
 class CopyOnset:
     """Per parameter whose gradient the copies' deviation reduces, for optimizer steps k = 1, 2, ... until the deviations
     stop changing: ``grad[p]``, its gradient at theta_{k-1} read at init scale (the sums the steps align are not
-    followed), and ``deficit[p]``, how far that lies below the same reading with the copies fully deviating (``Mono`` 1:
-    not below). ``damped``: every update shrinks with its gradient (else a scale-invariant one does not,
+    followed; None: identically zero), and ``deficit[p]``, how far that lies below the same reading with the copies fully
+    deviating (``Mono`` 1: not below; None: zero). ``damped``: every update shrinks with its gradient (else a scale-invariant one does not,
     `UNDAMPED_STEPS`)."""
     grad: dict[str, tuple[Mono, ...]]
     deficit: dict[str, tuple[Mono, ...]]
@@ -259,7 +265,7 @@ def onset(graph: Graph, derivation, optimizer, damped: bool = False) -> CopyOnse
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
     reference = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=full)
     readings = []
-    for _ in range(len(state) + 2):
+    for _ in range(solve.MAX_STREAM_ITERATIONS):
         d = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=state)
         readings.append(d)
         moved = dict(state)
@@ -276,7 +282,12 @@ def onset(graph: Graph, derivation, optimizer, damped: bool = False) -> CopyOnse
         if moved == state:
             break
         state = moved
-    names = [name for name, r in reference.params.items() if any(d.params[name].grad != r.grad for d in readings)]
-    return CopyOnset({name: tuple(d.params[name].grad for d in readings) for name in names},
-                     {name: tuple(d.params[name].grad - reference.params[name].grad for d in readings) for name in names},
-                     damped)
+    else:
+        raise RuntimeError(f"copies.onset: the per-copy deviations did not reach a fixed point: {state}")
+    def grad(d, name):
+        r = d.params.get(name)
+        return None if r is None else r.grad
+    names = [name for name, r in reference.params.items() if any(grad(d, name) != r.grad for d in readings)]
+    return CopyOnset({name: tuple(grad(d, name) for d in readings) for name in names},
+                     {name: tuple(None if grad(d, name) is None else grad(d, name) - reference.params[name].grad
+                                  for d in readings) for name in names}, damped)

@@ -98,12 +98,10 @@ class Residual(Primitive):
         a = ctx.assumptions
         mu = p.mu if p else None
         stream_change, branch_change = dxs
-        # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
-        tied = _tied(op, a)         # the layers' Jacobians coincide: what they rotate and propagate adds coherently
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.DEVIATION: a.depth_alignment,
-               rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)
-               }.get(ctx.channel, Coherence.INDEPENDENT)
+        # tied: the layers' Jacobians coincide, so what they rotate and propagate adds coherently
+        tied = {rules.Channel.LOCAL: Coherence.ALIGNED, rules.Channel.PROP: Coherence.ALIGNED}
+        how = rules.depth_coherence(ctx.channel, a, tied if _tied(op, a) else {
+            rules.Channel.PROP: rules.prop_depth_alignment(a)})
         over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]

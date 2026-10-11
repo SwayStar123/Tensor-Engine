@@ -114,7 +114,7 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "
                              f"{stream.dims[1:]}")
         producer = mixing.producer
-        if producer is None or not getattr(of(producer), "doubly_stochastic", False):
+        if producer is None or not of(producer).doubly_stochastic:
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from a doubly-stochastic op "
                              "(e.g. sinkhorn): only then is the stream bounded over depth (an unconstrained mixing's "
                              "products grow geometrically in depth, not as a power law)")
@@ -172,9 +172,8 @@ class HyperResidual(Primitive):
                       for t in rules._present(HYPER_STREAM_DEVIATION, factor=k, write=w)]
             return terms + [t + sources for t in rules._present(FIXED_SUM_ANNIHILATION, change=d_mixing,
                                                                    deviation=d_stream)]
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.INDEPENDENT}.get(ctx.channel, Coherence.INDEPENDENT)
-        over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
+        over_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(ctx.channel, a),
+                                     op.attrs.get("dilution", ONE))
         writes = [t for gain in over_depth for t in rules._product_delta(write, d_write, branch, d_branch, k + gain)]
         # a mixing's change annihilates equal streams: it acts on the deviation of the stream after the step
         # (claims.FIXED_SUM_ANNIHILATION), that of `copies` for a stream on a copy flow, else the trained stream

@@ -3,6 +3,42 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Copies' deviation: the mHC gates' r^-1 and r^-3/2 derived, the mixing's L^-½ retired
+
+**Pre-registered** (engine at ef342ec, before any rule change; `DISTINCT_STREAMS` stated). Engine then: every mHC gate
+gradient n^-½ at init. Planned derivation (the streams' deviation from copies as a perturbation from the symmetric
+point): later blocks' read gates and the collapse first order in it (n^-1), the Sinkhorn gate second order (n^-3/2), the
+write gates unaffected; random static biases remove every reduction; undamped sign-like steps close the deficits at
+steps 2-3 (read -½, -½, 0; mixing -1, -½, 0), damped / SGD steps never. Training scale: the deviation is not summed
+over depth (a Sinkhorn with entries ≥ m contracts centered streams by 1 − nm), so dM acts on one block's write: the
+mixing gates' lr loses L^-½.
+
+**Engine now** (`copies`, graph-level for any expand's copies; nothing reads `hyper_residual` by kind): exactly the
+planned init orders (`tests/test_copies.py`, identical for a generic-primitive build), first block exactly zero
+(`first_block_null`). Rule change: `hyper_stream_deviation` is now a contraction with geometric memory (Lean), the
+mixing (W_res, S_res; V4 alpha_res / base_res) goes from L^-½ to L^0, the streams' deviation is one block's write
+(not a sum over blocks).
+
+**Measured, conformance graph** (3 blocks, widths 32-2048, 4 seeds, slopes): read -0.85..-0.97 (pred -1), collapse
+-0.95 (-1), Sinkhorn gate -1.43..-1.50 (-1.5), write -0.5 (-0.5); first block 0. Damped steps 1, 2 keep the deficits
+(pred). **Undamped step 1 refuted the pre-registration**: read -0.60..-0.75 and Sinkhorn -0.64..-0.71, not -1.0. Refined
+before any replica run: a sign step's copies deviate as the square root of its gradient's relative deviation (arcsin
+map at ρ → 1), so step 1's deficit is -¼ (`Transform.copy_power`); step 2 closes (-0.51..-0.64 vs -0.5).
+
+**Measured, DeepSeek-V4** (CPU, widths x1-x8, 3 seeds, 7 later sublayers, symmetric vs random-bias null; slope means):
+first sublayer base_pre 1e-8 (norm eps), base_res 1e-16: zero. Step 0: base_pre -0.93 (pred -1; null -0.60), base_res
+-1.42 (-1.5; null -0.84), collapse -0.98 (-1; null -0.35), base_post / fused projection -0.40 (-0.5; null -0.39).
+Damped steps 1, 2: base_pre -0.77 / -0.82, base_res -1.20 / -1.27, collapse -0.49 / -0.43: the deficits partly persist
+(pred: unchanged). Undamped (eps 1e-10, lr 0.05): the null itself moves (base_res null -0.84, -0.75, -1.58), and the
+symmetric-minus-null gap stays -0.3..-0.6 at steps 1-2 (base_pre -0.33, -0.46, -0.56; base_res -0.58, -0.48, -0.67):
+**the predicted closing at step 2 is not seen on V4**.
+V4_1_PLACEHOLDER
+
+**Gaps (open, todo P0.5 / mHC):** V4's undamped onset (the model reads every step at init scale; at this lr the null
+moves too, so the operating point is not the init one); damped steps' partial recovery (0.2-0.3 above prediction);
+the random-bias null's base_res at -0.84, not -0.5 (the control is not fully generic); the Sinkhorn gate's layer
+profile; raw Sinkhorn-input gradient L^-0.47 along depth; depth lr transfer with the mixing's L^0 unmeasured.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

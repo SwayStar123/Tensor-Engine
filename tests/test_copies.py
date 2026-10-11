@@ -3,11 +3,15 @@ primitives' own rules, never from the op that made the copies."""
 from dataclasses import replace
 
 import pytest
+import torch
+import torch.nn.functional as F
 
 from tensor_engine import copies, derive_for, solve
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.onset import first_block_null
+from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.torch_model import GraphModel, Shape
 
 from .models import gated_residual, multi_stream
 
@@ -55,7 +59,25 @@ def test_a_multi_stream_residual_from_generic_primitives_derives_as_hyper_residu
     assert onset_g.deficit["S_res2"] == onset_h.deficit["S_res"]        # every later block alike
     # the first block reads the embedding's exact copies: its read and mixing gates have no gradient at all
     assert first_block_null(generic.graph) == {"W_pre0", "S_pre0", "W_res0", "S_res0"}
-    assert all(name not in generic.params for name in ("W_pre0", "S_pre0", "W_res0", "S_res0"))
+    zero = {f"parameter {name}'s gradient is identically zero at the copies' symmetric point (`copies`): its rule is the "
+            "copies-broken reading" for name in ("W_pre0", "S_pre0", "W_res0", "S_res0")}
+    assert zero <= set(generic.issues)
+
+
+def test_the_first_blocks_null_gates_execute_with_zero_gradient():
+    """The shipped path (derive_for -> parameterize -> GraphModel) of the generic build: the parameters whose loss
+    gradient the engine finds identically zero at the copies' symmetric point (the first block's read and Sinkhorn gates)
+    are the only ones with a zero gradient (up to the norm's eps), and still get a rule."""
+    graph = multi_stream()
+    d = derive_for(graph, ADAM)
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 32, "d": 16, "n": 4, "d_ff": 32},
+                                                                  {"width": 1.0}, {}))
+        logits = model(torch.randint(0, 32, (2, 8)))[0][0]
+        F.cross_entropy(logits.reshape(-1, 32), torch.randint(0, 32, (16,))).backward()
+        norms = {name.split(".")[1].rsplit("__", 1)[0]: p.grad.norm().item() for name, p in model.named_parameters()}
+        assert {name for name, x in norms.items() if x < 1e-6} == first_block_null(graph)
 
 
 def test_coefficient_gradients_are_first_or_second_order_in_the_deviation():

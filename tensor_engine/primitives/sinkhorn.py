@@ -29,7 +29,9 @@ BOUNDED_LOGITS = Stated(
 NEGLIGIBLE_EPS = Stated(
     "negligible sinkhorn eps",
     "the executed iteration adds eps (1e-6) to the first softmax and to every normaliser; the identities are exact "
-    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
+    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound); the rows' leftover sum error after "
+    "the finite iterations (the columns end exact; geometric in iters for bounded logits) is assumed below every copy "
+    "deviation it multiplies (`claims.FIXED_SUM_ANNIHILATION`)")
 
 
 def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
@@ -55,7 +57,7 @@ class Sinkhorn(Primitive):
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
-    doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    doubly_stochastic = True
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 

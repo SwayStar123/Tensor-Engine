@@ -130,6 +130,8 @@ class Primitive:
     affine: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False
+    # its output is a doubly-stochastic matrix: rows and columns sum to 1 whatever its input (`mix`, `hyper_residual`)
+    doubly_stochastic: bool = False
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False

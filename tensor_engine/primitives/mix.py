@@ -311,7 +311,7 @@ def _fixed_sums(op) -> bool:
     """Whether the weights' sums over the summed dim and over the targets stay fixed (a doubly-stochastic producer)."""
     from . import of
     producer = op.inputs[0].producer
-    return producer is not None and getattr(of(producer), "doubly_stochastic", False)
+    return producer is not None and of(producer).doubly_stochastic
 
 
 def _summed(op) -> Mono:
