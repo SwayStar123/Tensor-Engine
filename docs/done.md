@@ -1,4 +1,10 @@
 # Done
+- **P0.5 value symmetry of copies (2026-10-11).** `copies`: per copy axis, the deviation from the symmetric point
+  propagated by every primitive's change rule (`Channel.DEVIATION`), centered gradients (`Primitive.copy_backward`),
+  first / second order from `mix` and `sinkhorn` rules, `copies.onset` over steps (`Transform.copy_power`); claims
+  `fixed_sum_annihilation`, `hyper_stream_deviation` rewritten (contraction, geometric memory; Lean). `mix` takes
+  target dims; `DISTINCT_STREAMS` retired. Findings 2026-10-11.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

@@ -28,6 +28,7 @@ def _normalized(op) -> bool:
 class Residual(Primitive):
     kind = "residual"
     equivariant = True
+    constant_param = True                   # starts at ones
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
@@ -99,7 +100,7 @@ class Residual(Primitive):
         stream_change, branch_change = dxs
         # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
         tied = _tied(op, a)         # the layers' Jacobians coincide: what they rotate and propagate adds coherently
-        how = {rules.Channel.SHARED: a.depth_alignment,
+        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.DEVIATION: a.depth_alignment,
                rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
                rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)
                }.get(ctx.channel, Coherence.INDEPENDENT)
