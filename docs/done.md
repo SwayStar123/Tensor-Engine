@@ -1,4 +1,10 @@
 # Done
+- **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
+  for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
+  gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
+
+- **P0.8.1 partial (2026-10-10).** Added grouped/shortconv/sink-softmax models and conditional parameter-gradient
+  proofs; corrected dense backward hypotheses. Remaining proofs and engine links: `docs/todo.md`.
 
 - **P0.11.6 Adam first-step feature positivity (2026-10-10).** Proved a positive executed self-input feature-change
   limit for fixed-fan-in one-hidden-layer μP. ReLU, exact GELU and SiLU discharge the derivative-support condition;

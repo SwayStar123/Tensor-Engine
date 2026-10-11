@@ -78,7 +78,7 @@ def sparse_rms_scaling : Prop :=
 
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient; the members' grown parts act along the shared input's directions, so their contributions are aligned.
-    Read by (generated): primitives.linear.sparse_grown. -/
+    Read by (generated): primitives.linear.sparse_grown, primitives.grouped.Grouped. -/
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧

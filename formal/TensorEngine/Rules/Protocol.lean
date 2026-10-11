@@ -41,7 +41,8 @@
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
+     transpose, positions, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
+     depth (opt), dilution (opt), normalized,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
@@ -91,6 +92,10 @@ def lookupField (f : Fields) (k : String) : Option String := (f.find? (·.1 == k
 
 def str (f : Fields) (k : String) (d : String := "") : String := (lookupField f k).getD d
 def bool (f : Fields) (k : String) : Bool := str f k "0" == "1"
+def nat (f : Fields) (k : String) : Except String Nat :=
+  match (str f k "0").toNat? with
+  | some n => pure n
+  | none => throw s!"bad natural '{str f k}'"
 def mono (f : Fields) (k : String) : Except String Exp :=
   match lookupField f k with
   | some s => parseMono s
@@ -150,11 +155,17 @@ def assumptions (f : Fields) : Except String Assumptions := do
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
+  let routedGroup ← nat f "routed_group"
+  if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
   return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
-           positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
+           positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
+           backwardActionPositions := ← opt f "backward_action_positions",
+           normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            block := ← opt f "block", summed := ← opt f "summed",
+           kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
+           batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects" }

@@ -98,9 +98,9 @@ before they are relied on.
     preserves the loss process or final-loss-optimal decay. Power Lines fits
     $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
     validation remains open (findings 2026-10-10).
-  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
-    kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
-    lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud
+  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
+    kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
+    yet. The pretrained-weight drift from cloud
     task T5 was closed in T14.
   - **Trained networks without the gradient-independence assumption:** the derived exponents bound
     - the 2-layer relu MLP (Adam, Muon);

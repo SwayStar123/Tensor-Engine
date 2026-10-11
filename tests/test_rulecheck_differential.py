@@ -32,6 +32,7 @@ wiring of claims to op inputs, branches, effects and helpers.
 """
 from __future__ import annotations
 
+import copy
 import functools
 import importlib
 import random
@@ -58,10 +59,12 @@ from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gra
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
+from tensor_engine.primitives.grouped import grouped_block
+from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
+from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
-pytestmark = requires_lean
 
 
 def depth_stack_graph() -> Graph:
@@ -151,6 +154,55 @@ def structural() -> Graph:
     return g
 
 
+def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
+    """A routed broadcast group with independently growing member and support sizes."""
+    g = Graph()
+    inp, members = g.dim("in", width=1), g.dim("members", groups=1)
+    active, out = g.dim("active", experts=1), g.dim("out", width=1)
+    y = g.grouped(g.input("x", inp, encoding="dense"), members, out, "W_group", zero_init=zero_init)
+    y.producer.attrs.update(support_over=members, support=active.size)
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=1, groups=1),), "flat"), g.dim("classes"), "W_out"))
+    return g
+
+
+def asymmetric_grouped_graph() -> Graph:
+    g = Graph()
+    inp, out = g.dim("in", width=1), g.dim("out", width=2)
+    g.loss(g.grouped(g.input("x", inp, encoding="dense"), g.dim("members", groups=1), out, "W"))
+    return g
+
+
+def growing_shortconv_graph(*, zero_init: bool = False) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    y = g.shortconv(g.input("x", d), g.dim("kernel", kernel=1), "conv", zero_init=zero_init)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
+    g = Graph()
+    heads = g.dim("heads", width=1)
+    probs = g.sink_softmax(g.input("scores", heads), "probs", keys=Mono.of(keys=1), zero_init=zero_init)
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    return g
+
+
+def routed_linear_graph(*, transpose: bool = False) -> Graph:
+    """A linear map routed over one of its growing output blocks."""
+    g = Graph()
+    block = g.dim("blocks", width=1)
+    inp, out = g.dim("in"), g.dim("out")
+    if transpose:
+        g.linear(g.input("declaration", (block, inp), encoding="dense"), out, "W")
+        op = g.linear(g.input("x", out, encoding="dense"), (block, inp), "WT", shared="W").producer
+    else:
+        op = g.linear(g.input("x", inp, encoding="dense"), (block, out), "W").producer
+    op.attrs.update(support_over=block, support=Mono())
+    g.loss(op.output)
+    return g
+
+
 GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
@@ -161,6 +213,14 @@ GRAPHS = {
     "frontier_depth_read_random": random_query_depth_read_graph,
     "frontier_mix": mix_graph,
     "frontier_mix_keyed": keyed_mix_graph,
+    "frontier_grouped": grouped_block,
+    "frontier_grouped_routed": grouped_routed_graph,
+    "frontier_grouped_routed_zero": lambda: grouped_routed_graph(zero_init=True),
+    "frontier_shortconv": shortconv_graph,
+    "frontier_shortconv_growing": growing_shortconv_graph,
+    "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
+    "frontier_sink_softmax": sink_softmax_graph,
+    "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -227,7 +287,9 @@ ASSUME = {
 }
 # also run with every assumption set
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
-        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix"}
+        "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
+        "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
+        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced")
@@ -291,9 +353,9 @@ def _op_fields(op) -> dict:
          "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
-         # a linear map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
-         "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "keys", "depth", "dilution"):
+         # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
+         "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
+    for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
@@ -303,6 +365,21 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
+    f["group"] = _m(p.group) if op.kind == "grouped" else "_"
+    f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
+    f["batched"] = "1" if at.get("batched") else "0"
+    if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
+        f["routed_group"] = "0"
+        f["routed_output"] = "_"
+    else:
+        over = at["support_over"]
+        output_dims = p.in_dims if at.get("transpose") else p.out_dims
+        is_output_route = over in output_dims
+        f["routed_group"] = "1" if op.kind == "grouped" and over in p.group_dims else \
+            ("0" if is_output_route and (op.kind == "linear" or at.get("batched")) else "2")
+        f["routed_output"] = _m(over.size) if is_output_route and \
+            (op.kind == "linear" or at.get("batched")) else "_"
     return f
 
 
@@ -633,6 +710,35 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                         rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
             queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
                                          assumptions=assumptions))
+    if graphs is None or "frontier_grouped_routed" in graphs:
+        graph = grouped_routed_graph()
+        op = next(op for op in graph.ops if op.kind == "grouped")
+        op.attrs["support_over"] = graph.dim("wrong", experts=1)
+        q, expected = _call({"backward": rules.backward}, "backward", op,
+                            [Mono.of(width=Fraction(-2, 7))], (), Mono.of(batch=Fraction(-1, 7)),
+                            rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None,
+                                              Mono.of(batch=Fraction(-1, 5))),
+                            Mono.of(depth=Fraction(-1, 11)), None, Assumptions(), "shared")
+        assert expected == ERROR
+        queries[q] = expected
+    if graphs is None:
+        graph = routed_linear_graph()
+        op = next(op for op in graph.ops if op.kind == "linear")
+        scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
+        for routed in (True, False):
+            if not routed:
+                del op.attrs["support_over"]
+                del op.attrs["support"]
+            q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
+                                Mono(), None, Assumptions(), "shared")
+            queries[q] = expected
+    if graphs is None or "frontier_shortconv_growing" in graphs:
+        graph = growing_shortconv_graph()
+        queries.update(_direct_query(
+            graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
+            dxs=[Mono.of(batch=Fraction(2, 9))],
+            p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+            assumptions=Assumptions(propagation=Propagation(default=None))))
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -695,12 +801,8 @@ def collected():
     """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    if not HAVE_MONITORING:
-        return (*collect(), None)
-    modules, functions = recorder_scope()
-    with BranchRecorder(modules, functions) as recorder:
-        queries, failed = collect()
-    return queries, failed, recorder.arms()
+    queries, failed, arms, _ = _attribute_corpus()
+    return queries, failed, arms
 
 
 def _mismatches(queries: dict) -> list[str]:
@@ -712,6 +814,7 @@ def _mismatches(queries: dict) -> list[str]:
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
 
 
+@requires_lean
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
     lines = list(queries)
@@ -766,6 +869,7 @@ WIRING_BUGS = {
 
 
 @pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
+@requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     name, value = WIRING_BUGS[bug]
     if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
@@ -782,6 +886,7 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     assert _mismatches(queries), bug
 
 
+@requires_lean
 def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
     and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
@@ -810,6 +915,7 @@ def _dropout_queries() -> dict:
     return queries
 
 
+@requires_lean
 def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     """The dropout cases are compared: with the real rules the dropout graphs agree, and a per-example mask injecting
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
@@ -827,6 +933,7 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
 
 
 @pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
+@requires_lean
 def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypatch):
     """Every newly modelled direction is present and a one-axis exponent mutation is rejected."""
     queries: dict = {}
@@ -863,6 +970,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 @pytest.mark.parametrize("coefficient", (Fraction(0), Fraction(1)))
+@requires_lean
 def test_comparison_sees_depth_stack_weight_dropped_or_reversed(coefficient, monkeypatch):
     """The nonempty delta queries reject both omission and reversal of the uniform depth coefficient."""
     original = claims.DEPTHMIX_UNIFORM_WEIGHTS
@@ -883,15 +991,20 @@ NEW_KIND_GRAPHS = {
     "depth_push": attnres_graph,
     "depth_read": attnres_graph,
     "mix": mix_graph,
+    "grouped": grouped_block,
+    "shortconv": shortconv_graph,
+    "sink_softmax": sink_softmax_graph,
 }
 
 
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
-    for direction in (("forward", "delta", "backward", "param_activation") if kind in {"pool", "depth_read"}
+    for direction in (("forward", "delta", "backward", "param_activation") if kind in
+                      {"pool", "depth_read", "grouped", "shortconv", "sink_softmax"}
                       else ("forward", "delta", "backward"))
 ])
+@requires_lean
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
     """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
     args = _final_evaluation(NEW_KIND_GRAPHS[kind](), ADAM, Assumptions())
@@ -937,6 +1050,7 @@ def _direct_pool_queries(dxs, p, assumptions) -> dict:
     return {q: expected}
 
 
+@requires_lean
 def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     """A partially correlated value field rejects a pool model that retains only its independent noise mean."""
     graph = pool_graph()
@@ -964,6 +1078,7 @@ def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     assert _mismatches(changed)
 
 
+@requires_lean
 def test_pool_delta_sees_independent_activation_gain(monkeypatch):
     """Independent activation alignment rejects a pool model that always uses coherent weight changes."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
@@ -988,6 +1103,7 @@ def test_pool_delta_sees_independent_activation_gain(monkeypatch):
     ([None, Mono.of(depth=Fraction(-1, 3))], None),
     ([None, None], rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), Mono())),
 ])
+@requires_lean
 def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, monkeypatch):
     """Logits-only and bias-only changes contribute even when the pooled values themselves do not change."""
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
@@ -1015,6 +1131,7 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
 
 
 @pytest.mark.parametrize(("coherent", "alignment"), [(False, "independent"), (True, "aligned")])
+@requires_lean
 def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
     """A growing sum distinguishes coherent/orthogonal forward and aligned/independent changes."""
     graph = growing_mix_graph()
@@ -1050,6 +1167,7 @@ def test_mix_growing_sum_gains_are_distinct(coherent, alignment, monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_mix_delta_isolates_each_input(changed, monkeypatch):
     """Each mix operand changes alone with a distinct exponent, and dropping either contribution is detected."""
     graph = growing_mix_graph()
@@ -1072,6 +1190,7 @@ def test_mix_delta_isolates_each_input(changed, monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
     """The stack and partial changes each contribute alone, under nondefault alignment assumptions."""
     graph = partial_depth_read_graph()
@@ -1095,6 +1214,7 @@ def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
 
 
 @pytest.mark.parametrize("contribution", ("query_update", "grown_query"))
+@requires_lean
 def test_depth_read_delta_separates_query_contributions(contribution, monkeypatch):
     """Both query-change paths resolve the per-use positions rank cap like the Lean model."""
     graph = partial_depth_read_graph()
@@ -1121,6 +1241,7 @@ def test_depth_read_delta_separates_query_contributions(contribution, monkeypatc
                                      assumptions=assumptions))
 
 
+@requires_lean
 def test_depth_push_delta_uses_growing_dilution(monkeypatch):
     """Diluted depth alignment reads the stack's independently growing dilution exponent."""
     graph = diluted_depth_graph()
@@ -1140,6 +1261,7 @@ def test_depth_push_delta_uses_growing_dilution(monkeypatch):
 
 
 @pytest.mark.parametrize("changed", (0, 1))
+@requires_lean
 def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
     """The inherited stack and pushed entry changes are each observable alone."""
     graph = diluted_depth_graph()
@@ -1162,6 +1284,743 @@ def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
                                      assumptions=assumptions))
 
 
+@pytest.mark.parametrize("contribution", ("input", "update", "grown"))
+@requires_lean
+def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution, monkeypatch):
+    """The random-input, tap-update and grown-tap actions each retain the growing kernel exponent."""
+    graph = growing_shortconv_graph()
+    xs = [Mono.of(width=Fraction(-2, 7))]
+    dxs = [Mono.of(batch=Fraction(1, 5)) if contribution in {"input", "grown"} else None]
+    scales = {
+        "input": rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
+        "update": rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), None),
+        "grown": rules.ParamScales(None, None, Mono.of(positions=Fraction(-2, 9))),
+    }[contribution]
+    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(default=None))
+    queries = _direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales, assumptions=assumptions)
+    assert not _mismatches(queries)
+
+    original = claims.SHORTCONV_WINDOW
+    without_kernel = replace(original, terms=tuple(
+        tuple((name, coefficient) for name, coefficient in term if name != "taps") for term in original.terms))
+    patch_everywhere(monkeypatch, "SHORTCONV_WINDOW", original, without_kernel)
+    assert _mismatches(_direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales,
+                                     assumptions=assumptions))
+
+
+@pytest.mark.parametrize("contribution", ("scores", "sink_update"))
+@requires_lean
+def test_sink_softmax_growing_keys_isolates_each_delta_contribution(contribution, monkeypatch):
+    """Score and sink-logit changes separately depend on the growing number of keys."""
+    graph = growing_sink_softmax_graph()
+    xs = [Mono.of(width=Fraction(-1, 7))]
+    dxs = [Mono.of(batch=Fraction(2, 9)) if contribution == "scores" else None]
+    scales = rules.ParamScales(Mono(), Mono.of(depth=Fraction(-1, 5)), None)
+    if contribution == "scores":
+        scales = replace(scales, mu=None)
+    queries = _direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales)
+    assert not _mismatches(queries)
+
+    original = claims.SINK_SOFTMAX_NORMALISATION
+    without_keys = replace(original, terms=((('keys', Fraction(0)),),))
+    patch_everywhere(monkeypatch, "SINK_SOFTMAX_NORMALISATION", original, without_keys)
+    mutated = _direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales)
+    if contribution == "sink_update":
+        assert _mismatches(mutated)
+    else:
+        # The scores path reads BLOCK_SOFTMAX_DERIVATIVE rather than the normalisation claim.
+        derivative = claims.BLOCK_SOFTMAX_DERIVATIVE
+        no_size = replace(derivative, terms=tuple(
+            tuple((name, coefficient) for name, coefficient in term if name != "size")
+            for term in derivative.terms))
+        patch_everywhere(monkeypatch, "BLOCK_SOFTMAX_DERIVATIVE", derivative, no_size)
+        assert _mismatches(_direct_query(graph, "sink_softmax", "delta", xs, dxs=dxs, p=scales))
+
+
+@requires_lean
+def test_grouped_routing_encodes_absent_valid_and_invalid_distinctly():
+    """A route over a non-group dimension is an error, not the absent-route default."""
+    graph = grouped_routed_graph()
+    op = next(op for op in graph.ops if op.kind == "grouped")
+    xs = [Mono.of(width=Fraction(-2, 7))]
+    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5)))
+    queries = {}
+    valid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                            Assumptions(), "shared")
+    assert " routed_group=1 " in valid and expected != ERROR
+    queries[valid] = expected
+    del op.attrs["support_over"]
+    absent, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                             Assumptions(), "shared")
+    assert " routed_group=0 " in absent and expected != ERROR
+    queries[absent] = expected
+    op.attrs["support_over"] = gdim = graph.dim("wrong", experts=1)
+    invalid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
+                              Assumptions(), "shared")
+    assert gdim not in op.param.group_dims
+    assert " routed_group=2 " in invalid and expected == ERROR
+    queries[invalid] = expected
+    assert not _mismatches(queries)
+
+
+@pytest.mark.parametrize("transpose", (False, True))
+@requires_lean
+def test_linear_output_routing_changes_query_and_answer(transpose):
+    graph = routed_linear_graph(transpose=transpose)
+    op = next(op for op in graph.ops if op.kind == "linear" and "support_over" in op.attrs)
+    scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
+    routed, routed_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        Assumptions(), "shared")
+    del op.attrs["support_over"]
+    del op.attrs["support"]
+    dense, dense_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        Assumptions(), "shared")
+
+    assert " support=1 " in routed and " routed_output=width:1 " in routed
+    assert f" transpose={int(transpose)} " in routed
+    assert " support=_ " in dense and " routed_output=_ " in dense
+    assert routed != dense
+    assert routed_answer == ((Mono.of(width=Fraction(1, 2)),), (), ())
+    assert dense_answer == ((Mono.of(width=1),), (), ())
+    assert not _mismatches({routed: routed_answer, dense: dense_answer})
+
+
+class _AttributeReads(dict):
+    """Record lookups, including absent keys, only while a rule executes."""
+
+    def __init__(self, attrs, reads):
+        super().__init__(attrs)
+        self.reads = reads
+
+    def __getitem__(self, key):
+        self.reads.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        self.reads.add(key)
+        return super().get(key, default)
+
+    def __contains__(self, key):
+        self.reads.add(key)
+        return super().__contains__(key)
+
+
+def _attribute_rule_args(impl, op):
+    assumptions = (*ASSUME.values(), Assumptions(depth_alignment="diluted",
+                                               propagation=Propagation(default=None)))
+    for fn in impl:
+        for a in assumptions:
+            for alignment in ("aligned", "sign", "flat"):
+                for scales in (rules.ParamScales(Mono.of(width=-5), Mono(), None),
+                               rules.ParamScales(None, None, Mono()), None):
+                    for channel in solve.CHANNELS if fn == "delta" else ("shared",):
+                        yield (impl, fn, op,
+                               [Mono.of(depth=Fraction(i + 1, 7)) for i in range(len(op.inputs))],
+                               [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))],
+                               Mono(), scales, Mono(), Mono(),
+                               replace(a, update_alignment=alignment,
+                                       update_ranks=((op.param.name, POSITIONS_RANK),) if op.param else ()),
+                               channel)
+
+
+def _instrument_attribute_call(args, reads):
+    impl, fn, *_ = args
+    graph_module = importlib.import_module("tensor_engine.graph")
+
+    def instrument(*rule_args):
+        with pytest.MonkeyPatch.context() as patch:
+            for cls in vars(graph_module).values():
+                if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
+                    continue
+                original = cls.__getattribute__
+
+                def access(owner, name, original=original):
+                    value = original(owner, name)
+                    if name == "attrs":
+                        return _AttributeReads(value, reads.setdefault(owner, set()))
+                    return value
+
+                patch.setattr(cls, "__getattribute__", access)
+            return impl[fn](*rule_args)
+
+    return _call({**impl, fn: instrument}, *args[1:])
+
+
+@functools.cache
+def _attribute_corpus():
+    """Collect once, recording attribute reads and the actual serialized rule contexts."""
+    calls = {}
+    snapshots = {}
+    real = _call
+    module = importlib.import_module(__name__)
+
+    def record(*args):
+        reads = {}
+        # Instrument only the rule, excluding serialization's own attribute accesses.
+        module._call = real
+        try:
+            result = _instrument_attribute_call(args, reads)
+        finally:
+            module._call = record
+        original = args[2]
+        versions = snapshots.setdefault(id(original), [])
+        state = {owner: owner.attrs.copy() for owner in (*reads, original)}
+        version = next((version for version in versions if version[0] == state), None)
+        if version is None:
+            op, owners = copy.deepcopy((original, tuple(state)))
+            version = (state, op, dict(zip(state, owners)))
+            versions.append(version)
+        _, op, owners = version
+        recorded = {owners[owner]: attrs for owner, attrs in reads.items()}
+        key = (id(op), result[0])
+        if key in calls:
+            for owner, attrs in recorded.items():
+                calls[key][1].setdefault(owner, set()).update(attrs)
+        else:
+            calls[key] = ((args[0], args[1], op, *args[3:]), recorded)
+        return result
+
+    module._call = record
+    try:
+        if HAVE_MONITORING:
+            modules, functions = recorder_scope()
+            with BranchRecorder(modules, functions) as recorder:
+                queries, failed = collect()
+            arms = recorder.arms()
+        else:
+            queries, failed = collect()
+            arms = None
+    finally:
+        module._call = real
+    return queries, failed, arms, tuple(calls.values())
+
+
+@pytest.mark.slow
+def test_attribute_discovery_query_paths_cover_corpus_assumptions():
+    queries, _, _, calls = _attribute_corpus()
+    assert _attribute_corpus() is _attribute_corpus()
+    assert collected()[0] is queries
+    assumptions = [args[-2] for args, _ in calls]
+    assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
+    assert any(rank != POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert any(rank == POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+
+
+@pytest.mark.slow
+def test_attribute_corpus_preserves_mutated_query_owners():
+    calls = _attribute_corpus()[3]
+    states = {}
+    for args, _ in calls:
+        op = args[2]
+        if op.kind == "linear":
+            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
+    assert {False, True} in states.values()
+
+
+@functools.cache
+def _attribute_supplemental_calls():
+    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    factories = [*GRAPHS.values(), growing_mix_graph, diluted_depth_graph, routed_linear_graph,
+                 asymmetric_grouped_graph]
+    graphs = [factory() for factory in factories]
+    candidates = [(graph, op) for graph in graphs for op in graph.ops]
+    return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
+
+
+def _attribute_encoding_witnesses():
+    from tests.test_rulecheck import MODELLED_KINDS
+
+    reads = {kind: set() for kind in MODELLED_KINDS}
+    values = {
+        "per": ("coordinate", "example"), "normalized": (False, True),
+        "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
+        "batched": (False, True), "transpose": (False, True),
+    }
+    fields = {"support_over": "routed_output", "over": "over"}
+    witnesses = {}
+    _, supplemental = _attribute_supplemental_calls()
+    contexts = {}
+    for args, recorded_reads in (*_attribute_corpus()[3], *((args, {}) for args in supplemental)):
+        op = args[2]
+        if op.kind not in reads:
+            continue
+        actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
+        # Replay cached contexts so injected helper reads are discovered too.
+        _instrument_attribute_call(args, actual_reads)
+        for owner, attrs in actual_reads.items():
+            reads[op.kind].update(attrs)
+            for attr in attrs:
+                contexts.setdefault((op.kind, attr), []).append((args, owner))
+    for key, owner_contexts in contexts.items():
+        _, attr = key
+        for args, owner in owner_contexts:
+            if key in witnesses:
+                break
+            op = args[2]
+            graph = Graph()
+            saved = owner.attrs.copy()
+            try:
+                if attr == "support_over":
+                    if not op.param.out_dims:
+                        continue
+                    pair = (None, op.param.out_dims[0])
+                    owner.attrs["support"] = Mono()
+                elif attr in {"over", "kernel", "block"}:
+                    pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
+                            graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+                else:
+                    pair = values.get(attr, (Mono(), Mono.of(width=1)))
+                if attr == "over":
+                    pair = tuple((value,) for value in pair)
+                calls = []
+                for value in pair:
+                    owner.attrs[attr] = value
+                    calls.append(_call(*args))
+                if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
+                    continue
+                field = fields.get(attr, attr)
+                if attr == "over" and op.kind == "mix":
+                    field = "summed"
+                encoded = []
+                for value in pair:
+                    if attr in {"over", "kernel", "block", "support_over"}:
+                        if isinstance(value, tuple):
+                            size = total_size(value)
+                        else:
+                            size = value.size if value is not None else None
+                        if attr == "over" and op.kind == "mix":
+                            size = op.inputs[1].size - size
+                        encoded.append(_o(size))
+                    elif isinstance(value, bool):
+                        encoded.append(str(int(value)))
+                    elif isinstance(value, Mono):
+                        encoded.append(_m(value))
+                    else:
+                        encoded.append(value)
+                witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
+            finally:
+                owner.attrs.clear()
+                owner.attrs.update(saved)
+    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
+    assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
+    return witnesses
+
+
+def _attribute_witness_calls(witnesses):
+    for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
+        saved = owner.attrs.copy()
+        owner.attrs.clear()
+        owner.attrs.update(attrs)
+        calls = []
+        try:
+            for value in pair:
+                owner.attrs[attr] = value
+                calls.append(_call(*args))
+        finally:
+            owner.attrs.clear()
+            owner.attrs.update(saved)
+        assert calls[0][0] != calls[1][0], key
+        for (query, _), value in zip(calls, encoded):
+            assert dict(token.split("=", 1) for token in query.split()[1:])[field] == value, key
+        assert calls[0][1] != calls[1][1], key
+        yield key, calls
+
+
+def _assert_attribute_encoding(witnesses):
+    list(_attribute_witness_calls(witnesses))
+
+
+@pytest.fixture
+def isolated_attribute_corpora(monkeypatch):
+    module = importlib.import_module(__name__)
+    for name in ("_attribute_corpus", "_attribute_supplemental_calls"):
+        corpus = copy.deepcopy(getattr(module, name)())
+        monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
+
+
+@pytest.mark.slow
+def test_attribute_mutation_corpora_leave_shared_cache_untouched():
+    shared = _attribute_corpus()
+    with pytest.MonkeyPatch.context() as patch:
+        isolated_attribute_corpora.__wrapped__(patch)
+        isolated = _attribute_corpus()
+        assert isolated is not shared
+        args, reads = isolated[3][0]
+        reads.setdefault(args[2], set()).add("cache_probe")
+    assert _attribute_corpus() is shared
+    assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
+
+
+@pytest.mark.slow
+def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+    from tensor_engine.primitives import depth_read
+
+    real = depth_read.sources
+
+    def sources(op):
+        return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
+
+    monkeypatch.setattr(depth_read, "sources", sources)
+    witnesses = _attribute_encoding_witnesses()
+    key = ("depth_read", "helper_stack_depth")
+    assert key in witnesses
+    args, owner, *_ = witnesses[key]
+    assert owner is stack_start(args[2].inputs[0])
+    assert owner is not args[2]
+    with pytest.raises(AssertionError, match="helper_stack_depth"):
+        _assert_attribute_encoding({key: witnesses[key]})
+
+
+def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch):
+    module = importlib.import_module(__name__)
+    graph = attnres_graph()
+    op = next(op for op in graph.ops if op.kind == "depth_read")
+    owner = stack_start(op.inputs[0])
+    graph.attrs = {"graph_probe": Mono()}
+    op.attrs["graph_owner"] = graph
+
+    def forward(op, *args):
+        return op.attrs["graph_owner"].attrs.get("graph_probe") + stack_start(op.inputs[0]).attrs.get("owner_probe", Mono())
+
+    args = next(args for args in _attribute_rule_args({"forward": forward}, op))
+    reads = {}
+    original = owner.attrs
+    _instrument_attribute_call(args, reads)
+    assert reads[graph] == {"graph_probe"}
+    assert reads[owner] == {"owner_probe"}
+    assert owner.attrs is original
+    assert graph.attrs == {"graph_probe": Mono()}
+
+    def collect_probe():
+        queries = {}
+        for value in (Mono(), Mono.of(width=1)):
+            owner.attrs["owner_probe"] = value
+            query, answer = module._call(*args)
+            queries[query] = answer
+        return queries, []
+
+    monkeypatch.setattr(module, "collect", collect_probe)
+    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    calls = _attribute_corpus()[3]
+    assert len(calls) == 2
+    states = []
+    for recorded_args, recorded_reads in calls:
+        recorded_owner = stack_start(recorded_args[2].inputs[0])
+        recorded_graph = recorded_args[2].attrs["graph_owner"]
+        assert recorded_reads[recorded_graph] == {"graph_probe"}
+        assert recorded_graph is not graph
+        assert recorded_owner in recorded_reads
+        states.append(recorded_owner.attrs["owner_probe"])
+        replayed = {}
+        _instrument_attribute_call(recorded_args, replayed)
+        assert recorded_owner in replayed
+        assert replayed[recorded_graph] == {"graph_probe"}
+    assert states == [Mono(), Mono.of(width=1)]
+
+
+def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
+    module = importlib.import_module(__name__)
+    graph = attnres_graph()
+    op = next(op for op in graph.ops if op.kind == "depth_stack")
+
+    def unread(op, *args):
+        return Mono()
+
+    def read(op, *args):
+        return op.attrs.get("probe", Mono())
+
+    args = next(_attribute_rule_args({"forward": unread}, op))
+
+    def collect_probe():
+        module._call(*args)
+        module._call({"forward": read}, *args[1:])
+        return {}, []
+
+    monkeypatch.setattr(module, "collect", collect_probe)
+    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    calls = _attribute_corpus()[3]
+    assert len(calls) == 1
+    recorded_args, reads = calls[0]
+    assert reads[recorded_args[2]] == {"probe"}
+
+
+@pytest.mark.slow
+def test_attribute_witness_search_restores_owner_attributes():
+    candidates, _ = _attribute_supplemental_calls()
+    owners = {op: op.attrs.copy() for _, op in candidates}
+    _attribute_encoding_witnesses()
+    for owner, attrs in owners.items():
+        assert owner.attrs == attrs
+
+
+@pytest.mark.slow
+def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+    from tensor_engine.primitives import linear
+
+    real = linear._rank
+
+    def rank(op, assumptions):
+        cap = real(op, assumptions)
+        if cap is not None and dict(assumptions.update_ranks).get(op.param.name) != POSITIONS_RANK:
+            return cap + op.attrs.get("helper_finite_rank", Mono())
+        return cap
+
+    monkeypatch.setattr(linear, "_rank", rank)
+    witnesses = _attribute_encoding_witnesses()
+    key = ("linear", "helper_finite_rank")
+    assert key in witnesses
+    args = witnesses[key][0]
+    assert dict(args[-2].update_ranks)[args[2].param.name] != POSITIONS_RANK
+    with pytest.raises(AssertionError, match="helper_finite_rank"):
+        _assert_attribute_encoding({key: witnesses[key]})
+
+
+@pytest.mark.slow
+def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+    from tensor_engine.primitives import linear
+
+    real = linear._structure
+
+    def structure(op, assumptions):
+        if op.kind == "linear" and assumptions.gradient_scale == "init":
+            extra = op.attrs.get("helper_init_structure", Mono())
+            return "aligned" if extra == Mono() else "flat"
+        return real(op, assumptions)
+
+    monkeypatch.setattr(linear, "_structure", structure)
+    witnesses = _attribute_encoding_witnesses()
+    key = ("linear", "helper_init_structure")
+    assert key in witnesses
+    assert witnesses[key][0][-2].gradient_scale == "init"
+    with pytest.raises(AssertionError, match="helper_init_structure"):
+        _assert_attribute_encoding({key: witnesses[key]})
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("access", ("get", "subscript", "contains"))
+def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+    from tensor_engine.primitives import linear
+
+    real = linear._positions
+
+    def positions(op):
+        if access == "get":
+            extra = op.attrs.get("helper_only", Mono())
+        elif access == "subscript":
+            try:
+                extra = op.attrs["helper_only"]
+            except KeyError:
+                extra = Mono()
+        else:
+            extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
+        return real(op) + extra
+
+    monkeypatch.setattr(linear, "_positions", positions)
+    if access == "contains":
+        with pytest.raises(AssertionError, match="helper_only"):
+            _attribute_encoding_witnesses()
+    else:
+        witnesses = _attribute_encoding_witnesses()
+        assert ("linear", "helper_only") in witnesses
+        with pytest.raises(AssertionError, match="helper_only"):
+            _assert_attribute_encoding(witnesses)
+
+
+@pytest.mark.slow
+@requires_lean
+def test_every_attribute_witness_pair_is_consumed_by_protocol():
+    """The executable must preserve every attribute-only difference in Python's answers."""
+    pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
+    queries = [query for _, calls in pairs for query, _ in calls]
+    answers = [_parse_answer(line) for line in _run_lean(queries)]
+    for i, (key, calls) in enumerate(pairs):
+        actual = answers[2 * i:2 * i + 2]
+        expected = [answer for _, answer in calls]
+        assert actual == expected, (key, calls, actual)
+        assert actual[0] != actual[1], key
+
+
+@pytest.mark.slow
+def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
+    """Different Python answers require distinct serialized attribute values."""
+    witnesses = _attribute_encoding_witnesses()
+    _assert_attribute_encoding(witnesses)
+    real = _op_fields
+    module = importlib.import_module(__name__)
+    monkeypatch.setattr(module, "_op_fields", lambda op: {})
+    with pytest.raises((AssertionError, KeyError)):
+        _assert_attribute_encoding(witnesses)
+    monkeypatch.setattr(module, "_op_fields", real)
+    for key, (*_, field, _) in witnesses.items():
+        def discard(op):
+            result = real(op)
+            if op.kind == key[0]:
+                result.pop(field, None)
+            return result
+
+        monkeypatch.setattr(module, "_op_fields", discard)
+        with pytest.raises((AssertionError, KeyError)):
+            _assert_attribute_encoding(witnesses)
+        monkeypatch.setattr(module, "_op_fields", real)
+
+
+@pytest.mark.parametrize(("field", "encoded", "discarded"), [
+    ("positions", "positions=width:2", "positions=_"),
+    ("action_positions", "action_positions=width:3", "action_positions=_"),
+    ("backward_action_positions", "backward_action_positions=depth:4", "backward_action_positions=_"),
+    ("batched", "batched=1", "batched=0"),
+    ("support", "support=batch:5", "support=_"),
+    ("routed_output", "routed_output=width:1", "routed_output=_"),
+])
+def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, discarded):
+    """Each influential grouped/linear attribute is encoded by value, not merely by field name."""
+    graph = Graph()
+    members = graph.dim("members")
+    inp, out = graph.dim("in"), graph.dim("out", width=1)
+    op = graph.grouped(graph.input("x", (members, inp), encoding="dense"), members, out, "W",
+                       positions=Mono.of(width=2)).producer
+    op.attrs.update(action_positions=Mono.of(width=3), backward_action_positions=Mono.of(depth=4),
+                    support=Mono.of(batch=5), support_over=out)
+
+    def serialize():
+        query, _ = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(),
+                         rules.ParamScales(None, None, Mono()), Mono(), None,
+                         Assumptions(update_alignment="sign"), "shared")
+        assert encoded in query
+
+    serialize()
+    real = _op_fields
+
+    def discard(value):
+        fields = real(value)
+        fields[field] = discarded.split("=", 1)[1]
+        return fields
+
+    monkeypatch.setattr(__import__(__name__, fromlist=["_op_fields"]), "_op_fields", discard)
+    with pytest.raises(AssertionError):
+        serialize()
+
+
+@pytest.mark.parametrize("batched", (False, True))
+@requires_lean
+def test_grouped_backward_position_override_changes_query_and_answer(batched):
+    graph = Graph()
+    members = graph.dim("members")
+    inp = graph.dim("in", width=1)
+    out = graph.dim("out", width=1)
+    x = graph.input("x", (members, inp) if batched else inp, encoding="dense")
+    op = graph.grouped(x, members, out, "W_group", positions=Mono()).producer
+    scales = rules.ParamScales(None, None, Mono())
+    assumptions = Assumptions(update_alignment="sign")
+
+    base, base_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        assumptions, "shared")
+    op.attrs["backward_action_positions"] = Mono.of(width=1)
+    overridden, overridden_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        assumptions, "shared")
+
+    assert " backward_action_positions=_ " in base
+    assert " backward_action_positions=width:1 " in overridden
+    assert base != overridden
+    assert base_answer == ((Mono.of(width=1),), (), ())
+    assert overridden_answer == ((Mono.of(width=Fraction(1, 2)),), (), ())
+    assert not _mismatches({base: base_answer, overridden: overridden_answer})
+
+
+@requires_lean
+def test_grouped_action_position_override_changes_forward_query_and_answer():
+    graph = Graph()
+    inp = graph.dim("in", width=1)
+    op = graph.grouped(graph.input("x", inp, encoding="dense"), graph.dim("members"),
+                       graph.dim("out", width=1), "W_group", zero_init=True, positions=Mono()).producer
+    scales = rules.ParamScales(None, None, Mono())
+    assumptions = Assumptions(update_alignment="sign")
+
+    base, base_answer = _call(
+        {"forward": rules.forward}, "forward", op, [Mono()], (), None, scales, Mono(), None,
+        assumptions, "shared")
+    op.attrs["action_positions"] = Mono.of(width=1)
+    overridden, overridden_answer = _call(
+        {"forward": rules.forward}, "forward", op, [Mono()], (), None, scales, Mono(), None,
+        assumptions, "shared")
+
+    assert " action_positions=_ " in base
+    assert " action_positions=width:1 " in overridden
+    assert base != overridden
+    assert base_answer == ((Mono.of(width=1),), (), ())
+    assert overridden_answer == ((Mono.of(width=Fraction(1, 2)),), (), ())
+    assert not _mismatches({base: base_answer, overridden: overridden_answer})
+
+
+@requires_lean
+def test_batched_grouped_output_routing_is_distinct_and_sparse():
+    """Routing over a contracted output block uses sparse backward, unlike an unrelated routed dimension."""
+    graph = Graph()
+    members = graph.dim("members", groups=1)
+    inp = graph.dim("in")
+    out = graph.dim("out", width=1)
+    op = graph.grouped(graph.input("x", (members, inp), encoding="dense"), members, out, "W_group").producer
+    op.attrs["support"] = Mono()
+    scales = rules.ParamScales(None, None, Mono())
+
+    op.attrs["support_over"] = out
+    routed, routed_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        Assumptions(), "shared")
+    assert " routed_group=0 " in routed and " routed_output=width:1 " in routed
+    assert routed_answer == ((Mono.of(width=Fraction(1, 2)),), (), ())
+
+    op.attrs["support_over"] = graph.dim("unrelated", experts=1)
+    unrelated, unrelated_answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales, Mono(), None,
+        Assumptions(), "shared")
+    assert " routed_group=2 " in unrelated and " routed_output=_ " in unrelated
+    assert unrelated_answer == ((Mono.of(width=1),), (), ())
+    assert routed != unrelated
+    assert not _mismatches({routed: routed_answer, unrelated: unrelated_answer})
+
+
+@requires_lean
+def test_broadcast_grouped_output_routing_is_an_error():
+    graph = Graph()
+    members = graph.dim("members", groups=1)
+    inp = graph.dim("in", width=1)
+    out = graph.dim("out", width=1)
+    op = graph.grouped(graph.input("x", inp, encoding="dense"), members, out, "W_group").producer
+    op.attrs.update(support_over=out, support=Mono())
+    query, answer = _call(
+        {"backward": rules.backward}, "backward", op, [Mono()], (), Mono(),
+        rules.ParamScales(None, None, Mono.of(width=1)), Mono(), None,
+        Assumptions(update_alignment="sign"), "shared")
+    assert " routed_group=2 " in query and " routed_output=_ " in query
+    assert answer == ERROR
+    assert not _mismatches({query: answer})
+
+
+@requires_lean
+def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
+    """A grouped lookup has effective fan-in one; a dense grouped map contracts over each member's full fan-in."""
+    queries = {}
+    for encoding, expected_selects, expected in (("one_hot", "1", Mono()),
+                                                  ("dense", "0", Mono.of(width=Fraction(1, 2)))):
+        graph = Graph()
+        inp = graph.dim("in", width=1)
+        op = graph.grouped(graph.input("x", inp, encoding=encoding), graph.dim("members", groups=1),
+                           graph.dim("out", width=1), "W_group").producer
+        query, answer = _call({"forward": rules.forward}, "forward", op, [Mono()], (), None,
+                              rules.ParamScales(Mono(), None, None), Mono(), None, Assumptions(), "shared")
+        assert f" selects={expected_selects} " in query
+        assert answer == ((expected,), (), ())
+        queries[query] = answer
+    assert not _mismatches(queries)
+
+
+@requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
     """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
     while the query keeps the real cap."""
@@ -1180,6 +2039,7 @@ def _lookup_queries() -> dict:
     return queries
 
 
+@requires_lean
 def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
     sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""

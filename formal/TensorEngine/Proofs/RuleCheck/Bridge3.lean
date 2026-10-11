@@ -26,7 +26,8 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
     Assumptions → (ℝ → ℝ) → List (ℝ → ℝ) → Prop
   | linearAligned {op : OpInfo} {a : Assumptions} {xs : List Exp} {σ gr k : Exp} {μ : Option Exp}
       {qg qgx s2 qG kk n : ℝ → ℝ} (hk : op.kind = "linear") (htr : a.gradientScale = "training")
-      (hst : structureOf op a = pure "aligned") (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k)
+      (hst : structureOf op a = pure "aligned") (hroute : op.routedOutput = none) (hs2 : Upper A r s2 σ)
+      (hG : Upper A r qG gr) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2) (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk)
       (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
@@ -39,7 +40,8 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
   | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option Exp} {gs xs : List Exp}
       {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
       (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
-      (hrank : rankOf op a = pure rk) (hug : updateGains (fans op).2 (fans op).1 st (positionsOf op) rk = pure gs)
+      (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk)
+      (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
       (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)
       (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
@@ -192,13 +194,13 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     (hg : Upper A r qg g) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g p f a).run {} = .ok (out, s')) : List.Forall₂ (SlotOK A r) out qs := by
   cases hyp with
-  | linearAligned hk htr hst hs2 hG hkk hn h0 K hid =>
-    exact slots1 (backward_linear_sound hr op hk a htr hst _ g _ _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG hkk hn h0 K hid)
+  | linearAligned hk htr hst hroute hs2 hG hkk hn h0 K hid =>
+    exact slots1 (backward_linear_sound hr op hk a htr hst hroute _ g _ _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG hkk hn h0 K hid)
   | linearInit hk hst hno hs2 hkk hn h0 K hid =>
     exact slots1 (backward_linear_init_sound hr op hk a _ hst _ g _ _ _ _ hno {} out s' h _ qg _ _ _ hg hs2 hkk hn h0 K
       hid)
-  | linearNonaligned hk htr hst hna hrank hug hs2 hG hkk hGq hn h0 K hid =>
-    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna _ hrank _ hug _ g _ _ _ _ {} out s' h _ qg
+  | linearNonaligned hk htr hst hna hroute hrank hug hs2 hG hkk hGq hn h0 K hid =>
+    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute _ hrank _ hug _ g _ _ _ _ {} out s' h _ qg
       _ _ _ _ _ hg hs2 hG hkk hGq hn h0 K hid)
   | normRms hk hl hw hx h0 K hid =>
     exact slots1 (backward_norm_rms_sound hr op hk hl _ _ g _ _ _ _ a {} out s' h _ qg _ _ hg hw hx h0 K hid)
