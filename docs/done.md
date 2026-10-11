@@ -1,4 +1,8 @@
 # Done
+
+- **P0.7.3 AdamPositions linear regime** (2026-10-11): proved the exact Gaussian fourth-moment action and mean-square
+  width law for the unbounded step G/ε. Its coherent-to-entry ratio remains 1/P_eff, verifying the engine's existing
+  dilution exponent in Adam's ε-dominant linearisation (not the executed finite-ε update).
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

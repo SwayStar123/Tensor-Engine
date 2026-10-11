@@ -4,6 +4,7 @@ import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.General
+import TensorEngine.Proofs.AdamPositions.Linear
 import TensorEngine.Proofs.AdamPositions.Structure
 import TensorEngine.Proofs.AdamPositions.Witness
 
@@ -57,6 +58,24 @@ def positions_step_bound_identity : Prop :=
       0 ≤ AdamPositions.coherentMean (AdamPositions.adamFirst ε) (AdamPositions.posVar A g) ∧
       ∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.adamFirst ε (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
         ≤ n * (n - 1) * ((2 / Real.pi) * AdamPositions.posGamma A g q ^ 2 / AdamPositions.posVar A g) + n * AdamPositions.gram A q q)
+
+/-- Model (`AdamPositions`): n input coordinates, K positions, R independent N(0, 1) noise variables Z_jl per coordinate (`StdNoise (Z j)`: independent and standard Gaussian; the vectors Z_j independent across j, `iIndepFun (fun j ω l => Z j l ω)`); position k's input at coordinate j is x_kj = `lin (A k) (Z j)` = Sum_l A_kl Z_jl, so the positions' covariance is S = `gram A` (S_kk' = Sum_l A_kl A_k'l); the row's backward signals g_k give the summed gradient entry G_j = Sum_k g_k x_kj = <Aᵀ g, Z_j>. γ = `posGamma A g q` = Cov(x_qj, G_j) = Sum_k g_k S_qk and w = `posVar A g` = Var G_j = Sum_kk' g_k g_k' S_kk'. The unbounded linear step `linearFirst epsilon G = G/epsilon`, Adam's epsilon-dominant linearisation (not the executed damped update at finite epsilon), has exact Gaussian laws for every epsilon != 0, without assuming w != 0. Per coordinate, E[X_q G/epsilon] = gamma/epsilon and E[(X_q G/epsilon)^2] = (S_qq w + 2 gamma^2)/epsilon^2 (Isserlis' fourth-moment term). Across n independent coordinates, E[(Sum_j X_qj G_j/epsilon)^2] = (n S_qq w + n(n+1) gamma^2)/epsilon^2, and the averaged action has exact mean-square error (S_qq w + gamma^2)/(n epsilon^2). Thus the coherent-to-entry ratio is gamma^2/(S_qq w) = 1/P_eff when those quantities are nonzero: the engine's exponent is unchanged from the bounded regime. Assumptions that may fail in training are Gaussian inputs, iid width coordinates, and fixed backward signals independent of their coordinate noise; this is a one-step, fixed-K model, not a multi-step or trained-network theorem.
+    Used by: `rules.update_gains` 'sign' / `Elementwise.action_ratio`: verifies that the same P_eff coherence dilution holds in Adam's epsilon-dominant linear regime; it does not compute a trained network's P_eff. -/
+def positions_linear_step_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
+    (∀ j, AdamPositions.StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → ∀ ε : ℝ, ε ≠ 0 →
+    (∀ j, ∫ ω, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω) = AdamPositions.posGamma A g q / ε) ∧
+    (∀ j, ∫ ω, (AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
+      = (AdamPositions.gram A q q * AdamPositions.posVar A g + 2 * AdamPositions.posGamma A g q ^ 2) / ε ^ 2) ∧
+    (∫ ω, (∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) ^ 2
+      = (n * AdamPositions.gram A q q * AdamPositions.posVar A g + n * (n + 1) * AdamPositions.posGamma A g q ^ 2) / ε ^ 2) ∧
+    (0 < n → ∫ ω, ((∑ j, AdamPositions.lin (A q) (Z j) ω * AdamPositions.linearFirst ε
+        (∑ k, g k * AdamPositions.lin (A k) (Z j) ω)) / n - AdamPositions.posGamma A g q / ε) ^ 2
+      = (AdamPositions.gram A q q * AdamPositions.posVar A g + AdamPositions.posGamma A g q ^ 2) / (n * ε ^ 2))
 
 /-- P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the backward signals g, for the model's `gram`, `posGamma`, `posVar`. (a) Cauchy-Schwarz: γ² ≤ S_qq w for every A, g, q: 1/P_eff = γ²/(S_qq w) ≤ 1, so P_eff ≥ 1 (equality iff the summed gradient is perfectly correlated with x_q) and the coherent fraction is at most 2/π. There is no upper bound by the number K of positions: a test position whose own backward signal is small against the others' has P_eff >> K (its update is incoherent), so P_eff is the energy share of x_q's own gradient, not a count. (b) Independent positions (S = I, `idMat`): γ = g_q, w = Sum_k g_k², S_qq = 1; with equal backward signals γ² K = S_qq w, i.e. P_eff = K (the batch x positions count of the engine's default reading). (c) Equally correlated positions (unit variance, pairwise correlation ρ ∈ [0, 1], `equiMat`, backward signals all equal): γ = 1 + (K − 1) ρ, w = K (1 + (K − 1) ρ), S_qq = 1, so P_eff = K / (1 + (K − 1) ρ) ∈ [1, K], P_eff ≤ 1/ρ: it SATURATES at 1/ρ however many positions are summed (the effective sample size of correlated positions); this is the closed form behind the saturation measured for HDiT (findings 2026-09-30: P_eff levels off by width 512-1024). (d) Size certificate: for n ≥ 2, S ≥ 0 and c = γ²/w ≥ 0 (c = S/P_eff), (1/π)(n S + n² c) ≤ n (n − 1)(2/π) c + n S ≤ n S + n² c: the exact gain² of (1) is within the factor π of the engine's diluted gain S (n + n²/P_eff) for every n, P_eff, so its exponent reading is the engine's max(f − p/2, f/2) (n = N^f, P_eff = N^p). Not a statement about which P_eff a trained network has (a data / training property, a structural input of the theory; the model gives it for Gaussian inputs with a given covariance).
     Used by: `Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; `SIGN_UPDATE_COHERENCE`'s exponent reading max(fan_in − P_eff/2, fan_in/2). -/

@@ -167,6 +167,28 @@ def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
     assert "sign_coherent_actions" not in claim.used_by
 
 
+def test_linear_step_exact_second_moment_and_adam_large_epsilon_limit():
+    A = equicorr(4, 0.2)
+    g, q, n, eps = np.array([1.0, -0.5, 0.75, 1.25]), 1, 24, 3.0
+    w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
+    want = (n * S * w + n * (n + 1) * gam ** 2) / eps ** 2
+    exact_ratios, limit_ratios = [], []
+    for seed in SEEDS:
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((12000, n, A.shape[1])) @ A.T
+        G = x @ g
+        linear_action = (x[:, :, q] * (G / eps)).sum(axis=1)
+        exact_ratios.append(np.mean(linear_action ** 2) / want)
+        large_eps = 1000 * math.sqrt(w)
+        adam_action = (x[:, :, q] * (G / (np.abs(G) + large_eps))).sum(axis=1)
+        limit_ratios.append(np.mean((large_eps * adam_action) ** 2) / (want * eps ** 2))
+    assert np.mean(exact_ratios) == pytest.approx(1, rel=0.03)
+    assert np.mean(limit_ratios) == pytest.approx(1, rel=0.03)
+    claim = AREAS["AdamPositions"].POSITIONS_LINEAR_STEP
+    assert "S_qq w + 2 gamma^2" in claim.statement
+    assert "not the executed damped update" in claim.statement
+
+
 def test_shipped_adam_action_matches_summed_outer_product_reference():
     gen = torch.Generator().manual_seed(7)
     K, m, n = 5, 3, 11
@@ -313,4 +335,4 @@ def test_tested_use_probe_rejects_invalid_effective_positions(effective_position
 def test_area_is_registered_with_its_theorems():
     area = AREAS["AdamPositions"]
     assert [c.name for c in area.CLAIMS] == ["positions_stein", "positions_sign_action", "positions_step_bound",
-                                             "positions_effective", "positions_witness"]
+                                             "positions_linear_step", "positions_effective", "positions_witness"]

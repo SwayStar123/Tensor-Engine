@@ -26,12 +26,14 @@ from .core import PROBABILITY, Claim
 
 AREA = "AdamPositions"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamPositions.Defs", "TensorEngine.Proofs.AdamPositions.General",
-                "TensorEngine.Proofs.AdamPositions.Structure", "TensorEngine.Proofs.AdamPositions.Witness")
+                "TensorEngine.Proofs.AdamPositions.Linear", "TensorEngine.Proofs.AdamPositions.Structure",
+                "TensorEngine.Proofs.AdamPositions.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_second_moment",
     "AdamPositions.sign_positions_lln", "AdamPositions.positions_second_moment",
     "AdamPositions.positions_second_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions",
     "AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst",
+    "AdamPositions.integral_sq_lin_mul_lin", "AdamPositions.linear_positions",
     "AdamPositions.tested_use_action_cancellation")
 
 
@@ -145,6 +147,39 @@ POSITIONS_STEP_BOUND = Claim(
 """),
 )
 
+POSITIONS_LINEAR_STEP = Claim(
+    name="positions_linear_step",
+    used_by=("`rules.update_gains` 'sign' / `Elementwise.action_ratio`: verifies that the same P_eff coherence dilution "
+             "holds in Adam's epsilon-dominant linear regime; it does not compute a trained network's P_eff"),
+    statement=(_MODEL + "The unbounded linear step `linearFirst epsilon G = G/epsilon`, Adam's epsilon-dominant "
+               "linearisation (not the executed damped update at finite epsilon), has exact Gaussian laws for every "
+               "epsilon != 0, without assuming w != 0. Per coordinate, E[X_q G/epsilon] = gamma/epsilon and "
+               "E[(X_q G/epsilon)^2] = (S_qq w + 2 gamma^2)/epsilon^2 (Isserlis' fourth-moment term). Across n "
+               "independent coordinates, E[(Sum_j X_qj G_j/epsilon)^2] = "
+               "(n S_qq w + n(n+1) gamma^2)/epsilon^2, and the averaged action has exact mean-square error "
+               "(S_qq w + gamma^2)/(n epsilon^2). Thus the coherent-to-entry ratio is gamma^2/(S_qq w) = "
+               "1/P_eff when those quantities are nonzero: the engine's exponent is unchanged from the bounded "
+               "regime. Assumptions that may fail in training are Gaussian inputs, iid width coordinates, and fixed "
+               "backward signals independent of their coordinate noise; this is a one-step, fixed-K model, not a "
+               "multi-step or trained-network theorem."),
+    terms=(),
+    lean_identity=PROBABILITY + _l("""
+  {n R K : ℕ} (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fin K) (Z : Fin n → Fin R → Ω → ℝ),
+  (∀ j, §StdNoise (Z j)) → iIndepFun (fun j ω l => Z j l ω) → ∀ ε : ℝ, ε ≠ 0 →
+  (∀ j, ∫ ω, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω) = §posGamma A g q / ε) ∧
+  (∀ j, ∫ ω, (§lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
+    = (§gram A q q * §posVar A g + 2 * §posGamma A g q ^ 2) / ε ^ 2) ∧
+  (∫ ω, (∑ j, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) ^ 2
+    = (n * §gram A q q * §posVar A g + n * (n + 1) * §posGamma A g q ^ 2) / ε ^ 2) ∧
+  (0 < n → ∫ ω, ((∑ j, §lin (A q) (Z j) ω * §linearFirst ε
+      (∑ k, g k * §lin (A k) (Z j) ω)) / n - §posGamma A g q / ε) ^ 2
+    = (§gram A q q * §posVar A g + §posGamma A g q ^ 2) / (n * ε ^ 2))
+"""),
+)
+
 POSITIONS_EFFECTIVE = Claim(
     name="positions_effective",
     used_by=("`Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; "
@@ -206,4 +241,5 @@ POSITIONS_WITNESS = Claim(
 """),
 )
 
-CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_EFFECTIVE, POSITIONS_WITNESS)
+CLAIMS = (POSITIONS_STEIN, POSITIONS_SIGN_ACTION, POSITIONS_STEP_BOUND, POSITIONS_LINEAR_STEP,
+          POSITIONS_EFFECTIVE, POSITIONS_WITNESS)

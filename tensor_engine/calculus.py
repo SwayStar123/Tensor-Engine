@@ -397,7 +397,8 @@ class Elementwise(Transform):
         """Adam's first step (m_hat / (sqrt(v_hat) + eps)) is the sign of the gradient at eps = 0 and Lion's always: the gain
         is ||G||_1 and the step has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the
         gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only
-        lowers it (claim `positions_step_bound`)."""
+        lowers it (`positions_step_bound`); `positions_linear_step` proves the same P_eff exponent for the
+        epsilon-dominant linearisation."""
         if self.power != 1:
             raise NotImplementedError(f"first-step coefficients of transform {self}")
         from .step_constants import StepResponse

@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms positions_stein_identity_holds
 #print axioms positions_sign_action_identity_holds
 #print axioms positions_step_bound_identity_holds
+#print axioms positions_linear_step_identity_holds
 #print axioms positions_effective_identity_holds
 #print axioms positions_witness_identity_holds
 #print axioms AdamPositions.stein_lin
@@ -20,6 +21,8 @@ namespace TensorEngine
 #print axioms AdamPositions.sign_gain_theta
 #print axioms AdamPositions.witness_two_positions
 #print axioms AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst
+#print axioms AdamPositions.integral_sq_lin_mul_lin
+#print axioms AdamPositions.linear_positions
 #print axioms AdamPositions.tested_use_action_cancellation
 
 end TensorEngine

@@ -40,6 +40,10 @@ theorem positions_step_bound_identity_holds : positions_step_bound_identity := b
     coherentMean_adamFirst_nonneg hε _, ?_⟩
   exact positions_second_moment_le A g q Z hZ hind hw (adamFirst ε) (measurable_adamFirst ε) (abs_adamFirst_le hε)
 
+theorem positions_linear_step_identity_holds : positions_linear_step_identity := by
+  intro Ω _ _ n R K A g q Z hZ hind ε hε
+  exact linear_positions A g q Z hZ hind hε
+
 theorem positions_effective_identity_holds : positions_effective_identity := by
   refine ⟨fun A g q => posGamma_sq_le A g q, fun K g q => ⟨posGamma_idMat K g q, posVar_idMat K g, ?_⟩,
     fun K c q => idMat_equal_signals K c q, fun K ρ h0 h1 q => ⟨posGamma_equiMat K h0 h1 q, posVar_equiMat K h0 h1,
