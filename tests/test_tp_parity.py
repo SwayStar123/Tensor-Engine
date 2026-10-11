@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine.provenance import source
 from tensor_engine.tp.series import Series, Term, bilinear
-from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
+from tensor_engine.tp.nulltest import Resolution, edgeworth_thresholds, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Tape
 
 
@@ -94,6 +94,30 @@ def test_null_calibration_of_the_resolution():
     assert statistic(skewed).max() < z
     shifted = gaussian[:100] + 1.0
     assert (statistic(shifted) >= z).double().mean().item() > 0.99
+
+
+def test_edgeworth_skew_calibration_and_shift_power():
+    """The skew correction has the nominal normal-tail rate on centred exponentials and detects a small mean shift."""
+    z = 2.5
+    nominal = math.erfc(z / math.sqrt(2))
+    for seed in range(3):
+        gen = torch.Generator().manual_seed(seed)
+        false_alarms = alternatives = draws = 0
+        for _ in range(5):
+            terms = -torch.log(torch.rand(1024, 1000, generator=gen, dtype=torch.float64)) - 1
+            for sample, alternative in ((terms, False), (terms + 0.12, True)):
+                total = sample.sum(0)
+                scale = sample.square().sum(0).sqrt()
+                skewness = math.sqrt(1024) * sample.pow(3).sum(0) / scale.pow(3)
+                positive, negative = edgeworth_thresholds(z, skewness, 1024)
+                hits = (total >= positive * scale) | (total <= -negative * scale)
+                if alternative:
+                    alternatives += int(hits.sum())
+                else:
+                    false_alarms += int(hits.sum())
+            draws += terms.shape[1]
+        assert false_alarms / draws == pytest.approx(nominal, abs=0.006)
+        assert alternatives / draws > 0.9
 
 
 def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():

@@ -1,4 +1,9 @@
 # Done
+- **P0.5 TP follow-ups (2026-10-11).** Skewed null sums use a studentized Edgeworth threshold (three-seed
+  calibration and shifted-alternative power); update sums showed no residue at V=8/sample=1024 in three seeds.
+  Frontier runs default to P=64, V=8, two steps and sample=1024, sphere presets fail explicitly, and depth checks run
+  four updates through L=16. Adam's limit retains eps-dominated `g / eps` steps, including zero-init adapter matrices.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

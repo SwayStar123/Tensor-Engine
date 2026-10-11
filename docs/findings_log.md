@@ -3,6 +3,24 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Skew-corrected TP null tests expose eps-dominated adapter steps
+
+The TP sum test now applies the first studentized Edgeworth/Cornish–Fisher correction separately to its positive and
+negative thresholds, using the sampled third moment. On centred exponential nulls with 1024 terms, 5000 draws per seed
+and three seeds, each measured false-positive rate stayed within 0.006 of the nominal two-sided normal tail at z=2.5;
+adding 0.12 standard deviations per term was detected in more than 90% of draws. This calibrates the shipped test at
+the skewed operating law rather than extending the symmetric exponential bound to a law it does not cover.
+
+With update testing enabled, a depth-3 Adam MLP at V=8, sample=1024 and two updates had zero non-limit update rows in
+each of three seeds: no update-sum residue was detected at this resolution. The frontier runner now defaults to P=64,
+V=8, sample=1024 and two steps; the larger DeepSeek replica could not be completed in this container, so this is not a
+new replica-agreement claim. Longer depth checks execute four updates through L=16.
+
+Adam's asymptotic limit now retains the eps-dominated expansion whenever eps has the larger exponent, even if its
+finite-width crossover is remote. On the adapter stack with scale-aware epsilon, each zero-init B has first-update
+order n^-1/2 and its A begins at the second update at n^-3/2. HyperP sphere dynamics remain unsupported and now fail
+explicitly with the parameter and sphere mode rather than silently using an unconstrained update.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

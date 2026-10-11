@@ -25,7 +25,8 @@ from tensor_engine.tp.compare import compare
 
 from experiments.models.frontier import REPLICAS
 
-OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
+OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON,
+              **{name: preset.optimizer for name, preset in PRESETS.items() if name not in ("mup", "unit")}}
 
 
 @functools.cache
@@ -36,8 +37,8 @@ def traced(model: str):
                  axes=rep.trace_axes)
 
 
-def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, positions: int = 32, virtual: int = 8,
-               sample: int = 256, depth: float = 2.0, base_lr: float = 0.02, seed: int = 0, robust: bool = False,
+def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, positions: int = 64, virtual: int = 8,
+               sample: int = 1024, depth: float = 2.0, base_lr: float = 0.02, seed: int = 0, robust: bool = False,
                randomize: tuple = (), **kwargs):
     """The comparison rows of one replica / optimizer: the limit of its graph at ``depth`` blocks per stack, trained
     ``steps`` steps from a fixed token batch, against `derive_for`'s exponents. Returns (rows, trace issues)."""
@@ -48,7 +49,8 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
             p.zero_init = False
     d = derive_for(graph, opt)
     at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
-    rules = parameterize(d, opt, PRESETS["mup"].gauge)
+    gauge = PRESETS[optimizer].gauge if optimizer in PRESETS else PRESETS["mup"].gauge
+    rules = parameterize(d, opt, gauge)
     base = {name: t.base_sizes[name] for name in graph.dims}
     streams = roles.blocks(graph)
     gen = torch.Generator().manual_seed(seed)
@@ -78,7 +80,8 @@ def main():
     ap.add_argument("--optimizer", action="append")
     ap.add_argument("--steps", type=int, default=2)
     ap.add_argument("--virtual", type=int, default=8)
-    ap.add_argument("--positions", type=int, default=32)
+    ap.add_argument("--sample", type=int, default=1024)
+    ap.add_argument("--positions", type=int, default=64)
     ap.add_argument("--randomize", default="", help="comma-separated suffixes of zero-initialised parameters to initialise at random "
                     "instead (e.g. mHC's static gate biases: the replicas start with identical stream copies, a symmetric point)")
     ap.add_argument("--test-updates", action="store_true", help="test the update rules' inner products against zero like the "
@@ -90,6 +93,7 @@ def main():
     for model in args.model or sorted(REPLICAS):
         for name in args.optimizer or ("sgd", "adam"):
             rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust,
+                                 sample=args.sample,
                                  randomize=tuple(x for x in args.randomize.split(",") if x),
                                  test_updates=args.test_updates)
             print(f"== {model} / {name}\n{report(rows)}\n", flush=True)

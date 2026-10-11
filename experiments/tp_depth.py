@@ -1,7 +1,7 @@
 """Depth exponents in the infinite-width limit: a coordinate check over depth with no width noise.
 
 Trains `deep_transformer` in the Tensor Programs limit (width -> infinity at fixed depth) at L = 1, 2, 4,
-8 blocks under the engine's rules, and fits the log-log slope over L of every tensor's per-step change
+8, 16 blocks under the engine's rules through four updates, and fits the log-log slope over L of every tensor's per-step change
 (block tensors averaged over layers) and of every parameter's update size. Compares with the engine's
 depth exponents. Also runs the engine with an imposed alpha = 1/2 branch multiplier (Depth-muP) for
 contrast. Validation only.
@@ -70,8 +70,8 @@ def slopes(data: dict, depths) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opt", default="adam", choices=list(OPTS))
-    ap.add_argument("--depths", type=int, nargs="+", default=[1, 2, 4, 8])
-    ap.add_argument("--steps", type=int, default=2)
+    ap.add_argument("--depths", type=int, nargs="+", default=[1, 2, 4, 8, 16])
+    ap.add_argument("--steps", type=int, default=4)
     ap.add_argument("--virtual", type=int, default=64)
     ap.add_argument("--sample", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)

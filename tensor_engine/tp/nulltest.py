@@ -18,10 +18,9 @@ number of entries a run will test is not known when the first is, so the tests a
 k holds up to B_k = FIRST_BUDGET GROWTH^k entries and is run at level ALPHA / 2^(k+1), so each of its entries is tested
 at z_k with 2 exp(-z_k^2 / 2) = ALPHA / (2^(k+1) B_k); by the union bound the false alarms of epoch k have probability at
 most ALPHA / 2^(k+1) and those of the run at most ALPHA, whatever the number of epochs it reaches (`Resolution`).
-This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. The
-calculator also tests general nonlinear/training-dependent integrands whose zero mean does not establish those
-conditions; there the threshold is a resolution heuristic, not a certified false-alarm bound. In particular, a
-centered Bernoulli variable with unequal probabilities is zero mean but not sign symmetric.
+For asymmetric terms, the one-term skewness estimated from the same particles gives the first Cramer--Edgeworth
+correction.  The positive and negative thresholds differ by gamma (2 z^2 + 1) / (6 sqrt(m)); this removes the leading
+skew error but, unlike the symmetric exponential bound, is an asymptotic calibration rather than a finite-sample bound.
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
@@ -29,6 +28,8 @@ GROWTH times N, 5.9 to 6.6 at N = 1e6.
 from __future__ import annotations
 
 import math
+
+import torch
 
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
@@ -47,6 +48,16 @@ def resolution_floor(z: float, terms: int) -> float:
     of a sum whose terms all equal mu has |T| = sqrt(m) mu / sqrt(mu^2 + sigma^2), above z only if mu / sigma >=
     z / sqrt(m - z^2) (and never when m <= z^2: the statistic cannot exceed sqrt(m), the sum is not resolvable at all)."""
     return math.inf if terms <= z * z else z / math.sqrt(terms - z * z)
+
+
+def edgeworth_thresholds(z: float, skewness, terms: int):
+    """Positive and absolute-negative critical values with the first studentised Edgeworth correction.
+
+    ``skewness`` is the standardized third moment of one null term.  For the self-normalised sum its CDF is
+    ``Phi(x) + gamma (2 x^2 + 1) phi(x) / (6 sqrt(m))`` to first order, hence the Cornish--Fisher inversion below.
+    """
+    correction = skewness * (2 * z * z + 1) / (6 * math.sqrt(terms))
+    return (z - correction).clamp_min(0), (z + correction).clamp_min(0)
 
 
 class Resolution:
@@ -68,12 +79,19 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, name: str, total, second, terms: int):
+    def resolved(self, name: str, total, second, terms: int, third=None):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
         zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
-        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
+        symmetric null terms. ``third``, when supplied, is the sum of cubes of the same terms and applies the leading
+        Cramer--Edgeworth skew correction; that correction is asymptotic, not a finite-sample guarantee."""
         z = self.level(total.numel())
-        mask = total.abs() >= z * second.clamp_min(0).sqrt()
+        scale = second.clamp_min(0).sqrt()
+        if third is None:
+            mask = total.abs() >= z * scale
+        else:
+            skewness = math.sqrt(terms) * third / scale.pow(3).clamp_min(torch.finfo(scale.dtype).tiny)
+            positive, negative = edgeworth_thresholds(z, skewness, terms)
+            mask = (total >= positive * scale) | (total <= -negative * scale)
         self.families += 1
         self.tested += mask.numel()
         self.unresolved += int((~mask).sum())
@@ -86,4 +104,4 @@ class Resolution:
             return "no sum tested"
         return (f"{self.unresolved} of {self.tested} entries of {self.families} sums not told from zero-mean sums "
                 f"(z between {self.z_min:.1f} and {self.z_max:.1f}; family-wise false-alarm bound {self.alpha:g} "
-                "only for independent symmetric null terms; heuristic otherwise)")
+                "only for independent symmetric null terms; skew correction is asymptotic)")

@@ -269,19 +269,23 @@ class Tape:
                     for cb, pb in tb.parts():
                         _, back = torch.func.vjp(lambda u: fn(u, cb), a.zeros(self.dtype))
                         _, back2 = torch.func.vjp(lambda u: fn(u, cb * cb), a.zeros(self.dtype))
+                        _, back3 = torch.func.vjp(lambda u: fn(u, cb * cb * cb), a.zeros(self.dtype))
                         for cg, pg in tg.parts():
-                            self._add_gradient(ga, node, a, eg + eb + shift, back(cg)[0], pg, pb, back2(cg * cg)[0])
+                            self._add_gradient(ga, node, a, eg + eb + shift, back(cg)[0], pg, pb, back2(cg * cg)[0],
+                                               back3(cg * cg * cg)[0])
                 for ea, ta in a.value.terms.items():
                     for ca, pa in ta.parts():
                         _, back = torch.func.vjp(lambda u: fn(ca, u), b.zeros(self.dtype))
                         _, back2 = torch.func.vjp(lambda u: fn(ca * ca, u), b.zeros(self.dtype))
+                        _, back3 = torch.func.vjp(lambda u: fn(ca * ca * ca, u), b.zeros(self.dtype))
                         for cg, pg in tg.parts():
-                            self._add_gradient(gb, node, b, eg + ea + shift, back(cg)[0], pg, pa, back2(cg * cg)[0])
+                            self._add_gradient(gb, node, b, eg + ea + shift, back(cg)[0], pg, pa, back2(cg * cg)[0],
+                                               back3(cg * cg * cg)[0])
             return [ga.prune(), gb.prune()]
         return self.record(node, [a, b], vjp)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
-                      par_other: dict, second: torch.Tensor | None = None) -> None:
+                      par_other: dict, second: torch.Tensor | None = None, third: torch.Tensor | None = None) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`). A growing broadcast dim is a sum over
         n = base r coordinates of products g x other: with an even integrand a law of large numbers, base * mean (one power
@@ -297,10 +301,11 @@ class Tape:
             out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
         else:
             self._split_null(out, exponent, array, second, coef, power, parity, inp.name,
-                             self.layout.particles(_broadcast_dims(node.axes, inp.axes)))
+                             self.layout.particles(_broadcast_dims(node.axes, inp.axes)), third)
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
-                    power: int, parity: dict, name: str = "", terms: int = 0) -> None:
+                    power: int, parity: dict, name: str = "", terms: int = 0,
+                    third: torch.Tensor | None = None) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero. Its sample mean over the
         V particles has standard error sqrt(second) (the sum of squares: the sum of V terms of zero mean has exactly that
         spread), so an entry within the threshold z (`nulltest.threshold`) standard errors of zero is *not resolved from a zero-mean
@@ -313,7 +318,7 @@ class Tape:
         if second is None:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity)
             return
-        resolved = self.resolution.resolved(name, array, second, terms)
+        resolved = self.resolution.resolved(name, array, second, terms, third)
         if bool(resolved.any()):
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity)
         if not bool(resolved.all()):
