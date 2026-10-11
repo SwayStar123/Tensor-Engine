@@ -1,4 +1,9 @@
 # Done
+- **P0.8.1 frontier executable ops (2026-10-11).** Added generic Lean/real bridges and differential executables for
+  the delta-rule scan (decay, erasure and beta), Sinkhorn projection and hyper-residual mixing; each checks the
+  canonical shipped `torch_ops` path. Registrations, tape callbacks, experiments and tests use that path directly;
+  the hyper-residual differential covers every index of a multi-axis leading shape.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

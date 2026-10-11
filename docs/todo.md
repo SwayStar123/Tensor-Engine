@@ -403,9 +403,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
-- **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
-  2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
-  `hyper_residual`, `route`, `sinkhorn`, the routed-linear
+- **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
+  `delta_rule`, `hyper_residual` and `sinkhorn` are done, `docs/done.md`; findings 2026-10-03 "Frontier
+  architectures"). P0.8.1 still needs complete rule-model coverage for `route`, the routed-linear
   branch, and the explicitly listed new activations in `tests/test_rulecheck.py`.
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
