@@ -1,4 +1,11 @@
 # Done
+- **P0.10.3 fix round (2026-10-11):** Restored layout-independent feature slicing and splitting for traced models;
+  unsupported position selections still reject explicitly.
+
+- **P0.10.3 (2026-10-11):** Execute fixed pools and position means; materialize layouts and reject unsupported
+  reductions, selections and concatenations; share singleton removal, support canonical ID reshapes/views,
+  and require recorded canonical layouts for position means. Pooling statistics and TP layout support remain open.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
