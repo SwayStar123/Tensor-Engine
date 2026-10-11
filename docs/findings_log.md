@@ -18,7 +18,9 @@ planned init orders (`tests/test_copies.py`, identical for a generic-primitive b
 (`first_block_null`). Rule change: `hyper_stream_deviation` is now a contraction with geometric memory (Lean), the
 mixing (W_res, S_res; V4 alpha_res / base_res) goes from L^-½ to L^0, the streams' deviation is one block's write
 (not a sum over blocks). The mixing is no longer lazy, and the desideratum exemption through the unattained Sinkhorn
-bound no longer changes the derivation (forcing it keeps the residual at L^-1; it moved it to L^-3/2 before).
+bound no longer changes the derivation (forcing it keeps the residual at L^-1; it moved it to L^-3/2 before). On the
+replicas the training-scale gradients (Adam's ε) move along depth: read gates L^-1 → L^-2, collapses 1 → L^-1, Sinkhorn
+gate 1 → L^-1 (first / second order in a deviation of one block's write, L^-1); unmeasured along depth.
 
 **Measured, conformance graph** (3 blocks, widths 32-2048, 4 seeds, slopes): read -0.85..-0.97 (pred -1), collapse
 -0.95 (-1), Sinkhorn gate -1.43..-1.50 (-1.5), write -0.5 (-0.5); first block 0. Damped steps 1, 2 keep the deficits
