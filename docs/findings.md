@@ -72,9 +72,9 @@ before they are relied on.
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
-  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
-    kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
-    lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud
+  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
+    kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
+    yet. The pretrained-weight drift from cloud
     task T5 was closed in T14.
   - **Trained networks without the gradient-independence assumption:** the derived exponents bound
     - the 2-layer relu MLP (Adam, Muon);

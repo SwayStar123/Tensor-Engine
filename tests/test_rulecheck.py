@@ -15,6 +15,7 @@ from tests import gen_rulecheck_claims as gen
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder
 
 MODEL = gen.TARGET.parent / "Model.lean"
+RULECHECK_PROOFS = gen.TARGET.parent.parent / "Proofs" / "RuleCheck"
 
 
 def test_generated_claims_file_is_fresh():
@@ -22,17 +23,39 @@ def test_generated_claims_file_is_fresh():
         "formal/TensorEngine/Rules/Claims.lean is stale: run python -m tests.gen_rulecheck_claims"
 
 
+def test_backward_linear_soundness_tracks_model_positions_and_routing():
+    """Grown-linear hypotheses must read the model's backward positions and exclude its sparse routed branch."""
+    per_op = (RULECHECK_PROOFS / "PerOp6.lean").read_text(encoding="utf-8")
+    bridge = (RULECHECK_PROOFS / "Bridge3.lean").read_text(encoding="utf-8")
+    backward = (RULECHECK_PROOFS / "Backward.lean").read_text(encoding="utf-8")
+
+    nonaligned = per_op.split("theorem backward_linear_nonaligned_sound", 1)[1].split(
+        "/-! ### the normalised", 1)[0]
+    constructors = bridge.split("| linearAligned", 1)[1].split("| normRms", 1)[0]
+    aligned = backward.split("theorem backward_linear_sound", 1)[1].split(
+        "/-- `backward` of an RMS norm", 1)[0]
+
+    assert "backwardPositionsOf op" in nonaligned
+    assert "backwardPositionsOf op" in constructors
+    assert "positionsOf op" not in nonaligned
+    assert "positionsOf op" not in constructors
+    assert "op.routedOutput = none" in nonaligned
+    assert constructors.count("op.routedOutput = none") == 2
+    assert "op.routedOutput = none" in aligned
+
+
 # The op kinds the Lean rule model covers (one constructor each in Rules/Model.lean). The frontier primitives
 # (docs/todo.md "Frontier architectures") and linear's routed-output branch (claims.SPARSE_ALIGNED_SUM, read only when
 # a `route` op marks the linear's output) are not modelled yet: their claims are left out of the comparison.
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
-                  "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix"}
-NOT_MODELLED_BRANCHES = {"SPARSE_ALIGNED_SUM", "KEYMASK_VISIBLE_COUNTS"}
+                  "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
+                  "grouped", "shortconv", "sink_softmax"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"delta_rule", "grouped", "hyper_residual", "route", "shortconv", "sink_softmax", "sinkhorn"}
+NOT_YET_MODELLED_KINDS = {"delta_rule", "hyper_residual", "route", "sinkhorn"}
 MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus", "relu6", "hardsigmoid", "hardswish"}
 

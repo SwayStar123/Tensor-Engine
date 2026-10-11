@@ -38,7 +38,8 @@ theorem upperSum_append {q q1 q2 : ℝ → ℝ} {ts1 ts2 : List Exp} (h1 : Upper
     claims.LINEAR_BACKWARD_RANDOM, E[(Wᵀ g)_j²] = k² s² Σ_i E[g_i²] = kk s2 n qg (n = fan_out), plus
     claims.LINEAR_BACKWARD_ALIGNED for the grown part, k c x_j Σ_i g_i² (squared: kk qG n² qg). -/
 theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (a : Assumptions)
-    (htr : a.gradientScale = "training") (hst : structureOf op a = pure "aligned") (xs : List Exp) (g σ gr k : Exp)
+    (htr : a.gradientScale = "training") (hst : structureOf op a = pure "aligned")
+    (hroute : op.routedOutput = none) (xs : List Exp) (g σ gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
     (qgx qg s2 qG kk n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr)
@@ -50,7 +51,7 @@ theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
       = (LINEAR_BACKWARD_RANDOM.exponent [("sigma", σ), ("fan_out", (fans op).2), ("g", g), ("factor", k)] >>=
           fun t1 => LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2), ("g", g),
             ("factor", k)] >>= fun t2 => pure [maxList (t1 ++ t2)]).run s := by
-    simp [backward, hk, htr, hst, need]
+    simp [backward, hk, htr, hst, hroute, need]
   rw [heq] at h
   obtain ⟨t1, s1, h1, h'⟩ := run_bind_ok' _ _ _ _ _ h
   obtain ⟨t2, st2, h2, h''⟩ := run_bind_ok' _ _ _ _ _ h'
