@@ -1,4 +1,9 @@
 # Done
+- **P0.7.1 rectangular Z-dot statement review (2026-10-11).** Rejected composing the existing block adjoint and
+  activation-expansion claims into a purported general theorem: they cover fixed natural block ratios, and the latter
+  only `dI = 1`, rather than arbitrary positive class rays. The missing Gram--Schmidt, weighted Bessel / GIA and
+  growing-ray theory is specified in `todo.md`; no engine or formal claim was changed.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
