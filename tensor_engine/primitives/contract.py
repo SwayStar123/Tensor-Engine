@@ -42,6 +42,10 @@ class Contract(Primitive):
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                          factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         a, b = op.inputs

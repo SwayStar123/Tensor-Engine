@@ -38,6 +38,10 @@ class Gain(Primitive):
             p = graph._param(param_name or name, dims)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])

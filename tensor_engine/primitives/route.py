@@ -29,6 +29,7 @@ backward sum over the members reads.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
@@ -266,13 +267,127 @@ def executed_scale(op, ctx) -> float:
     return op.attrs["base_scale"] * ctx.factor(op)
 
 
-def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None):
+def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None, configuration=None,
+          token_ids=None):
     """Top-k routing: per position, the k members with the largest ``scores + bias`` (``bias``: a non-gradient
     selection bias, e.g. a load-balancing bias; it changes the selection only), weights w = scores of the selected
     (divided by their sum if ``normalize``) times ``scale``, and the weighted sum of their ``values``.
     scores (..., N), values (..., N, d) -> (..., d)."""
     from .. import torch_ops
-    return torch_ops.route(scores, values, k, normalize, scale, bias=bias)
+    if configuration is not None and bias is not None:
+        raise ValueError("route: pass either bias or configuration, not both")
+    index = None
+    if configuration is not None:
+        index = configuration.selection(scores, k, token_ids)
+    out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
+    if configuration is not None:
+        configuration.observe(index, scores)
+    return out
+
+
+@dataclass
+class HashRouting:
+    """Frozen token-to-expert routing table.
+
+    Every row lists the selected experts for one token.  Requiring equal column counts makes each expert's exposure
+    exactly ``k / N`` under the table's token population, derived from the table structure rather than router scores.
+    """
+    table: object
+
+    def __post_init__(self):
+        import torch
+        table = torch.as_tensor(self.table, dtype=torch.long).detach().clone()
+        if table.ndim != 2 or table.shape[1] == 0:
+            raise ValueError("hash routing: table must have shape (tokens, k) with k > 0")
+        if (table < 0).any():
+            raise ValueError("hash routing: expert indices must be non-negative")
+        if torch.sort(table, dim=1).values.diff(dim=1).eq(0).any():
+            raise ValueError("hash routing: a token cannot select the same expert twice")
+        experts = int(table.max()) + 1
+        counts = torch.bincount(table.flatten(), minlength=experts)
+        if not counts.eq(counts[0]).all():
+            raise ValueError(f"hash routing: table does not give every expert exposure k/N: counts={counts.tolist()}")
+        self.table = table
+        self.experts = experts
+
+    def selection(self, scores, k, token_ids):
+        import torch
+        if token_ids is None:
+            raise ValueError("hash routing: token_ids are required")
+        if scores.shape[-1] != self.experts:
+            raise ValueError(f"hash routing: table has {self.experts} experts but scores have {scores.shape[-1]}")
+        if k != self.table.shape[1]:
+            raise ValueError(f"hash routing: requested k={k}, table selects {self.table.shape[1]}")
+        ids = token_ids.to(device=scores.device, dtype=torch.long)
+        if ids.shape != scores.shape[:-1]:
+            raise ValueError(f"hash routing: token_ids have shape {tuple(ids.shape)}, expected {scores.shape[:-1]}")
+        if (ids < 0).any() or (ids >= self.table.shape[0]).any():
+            raise ValueError("hash routing: token id is outside the frozen table")
+        return self.table.to(scores.device)[ids]
+
+    def observe(self, index, scores):
+        return None
+
+
+class AuxFreeBias:
+    """Auxiliary-loss-free load-balancing state for top-k routing.
+
+    After each execution ``b_e += step * sign(k/N - load_e)``.  ``step`` has the router score's units and therefore
+    must be stated explicitly; omitting it is an error because no numerical score scale is derivable from a bare
+    torch execution.  The detached bias affects selection, never gradients or routing weights.
+    """
+    def __init__(self, experts: int, step: float | None):
+        import torch
+        if step is None:
+            raise ValueError("aux-free routing: update step is not derivable from scores; provide it in score units")
+        if experts < 1 or step <= 0 or not math.isfinite(step):
+            raise ValueError("aux-free routing: experts and update step must be positive and finite")
+        self.bias = torch.zeros(experts)
+        self.step = float(step)
+
+    def selection(self, scores, k, token_ids):
+        if scores.shape[-1] != self.bias.numel():
+            raise ValueError(f"aux-free routing: bias has {self.bias.numel()} experts but scores have {scores.shape[-1]}")
+        return (scores.detach() + self.bias.to(scores)).topk(k, dim=-1).indices
+
+    def observe(self, index, scores):
+        import torch
+        experts = scores.shape[-1]
+        counts = torch.bincount(index.reshape(-1).cpu(), minlength=experts).to(self.bias)
+        target = index.numel() / experts
+        self.bias.add_(self.step * torch.sign(target - counts))
+
+
+class QuantileBalancing:
+    """Exact quantile-balancing update for a top-k route, with no update-scale hyperparameter.
+
+    For each position, ``tau`` is its (k+1)-th biased score.  The next bias is the negative ``1-k/N`` quantile of
+    ``score_j - tau``, centred to zero mean.  Like :class:`AuxFreeBias`, it is detached selection state and takes
+    effect on the next call.
+    """
+    def __init__(self, experts: int):
+        import torch
+        if experts < 2:
+            raise ValueError("quantile balancing: at least two experts are required")
+        self.bias = torch.zeros(experts)
+
+    def selection(self, scores, k, token_ids):
+        if not 0 < k < scores.shape[-1]:
+            raise ValueError("quantile balancing: k must be smaller than the number of experts")
+        if scores.shape[-1] != self.bias.numel():
+            raise ValueError(f"quantile balancing: bias has {self.bias.numel()} experts but scores have {scores.shape[-1]}")
+        self.k = k
+        return (scores.detach() + self.bias.to(scores)).topk(k, dim=-1).indices
+
+    def observe(self, index, scores):
+        import torch
+        with torch.no_grad():
+            flat = scores.detach().reshape(-1, scores.shape[-1])
+            biased = flat + self.bias.to(flat)
+            cutoff = biased.topk(self.k + 1, dim=-1).values[:, -1]
+            q = 1 - self.k / flat.shape[-1]
+            updated = -torch.quantile(flat - cutoff[:, None], q, dim=0)
+            self.bias.copy_((updated - updated.mean()).to(self.bias))
 
 
 # ----- the MoE block the conformance cases measure -------------------------------------------------------------------

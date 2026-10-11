@@ -29,6 +29,10 @@ class Act(Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         return graph._op(Act.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         activation = ACTIVATIONS[op.attrs["fn"]]

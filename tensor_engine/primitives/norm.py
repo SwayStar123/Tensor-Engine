@@ -57,6 +57,10 @@ class Norm(Primitive):
             attrs["constant_gain"] = constant_gain
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return [_output(op, p)]

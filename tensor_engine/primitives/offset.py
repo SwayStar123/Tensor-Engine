@@ -27,6 +27,10 @@ class Offset(Primitive):
         attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return ADD_FORWARD.exponent(a=xs[0], b=ONE)

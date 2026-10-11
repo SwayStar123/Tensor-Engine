@@ -32,6 +32,10 @@ class Softmax(Primitive):
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")

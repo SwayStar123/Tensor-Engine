@@ -36,6 +36,10 @@ class Concat(Primitive):
             return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
         return graph._op(Concat.kind, tuple(xs), dims, name)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return _scale(op, xs)

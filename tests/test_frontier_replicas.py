@@ -42,7 +42,7 @@ def test_replica_runs_and_traces_along_width_depth_and_experts(model):
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -52,7 +52,7 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
 
@@ -111,6 +111,32 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
     assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
     _, r = rules("kimi_k3_residual", "muon")
     assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1
+
+
+def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
+    moe = model.blocks[0].moe1.body
+    assert moe.w_gate.shape == (8, 16, 64)
+    assert moe.k == 4
+    route_op = next(op for op in traced("deepseek_v4").graph.ops if op.kind == "route")
+    assert route_op.inputs[0].dims[-1].size.get("granularity") == 1
+
+
+def test_deepseek_attention_traces_rope_and_inverse_output_rope():
+    ropes = [op for op in traced("deepseek_v4").graph.ops if op.kind == "rope"]
+    assert ropes
+    assert any(op.attrs.get("inverse") for op in ropes)
+
+
+def test_kimi_geometry_assigns_grouped_and_dense_matrices_to_muon():
+    from tensor_engine.param_geometry import param_geometry
+    graph = traced("kimi_k3").graph
+    geometry = param_geometry(graph)
+    optimizer = PRESETS["kimi_k3"].optimizer
+    structure = lambda name: optimizer.structure_for(graph.params[name], geometry[name])  # noqa: E731
+    assert structure("blocks.0.layers.0.mixer.wq") == "flat"
+    assert structure("blocks.0.layers.0.mixer.o_proj.weight") == "flat"
+    assert structure("blocks.0.layers.0.mixer.A") == "sign"
 
 
 @pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])

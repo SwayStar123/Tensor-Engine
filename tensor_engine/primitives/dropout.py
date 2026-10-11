@@ -64,6 +64,10 @@ class Dropout(Primitive):
         return graph._op(Dropout.kind, (x,), x.dims, name or f"dropout({x.name})", factor=ratio, p=p, per=per,
                          free_axes=free_axes)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
     def forward(self, op, xs, p, ctx):
         r = ctx.factor(op)

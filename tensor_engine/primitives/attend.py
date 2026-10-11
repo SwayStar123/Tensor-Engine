@@ -34,6 +34,10 @@ class Attend(Primitive):
             keys = visible_keys(probs)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks

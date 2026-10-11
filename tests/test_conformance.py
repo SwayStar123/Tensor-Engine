@@ -163,8 +163,7 @@ def test_primitive_case(kind, axis, opt):
 
 # Kinds measured only through the reference models above or not at all yet (`docs/todo.md`: give each a case).
 # Every primitive added since has a case of its own, which this test requires.
-WITHOUT_OWN_CASE = {"act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp", "linear",
-                    "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream"}
+WITHOUT_OWN_CASE = set()
 
 
 def test_every_new_primitive_has_a_conformance_case():

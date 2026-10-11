@@ -26,6 +26,10 @@ class Stream(Primitive):
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
     def forward(self, op, xs, p, ctx):
         return [xs[0]]

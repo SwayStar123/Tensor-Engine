@@ -33,6 +33,10 @@ class Reshape(Primitive):
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return RESHAPE_FORWARD.exponent(x=xs[0])

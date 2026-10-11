@@ -23,6 +23,10 @@ class Bias(Primitive):
         p = graph._param(name, graph._suffix(x, dims), zero_init=zero_init)
         return graph._op(Bias.kind, (x,), x.dims, name, param=p)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size
         return ADD_FORWARD.exponent(a=xs[0], b=p.grown if p.sigma is None else p.sigma)

@@ -52,6 +52,13 @@ def _panel_mean(f, edges: np.ndarray, chunk: int = 4096) -> float:
     return total
 
 
+def _panel_nodes(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    a, b = edges[:-1, None], edges[1:, None]
+    z = 0.5 * (b - a) * _GL_NODES + 0.5 * (a + b)
+    w = 0.5 * (b - a) * _GL_WEIGHTS * np.exp(-0.5 * z * z) * _INV_SQRT_2PI
+    return z.reshape(-1), w.reshape(-1)
+
+
 def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
     """E[f(z)] for z ~ N(0, 1), by composite Gauss-Legendre quadrature that is accurate at every scale of f.
 
@@ -97,7 +104,8 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
 
 
-# 2-D expectations use a dense trapezoid grid: kinks (relu) defeat Gauss-Hermite in 2-D
+# Correlation maps use a dense grid because they evaluate 41 correlations.  A single correlation uses the same
+# feature-scale composite rule as the one-dimensional constants.
 _N2 = np.linspace(-8.0, 8.0, 801)
 _W2 = np.exp(-_N2 ** 2 / 2)
 _W2 = _W2 / _W2.sum()
@@ -105,13 +113,39 @@ _W2 = _W2 / _W2.sum()
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
-    (RMS input_rms) have correlation rho (2-D quadrature)."""
+    (RMS input_rms) have correlation rho. The 2-D composite Gauss-Legendre panels resolve the activation's feature
+    scale, including when the input RMS is large."""
+    if not -1.0 <= rho <= 1.0:
+        raise ValueError(f"act_corr rho must be in [-1, 1], got {rho}")
     f = ACTIVATIONS[fn]
-    z1, z2 = np.meshgrid(_N2, _N2, indexing="ij")
-    w = np.outer(_W2, _W2)
-    x = input_rms * z1
-    y = input_rms * (rho * z1 + math.sqrt(max(0.0, 1 - rho * rho)) * z2)
-    return float((w * f(x) * f(y)).sum() / (w * f(x) ** 2).sum())
+    r = abs(input_rms)
+    if r == 0:
+        value = float(f(np.array(0.0)))
+        if value == 0:
+            raise ValueError(f"act_corr is undefined for {fn} at zero input RMS")
+        return 1.0
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    norm = act_rms(fn, r) ** 2
+    if norm == 0:
+        raise ValueError(f"act_corr is undefined for {fn}: activation second moment is zero")
+    mean = gaussian_mean(lambda z: f(r * z), feature=1.0 / r, breaks=breaks)
+    if rho == 0:
+        return mean ** 2 / norm
+    if rho == 1:
+        return 1.0
+    if rho == -1:
+        cross = gaussian_mean(lambda z: f(r * z) * f(-r * z), feature=1.0 / r, breaks=breaks)
+        return cross / norm
+
+    nodes, weights = _panel_nodes(_panel_edges(1.0 / r, breaks))
+    cross = 0.0
+    conditional = math.sqrt(1.0 - rho * rho)
+    for start in range(0, len(nodes), 512):
+        z1 = nodes[start:start + 512, None]
+        y = rho * z1 + conditional * nodes[None, :]
+        values = f(r * z1) * f(r * y)
+        cross += float(np.sum(weights[start:start + 512, None] * weights[None, :] * values))
+    return cross / norm
 
 
 @lru_cache(maxsize=None)

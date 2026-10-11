@@ -26,6 +26,10 @@ class Lerp(Primitive):
         p = graph.params.get(param_name) or graph._param(param_name, dims)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)

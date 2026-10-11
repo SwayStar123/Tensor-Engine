@@ -26,6 +26,10 @@ class Expand(Primitive):
         in grouped-query attention). The gradient then sums over the copies."""
         return graph._op(Expand.kind, (x,), dims, name)
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return EXPAND_FORWARD.exponent(x=xs[0])

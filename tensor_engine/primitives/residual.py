@@ -64,6 +64,10 @@ class Residual(Primitive):
         # the renormalisation divides by sqrt(ms + eps)
         return self.assumes + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
 
+    def conformance_case(self):
+        from .conformance import elementary_case
+        return elementary_case()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         if _normalized(op):
