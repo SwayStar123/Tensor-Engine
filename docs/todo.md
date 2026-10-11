@@ -365,10 +365,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD onset: the adapter stack's near-saddle onset is ~ln n steps in the limit (geometric growth ~x1.65 per step at
-    lr 0.5; about 13 steps at n = 1024); the exponent calculus has no onset for near-zero (n^-1/2) starts. Either add an
-    `onset` notion for scale-dependent optimizers or state the claim as "after ~log n steps". Check at finite width (SGD,
-    widths 64-1024);
+  - SGD onset: finite widths 64--1024 show increasing onset with geometric growth x1.63 at lr 0.5, consistent with but
+    not establishing O(log n) (findings 2026-10-11). Distinguish logarithmic from power-law alternatives over a wider
+    range, then add a general scale-dependent-optimizer onset notion if warranted;
   - Adam ε at the trained gradient scale dominates a zero-init parameter's first gradient (B's: n^-1/2 smaller). Let
     `adam_direction` return eps-dominated steps (psi ~ g / eps, order top - eps.exp) so the limit can show it; decide
     whether the engine's eps should track the smallest gradient the step must stay sign-like for;
@@ -514,8 +513,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Parked 2026-10-11 after one gpt-6-astra round (branch `w-adam2`): it reached only a scalar two-step bound
        under same-sign gradients, which fail on ~19% of coordinates in practice. Missing: a positive-measure event for
        the executed two-step Adam history on which the coordinatewise feature sum does not cancel.
-    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
-      noise or a real failure of the rule; settle which).
+    - **Post-filter SDE transfer validation.** The calibrated operating-point test settled the short batch discrepancy
+      as real (findings 2026-10-11).  Check whether it converges away at longer common horizons.
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
