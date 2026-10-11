@@ -1,4 +1,7 @@
 # Done
+- **P0.8.1 batch 2 (2026-10-11).** Added differential models for four frontier primitives and six activations, attribute
+  witnesses, and transform/stream mutation checks. Soundness proofs and cross-owner coverage remain open.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

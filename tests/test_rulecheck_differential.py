@@ -46,7 +46,7 @@ import pytest
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
-from tensor_engine.update_norms import Balanced
+from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
@@ -62,6 +62,9 @@ from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summe
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
+from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
+from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -112,6 +115,31 @@ def growing_mix_graph() -> Graph:
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
     g.loss(g.mix(weights, values, n, "mix"))
+    return g
+
+
+def growing_hyper_residual_graph() -> Graph:
+    g = Graph()
+    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
+    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
+                      depth=Mono.of(depth=1))
+    logits = g.input("logits", (n, n), encoding="dense")
+    mixing = g.sinkhorn(logits, n, n, "mixing")
+    write = g.input("write", n, encoding="dense")
+    branch = g.input("branch", d, encoding="dense")
+    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
+    return g
+
+
+def same_qk_delta_rule_graph() -> Graph:
+    """A delta rule whose identical q/k tensor contracts over a growing key dimension."""
+    g = Graph()
+    positions = g.dim("positions")
+    key = g.dim("key", width=1)
+    value = g.dim("value")
+    qk = g.input("qk", (positions, key), encoding="dense")
+    v = g.input("v", (positions, value), encoding="dense")
+    g.loss(g.delta_rule(qk, qk, v, None, None, "delta"))
     return g
 
 
@@ -188,6 +216,20 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
+def route_graph(*, normalize: bool = True) -> Graph:
+    g = Graph()
+    members = g.dim("members", experts=1)
+    top = Mono.of(experts=Fraction(1, 2))
+    hidden = g.dim("hidden", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.linear(source, members, "W_scores")
+    values = g.linear(source, (members, hidden), "W_values")
+    routed = g.route(scores, values, members, top, "routed", normalize=normalize,
+                     scale=Mono.of(experts=Fraction(-1, 3)))
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    return g
+
+
 def routed_linear_graph(*, transpose: bool = False) -> Graph:
     """A linear map routed over one of its growing output blocks."""
     g = Graph()
@@ -200,6 +242,25 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
         op = g.linear(g.input("x", inp, encoding="dense"), (block, out), "W").producer
     op.attrs.update(support_over=block, support=Mono())
     g.loss(op.output)
+    return g
+
+
+def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: bool = False,
+                       gap: bool = False) -> Graph:
+    """A small scan graph for structural branches the end-to-end conformance case does not select."""
+    g = Graph()
+    heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
+    q = g.input("q", (heads, key), encoding="dense")
+    k = q if same_qk else g.input("k", (heads, key), encoding="dense")
+    v = g.input("v", (heads, value), encoding="dense")
+    beta = g.input("beta", heads, encoding="dense")
+    gate = None
+    if decay != "absent":
+        dims = heads if decay == "scalar" else (heads, key)
+        raw = g.input("decay_raw", dims, encoding="dense")
+        gate = g.act(raw, "bounded_decay", "decay") if gap else raw
+    out = g.delta_rule(q, k, v, gate, beta, "scan", memory=Mono.of(width=1), erase=erase)
+    g.loss(out)
     return g
 
 
@@ -221,6 +282,11 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    "frontier_route": route_graph,
+    "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_sinkhorn": sinkhorn_graph,
+    "frontier_delta_rule": delta_rule_graph,
+    "frontier_hyper_residual": hyper_residual_graph,
     "mlp2_relu": lambda: M.mlp(2),
     "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
     "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
@@ -266,6 +332,12 @@ GRAPHS = {
     # dropout mask in one graph, an op whose input never changes
     "mlp2_identity": lambda: M.mlp(2, "identity"),
     "mlp2_sin": lambda: M.mlp(2, "sin"),
+    "mlp2_bounded_decay": lambda: M.mlp(2, "bounded_decay"),
+    "mlp2_softplus": lambda: M.mlp(2, "softplus"),
+    "mlp2_sqrt_softplus": lambda: M.mlp(2, "sqrt_softplus"),
+    "mlp2_relu6": lambda: M.mlp(2, "relu6"),
+    "mlp2_hardsigmoid": lambda: M.mlp(2, "hardsigmoid"),
+    "mlp2_hardswish": lambda: M.mlp(2, "hardswish"),
     "shared_qk_attention": shared_qk_attention,
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
@@ -275,7 +347,9 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM
         # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
         # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
-        "balanced": Chain(Balanced())}
+        "balanced": Chain(Balanced()),
+        # fixed shape-rescaling of Muon's entries; represented by the resulting parameter scales and flat structure
+        "muon_rms": Chain(UnitRMS())}
 ASSUME = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
@@ -289,10 +363,11 @@ ASSUME = {
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
         "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
-        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random"}
+        "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",
+        "frontier_route", "frontier_route_unnormalized", "frontier_sinkhorn"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
-RANK_OPTS = ("muon_rank", "balanced")
+RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -350,13 +425,16 @@ def _op_fields(op) -> dict:
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
-         "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
+         "normalize": "1" if at.get("normalize") else "0",
+         "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
+    f["top"] = _o(at.get("top"))
+    f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
@@ -369,6 +447,16 @@ def _op_fields(op) -> dict:
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
     f["batched"] = "1" if at.get("batched") else "0"
+    f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
+    f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"
+    f["value_size"] = _m(op.inputs[2].dims[-1].size) if op.kind == "delta_rule" else "_"
+    f["memory"] = _o(at.get("memory")) if op.kind == "delta_rule" else "_"
+    f["erase"] = "1" if at.get("erase") else "0"
+    f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
+        op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
+    f["copies"] = "1" if at.get("copies") else "0"
+    f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
+    f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -739,6 +827,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             dxs=[Mono.of(batch=Fraction(2, 9))],
             p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
             assumptions=Assumptions(propagation=Propagation(default=None))))
+    if graphs is None or {"frontier_delta_rule", "frontier_hyper_residual"} & set(graphs):
+        queries.update(_frontier_variant_queries())
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
@@ -994,6 +1084,10 @@ NEW_KIND_GRAPHS = {
     "grouped": grouped_block,
     "shortconv": shortconv_graph,
     "sink_softmax": sink_softmax_graph,
+    "route": route_graph,
+    "sinkhorn": sinkhorn_graph,
+    "delta_rule": delta_rule_graph,
+    "hyper_residual": hyper_residual_graph,
 }
 
 
@@ -1128,6 +1222,80 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
                         Mono.of(depth=Fraction(-1, 11)), None, a, channel)
     assert expected != ERROR
     return {q: expected}
+
+
+def _frontier_variant_queries() -> dict:
+    """Direct calls expose each structural scan/stream branch and each input's first-order contribution."""
+    queries = {}
+    delta_cases = (
+        (delta_rule_variant(decay="scalar"), Assumptions(gradient_scale="init")),
+        (delta_rule_variant(decay="absent", erase=False), Assumptions()),
+        (delta_rule_variant(same_qk=True), Assumptions()),
+        (delta_rule_variant(gap=True), Assumptions()),
+    )
+    for graph, assumptions in delta_cases:
+        op = next(op for op in graph.ops if op.kind == "delta_rule")
+        xs = [Mono.of(width=Fraction(i, 9)) for i in range(1, len(op.inputs) + 1)]
+        queries.update(_direct_query(graph, "delta_rule", "forward", xs, assumptions=assumptions))
+        queries.update(_direct_query(graph, "delta_rule", "backward", xs, assumptions=assumptions))
+        for index in range(len(xs)):
+            dxs = [None] * len(xs)
+            dxs[index] = Mono.of(batch=Fraction(index + 1, 11))
+            queries.update(_direct_query(graph, "delta_rule", "delta", xs, dxs=dxs,
+                                         assumptions=assumptions))
+
+    graph = growing_hyper_residual_graph()
+    op = next(op for op in graph.ops if op.kind == "hyper_residual")
+    op.attrs["copies"] = False
+    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+    init = Assumptions(gradient_scale="init")
+    queries.update(_hyper_branch_gradient_queries())
+    for index in range(len(xs)):
+        dxs = [None] * len(xs)
+        dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
+        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
+    return queries
+
+
+def _hyper_branch_gradient_queries():
+    graph = growing_hyper_residual_graph()
+    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+    queries = {}
+    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
+        result = _direct_query(graph, "hyper_residual", "backward", xs,
+                               assumptions=Assumptions(gradient_scale=mode))
+        query, answer = next(iter(result.items()))
+        assert " stream_size=heads:1 " in query
+        # Sum of n weighted gradients: sqrt(n) at init, n in training.
+        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
+                                       depth=Fraction(-1, 11), heads=stream_gain)
+        queries.update(result)
+    return queries
+
+
+def test_hyper_residual_branch_gradient_rejects_always_coherent(monkeypatch):
+    from tensor_engine.primitives import hyper_residual
+
+    _hyper_branch_gradient_queries()
+    monkeypatch.setattr(hyper_residual, "WEIGHTED_SUM_ORTHOGONAL", hyper_residual.WEIGHTED_SUM_COHERENT)
+    with pytest.raises(AssertionError):
+        _hyper_branch_gradient_queries()
+
+
+@requires_lean
+def test_hyper_residual_growing_branch_gradients_match_model():
+    assert not _mismatches(_hyper_branch_gradient_queries())
+
+
+@requires_lean
+def test_delta_rule_same_qk_uses_coherent_growing_key_contraction():
+    """Identity of the first two inputs reaches Lean even though delta_rule has three inputs."""
+    queries = _direct_query(same_qk_delta_rule_graph(), "delta_rule", "forward",
+                            [Mono(), Mono(), Mono()])
+    query, expected = next(iter(queries.items()))
+    assert " same=1 " in query
+    assert expected[0] == (Mono.of(width=1),)
+    assert not _mismatches(queries)
 
 
 @pytest.mark.parametrize(("coherent", "alignment"), [(False, "independent"), (True, "aligned")])
@@ -1531,13 +1699,15 @@ def _attribute_supplemental_calls():
 
 
 def _attribute_encoding_witnesses():
-    from tests.test_rulecheck import MODELLED_KINDS
+    from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
-        "per": ("coordinate", "example"), "normalized": (False, True),
+        "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
-        "batched": (False, True), "transpose": (False, True),
+        "batched": (False, True), "transpose": (False, True), "erase": (False, True),
+        "copies": (False, True),
+        "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
     witnesses = {}
@@ -1551,8 +1721,11 @@ def _attribute_encoding_witnesses():
         # Replay cached contexts so injected helper reads are discovered too.
         _instrument_attribute_call(args, actual_reads)
         for owner, attrs in actual_reads.items():
-            reads[op.kind].update(attrs)
             for attr in attrs:
+                upstream = (op.kind, getattr(owner, "kind", None), attr)
+                if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
+                    continue
+                reads[op.kind].add(attr)
                 contexts.setdefault((op.kind, attr), []).append((args, owner))
     for key, owner_contexts in contexts.items():
         _, attr = key
@@ -1568,7 +1741,7 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block"}:
+                elif attr in {"over", "kernel", "block", "rows"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
@@ -1586,7 +1759,7 @@ def _attribute_encoding_witnesses():
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "support_over"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
@@ -1598,6 +1771,8 @@ def _attribute_encoding_witnesses():
                         encoded.append(str(int(value)))
                     elif isinstance(value, Mono):
                         encoded.append(_m(value))
+                    elif isinstance(value, tuple):
+                        encoded.append("|".join(value))
                     else:
                         encoded.append(value)
                 witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
@@ -1631,6 +1806,74 @@ def _attribute_witness_calls(witnesses):
 
 def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
+
+
+def test_slots_attribute_witness_encoding(monkeypatch):
+    module = importlib.import_module(__name__)
+    graph = delta_rule_variant()
+    op = next(op for op in graph.ops if op.kind == "delta_rule")
+    impl = {"backward": rules.backward}
+    args = next(_attribute_rule_args(impl, op))
+    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    witnesses = _attribute_encoding_witnesses()
+    key = ("delta_rule", "slots")
+    witness = witnesses[key]
+    assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
+    _assert_attribute_encoding({key: witness})
+    real = _op_fields
+
+    def discard(op):
+        fields = real(op)
+        fields["slots"] = "q|k|v|beta|decay"
+        return fields
+
+    monkeypatch.setattr(module, "_op_fields", discard)
+    with pytest.raises(AssertionError, match="slots"):
+        _assert_attribute_encoding({key: witness})
+
+
+@pytest.mark.parametrize("dependency", ("diagnostic", "current", "upstream"))
+def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
+    from tensor_engine.primitives import delta_rule
+
+    module = importlib.import_module(__name__)
+    graph = delta_rule_variant(gap=True)
+    op = next(op for op in graph.ops if op.kind == "delta_rule")
+    gate = op.inputs[op.attrs["slots"].index("decay")].producer
+    real = rules.forward
+
+    def forward(op, xs, p, ctx):
+        terms = real(op, xs, p, ctx)
+        if dependency == "current":
+            terms = [term + (Mono() if op.attrs.get("fn", "identity") == "identity"
+                             else Mono.of(width=1)) for term in terms]
+        return terms
+
+    if dependency == "upstream":
+        gap = delta_rule._has_contraction_gap
+
+        def contraction_gap(tensor):
+            tensor.producer.attrs.get("unencoded_diagnostic", Mono())
+            return gap(tensor)
+
+        monkeypatch.setattr(delta_rule, "_has_contraction_gap", contraction_gap)
+    args = next(_attribute_rule_args({"forward": forward}, op))
+    reads = {}
+    _instrument_attribute_call(args, reads)
+    assert "fn" in reads[gate]
+    monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, reads),)))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    if dependency == "upstream":
+        with pytest.raises(AssertionError, match="unencoded_diagnostic"):
+            _attribute_encoding_witnesses()
+    else:
+        witnesses = _attribute_encoding_witnesses()
+        if dependency == "current":
+            assert witnesses[("delta_rule", "fn")][1] is op
+        else:
+            assert ("delta_rule", "fn") not in witnesses
+        _assert_attribute_encoding(witnesses)
 
 
 @pytest.fixture
