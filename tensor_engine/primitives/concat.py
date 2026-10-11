@@ -3,6 +3,8 @@ along positions only: an activation's positions, or a pairwise (query, key) tens
 two key sets, softmax-normalised jointly)."""
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rules
 from ..assumptions import GradientScale
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
@@ -13,10 +15,6 @@ from .base import Primitive, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
-    first_step_excluded = (
-        "executed only along positions: each part's parameters are then used at a fixed fraction of the "
-        "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "
-        "position count is not carried by `Stat`)")
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
 
@@ -106,6 +104,30 @@ class Concat(Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..step_constants import StepRule
+        if op.attrs.get("along") != "positions":
+            # A feature concat is a regrouping: its slices have their original entry laws and position count.
+            return StepRule(lambda g: tuple(g for _ in xs), inherit=True)
+        counts = [sc.seq_len if x.positions is None else x.positions for x in xs]
+        total = sum(counts)
+        if total <= 0:
+            raise ValueError(f"concat {op.output.name} has no positions")
+
+        def backward(g):
+            # The derivative is a slice (RESHAPE_FORWARD); record the slice's own number of uses.
+            return tuple(replace(g, positions=n) for n in counts)
+
+        weights = [n / total for n in counts]
+        rms = math.sqrt(sum(w * x.rms ** 2 for w, x in zip(weights, xs)))
+        abs_mean = sum(w * x.abs for w, x in zip(weights, xs))
+        fourth = sum(w * x.kurt * x.rms ** 4 for w, x in zip(weights, xs))
+        kurt = fourth / rms ** 4 if rms else 3.0
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, positions=total, rms=rms)
 
     limit_masked = True
 

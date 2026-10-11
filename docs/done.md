@@ -1,4 +1,8 @@
 # Done
+- **P0.7.6.5 first-step coverage (partial, 2026-10-11).** Added per-tensor position counts and a rule for concat;
+  keymask Visibility now reaches softmax and attend first-step energies, including sink denominators and empty rows.
+  The remaining primitive, tied/grouped-parameter and transform laws are named in `todo.md` rather than approximated.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

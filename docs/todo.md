@@ -275,9 +275,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules for the 11 excluded kinds (`Primitive.first_step_excluded`): per-tensor position counts in `Stat`
-         (concat, pool, route), Visibility-aware softmax / attend energies (keymask, sink_softmax), an entries axis (depth_*),
-         tied weights, grouped linears; and the 4 excluded transform cases. `step_constants` raises explicit unsupported errors
+      5. first-step rules: concat now uses per-tensor position counts, and keymask propagates Visibility into softmax /
+         attend energies (2026-10-11, `docs/done.md`). Still excluded, with the missing theory made explicit: pool needs
+         softmax-weight and centered-value moments from its logit and positional-bias laws, with a separate overlap-boundary law;
+         route needs a selected-score order-statistic correlation and per-member sparse-exposure kernel; sink_softmax needs
+         the learned sink-gradient law; depth_* needs an entries-axis joint law; hyper_residual, sinkhorn and delta_rule need
+         their primitive-specific joint laws; tied weights need a tied-use joint-gradient/cross-covariance lemma; grouped
+         linears need a member-gradient normalization and independent per-member spectral-response lemma. The 4 transform
+         cases need a blocked-gradient spectrum (Shampoo), one-sided/blocked rotated-gradient law (SOAP), multi-use Sinkhorn
+         fixed-point law (Balanced), and vector orthogonal response (Muon). `step_constants` raises explicit unsupported errors
          for depth-tied first-step constants (compose the joint cross-layer gradient laws first) and for ops that publish
          prediction metadata with an output scale (softmax attention under the unit gauge: carry the executed output scales
          through them) (PR #4 review, 2026-10-06);

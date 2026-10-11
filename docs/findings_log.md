@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — First-step use counts and attention energies are tensor-local
+
+First-step parameter exposure is the batch size times the position count of that parameter's own activation, not a
+graph-wide sequence length. Carrying that count through concat and learned pooling predicts the shipped Adam pool
+conformance graph within ratios 0.70--1.01 over three seeds (batch 4, sequence length 16). Likewise, masked attention
+needs each query row's visible-key count and sink mass; block-empty rows and sink covariance require explicit handling.
+These are structural primitive rules, not fitted corrections. Routing, pooling, depth entries, tied uses and grouped
+members require richer joint laws and remain explicit errors.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

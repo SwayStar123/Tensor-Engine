@@ -45,6 +45,28 @@ def check(sc, ms, names, tol):
             assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
 
 
+def test_position_concat_carries_each_tensors_position_count():
+    """A downstream weight is used once per actual output position, not once per original sequence position."""
+    g = Graph()
+    source, width = g.dim("source"), g.dim("width", width=1)
+    classes = g.dim("classes")
+    h = g.linear(g.input("x", source, encoding="dense"), width, "W_in")
+    joined = g.concat([h, h], (width,), "joined", along="positions")
+    g.loss(g.linear(joined, classes, "W_out"))
+    constants = predict(g, ADAM, {"source": 8, "width": 16, "classes": 4}, {"width": 1}, 3, 8)
+    assert constants.forward["joined"][0].positions == 16
+    assert constants.params[("W_out", 0)].law.uses == 48
+
+
+def test_pool_first_step_rejects_unknown_nonuniform_and_overlap_moments():
+    primitive = PRIMITIVES["pool"]
+    reason = primitive.first_step_excluded
+    assert "logits and positional bias laws" in reason
+    assert "boundary block" in reason
+    with pytest.raises(NotImplementedError, match="pool"):
+        primitive.first_step(None, [], None, None)
+
+
 # ----- the coverage gate ------------------------------------------------------------------------------------------------
 
 def test_every_primitive_has_a_first_step_rule_or_says_why_not():
