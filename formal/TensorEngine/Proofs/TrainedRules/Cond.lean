@@ -9,7 +9,7 @@
      expectation is at most B > 0, exceeds t B with probability at most 1/t + P(E^c), so the bounds hold with
      probability at least 1 - 1/t - P(E^c) on the unconditioned space (P(E^c) -> 0 exponentially for the Gaussian
      operator-norm event, `measure_gaussEv_compl`). -/
-import Mathlib
+import TensorEngine.MathSubset
 
 set_option linter.unusedSectionVars false
 

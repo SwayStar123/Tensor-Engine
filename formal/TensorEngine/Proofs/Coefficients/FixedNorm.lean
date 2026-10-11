@@ -5,7 +5,7 @@
      square over the d fixed coordinates (the mean square of the normalised output is g² ms / (ms + ε), `rms_norm_output`).
      Proof: ms/(ms + ε) >= 1 - δ once ms > t = ε (1 - δ) / δ; ms <= t forces x_0^2 <= d t, a Gaussian interval of length
      2 sqrt(d t) and density at most 1 / sqrt(2 π v). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory Set

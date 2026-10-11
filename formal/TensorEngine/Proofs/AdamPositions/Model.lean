@@ -1,5 +1,5 @@
 /- The positions model: n input coordinates, K positions, a sign (Adam first-step) update. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.AdamPositions.Pair
 
 open MeasureTheory ProbabilityTheory

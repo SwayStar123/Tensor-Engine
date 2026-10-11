@@ -1,7 +1,7 @@
 /- Non-vacuity of the positions model: for every number n of input coordinates and every noise dimension R there is a
    probability space carrying independent N(0, 1) variables Z_jl with the hypotheses of the positions theorems
    (`StdNoise (Z j)` for every j and independence of the vectors across j). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.General
 import TensorEngine.Proofs.AdamPositions.Structure

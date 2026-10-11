@@ -2,7 +2,7 @@
    `deep_mlp_init` (from `DeepMlp.lean`), `residual_mlp_stream` (from `MlpStream.lean`, plus the α ≥ 1/2 bound and
    the α < 1/2 divergence) and `residual_attention_stream` (from `AttnStreamInit.lean`). `Proofs/Composition.lean`
    states `<claim>_identity_holds` with these. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Generated.Composition
 import TensorEngine.Proofs.Composition3.DeepMlp
 import TensorEngine.Proofs.Composition3.MlpStream

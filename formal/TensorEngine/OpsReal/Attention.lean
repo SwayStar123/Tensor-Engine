@@ -1,6 +1,6 @@
 /- Area Attention's executable ops (`TensorEngine/Ops/Attention.lean`) over ℝ: bridge lemmas from their fold forms to
    Mathlib's, used by `TensorEngine/Proofs/Attention.lean`. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Attention
 

@@ -1,6 +1,6 @@
 /- The positions model for a general bounded update function s (Adam's first step with damping: s(x) = x / (|x| + ε);
    sign descent: s = sign): the action's exact second moment and the sign as the maximally coherent case. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.AdamPositions.Model
 
 open MeasureTheory ProbabilityTheory

@@ -332,8 +332,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    was not done.
    - Waits for cloud T13 / T14 (they own those files):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
-     - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in
-       `formal/TensorEngine/BroadMathlibImports.txt` to `TensorEngine.MathSubset` or focused Mathlib imports;
      - LC3: Coefficients' per-file controls;
      - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
      - T6: prenorm / residual test scaffolding;

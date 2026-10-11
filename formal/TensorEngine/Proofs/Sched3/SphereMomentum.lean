@@ -7,7 +7,9 @@
    * in expectation: |E cos θ_T - (1 - ½ Σ_ij e_i e_j E⟨n_i, n_j⟩)| ≤ E₂ (2 √(Σ_ij e_i e_j E⟨n_i, n_j⟩) + E₂) / 2.
    With e_k = e and E⟨n_i, n_j⟩ = β^|i-j| the main term is 1 - e² S(T)/2, S(T) = Σ_ij β^|i-j| (`momentum_walk_variance`),
    and |exp(-u) - (1 - u)| ≤ u²/2 (u ≥ 0) compares it with torch_optim's exp(-Θ²/2), Θ² = e² S(T). -/
-import Mathlib
+import TensorEngine.MathSubset
+import Mathlib.MeasureTheory.Function.L2Space
+import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
 
 open MeasureTheory ProbabilityTheory Real
 

@@ -1,4 +1,6 @@
 # Done
+- **P0.9 L2 (2026-10-11).** Migrated all 118 in-scope broad Mathlib imports to the shared subset or focused imports.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

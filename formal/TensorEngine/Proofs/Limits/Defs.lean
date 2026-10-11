@@ -4,7 +4,7 @@
    Gaussian-process kernel recursion. No proofs here; they are in `Proofs/Limits.lean`.
 
    Width n: every hidden layer has n units; the input `x : Fin d0 → ℝ` is fixed (d0 fixed as n → ∞). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory

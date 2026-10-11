@@ -5,7 +5,7 @@
    No proofs here; they are in `Proofs/Programs/*.lean` and `Proofs/Programs.lean`.
 
    Width n: every matrix is n × n. The program has M matrices; instruction k uses matrix `mat k`. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Limits.Defs
 

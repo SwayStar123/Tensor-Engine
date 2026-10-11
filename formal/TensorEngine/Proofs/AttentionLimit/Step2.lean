@@ -9,7 +9,7 @@
    vanishing pattern and that it is nonzero); it does not evaluate `attnMomStar`: the calculus is validated by the Monte
    Carlo of the NETSOR⊤+ limit row map and by finite-width runs (tests/test_claims_attention_limit.py,
    experiments/attn_step2.py), not derived from `GenX.momStar` in Lean. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

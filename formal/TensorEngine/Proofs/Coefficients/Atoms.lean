@@ -1,7 +1,7 @@
 /- Real semantics of the coefficient expressions (`Expr.eval`) and the enclosure of each irrational constant and atom
 kind: π (`pi_mem`, Mathlib's decimal bounds) and sqrt (`atomOk_sound`). The checker itself is in
 Proofs/Coefficients/Check.lean; its soundness (`coefficient_certificate_identity_holds`) in Proofs/Coefficients.lean. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Coefficients.Check
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.Gelu.CdfSeries

@@ -10,7 +10,7 @@
        W_l on δ_(l+1)^t, then the radial moment τ(l, t) = ⟨w_l^t, x_l^t⟩_n (w = the gradient at the norm's output).
    `Role` is the decoded meaning of an instruction index; every use of a matrix W_l is one of its forward / transposed
    uses, every other instruction has its own placeholder matrix and the constant input 1. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 noncomputable section
 
@@ -126,8 +126,8 @@ lemma divmod_aux (l : ℕ) {r : ℕ} (hr : r < T + 2) : (l * (T + 2) + r) % (T +
   exact ⟨by rw [Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr],
     by rw [Nat.add_mul_div_right _ _ (Nat.succ_pos (T + 1)), Nat.div_eq_of_lt hr, zero_add]⟩
 
-lemma dec_zero : dec L T 0 = Role.emb := by simp [dec]
-lemma dec_one : dec L T 1 = Role.vec := by simp [dec]
+lemma dec_zero : dec L T 0 = Role.emb := by rfl
+lemma dec_one : dec L T 1 = Role.vec := by rfl
 
 lemma dec_iM {l : ℕ} (t : ℕ) (hl : l < L) : dec L T (iM L T l t) = Role.mm t l := by
   have hp : posM T l < bz L T := (posM_lt hl).trans_le (by unfold bz; omega)
