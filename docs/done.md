@@ -442,6 +442,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (general primitives and transforms, Lean proofs); replicas in `experiments/models/` that trace along width / depth /
   experts and derive under Adam, Muon, HyperP and the published optimizers; coordinate checks; lr transfer along width
   on the V4 replica; fix: Muon stream gradients and eps no longer grow with the number of experts.
+  - **Calculus follow-up (2026-10-11):** UnitRMS uses each independent stacked block's max fan (the existing executor
+    is correct; a conformance test rejects the flattened fan), and ScoreClip maps per-coordinate factors through
+    flattened projections according to conservative per-primitive coordinate rules, so a scalable operand clips scores
+    with a decoupled shared component without an optimizer-level operation or model case.
 - **Dropout** (2026-10-03):
   - `primitives/dropout.py`;
   - noise channels via `rules.noise_assumptions`;
