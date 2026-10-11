@@ -65,29 +65,28 @@ DISTINCT_STREAMS = Stated(
     "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
 
 
-def mix_streams(mixing, stream):
-    """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
-    lead = mixing.dim() - 2                 # the leading dims
-    extra = stream.dim() - lead - 1         # the feature dims *d
-    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
+def mix_streams(*args, **kwargs):
+    """Run the canonical stream-mixing op without importing torch during rule derivation."""
+    from ..torch_ops import mix_streams as run
+    return run(*args, **kwargs)
 
 
-def write_streams(write, branch):
-    """c_k b into every stream: write (..., n), branch (..., *d) -> (..., n, *d)."""
-    lead = write.dim() - 1
-    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
+def write_streams(*args, **kwargs):
+    """Run the canonical branch-writing op without importing torch during rule derivation."""
+    from ..torch_ops import write_streams as run
+    return run(*args, **kwargs)
 
 
-def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
-    """X'_k = sum_j M_jk X_j + factor c_k b: stream (..., n, *d), mixing (..., n, n) [source, target], write (..., n),
-    branch (..., *d), the leading dims shared."""
-    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
+def hyper_update(*args, **kwargs):
+    """Run the canonical hyper update without importing torch during rule derivation."""
+    from ..torch_ops import hyper_update as run
+    return run(*args, **kwargs)
 
 
-def hyper_residual(stream, mixing, write, branch):
-    """torch-level multi-stream residual update (`hyper_update` with factor 1): X'_k = sum_j mixing[j, k] X_j +
-    write[k] * branch, e.g. mHC's X' = B X + C^T F(A X) with mixing = sinkhorn(...) indexed [source, target]."""
-    return hyper_update(stream, mixing, write, branch)
+def hyper_residual(*args, **kwargs):
+    """Run the canonical unit-factor hyper update without importing torch during rule derivation."""
+    from ..torch_ops import hyper_residual as run
+    return run(*args, **kwargs)
 
 
 class HyperResidual(Primitive):

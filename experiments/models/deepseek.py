@@ -40,7 +40,7 @@ from tensor_engine.primitives.mix import mix
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.route import route
 from tensor_engine.primitives.sink_softmax import sink_softmax
-from tensor_engine.primitives.sinkhorn import sinkhorn
+from tensor_engine.torch_ops import sinkhorn
 
 STREAMS = 4
 HEAD_DIM = 16

@@ -436,32 +436,7 @@ def place_position(x, t: int, T: int):
     return place_source(x, t, T)
 
 
-# ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `DeltaRule.run`) ------------
-
-def delta_rule(q, k, v, decay=None, beta=None, erase: bool = True):
-    """The gated delta-rule scan in float32, a loop over positions vectorised over batch and heads.
-
-    q, k: (B, T, *H, dk); v: (B, T, *H, dv); decay: (B, T, *H, dk) per channel, (B, T, *H) per head, or None (no
-    decay); beta: (B, T, *H) or None (beta = 1). Returns (B, T, *H, dv):
-        S_t = (I - e beta_t k_t k_t^T) Diag(alpha_t) S_{t-1} + beta_t k_t v_t^T,  o_t = S_t^T q_t  (e = erase)."""
-    import torch
-    B, T, dk, dv = q.shape[0], q.shape[1], q.shape[-1], v.shape[-1]
-    lead = tuple(q.shape[2:-1])
-    H = math.prod(lead)
-    qf, kf = q.reshape(B, T, H, dk).float(), k.reshape(B, T, H, dk).float()
-    vf = v.reshape(B, T, H, dv).float()
-    af = None if decay is None else decay.reshape(B, T, H, -1).float()        # (..., dk) or (..., 1)
-    bf = None if beta is None else beta.reshape(B, T, H, 1, 1).float()
-    S = torch.zeros(B, H, dk, dv, dtype=torch.float32, device=q.device)
-    outs = []
-    for t in range(T):
-        if af is not None:
-            S = af[:, t].unsqueeze(-1) * S
-        write = kf[:, t].unsqueeze(-1)                                         # (B, H, dk, 1)
-        if bf is not None:
-            write = bf[:, t] * write
-        if erase:
-            S = S - write * torch.einsum("bhk,bhkv->bhv", kf[:, t], S).unsqueeze(-2)
-        S = S + write * vf[:, t].unsqueeze(-2)
-        outs.append(torch.einsum("bhk,bhkv->bhv", qf[:, t], S))
-    return torch.stack(outs, 1).reshape(B, T, *lead, dv).to(v.dtype)
+def delta_rule(*args, **kwargs):
+    """Run the canonical torch delta-rule op without importing torch during rule derivation."""
+    from ..torch_ops import delta_rule as run
+    return run(*args, **kwargs)
