@@ -326,6 +326,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
+   Affected-test selection is complete (`docs/done.md`); the full suite remains required before merge.
    - Waits for cloud T13 / T14 (they own those files):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
      - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in

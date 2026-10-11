@@ -119,6 +119,7 @@ paper's rule from memory.
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
 - Tests: `python -m pytest -n 8 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
+  Fix rounds can run `python tools/affected_tests.py [base] [--why]`; always run the full suite before merge.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open
   questions, with an index into `docs/findings_log.md`, newest first: add an entry when validation contradicts or

@@ -1,4 +1,8 @@
 # Done
+- **P0.9 affected-test selection (2026-10-11).** Added a deterministic AST import/data dependency selector for fix
+  rounds, with explicit conservative fallbacks and fixture-repository plus live-repository regressions. The full suite
+  remains mandatory before merge.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
