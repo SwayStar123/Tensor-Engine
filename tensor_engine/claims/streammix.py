@@ -416,7 +416,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
     ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
-    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+x0"): "exact",
+    # the values' gradient s sum_k w_ik g_k: exact per target, summed over the targets (one term without targets)
+    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+gain+x0"): "exact",
+    ("mix", "backward", "equicorrelated_sum", 0, "in1: factor+g+gain+x0"): _ALIGNED,
+    ("mix", "backward", "equicorrelated_sum", 1, "in1: factor+g+gain+x0"): "exact",
     # ----- sinkhorn -----
     # entries in [1/(n kappa^2), kappa^2/n]: the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_entries", 0, "1"): "lower: sinkhorn_entries",
