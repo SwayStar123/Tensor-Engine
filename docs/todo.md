@@ -288,16 +288,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
    second implementation of `rules.py`, tied to it by a differential test (~159k queries), not by construction.
-   Coverage is voluntary: the model has 30 modelled kinds; four frontier kinds remain explicitly excluded.
+   Coverage is gated: every registered kind and activation is now modelled.
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
-      protocol-consumption gates added, see `done.md`). Open: cross-owner attribute reads are not yet gated
+      protocol-consumption gates added, see `done.md`). Open: diagnostic-listed upstream reads (e.g. activation `fn`) are exempt from witnesses even if a rule
+      starts using them for exponents; cross-owner attribute reads are not yet gated
       independently (a current-op witness can hide a same-name upstream dependency); attribute paths outside
-      the tested contexts; model the listed
-      frontier kinds (4) and activations (6), with differential-test queries, and
-      extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model). Finish the
-      grouped, shortconv and sink-softmax batch's forward, delta (including grouped emission), backward and sink
+      the tested contexts; upstream contraction-gap diagnostics remain explicitly outside the exponent protocol.
+      ScoreClip remains explicitly outside the exponent model because its bounded post-step
+      rescaling changes coefficients only. Finish the grouped, shortconv and sink-softmax batch's forward, delta
+      (including grouped emission), backward and sink
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
@@ -404,9 +405,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
-  2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
-  `hyper_residual`, `route`, `sinkhorn`, the routed-linear
-  branch, and the explicitly listed new activations in `tests/test_rulecheck.py`.
+  2026-10-03 "Frontier architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,
+  routed-linear coverage, and executable Lean validation of growing-stream contraction queries.
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;

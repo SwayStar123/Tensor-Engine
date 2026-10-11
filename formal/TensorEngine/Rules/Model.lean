@@ -64,6 +64,8 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
+  top : Option Exp := none           -- route: selected members
+  rows : Option Exp := none          -- sinkhorn: matrix side
   depth : Option Exp := none         -- attrs["depth"]
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
@@ -75,12 +77,22 @@ structure OpInfo where
   routedGroup : Nat := 0             -- grouped routing: 0 absent, 1 over group, 2 invalid
   routedOutput : Option Exp := none  -- grouped routing over a contracted output dimension
   normalized : Bool := false         -- attrs.get("normalized")
+  normalize : Bool := false          -- route: normalise selected scores
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
   selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
+  slots : List String := []          -- delta_rule: input roles, in input order
+  keySize : Option Exp := none       -- delta_rule: key/query channel count
+  valueSize : Option Exp := none     -- delta_rule: value channel count
+  memory : Option Exp := none        -- delta_rule: effective remembered positions
+  erase : Bool := false              -- delta_rule: enable the rank-one erasure
+  scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
+  copies : Bool := false             -- hyper_residual: streams started as copies
+  streamSize : Option Exp := none    -- hyper_residual: number of streams
+  featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -281,6 +293,13 @@ def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
   return ts.map (·.add gain)
 
+/-- `Route.weights`: a selected score itself, or its scale after division by the selected-score sum. -/
+def routeWeights (op : OpInfo) (score : Exp) : RuleM (Exp × Option Exp) := do
+  if !op.normalize then return (score, none)
+  let terms ← ROUTE_NORMALIZER.exponent [("top", ← need op.top "attrs[top]"), ("score", score)]
+  let normalizer ← need terms[0]? "normalizer"
+  return (score.sub normalizer, some normalizer)
+
 /-- `rules._residual_factor`. -/
 def residualFactor (op : OpInfo) (p : Option ParamScales) (factor : Exp) : RuleM Exp := do
   if op.normalized then
@@ -293,6 +312,14 @@ def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
 def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
 def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
+
+def slotParts (op : OpInfo) (values : List α) : List (String × α) := op.slots.zip values
+
+def slot (op : OpInfo) (values : List α) (name : String) : Option α :=
+  (slotParts op values).find? (·.1 == name) |>.map (·.2)
+
+def memoryGain (memory : Exp) (how : String) : Exp :=
+  memory.smul (DELTA_RULE_READOUT_MOMENT.coef (if how == "aligned" then 0 else 1) "size")
 
 /-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
     (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
@@ -333,8 +360,12 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if kind == "act" then
     if BOUNDED_INPUT.contains op.fn then bounded x
     if op.fn == "relu" then return ← ACT_RELU_FORWARD.exponent [("x", x)]
-    if ["tanh", "silu", "gelu"].contains op.fn then return ← ACT_BOUNDED_FORWARD.exponent [("x", x)]
+    if ["tanh", "silu", "gelu", "relu6", "hardswish"].contains op.fn then
+      return ← ACT_BOUNDED_FORWARD.exponent [("x", x)]
     if op.fn == "sigmoid" then return ← ACT_SIGMOID_FORWARD.exponent []
+    if op.fn == "hardsigmoid" then return ← ACT_HARDSIGMOID_FORWARD.exponent []
+    if op.fn == "bounded_decay" then return ← BOUNDED_DECAY_FORWARD.exponent []
+    if ["softplus", "sqrt_softplus"].contains op.fn then return ← ACT_SOFTPLUS_FORWARD.exponent [("x", x)]
     return [x]
   if kind == "norm" then return [← normOutput op p]
   if kind == "add" then return ← ADD_FORWARD.exponent [("a", x), ("b", ← nth xs 1 "xs[1]")]
@@ -429,6 +460,41 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let p ← need p "op.param"
     bounded (← match p.sigma with | none => need p.grown "grown" | some s => pure s)
     return ← SINK_SOFTMAX_NORMALISATION.exponent [("keys", ← need op.keys "attrs[keys]")]
+  if kind == "route" then
+    let (weight, _) ← routeWeights op x
+    return ← ROUTE_FORWARD.exponent [("scale", ← ctxFactor ctx), ("weight", weight),
+      ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
+  if kind == "sinkhorn" then
+    bounded x
+    return ← SINKHORN_ENTRIES.exponent [("size", ← need op.rows "attrs[rows].size")]
+  if kind == "delta_rule" then
+    let q ← need (slot op xs "q") "q"
+    let k ← need (slot op xs "k") "k"
+    let v ← need (slot op xs "v") "v"
+    let beta := (slot op xs "beta").getD Exp.one
+    let keySize ← need op.keySize "attrs[key_size]"
+    let memory ← need op.memory "attrs[memory]"
+    if let some decay := slot op xs "decay" then bounded decay
+    if op.erase then
+      let stability ← nth (← DELTA_RULE_CONTRACTION.exponent
+        [("beta", beta), ("k", k), ("size", keySize)]) 0 "stability"
+      requireLe stability Exp.one
+    let how := if op.sameInputs || initCoherent op ctx.assumptions then "aligned" else "independent"
+    return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", k), ("v", v),
+      ("key_sum", ← alignedGain keySize how), ("memory_sum", memoryGain memory "independent")]
+  if kind == "hyper_residual" then
+    let stream ← nth xs 0 "stream"
+    let write ← nth xs 2 "write"
+    let branch ← nth xs 3 "branch"
+    let factor ← ctxFactor ctx
+    let depth ← need op.depth "attrs[depth]"
+    let terms ← HYPER_STREAM_FORWARD.exponent [("stream", stream), ("factor", factor), ("depth", depth),
+      ("write", write), ("branch", branch)]
+    let kept ← nth terms 0 "kept stream"
+    let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
+      ("branch", branch), ("stream", stream)]) 0 "depth bound"
+    requireLe gap Exp.one
+    return [kept]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -456,7 +522,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "act" then
     if let some d := dx then
       if BOUNDED_INPUT.contains op.fn then bounded d
-    return ← ACT_LIPSCHITZ.present [("dx", dx)]
+    let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_LIPSCHITZ else ACT_LIPSCHITZ
+    return ← claim.present [("dx", dx)]
   if kind == "norm" then
     let xExact ← need ctx.exact "ctx.exact"
     let gain ← normOutput op p
@@ -596,6 +663,71 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"
       terms := terms ++ [(db.add weight).add weight]
     return terms
+  if kind == "route" then
+    let (weight, normalizer) ← routeWeights op x
+    let dscore := dx
+    let dvalue ← nth dxs 1 "dxs[1]"
+    let dweight ← match dscore, normalizer with
+      | some d, some n => some <$> nth (← ROUTE_WEIGHT_CHANGE.exponent [("dscore", d), ("normalizer", n)]) 0 "dweight"
+      | d, _ => pure d
+    let gain ← alignedGain (← need op.top "attrs[top]") a.activationAlignment
+    let value ← nth xs 1 "xs[1]"
+    let scale ← ctxFactor ctx
+    return (← productDelta (some weight) dweight (some value) dvalue gain).map (·.add scale)
+  if kind == "sinkhorn" then
+    match dx with
+    | none => return []
+    | some d =>
+      bounded d
+      return ← SINKHORN_STEP_DERIVATIVE.exponent [("v", d), ("size", ← need op.rows "attrs[rows].size")]
+  if kind == "delta_rule" then
+    let q ← need (slot op xs "q") "q"
+    let k ← need (slot op xs "k") "k"
+    let v ← need (slot op xs "v") "v"
+    let beta := (slot op xs "beta").getD Exp.one
+    let keySize ← need op.keySize "attrs[key_size]"
+    let memory ← need op.memory "attrs[memory]"
+    let key ← alignedGain keySize a.activationAlignment
+    let mem := memoryGain memory a.activationAlignment
+    let env := [("beta", beta), ("q", q), ("k", k), ("v", v), ("key_sum", key), ("memory_sum", mem)]
+    let mut terms := []
+    for name in ["q", "k", "v", "beta"] do
+      if let some change := (slot op dxs name).join then
+        terms := terms ++ (← DELTA_RULE_UNROLL.exponent ((name, change) :: env.filter (·.1 != name)))
+    let state ← nth (← DELTA_RULE_STATE_BOUND.exponent
+      [("memory", mem), ("write", (beta.add k).add v)]) 0 "state"
+    if let some change := (slot op dxs "decay").join then
+      terms := terms ++ [((((q.add key).add mem).add change).add state)]
+    if op.erase then
+      for (name, other) in [("k", beta), ("beta", k)] do
+        if let some change := (slot op dxs name).join then
+          terms := terms ++ [(((((((q.add key).add mem).add change).add other).add k).add key).add state)]
+    return terms
+  if kind == "hyper_residual" then
+    let stream ← nth xs 0 "stream"
+    let write ← nth xs 2 "write"
+    let branch ← nth xs 3 "branch"
+    let dStream ← nth dxs 0 "d_stream"
+    let dMixing ← nth dxs 1 "d_mixing"
+    let dWrite ← nth dxs 2 "d_write"
+    let dBranch ← nth dxs 3 "d_branch"
+    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
+      a.localDepthAlignment else "independent"
+    let depth ← need op.depth "attrs[depth]"
+    let overDepth ← sumGains depth how (op.dilution.getD Exp.one)
+    let factor ← ctxFactor ctx
+    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
+    let mut terms ← match dStream with
+      | some d => DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", d)]
+      | none => pure []
+    for gain in overDepth do
+      terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
+    let deviation ← HYPER_STREAM_DEVIATION.present [("start", if op.copies then none else some stream),
+      ("factor", some factor), ("depth", some depth), ("write", some write), ("branch", some branch)]
+    for gain in overDepth do
+      for dev in deviation do
+        terms := terms ++ (← productDelta none dMixing (some dev) dStream (gain.add sources))
+    return terms
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -684,7 +816,9 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return [Exp.maxList terms]
   let somes (ts : List Exp) : List (Option Exp) := ts.map some
   if kind == "bias" then return somes (← ADD_BACKWARD.exponent [("g", g)])
-  if kind == "act" then return somes (← ACT_BACKWARD.exponent [("g", g)])
+  if kind == "act" then
+    let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_BACKWARD else ACT_BACKWARD
+    return somes (← claim.exponent [("g", g)])
   if kind == "reshape" then return somes (← RESHAPE_FORWARD.exponent [("x", g)])
   if kind == "stream" || kind == "rope" then return [some g]
   if kind == "concat" then
@@ -785,6 +919,60 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "sink_softmax" then
     return [Exp.maxList (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", g), ("size", ← need op.keys "attrs[keys]")])]
+  if kind == "route" then
+    let top ← need op.top "attrs[top]"
+    let over ← nth op.inputSizes 0 "inputs[0].size"
+    let (weight, normalizer) ← routeWeights op (← nth xs 0 "xs[0]")
+    let dValues ← ROUTE_BACKWARD_VALUES.exponent
+      [("scale", ← need factor "factor"), ("weight", weight), ("g", g), ("top", top), ("over", over)]
+    let gains ← sumGains op.outputSize (if training then "aligned" else "independent")
+    let scale ← need factor "factor"
+    let value ← nth xs 1 "xs[1]"
+    let mut perMember := gains.map fun gain => ((scale.add g).add value).add gain
+    if let some n := normalizer then
+      let changed ← perMember.mapM fun m => ROUTE_WEIGHT_CHANGE.exponent [("dscore", m), ("normalizer", n)]
+      perMember := changed.flatten
+    let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
+    return [Exp.maxList sparse.flatten, Exp.maxList dValues]
+  if kind == "sinkhorn" then
+    return somes (← SINKHORN_STEP_DERIVATIVE.exponent
+      [("v", g), ("size", ← need op.rows "attrs[rows].size")])
+  if kind == "delta_rule" then
+    let q ← need (slot op xs "q") "q"
+    let k ← need (slot op xs "k") "k"
+    let v ← need (slot op xs "v") "v"
+    let beta := (slot op xs "beta").getD Exp.one
+    let how := if training then "aligned" else "independent"
+    let key ← alignedGain (← need op.keySize "attrs[key_size]") how
+    let value ← alignedGain (← need op.valueSize "attrs[value_size]") how
+    let memory := memoryGain (← need op.memory "attrs[memory]") how
+    let channel := if op.scalarDecay then key else Exp.one
+    let env := [("beta", beta), ("q", q), ("k", k), ("v", v), ("g", g), ("key_sum", key),
+      ("value_sum", value), ("memory_sum", memory), ("channel_sum", channel)]
+    let paths := if op.erase then 2 else 1
+    let claim (name : String) := if name == "q" then DELTA_RULE_BACKWARD_QUERY else if name == "k" then
+      DELTA_RULE_BACKWARD_KEY else if name == "v" then DELTA_RULE_BACKWARD_VALUE else if name == "beta" then
+      DELTA_RULE_BACKWARD_BETA else DELTA_RULE_BACKWARD_DECAY
+    let mut out := []
+    for name in op.slots do
+      out := out ++ [Exp.maxList ((← (claim name).exponent env).take paths)]
+    return out
+  if kind == "hyper_residual" then
+    let stream ← nth xs 0 "stream"
+    let write ← nth xs 2 "write"
+    let branch ← nth xs 3 "branch"
+    let dStream ← maxOf (← DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", g)])
+    let count ← need op.featureSize "attrs[feature_size]"
+    let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
+    let dMixing := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
+      ("mean", stream.add common), ("noise", stream), ("factor", Exp.one)])
+    let k ← need factor "factor"
+    let dWrite := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
+      ("mean", branch.add common), ("noise", branch), ("factor", k)])
+    let weighted := if training then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
+    let dBranch := Exp.maxList (← weighted.exponent [("size", ← need op.streamSize "attrs[stream_size]"),
+      ("weight", write), ("x", g), ("factor", k)])
+    return [some dStream, dMixing, dWrite, dBranch]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
