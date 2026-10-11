@@ -1,4 +1,7 @@
 # Done
+- **P0.7.6.5 first-step coverage (partial, 2026-10-11).** Keymask Visibility now reaches softmax and attend first-step
+  covariance laws, including sink denominators and zero-variance rows. Missing joint laws remain explicit in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

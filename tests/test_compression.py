@@ -251,6 +251,10 @@ def test_keymask_rules_are_the_identity_and_the_selector_gets_nothing():
     assert rules.delta(op, [X, Mono()], [G, Mono()], None, _Ctx()) == [G]
     assert rules.backward(op, [X, Mono()], G, None, None, Assumptions()) == [G]        # nothing for the selector
     assert of(op).backward_zero(op, [False, False], None) == ([False, True], None)
+    from tensor_engine.step_constants import Stat
+    score_grad, selector_grad = of(op).first_step(op, [], None, None).backward(Stat(0.25))
+    assert score_grad.rms == 0.25
+    assert selector_grad == Stat(0.0)
     with pytest.raises(ValueError, match="selector"):
         g.keymask(s, "bad", "window", selector=sel, count=2)
     with pytest.raises(ValueError, match="prefix"):
