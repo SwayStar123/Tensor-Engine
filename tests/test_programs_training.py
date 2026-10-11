@@ -581,12 +581,12 @@ def _hu(u, x):
     return u @ x / math.sqrt(D_IN)
 
 
-def _batch_grads(u, v, thetas, act):
+def _batch_grads(u, v, thetas, act, xis=XIS):
     """Per-row batch gradients (rescaled by n): g_u = (1/B) Σ_b θ_b v φ'(h_b) ξ_b/√d, g_v = (1/B) Σ_b θ_b φ(h_b)."""
-    B = len(XIS)
+    B = len(xis)
     gu = sum(th * (v * _dphi(act, _hu(u, xi)))[:, None] * xi[None, :] / math.sqrt(D_IN)
-             for th, xi in zip(thetas, XIS)) / B
-    gv = sum(th * PHI[act](_hu(u, xi)) for th, xi in zip(thetas, XIS)) / B
+             for th, xi in zip(thetas, xis)) / B
+    gv = sum(th * PHI[act](_hu(u, xi)) for th, xi in zip(thetas, xis)) / B
     return gu, gv
 
 
@@ -606,7 +606,7 @@ def _sgd_rows(u, v, act, steps, eta, w=None, thetas_given=None, sample_weights=N
     return u, v, thetas_all
 
 
-def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
+def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None, xis=XIS, ys=YS):
     """`rsA`: per-row Adam with rescaled moments m (= n m_exec) and N (= n √w_exec)."""
     b1, b2 = betas
     m, N = torch.zeros_like(u), torch.zeros_like(u)
@@ -614,11 +614,11 @@ def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
     thetas_all = []
     for t in range(steps):
         if thetas_given is None:
-            thetas = [float((w * v * PHI[act](_hu(u, xi))).sum()) - y for xi, y in zip(XIS, YS)]
+            thetas = [float((w * v * PHI[act](_hu(u, xi))).sum()) - y for xi, y in zip(xis, ys)]
         else:
             thetas = thetas_given[t]
         thetas_all.append(thetas)
-        gu, gv = _batch_grads(u, v, thetas, act)
+        gu, gv = _batch_grads(u, v, thetas, act, xis)
         m, mv = b1 * m + (1 - b1) * gu, b1 * mv + (1 - b1) * gv
         N, Nv = torch.sqrt(b2 * N ** 2 + (1 - b2) * gu ** 2), torch.sqrt(b2 * Nv ** 2 + (1 - b2) * gv ** 2)
         c1, c2 = 1 - b1 ** (t + 1), 1 - b2 ** (t + 1)
@@ -627,7 +627,8 @@ def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
     return u, v, thetas_all, (m, N)
 
 
-def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS, sample_weights=None):
+def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS, sample_weights=None,
+                 xis=XIS, ys=YS):
     """Executed run: mean loss over the batch, autograd through torch_ops; SGD (lr η n) or the shipped
     `EngineOptimizer` Adam (lr η, eps ε/n)."""
     n = v.shape[0]
@@ -637,12 +638,12 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS,
     if opt == "adam":
         optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
                                  {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
-    weights = sample_weights if sample_weights is not None else [1.0] * len(XIS)
+    weights = sample_weights if sample_weights is not None else [1.0] * len(xis)
     chis = []
     for _ in range(steps):
-        fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in XIS]
-        chis.append([a * (float(f.detach()) - y) for a, f, y in zip(weights, fs, YS)])
-        loss = sum(a * 0.5 * (f - y) ** 2 for a, f, y in zip(weights, fs, YS)) / len(XIS)
+        fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in xis]
+        chis.append([a * (float(f.detach()) - y) for a, f, y in zip(weights, fs, ys)])
+        loss = sum(a * 0.5 * (f - y) ** 2 for a, f, y in zip(weights, fs, ys)) / len(xis)
         if optim is None:
             gU, gv = torch.autograd.grad(loss, (U, v))
             with torch.no_grad():
@@ -656,6 +657,24 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS,
         hb, fb = _forward(U, v, act, 1 / n, XI_BAR)
     state = optim.state[U] if optim is not None else None
     return {"chis": chis, "U": U.detach(), "v": v.detach(), "hb": hb, "f_bar": float(fb), "state": state}
+
+
+@pytest.mark.parametrize("betas", [(0.0, 0.5), (0.9, 0.99), (0.99, 0.999)])
+def test_two_same_example_adam_steps_are_the_row_formula(betas):
+    """The shipped step-2 EMA, bias corrections, and eps placement equal `rsA` for B=1."""
+    n = 32
+    xis, ys = [XI], [Y]
+    U, v = _draw(n, 49)
+    run = _train_batch(U, v, "tanh", 2, "adam", betas=betas, xis=xis, ys=ys)
+    u2, v2, _, _ = _adam_rows(
+        U, v, "tanh", 2, ETA_T, EPS0, betas, thetas_given=run["chis"], xis=xis, ys=ys)
+
+    torch.testing.assert_close(run["U"], u2, rtol=1e-9, atol=1e-11)
+    torch.testing.assert_close(run["v"], v2, rtol=1e-9, atol=1e-11)
+    executed_change = _hu(run["U"] - U, XI)
+    formula_change = _hu(u2 - U, XI)
+    torch.testing.assert_close(executed_change, formula_change, rtol=1e-9, atol=1e-11)
+    assert float(formula_change.square().mean()) > 0
 
 
 @pytest.mark.parametrize("opt", ["sgd", "adam"])

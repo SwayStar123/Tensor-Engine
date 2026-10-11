@@ -508,8 +508,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
     6. **Adam feature learning (formalization).** The independent-row SGD support condition and its composed ReLU/GELU/SiLU
        corollaries and the shipped bias-corrected Adam first-step positivity theorem on the training input are proved
-       (`docs/done.md`). Open: extend positivity to Adam's coupled, non-jointly-Gaussian recursion at steps t >= 2;
-       the missing lemma is non-cancellation of the history-dependent coordinatewise Adam feature sum. TP IVb's false
+       (`docs/done.md`). Two same-sign scalar gradients are now proved not to cancel through the shipped two-step Adam
+       moments and bias corrections. Open: prove that this sign-persistence event has positive Gaussian measure for the
+       same-example nonlinear network, then handle the coordinatewise sums for two examples and steps t > 2. TP IVb's false
        Lemma 3.1.5 and gelu-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
     - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
       noise or a real failure of the rule; settle which).

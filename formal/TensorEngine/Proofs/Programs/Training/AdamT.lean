@@ -423,4 +423,50 @@ theorem adamT_limit_jump {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {L
     (fun F => stdPi (d + 1) {r | F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r = 0} = 0)
     (fun _ _ hF h => hF.jump hφ'm hM hL' hpos hneg h) hatom
 
+/-! ### Two-step non-cancellation -/
+
+/-- Two bias-corrected Adam directions cannot cancel when two scalar gradients have the same weak sign. -/
+theorem adam_two_step_noncancel {g₁ g₂ β₁ β₂ ε : ℝ}
+    (hg₁ : g₁ ≠ 0) (hsign : 0 ≤ g₁ * g₂) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+    (_hβ₂ : 0 ≤ β₂) (_hβ₂' : β₂ < 1) (hε : 0 < ε) :
+    adamUpd β₁ β₂ ε 1 ((1 - β₁) * g₁) ((1 - β₂) * g₁ ^ 2) +
+      adamUpd β₁ β₂ ε 2 (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂)
+        (β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) ≠ 0 := by
+  have hb1 : 0 < 1 - β₁ := by linarith
+  have hs1 : 0 ≤ Real.sqrt (((1 - β₂) * g₁ ^ 2) / (1 - β₂)) := Real.sqrt_nonneg _
+  have hs2 : 0 ≤ Real.sqrt ((β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) /
+      (1 - β₂ ^ 2)) := Real.sqrt_nonneg _
+  have hd1 : 0 < Real.sqrt (((1 - β₂) * g₁ ^ 2) / (1 - β₂)) + ε := by linarith
+  have hd2 : 0 < Real.sqrt ((β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) /
+      (1 - β₂ ^ 2)) + ε := by linarith
+  have hfirst : 0 < g₁ * adamUpd β₁ β₂ ε 1 ((1 - β₁) * g₁) ((1 - β₂) * g₁ ^ 2) := by
+    simp only [adamUpd, pow_one]
+    have heq : g₁ * (((1 - β₁) * g₁ / (1 - β₁)) /
+        (Real.sqrt ((1 - β₂) * g₁ ^ 2 / (1 - β₂)) + ε)) =
+        g₁ ^ 2 / (Real.sqrt ((1 - β₂) * g₁ ^ 2 / (1 - β₂)) + ε) := by
+      field_simp
+    rw [heq]
+    exact div_pos (sq_pos_of_ne_zero hg₁) hd1
+  have hn : 0 ≤ g₁ * (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂) := by
+    rw [show g₁ * (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂) =
+      (1 - β₁) * (β₁ * g₁ ^ 2 + g₁ * g₂) by ring]
+    positivity
+  have hsecond : 0 ≤ g₁ * adamUpd β₁ β₂ ε 2
+      (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂)
+      (β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) := by
+    simp only [adamUpd]
+    have hc : 0 ≤ 1 - β₁ ^ 2 := by nlinarith [mul_self_nonneg β₁]
+    rw [show g₁ * ((β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂) / (1 - β₁ ^ 2) /
+        (Real.sqrt ((β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) / (1 - β₂ ^ 2)) + ε)) =
+      (g₁ * (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂) / (1 - β₁ ^ 2)) /
+        (Real.sqrt ((β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2) / (1 - β₂ ^ 2)) + ε) by ring]
+    exact div_nonneg (div_nonneg hn hc) hd2.le
+  intro hzero
+  have : 0 < g₁ * (adamUpd β₁ β₂ ε 1 ((1 - β₁) * g₁) ((1 - β₂) * g₁ ^ 2) +
+      adamUpd β₁ β₂ ε 2 (β₁ * ((1 - β₁) * g₁) + (1 - β₁) * g₂)
+        (β₂ * ((1 - β₂) * g₁ ^ 2) + (1 - β₂) * g₂ ^ 2)) := by
+    nlinarith
+  rw [hzero, mul_zero] at this
+  exact lt_irrefl 0 this
+
 end TensorEngine.Programs.Training

@@ -730,7 +730,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `training_adam_feature_positivity`); a fixed batch of B inputs over T SGD steps
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `_adam` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
-  (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
+  (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). Adam's two-step scalar
+  directions cannot cancel when the first gradient is nonzero and the two gradients keep a weak common sign
+  (`adam_two_step_noncancel`). The engine's μP SGD / Adam
   rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Adam / Muon / relu on an n×n hidden matrix
   over T steps: the sections below
 

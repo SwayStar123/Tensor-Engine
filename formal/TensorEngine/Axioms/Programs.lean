@@ -238,6 +238,7 @@ namespace TensorEngine
 #print axioms Programs.Training.relu_adam_feature_limit_pos
 #print axioms Programs.Training.silu_adam_feature_limit_pos
 #print axioms Programs.Training.gelu_adam_feature_limit_pos
+#print axioms Programs.Training.adam_two_step_noncancel
 #print axioms Programs.cholRec_cvp_deg
 #print axioms Programs.gs_bilin0
 #print axioms Programs.pivot_zero_of_span

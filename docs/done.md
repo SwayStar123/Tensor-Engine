@@ -1,4 +1,8 @@
 # Done
+- **P0.11.6 Adam step-two non-cancellation (partial, 2026-10-11).** Proved that shipped bias-corrected Adam's first two
+  scalar directions cannot cancel when the nonzero gradients keep a weak common sign, for arbitrary admissible moments
+  and positive epsilon. A CPU regression checks two same-example steps of `EngineOptimizer` against the Lean row formula.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

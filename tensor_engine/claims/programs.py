@@ -1590,7 +1590,9 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
                "satisfy χ̊_p = ℓ'_b(E fRowA_p(χ̊)); χ_p → χ̊_p, the output after t steps on any x and ms(h^t(x) - "
                "h^0(x)) converge, under the hypotheses on φ' below and ε > 0 FIXED (ε → 0, pure sign, is "
                "discontinuous and excluded). Hypotheses: φ Lipschitz, ℓ'_b continuous; " + _JUMP + _ROW_PROGRAM +
-               "Adam on an n x n matrix (TP IVb's outer nonlinearities) is not covered."),
+               "Adam on an n x n matrix (TP IVb's outer nonlinearities) is not covered. Separately, "
+               "`adam_two_step_noncancel` proves that two same-sign scalar gradients, the first nonzero, cannot "
+               "cancel through the shipped two-step EMA, bias corrections, and epsilon placement."),
     terms=(),
     lean_identity="""
 ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
@@ -1725,6 +1727,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.relu_adam_feature_integral_pos", "Programs.Training.silu_adam_feature_integral_pos",
     "Programs.Training.gelu_adam_feature_integral_pos", "Programs.Training.relu_adam_feature_limit_pos",
     "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",
+    "Programs.Training.adam_two_step_noncancel",
     "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
     "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
     "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",
