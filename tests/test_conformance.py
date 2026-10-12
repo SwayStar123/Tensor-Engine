@@ -139,6 +139,39 @@ def test_a_nan_error_fails_the_tolerance_filter():
     assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
 
 
+@pytest.mark.parametrize("step", [0, -1, True, 1.5])
+def test_measure_rejects_invalid_selected_steps(step):
+    with pytest.raises(ValueError, match="positive integer selected step"):
+        validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
+
+
+def test_measure_runs_updates_through_the_selected_step(monkeypatch):
+    events = []
+    real_optimizer = validate.EngineOptimizer
+
+    class RecordingOptimizer:
+        def __init__(self, groups):
+            self.optimizer = real_optimizer(groups)
+
+        def zero_grad(self):
+            events.append("zero_grad")
+            self.optimizer.zero_grad()
+
+        def step(self):
+            events.append("step")
+            self.optimizer.step()
+
+    monkeypatch.setattr(validate, "EngineOptimizer", RecordingOptimizer)
+    kwargs = dict(ratios=(2,), base=MLP["base"], batch=1, seq=1, seeds=1, base_depth={})
+
+    validate.measure(mlp(), ADAM, "width", **kwargs, step=1)
+    assert events == ["zero_grad", "step"]
+
+    events.clear()
+    validate.measure(mlp(), ADAM, "width", **kwargs, step=2)
+    assert events == ["zero_grad", "step", "zero_grad", "step"]
+
+
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
 
 def _optimizer(name):

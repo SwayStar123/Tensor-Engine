@@ -3,6 +3,14 @@
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
 
+- **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
+  three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
+  earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
+
+- **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
+  for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
+  gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
+
 - **P0.8.1 frontier executable ops (2026-10-11).** Added generic Lean/real bridges and differential executables for
   the delta-rule scan (decay, erasure and beta), Sinkhorn projection and hyper-residual mixing; each checks the
   canonical shipped `torch_ops` path. Registrations, tape callbacks, experiments and tests use that path directly;
