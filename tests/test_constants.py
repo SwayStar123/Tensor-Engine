@@ -2,6 +2,7 @@
 from tensor_engine.primitives.attend import attend_out
 
 import math
+import warnings
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
+from scipy.integrate import IntegrationWarning
 
 from .models import deep_transformer
 
@@ -143,6 +145,46 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
         assert constants.act_rms("sin", r) == pytest.approx(math.sqrt((1 - math.exp(-2 * r * r)) / 2), rel=1e-13)
 
 
+def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
+    """A nested adaptive QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    from scipy.integrate import quad
+    r, rho = 10.0, 0.37
+    conditional = math.sqrt(1 - rho ** 2)
+    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+
+    def outer(z):
+        inner = quad(lambda q: math.tanh(r * (rho * z + conditional * q)) * density(q), -10, 10,
+                     epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+        return math.tanh(r * z) * inner * density(z)
+
+    cross = quad(outer, -10, 10, points=[0], epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+    second = quad(lambda z: math.tanh(r * z) ** 2 * density(z), -10, 10, points=[0],
+                  epsabs=2e-13, epsrel=2e-13, limit=300)[0]
+    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=2e-13)
+
+
+def test_adaptive_act_corr_raises_integration_warnings(monkeypatch):
+    def warning_quad(*args, **kwargs):
+        warnings.warn("subdivision limit reached", IntegrationWarning)
+
+    monkeypatch.setattr(constants, "quad", warning_quad)
+    with pytest.raises(
+        RuntimeError,
+        match=r"act_corr quadrature failed for input_rms=100\.0, rho=0\.5: subdivision limit reached",
+    ):
+        constants.act_corr("tanh", 100.0, 0.5)
+
+
+@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
+@pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
+def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
+    f = constants.ACTIVATIONS[fn]
+    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
+    mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
+    expected = mean ** 2 / constants.act_rms(fn, r) ** 2
+    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
+
+
 def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
     """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
     reference = _mpmath_act_rms("tanh", 10.0)
@@ -239,3 +281,25 @@ def test_unit_scaling_constants_make_every_tensor_unit():
     for name in ("W_q", "gate", "act", "attn", "W_o", "W_down"):
         for t in rec[name]:
             assert abs(t.pow(2).mean().sqrt().item() - 1) < 0.12, name
+
+
+def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
+    """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
+    original = constants.ACTIVATIONS["tanh"]
+    calls = 0
+    largest = 0
+
+    def observed(x):
+        nonlocal calls, largest
+        values = np.asarray(x)
+        calls += values.size
+        largest = max(largest, values.size)
+        return original(x)
+
+    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
+    rho = 0.37
+    actual = constants.act_corr("tanh", 1000.0, rho)
+    limiting_value = 2 / math.pi * math.asin(rho)
+    assert actual == pytest.approx(limiting_value, abs=3e-4)
+    assert largest <= constants.GL_ORDER * 4096
+    assert calls < 1_200_000
