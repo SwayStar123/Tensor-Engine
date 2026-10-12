@@ -3,6 +3,24 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Skew-corrected TP null tests expose eps-dominated adapter steps
+
+The first studentized Edgeworth/Cornish–Fisher correction is used only when its moderate-deviation tail condition
+holds. Otherwise both directional thresholds are infinite, so an unsupported approximation cannot reject the null.
+Through `Resolution.resolved`, centred-exponential probes at the first family-wise epoch threshold remain unresolved
+in three seeds for V=8, 16, 32, and 64; this is a conservative fallback, not a skew-null power claim.
+
+With update testing enabled, a depth-3 Adam MLP at V=8, sample=1024 and two updates had zero non-limit update rows in
+each of three seeds: no update-sum residue was detected at this resolution. The frontier runner now defaults to P=64,
+V=8, sample=1024 and two steps; the larger DeepSeek replica could not be completed in this container, so this is not a
+new replica-agreement claim. Longer depth checks execute four updates through L=16.
+
+Adam's asymptotic limit now retains the eps-dominated expansion whenever eps has the larger exponent, even if its
+finite-width crossover is remote. On the adapter stack with scale-aware epsilon, each zero-init B has first-update
+order n^-1/2 and its A begins at the second update at n^-2. The conservative skew fallback also leaves the adapter A
+gradient at its n^-1/2 fluctuation order through the checked horizon. HyperP sphere dynamics remain unsupported and fail
+explicitly with the parameter and sphere mode rather than silently using an unconstrained update.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

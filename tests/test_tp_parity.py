@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine.provenance import source
 from tensor_engine.tp.series import Series, Term, bilinear
-from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
+from tensor_engine.tp.nulltest import Resolution, edgeworth_thresholds, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Tape
 
 
@@ -94,6 +94,26 @@ def test_null_calibration_of_the_resolution():
     assert statistic(skewed).max() < z
     shifted = gaussian[:100] + 1.0
     assert (statistic(shifted) >= z).double().mean().item() > 0.99
+
+
+@pytest.mark.parametrize("count", [8, 16, 32, 64])
+def test_skew_resolution_is_conservative_at_the_familywise_threshold_for_low_particle_counts(count):
+    """The shipped low-particle points are outside the Edgeworth moderate-deviation regime at the real epoch level."""
+    for seed in range(3):
+        gen = torch.Generator().manual_seed(seed)
+        terms = -torch.log(torch.rand(count, 4096, generator=gen, dtype=torch.float64)) - 1
+        resolution = Resolution()
+        hits = resolution.resolved(
+            "skewed", terms.sum(0), terms.square().sum(0), count, terms.pow(3).sum(0)
+        )
+        assert resolution.z_min == pytest.approx(threshold(4096, 0.025))
+        assert not hits.any()
+
+
+def test_edgeworth_invalid_directional_thresholds_are_infinite_not_clamped_to_rejection():
+    positive, negative = edgeworth_thresholds(5.0, torch.tensor([100.0, -100.0]), 8)
+    assert torch.isinf(positive).all()
+    assert torch.isinf(negative).all()
 
 
 def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():

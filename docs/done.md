@@ -1,4 +1,7 @@
 # Done
+- **P0.5 TP follow-ups (2026-10-11).** Added guarded skew-aware null resolution, asymptotic eps-dominated Adam
+  steps, larger replica defaults, and explicit sphere rejection. See findings 2026-10-11.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
