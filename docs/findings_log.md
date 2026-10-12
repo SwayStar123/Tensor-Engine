@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
+
+Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
+- SGD adapter onset (lr 0.5, first step whose first residual-block RMS change exceeds 0.25) at widths 64-1024:
+  7/8/9/10/11, 6/7/9/10/12 and 6/8/9/11/11 steps. Per-width early-growth medians fall from 1.72 to 1.54. Width is not
+  an exchangeable treatment, so whether onset grows with width needs a null model for the width-dependent
+  crossing-time distribution.
+- Fixed beta (Muon, width 16, coupled decay, 12 seed pairs): energy ratio 0.680 for batch 4 to 16 and 1.054 for
+  duration 512 to 2048 tokens; the old rule 1 - beta ∝ B/D gives 0.187 and 4.93. Calibrating the shipped detector and a
+  prospectively fixed margin remain open.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
