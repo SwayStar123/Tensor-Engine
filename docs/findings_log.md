@@ -14,6 +14,19 @@ Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inf
   duration 512 to 2048 tokens; the old rule 1 - beta ∝ B/D gives 0.187 and 4.93. Calibrating the shipped detector and a
   prospectively fixed margin remain open.
 
+## 2026-10-11 — Stacked transforms use block geometry; clipping follows retained score coordinates
+
+For a full-rank orthogonalized r x c update, squared RMS is min(r,c)/(rc) = 1/max(r,c). UnitRMS therefore uses
+gamma sqrt(max(r,c)) on each independent transform domain. A per-head stack is a collection of those domains, not one
+matrix with the head count folded into its rows; the shipped optimizer already split the blocks correctly. A direct
+executor conformance test rejects the flattened scale.
+
+ScoreClip may scale a score independently by coordinate when a parameter's independent output slices retain those
+coordinates through a size-preserving reshape. An expanded coordinate is only a copy and is not independently
+scalable. Thus, for an MLA-style key concatenating per-head NoPE features with a shared expanded RoPE feature, the
+flattened per-head query projection takes the full clipping factor while the shared key remains unchanged. This is a
+consequence of homogeneous graph structure, with no architecture or parameter-name case.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

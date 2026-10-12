@@ -100,6 +100,32 @@ def test_executed_rms_matching_is_the_published_formula():
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
 
 
+def test_rms_matching_uses_each_stacked_members_shape():
+    """A stack is a collection of independent transform domains: each block is orthogonalised and multiplied by
+    gamma sqrt(max(rows, cols)), rather than treating the members times rows as one full-matrix fan-out."""
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_precond import _muon
+
+    gen = torch.Generator().manual_seed(4)
+    members, rows, cols, gamma = 5, 7, 11, 0.2
+    gradient = torch.randn(members, rows, cols, generator=gen)
+    weight = torch.nn.Parameter(torch.zeros_like(gradient))
+    weight.grad = gradient.clone()
+    optimizer = EngineOptimizer([{
+        "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
+        "group_ndim": 1, "out_ndim": 1,
+    }])
+    optimizer.step()
+
+    expected = torch.stack([
+        gamma * math.sqrt(max(rows, cols)) * _muon(block, {}, 1, 1e-7, 0.95)
+        for block in gradient
+    ])
+    assert torch.allclose(-weight, expected, atol=1e-6)
+    flattened_scale = gamma * math.sqrt(max(members * rows, cols))
+    assert not torch.allclose(-weight, expected * flattened_scale / (gamma * math.sqrt(max(rows, cols))))
+
+
 def test_rank_one_gradient_rms_by_shape_and_by_actual():
     """A rank-one gradient: by shape the step's RMS is gamma / sqrt(min(n, m)) times the executed Newton-Schulz's
     singular value (claims.ORTHOGONAL_FULL_RANK_RMS at r = 1; the quintic leaves a lone singular value at p^5(1) ~ 0.70,
@@ -241,6 +267,56 @@ def test_clip_plan_is_read_from_the_graph():
     g.loss(g.linear(g.reshape(g.attend(g.softmax(s, "p"), q, "o"), (d,), "m"), g.dims["vocab"], "head"))
     (op,) = [op for op in g.ops if op.kind == "contract"]
     assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 1.0, True)]
+
+
+def test_score_clip_uses_each_primitives_coordinate_route():
+    """Regrouping and a rotation retain head-row scales; a permuting reshape rejects them and clips globally."""
+    from tensor_engine.score_clip import ScoreClip
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def make(permuted):
+        g = Graph()
+        source, heads, feature = g.dim("source"), g.dim("heads"), g.dim("feature")
+        flat = g.dim("flat")
+        x = g.input("x", source, encoding="dense")
+        operands = []
+        for side in "qk":
+            value = g.linear(x, flat, f"W_{side}")
+            value = g.reshape(value, (heads, feature), f"{side}_heads")
+            if permuted:
+                value = g.reshape(value, (heads, feature), f"{side}_permuted", order=(0, 1, 3, 2))
+            operands.append(g.rope(value, f"{side}_rope", over=feature))
+        score = g.contract(*operands, over=feature, name="score", scale=ONE)
+        g.loss(score)
+        derivation = derive_for(g, ADAM)
+        shape = Shape({"source": 3, "heads": 2, "feature": 2, "flat": 4}, {}, {})
+        return score.producer, GraphModel(g, derivation, parameterize(derivation, ADAM), shape)
+
+    inputs = torch.randn(3, 5, 3, generator=torch.Generator().manual_seed(14))
+    for permuted in (False, True):
+        score, model = make(permuted)
+        params = {name: model.params[f"{name}__0"] for name in ("W_q", "W_k")}
+        with torch.no_grad():
+            for param in params.values():
+                param[2:].mul_(3.0)
+        before_params = {name: param.detach().clone() for name, param in params.items()}
+        before = model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
+        tau = float(before.min() * 0.6)
+        factors = tau / before
+        assert factors[0] != factors[1] and (factors < 1).all()
+
+        clip = ScoreClip(model, tau=tau)
+        model(None, inputs={"x": inputs})
+        assert clip.apply() == {"score": 2}
+        after = model(None, inputs={"x": inputs}, record=True)[1]["score"][0].abs().amax(dim=(0, 1, 2))
+        assert (after <= tau * (1 + 1e-5)).all()
+        for name, param in params.items():
+            ratio = param / before_params[name]
+            if permuted:
+                assert torch.allclose(ratio, torch.full_like(ratio, factors.min().sqrt()))
+            else:
+                expected = factors.sqrt().repeat_interleave(2).reshape(4, 1)
+                assert torch.allclose(ratio, expected)
 
 
 def _scores(model, tokens):

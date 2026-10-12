@@ -443,10 +443,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a conformance case for tensors read by every block, as a primitive-independent regression.
   - **Open, calculus:**
-    - K3's per-head UnitRMS constant (block vs full-matrix max fan, a factor 1.31 in K3);
     - a `geometry` preset for K3 (Muon on every matrix incl. per-head blocks, by an assignment predicate on
       `Param.group_dims`);
-    - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
