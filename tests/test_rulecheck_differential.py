@@ -35,6 +35,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -805,6 +806,44 @@ def collected():
     return queries, failed, arms
 
 
+@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+def test_every_branch_of_a_modelled_rule_is_exercised():
+    from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
+    queries, failed, arms = collected()
+    assert not failed, failed
+    taken = {arm.key: was_taken for arm, was_taken in arms}
+    assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
+    # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
+    assert taken[GROWN_PART] is True
+    files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
+    assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
+    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
+    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
+    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
+                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
+                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
+    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
+    assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
+    assert all(UNEXERCISED_BRANCHES.values())
+
+
+@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+def test_the_gate_catches_a_rule_branch_no_query_reaches():
+    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
+    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
+    that branch unexercised; with one it is exercised."""
+    from tests.test_rulecheck import GROWN_PART
+    modules, functions = recorder_scope()
+
+    def taken(graphs):
+        with BranchRecorder(modules, functions) as recorder:
+            collect(graphs, builtin=False)
+        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
+
+    assert taken(("mlp2_relu",))[GROWN_PART] is False
+    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
+
+
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
@@ -1530,7 +1569,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _attribute_encoding_witnesses():
+def _attribute_encoding_witnesses(corpus_calls=None, supplemental=None, required=None):
     from tests.test_rulecheck import MODELLED_KINDS
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -1541,9 +1580,12 @@ def _attribute_encoding_witnesses():
     }
     fields = {"support_over": "routed_output", "over": "over"}
     witnesses = {}
-    _, supplemental = _attribute_supplemental_calls()
+    if corpus_calls is None:
+        corpus_calls = _attribute_corpus()[3]
+    if supplemental is None:
+        _, supplemental = _attribute_supplemental_calls()
     contexts = {}
-    for args, recorded_reads in (*_attribute_corpus()[3], *((args, {}) for args in supplemental)):
+    for args, recorded_reads in (*corpus_calls, *((args, {}) for args in supplemental)):
         op = args[2]
         if op.kind not in reads:
             continue
@@ -1604,9 +1646,35 @@ def _attribute_encoding_witnesses():
             finally:
                 owner.attrs.clear()
                 owner.attrs.update(saved)
-    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
+    expected = required if required is not None else {
+        (kind, attr) for kind, attrs in reads.items() for attr in attrs
+    }
+    missing = expected - witnesses.keys()
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
+
+
+def _attribute_witness_for(key, op=None, eligible=lambda args: True, prepare=lambda args: args):
+    """Find one injected-read witness without scanning or copying the full corpus."""
+    if op is None:
+        _, all_args = _attribute_supplemental_calls()
+        supplemental = tuple(args for args in all_args if args[2].kind == key[0])
+    else:
+        impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+        supplemental = tuple(_attribute_rule_args(impl, op))
+    for args in supplemental:
+        if not eligible(args):
+            continue
+        args = prepare(args)
+        try:
+            witnesses = _attribute_encoding_witnesses(
+                corpus_calls=(), supplemental=(args,), required={key})
+        except AssertionError as error:
+            if "No differing Python answers" not in str(error):
+                raise
+        else:
+            return {key: witnesses[key]}
+    raise AssertionError(f"No differing Python answers for attribute: {key}")
 
 
 def _attribute_witness_calls(witnesses):
@@ -1633,11 +1701,18 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
+@functools.cache
+def _isolated_attribute_corpora():
+    module = importlib.import_module(__name__)
+    return tuple((name, pickle.dumps(getattr(module, name)(), protocol=pickle.HIGHEST_PROTOCOL))
+                 for name in ("_attribute_corpus", "_attribute_supplemental_calls"))
+
+
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name in ("_attribute_corpus", "_attribute_supplemental_calls"):
-        corpus = copy.deepcopy(getattr(module, name)())
+    for name, serialized in _isolated_attribute_corpora():
+        corpus = pickle.loads(serialized)
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -1646,16 +1721,21 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     shared = _attribute_corpus()
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        assert isolated is not shared
-        args, reads = isolated[3][0]
+        first = _attribute_corpus()
+        assert first is not shared
+        args, reads = first[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    with pytest.MonkeyPatch.context() as patch:
+        isolated_attribute_corpora.__wrapped__(patch)
+        second = _attribute_corpus()
+        assert second is not first
+        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
     assert _attribute_corpus() is shared
     assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
 
 
 @pytest.mark.slow
-def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     from tensor_engine.primitives import depth_read
 
     real = depth_read.sources
@@ -1664,9 +1744,10 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
-    assert key in witnesses
+    graph = attnres_graph()
+    op = next(op for op in graph.ops if op.kind == "depth_read")
+    witnesses = _attribute_witness_for(key, op)
     args, owner, *_ = witnesses[key]
     assert owner is stack_start(args[2].inputs[0])
     assert owner is not args[2]
@@ -1757,7 +1838,7 @@ def test_attribute_witness_search_restores_owner_attributes():
 
 
 @pytest.mark.slow
-def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     from tensor_engine.primitives import linear
 
     real = linear._rank
@@ -1769,9 +1850,11 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(linear, "_rank", rank)
-    witnesses = _attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
-    assert key in witnesses
+    witnesses = _attribute_witness_for(
+        key, eligible=lambda args: args[1] == "delta" and args[6] is not None and args[6].mu is not None,
+        prepare=lambda args: (*args[:-2], replace(
+            args[-2], update_ranks=((args[2].param.name, Mono.of(batch=1)),)), args[-1]))
     args = witnesses[key][0]
     assert dict(args[-2].update_ranks)[args[2].param.name] != POSITIONS_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
@@ -1779,7 +1862,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
 
 
 @pytest.mark.slow
-def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     from tensor_engine.primitives import linear
 
     real = linear._structure
@@ -1791,9 +1874,9 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(linear, "_structure", structure)
-    witnesses = _attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
-    assert key in witnesses
+    witnesses = _attribute_witness_for(
+        key, eligible=lambda args: args[1] == "delta" and args[-2].gradient_scale == "init")
     assert witnesses[key][0][-2].gradient_scale == "init"
     with pytest.raises(AssertionError, match="helper_init_structure"):
         _assert_attribute_encoding({key: witnesses[key]})
@@ -1801,7 +1884,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
 
 @pytest.mark.slow
 @pytest.mark.parametrize("access", ("get", "subscript", "contains"))
-def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access):
     from tensor_engine.primitives import linear
 
     real = linear._positions
@@ -1819,12 +1902,15 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
         return real(op) + extra
 
     monkeypatch.setattr(linear, "_positions", positions)
+    key = ("linear", "helper_only")
     if access == "contains":
+        op = next(op for op in M.mlp(2).ops if op.kind == "linear")
         with pytest.raises(AssertionError, match="helper_only"):
-            _attribute_encoding_witnesses()
+            _attribute_witness_for(
+                key, op, eligible=lambda args: args[1] == "delta" and args[6] is not None and args[6].mu is not None)
     else:
-        witnesses = _attribute_encoding_witnesses()
-        assert ("linear", "helper_only") in witnesses
+        witnesses = _attribute_witness_for(
+            key, eligible=lambda args: args[1] == "delta" and args[6] is not None and args[6].mu is not None)
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)
 
