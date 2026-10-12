@@ -4,7 +4,7 @@
    the worst case: the aligned one), a sum of T matrices has bound T Σ s2_t, and the executed Newton-Schulz output
    has bound 1.21² (NewtonSchulz.lean). Everything here holds for every input and every matrix, with no
    independence or distributional assumption. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

@@ -5,7 +5,11 @@
    `val A r e = Σ_{a ∈ A} e.get a * r a` over a finite set A of axes (any A containing the axes in play; the lemmas
    hold for every A). Everything is proved from `get_build` (the coordinates of a canonical vector), never from the
    list structure. -/
-import Mathlib
+import Mathlib.Basic.Real.Basic
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Data.List.Sort
+import Mathlib.Data.Rat.Cast.Order
+import Mathlib.Data.String.Basic
 import TensorEngine.Rules.Model
 
 namespace TensorEngine.Rules
@@ -82,7 +86,7 @@ theorem sortAxes_eq_merge (L : List String) : sortAxes L = sortAxesMerge L := by
       exact le_trans hab hbc)
     (fun a b => by
       by_cases h : b < a
-      · simp [h, le_of_lt h, not_lt.2 (le_of_lt h)]
+      · simp [h, not_lt.2 (le_of_lt h)]
       · simp [h])
     L.eraseDups
   refine List.Perm.eq_of_pairwise' (r := (· ≤ ·)) (sorted_isort _) ?_

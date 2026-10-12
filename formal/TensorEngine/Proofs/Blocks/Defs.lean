@@ -11,7 +11,7 @@
    * the square programs of `Programs` are block size 1 (`Blocks.square`).
    The moments (NETSOR⊤+) average over the m blocks. No proofs here; the embedding of a block program into the
    square NETSOR⊤+ program of `Programs.GenX` (one square m × m block per pair of channels) is in `Embed.lean`. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

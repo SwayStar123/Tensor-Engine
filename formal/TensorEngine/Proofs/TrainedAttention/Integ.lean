@@ -1,6 +1,8 @@
 /- Truncated expectations: integrating a pointwise bound that holds on an event E (the trained theorems' operator-norm
    event). Only the bounding functions need to be integrable. -/
-import Mathlib
+import TensorEngine.MathSubset
+import Mathlib.MeasureTheory.Integral.Bochner.Set
+import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 
 open MeasureTheory
 
@@ -11,9 +13,7 @@ variable {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure 
 theorem integral_indicator_const_le (E : Set α) (hE : MeasurableSet E) (b : ℝ) (hb : 0 ≤ b) :
     (∫ ω, E.indicator (fun _ => b) ω) ≤ b := by
   rw [integral_indicator_const b hE]
-  have h1 : (volume : Measure α).real E ≤ 1 := by
-    rw [measureReal_def]
-    exact ENNReal.toReal_le_of_le_ofReal zero_le_one (by simpa using prob_le_one)
+  have h1 : (volume : Measure α).real E ≤ 1 := measureReal_le_one
   simp only [smul_eq_mul]
   nlinarith [measureReal_nonneg (μ := (volume : Measure α)) (s := E)]
 
@@ -31,8 +31,9 @@ theorem tE_le2 (E : Set α) (hE : MeasurableSet E) (f g1 g2 : α → ℝ) (a1 a2
   have hpt : ∀ ω, E.indicator f ω ≤ a1 * E.indicator g1 ω + a2 * E.indicator g2 ω + E.indicator (fun _ => b) ω := by
     intro ω
     by_cases hω : ω ∈ E
-    · simp only [Set.indicator_of_mem hω]; exact h ω hω
-    · simp [Set.indicator_of_notMem hω]
+    · simp only [Set.indicator_of_mem hω]
+      exact h ω hω
+    · simp only [Set.indicator_of_notMem hω, mul_zero, add_zero, le_refl]
   have h1 := integral_mono_of_nonneg (ae_of_all _ fun ω => Set.indicator_nonneg (fun ω _ => hf0 ω) ω) hI
     (ae_of_all _ hpt)
   have e1 : (∫ ω, (a1 * E.indicator g1 ω + a2 * E.indicator g2 ω + E.indicator (fun _ => b) ω))
@@ -48,13 +49,19 @@ theorem tE_le2 (E : Set α) (hE : MeasurableSet E) (f g1 g2 : α → ℝ) (a1 a2
 theorem tE_le1 (E : Set α) (hE : MeasurableSet E) (f g : α → ℝ) (a b : ℝ) (ha : 0 ≤ a) (hb : 0 ≤ b)
     (hf0 : ∀ ω, 0 ≤ f ω) (hg : Integrable (E.indicator g)) (h : ∀ ω ∈ E, f ω ≤ a * g ω + b) :
     (∫ ω, E.indicator f ω) ≤ a * (∫ ω, E.indicator g ω) + b := by
-  have := tE_le2 E hE f g g a 0 b ha le_rfl hb hf0 hg hg (fun ω hω => by simpa using h ω hω)
+  have := tE_le2 E hE f g g a 0 b ha le_rfl hb hf0 hg hg
+    (fun ω hω => by simpa only [zero_mul, add_zero] using h ω hω)
   linarith
 
 /-- A constant bound. -/
 theorem tE_le0 (E : Set α) (hE : MeasurableSet E) (f : α → ℝ) (b : ℝ) (hb : 0 ≤ b) (hf0 : ∀ ω, 0 ≤ f ω)
     (h : ∀ ω ∈ E, f ω ≤ b) : (∫ ω, E.indicator f ω) ≤ b := by
-  have := tE_le1 E hE f (fun _ => 0) 0 b le_rfl hb hf0 (by simp) (fun ω hω => by simpa using h ω hω)
+  have hg : Integrable (E.indicator (fun _ => (0 : ℝ))) := by
+    change Integrable (E.indicator (0 : α → ℝ))
+    rw [Set.indicator_zero']
+    exact integrable_zero α ℝ volume
+  have := tE_le1 E hE f (fun _ => 0) 0 b le_rfl hb hf0 hg
+    (fun ω hω => by simpa only [zero_mul, zero_add] using h ω hω)
   linarith
 
 /-- The relative-or-saturated reading, integrated: f ≤ γ min(a g, c) + m on E gives

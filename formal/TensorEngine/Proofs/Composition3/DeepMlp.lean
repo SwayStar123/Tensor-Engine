@@ -8,7 +8,7 @@
    E (h (l+1))_i² = k² s² Σ_j E act(h l j)² (any measurable act with act(z)² ≤ C z²), the bound
    E (h l)_i² ≤ k0² s0² |x|² Π_t (k² s² n C), and, for act in the flip class act(z)² + act(-z)² = c z² with
    symmetric weight laws, E act(h)² = (c/2) E h² and the closed form with C replaced by c/2 (exact). -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory

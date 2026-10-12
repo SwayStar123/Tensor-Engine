@@ -1,4 +1,10 @@
 # Done
+- **P0.12 partial (2026-10-12).** Removed an unused tactic import from the RuleCheck exponent proof (5.37 s to
+  5.20 s mean local elaboration time).
+
+- **P0.9 L2 (2026-10-11).** Replaced every direct `Mathlib` import with the shared small subset or focused consumer
+  imports; regressions forbid umbrella imports and bound the shared subset.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

@@ -4,7 +4,7 @@
    hypothesis (vi) and (vii) state: given (x_l, U_l), the next stream's first coordinate is x_{l,0} + c (V_l φ)_0
    with (V_l φ)_0 Gaussian of variance v2 |φ|² (V_l ⟂ (x_l, U_l)); if φ = act(h) ≠ 0 it hits the one value that would
    make it 0 with probability 0 (Fubini over the law of (x_l, U_l)), and if φ = 0 then x_{l+1} = x_l. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Composition3.Gaussian
 import TensorEngine.Proofs.Composition3.Claims
 

@@ -332,8 +332,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    was not done.
    - Waits for cloud T13 / T14 (they own those files):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
-     - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in
-       `formal/TensorEngine/BroadMathlibImports.txt` to `TensorEngine.MathSubset` or focused Mathlib imports;
      - LC3: Coefficients' per-file controls;
      - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
      - T6: prenorm / residual test scaffolding;
@@ -527,6 +525,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
+
+12. **Test and build runtime.** Continue profiling the full Windows merge gate: the remaining cost is dominated by
+    RuleCheck proof modules and generated solver proofs; keep replacing broad tactic imports and expensive proof search
+    without weakening coverage or statements.
 
 ## P1 — the lr-free recipe
 
