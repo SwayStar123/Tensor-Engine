@@ -68,6 +68,7 @@ structure OpInfo where
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
+  targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
   support : Option Exp := none       -- grouped: active routed blocks
@@ -500,6 +501,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let branchChange ← nth dxs 1 "dxs[1]"
     let how ← match ctx.channel with
       | "shared" => pure a.depthAlignment
+      | "deviation" => pure a.depthAlignment    -- the copies' deviation, caused by the updates
       | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
       | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
@@ -546,8 +548,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
-      a.localDepthAlignment else "independent"
+    let how := if ctx.channel == "shared" || ctx.channel == "deviation" then a.depthAlignment
+      else if ctx.channel == "local" then a.localDepthAlignment else "independent"
     let gains ← sumGains depth how (op.dilution.getD Exp.one)
     let entry ← nth dxs 1 "dxs[1]"
     return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
@@ -767,9 +769,11 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dWeights ← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
       ("mean", (← nth xs 1 "xs[1]").add common), ("noise", ← nth xs 1 "xs[1]"),
       ("factor", ← need factor "factor")]
+    -- summed over the target dims: aligned in training, independent terms at init
+    let targets ← alignedGain (op.targets.getD Exp.one) (if training then "aligned" else "independent")
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
-    return [Exp.maxList dWeights, Exp.maxList dValues]
+    return [Exp.maxList dWeights, Exp.maxList (dValues.map (·.add targets))]
   if kind == "shortconv" then
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"
