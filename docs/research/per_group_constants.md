@@ -29,20 +29,22 @@ measurements (vector +1.1 vs predicted −2.7 octaves, readout, W_v/W_o/W_k, Muo
 
 Exponents (the engine's job) and constants (task statistics) separate cleanly; the engine's scope is unchanged. The
 lr-free hypothesis is restated in `CLAUDE.md`; the decisive test is todo P1 "Tracking test for the vector constants".
+
 ## Follow-up: feature learning, endogenous tracking, a guarantee (astra-pro, 2026-10-12)
 
-Not formalized or checked here; numbers are the source's.
+Unverified transcription of the source's statements (its proofs are not in the repo); numbers are the source's.
 
 - **Width transfer of constants.** Two-layer mean-field (μP) net, all groups trained (hidden, gain, bias, readout),
   finite support, fixed horizon T, SGD or Adam with ε ∝ 1/n kept in the particle state: finite-width and limit
   particles couple at O(1/n) in mean square, and the terminal risk converges uniformly over a compact set of constant
-  vectors, sup_c |R_n(c) − R_∞(c)| = O(C_T √(log n / n)). So the small-width argmin is 2ε_n + 2ε_N suboptimal at
-  width N. Constants transfer because the whole finite-horizon risk curve converges, not because a few statistics do.
+  vectors: δ_n := sup_c |R_n(c) − R_∞(c)| = O(C_T √(log n / n)), R_n the init-averaged expected terminal risk. So
+  the width-n argmin is 2δ_n + 2δ_N suboptimal at width N. Constants transfer because the whole finite-horizon risk curve converges, not because a few statistics do.
   C_T can grow exponentially in T (no duration transfer); the init-averaged optimum moves O(1/n), a seed's O(n^−½).
   Standard mean-field coupling, stated for this setting; no depth, residual or attention.
 - **Marginal q/r is not enough.** Endogenous tracking (the conditional optimum moved by the other groups' own
-  updates) has a drift and a covariance with the group's own noise. For e⁺ = (1 − a)e + aε − Δ the optimal gain is
-  (e² − ed + c)/(e² + r); Δ = ±ε give equal q = r but optimal gains 1 and 0. Exact moment model: the tied
+  updates) has a drift and a covariance with the group's own noise. For e⁺ = (1 − a)e + aε − Δ with ε centred,
+  r = Var ε, d = EΔ, c = Cov(ε, Δ), the unconstrained optimal gain is (e² − ed + c)/(e² + r); at e = d = 0 and a ≥ 0,
+  Δ = ε and Δ = −ε have equal q = r but optimal gains 1 and 0. Exact moment model: the tied
   hidden/readout rate ~1/((2 + ε)σ²) while the bias gain → 1, a curvature-normalised separation ∝ σ².
 - **Degenerate optima.** With the w/a rates untied, the optimum freezes one factor (η_a = 0) at every tested σ. A
   unique positive constant vector cannot be assumed (compare todo "nondegeneracy").
@@ -52,6 +54,8 @@ Not formalized or checked here; numbers are the source's.
   rotation-equivariant constant-rate rule + (2 − 2/p + O(1/T)) σ²/T. Excludes coordinatewise Adam; the readout alone
   can express the target, so the net plays no statistical role.
 
-Consequence: tuning at small width and transferring is justified at fixed horizon for regular two-layer models; an
-lr-free method needs per-group geometry plus transport of the drift of conditional optima, not geometry-only rate
-equalization. The P1 tracking test must measure the drift and its covariance with own noise, not q/r alone.
+Consequence: for this two-layer finite-support model, minimizers over a compact constant set transfer in init-averaged
+terminal risk at fixed T; nothing here covers seedwise, duration, depth, residual or attention transfer. Drift and its
+covariance with own noise can change a group's best gain, so an lr-free method should estimate them; whether
+covariance-aware adaptation or transport closes the gap in feature-learning nets is untested (transport is proved only
+in the Gaussian-location construction).

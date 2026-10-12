@@ -646,12 +646,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Muon run reads no step-0 deficit: unresolved.
 
 19. **Tracking test for the vector constants** (`docs/research/per_group_constants.md`). At a matched checkpoint of the
-    small GPT, freeze every other group and re-sweep the vector (gain / bias) and readout lr over a fixed further
-    horizon, measuring their conditional error, gradient noise, curvature, and the drift of their conditional optimum
-    with its covariance with own noise (marginal q/r alone does not set the gain). Tracking of moving conditional optima
-    predicts the optimum drops by about an order of magnitude; if it does not, tracking is not the explanation.
-    Then: per-group geometry estimation (curvature normalisation, exposure) plus transport of that drift under one
-    shared schedule.
+    small GPT, re-sweep the vector (gain / bias) and readout lr over a fixed further horizon in two arms: every other
+    group frozen (control, no endogenous drift) and jointly training. In the joint arm, periodically estimate each
+    target group's conditional optimum and, from matched increments, its drift and the drift / own-noise covariance
+    (marginal q/r alone does not set the gain). Tracking predicts the frozen-arm optimum is about an order of magnitude
+    lower; if it is not, tracking is not the explanation. Then: per-group geometry estimation plus a test of whether
+    covariance-aware adaptation or transport closes the gap, under one shared schedule.
 
 ## P2 — connect to reality
 
