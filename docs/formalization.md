@@ -154,14 +154,14 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   sum into G_j): Stein's identity for linear functionals of standard Gaussians (`positions_stein`); the exact second moment of
   the action, the per-coordinate coherence (the hypothesis of `sign_row_action` met with equality, P = (π/2) P_eff), and the
   mean-square error of the coordinate average (`positions_sign_action`); any bounded step, with the sign the maximally
-  coherent one (`positions_step_bound`, Adam with damping eps); P_eff = S_qq w / γ² as a functional of the covariance and
+  coherent one (`positions_step_bound`, Adam with damping eps); the unbounded epsilon-dominant linearisation G/eps has
+  exact fourth-moment action and mean-square laws with the same P_eff dilution (`positions_linear_step`); P_eff = S_qq w / γ² as a functional of the covariance and
   the backward signals: ≥ 1 by Cauchy-Schwarz, K for independent equal uses, K/(1+(K-1)ρ) ≤ 1/ρ for equally correlated uses,
   the π-factor size certificate of the gain (`positions_effective`); witness on the product Gaussian space
   (`positions_witness`: the headline identity for two independent uses, n(n-1)/π + n, for every n). What this says: the
   engine's law holds exactly in the Gaussian leave-one-out model. P_eff is defined in the model as S_qq w / γ², so the
   agreement is close to definitional; the P_eff of a trained network is not addressed. Not covered: directions changing
-  between steps, non-Gaussian inputs, trained networks beyond the TP step (engine finding 6 narrows to this), the linear
-  regime (unbounded step) as a Lean theorem.
+  between steps, non-Gaussian inputs, or trained networks beyond the TP step (engine finding 6 narrows to this).
 - [x] flat / orthogonal (Muon): ‖Qx‖² = ‖x‖² − ‖x − QᵀQx‖² (rows orthonormal), the maximum gain on the row space (`flat_update_action`)
 - [x] calculus entries (`tensor_engine/calculus.py` computes them from `claims/calculus.py`; statements are about
   the mathematical transforms, with numeric checks against the executed `torch_optim` / `torch_precond` code in

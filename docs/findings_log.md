@@ -97,6 +97,15 @@ and -0.300. The persistent negative slopes need an explanation before this exper
 Scale-aware Adam damping makes the checked zero-init adapter steps eps-dominated. Asymmetric TP null resolution remains
 uncalibrated at practical particle counts; sphere dynamics remain unsupported.
 
+## 2026-10-11 — Adam's linear response has a scale absent from the sign regime
+
+For the Gaussian positions model, the unbounded response G/ε has action second moment
+`(S_qq w + 2 γ²)/ε²`. Substituting `γ² = S_qq w/P_eff` isolates a relative coherent term of `1/P_eff`, but leaves
+the overall `w/ε²` factor. Unlike the sign response, this quantity is not invariant under independently rescaling the
+gradient or ε. The linear theorem therefore does not by itself verify the bounded/sign transform exponent. The shipped
+Adam rule assigns ε the gradient exponent, making `w/ε²` exponent zero; rescaling tests cover A, g and ε separately
+and check that conditional cancellation.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
