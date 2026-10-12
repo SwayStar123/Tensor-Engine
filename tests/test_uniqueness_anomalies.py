@@ -107,12 +107,23 @@ def test_the_binding_rows_on_depth():
 
 
 def test_the_norms_saturated_rule_decides_the_depth_trade_off():
-    """Intervene on the rule: reading every norm input as exactly unit scale brings GQA's attention trade-off back on
-    depth; reading it as n^-1/2 removes the plain model's."""
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: ONE):
-        assert _choices(deep_transformer(kv_groups=True))["depth"] == {ATTN_CHOICE, MLP_CHOICE}
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: Mono.of(width="-1/2")):
-        assert _choices(deep_transformer())["depth"] == {MLP_CHOICE}
+    """Intervene on the rule: reading every input a rule divides by (a norm's) as exactly unit scale brings GQA's
+    attention trade-off back on depth; reading it as n^-1/2 removes the plain model's."""
+    def reading(graph, scale):
+        normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
+
+        def known_reads(self, expr):
+            self.known = {**self.known, **dict.fromkeys(normed, scale)}
+            return real(self, expr)
+        return known_reads
+
+    real = solve._LPContext._known_reads
+    g = deep_transformer(kv_groups=True)
+    with mock.patch.object(solve._LPContext, "_known_reads", reading(g, ONE)):
+        assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+    g = deep_transformer()
+    with mock.patch.object(solve._LPContext, "_known_reads", reading(g, Mono.of(width="-1/2"))):
+        assert _choices(g)["depth"] == {MLP_CHOICE}
 
 
 def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
