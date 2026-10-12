@@ -521,8 +521,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
-       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (for Gaussian n × n noise that is n ≫ 10⁶); check
-       whether `Orthogonal`'s width exponents assume convergence, and state the width range they hold on (or derive
+       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
+       n × n noise: n ≫ 10⁶); check whether `Orthogonal`'s width exponents assume convergence, and state the width range they hold on (or derive
        the fixed-K exponents) instead of assigning exact-polar asymptotics.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
