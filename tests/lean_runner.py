@@ -46,6 +46,12 @@ def lean_file(path: str | Path, *options: str) -> subprocess.CompletedProcess:
     return lake("env", "lean", *options, str(path))
 
 
+def run_lean_file(path: str | Path, input_text: str, timeout: float | None = None) -> subprocess.CompletedProcess:
+    """Run a Lean file through ``lake env lean --run``, feeding text to its executable entry point."""
+    return subprocess.run([LAKE, "env", "lean", "--run", str(path)], cwd=FORMAL, input=input_text,
+                          capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+
+
 def failure(proc: subprocess.CompletedProcess) -> str:
     """The tails of a failed subprocess' output, for an assertion message."""
     return proc.stdout[-4000:] + proc.stderr[-4000:]

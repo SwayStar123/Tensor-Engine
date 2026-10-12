@@ -42,7 +42,7 @@ def test_diluted_depth_coherence_gives_alpha_envelope():
     """Blocks' updates share a direction of relative size K^-1/2: they add like max(L/sqrt(K), sqrt(L)),
     so the maximal residual multiplier is min(L^-1/2, sqrt(K)/L): alpha = 1/2 (Complete(d)P) while
     L < K, alpha = 1 (CompleteP) beyond. With K fixed it is CompleteP's L^-1 (test_depth.py)."""
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     d = derive_for(deep_transformer(depth_dilution=Mono.of(dilution=1)), ADAM, init_independent_of=("depth",))
     assert d.issues == []
     for name in ("res_attn", "res_mlp"):
@@ -67,7 +67,7 @@ def test_gradient_rules_follow_the_envelopes_jointly():
     """Adam's epsilon tracks the gradient, which inherits both envelopes: the residual multiplier's
     (depth x dilution) and the updates' (width x positions). With one quantity diluting both, the
     three axes are extracted jointly; with separate ones, the two groups' rules are combined."""
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     P = Mono.of(positions=1)
     d = derive_for(deep_transformer(positions=P, depth_dilution=P), ADAM, init_independent_of=("depth",))
     eps = parameterize(d, ADAM)["W_q"].eps

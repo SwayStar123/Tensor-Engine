@@ -18,7 +18,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
-from tests.models import gpt, mlp
+from tensor_engine.model_zoo.models import gpt, mlp
 
 def predict(graph, optimizer, base, ratios, batch, seq, data=None):
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
@@ -587,7 +587,7 @@ def test_probe_group_constants_use_unprobed_theory():
 
 
 def test_depth_tied_constants_raise_before_any_uses_are_dropped():
-    from tests.models import prenorm_mlp_stack
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
     graph = prenorm_mlp_stack(gain=True)
     graph.tie_depth("W_a", "W_b", "ln")
     derivation = derive_for(graph, ADAM)

@@ -6,7 +6,7 @@ from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TEST
                                        VANISHING_Z_DOT)
 from tensor_engine.primitives.base import Primitive
 
-from . import models as M
+from tensor_engine.model_zoo import models as M
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 

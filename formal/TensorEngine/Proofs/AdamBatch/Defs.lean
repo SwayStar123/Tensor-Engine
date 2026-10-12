@@ -2,7 +2,7 @@
    `Programs/Adam/Defs.lean`).
 
    Network (`Net.lean`): x ↦ ⟨v, act(W act(U x)/√n)⟩_n, U : n × d, trained on the fixed batch x_b = `xs b`
-   (b < B) with the batch-mean loss (1/B) Σ_b ℓ_b(f(x_b)), by the shipped Adam (`torch_precond._adam`) with the μP
+   (b < B) with the batch-mean loss (1/B) Σ_b ℓ_b(f(x_b)), by the shipped Adam (`calculus.Elementwise.execute`) with the μP
    learning rates and epsilons of this gauge:
      U (fan-in d, gradient entries Θ(1/n)):  lr η,      eps ε/n
      W (n × n, gradient entries Θ(1/(n √n))): lr η/√n,   eps ε/(n √n)

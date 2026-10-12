@@ -65,6 +65,8 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.gaussian_quadrature import normal_nodes
+
 from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
@@ -208,8 +210,7 @@ def test_class_adjoint_identity_exact_general_program(d_out, d_in):
 
 
 def _gauss_expect(f) -> float:
-    nodes, weights = np.polynomial.hermite_e.hermegauss(80)
-    weights = weights / weights.sum()
+    nodes, weights = normal_nodes(80)
     return float(np.sum(weights * f(nodes)))
 
 

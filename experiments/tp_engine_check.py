@@ -18,7 +18,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
-from tests.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
 from tests.tp_models import attention_graph, mlp_autoencoder_tied, mlp_looped, mlp_zero_readout, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}

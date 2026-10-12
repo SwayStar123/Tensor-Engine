@@ -18,7 +18,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Coefficients.lean
 and atom enclosures in `Proofs/Coefficients/Atoms.lean`)."""
 from __future__ import annotations
 
-from .core import Claim, F
+from .core import Claim, F, claim_exports
 
 AREA = "Coefficients"
 # Lean modules the generated statements import: the checker and the real semantics of its expressions
@@ -353,4 +353,4 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
                                                 "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam"))
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

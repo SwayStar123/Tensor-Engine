@@ -4,7 +4,7 @@ import pytest
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
 from . import references as ref
-from .models import transformer
+from tensor_engine.model_zoo.models import transformer
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 

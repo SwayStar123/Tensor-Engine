@@ -146,7 +146,7 @@ class Balanced(Transform):
     """Sinkhorn-balanced Nesterov update.
     M <- b M + (1 - b) G, G' = b M + (1 - b) G (Nesterov),
     rows of G' with l2 norm <= ``tau`` x the mean row norm zeroed, then ``iterations`` (odd) alternating l2
-    normalisations, rows first and last, times sqrt(row length) (`torch_precond.balance`).
+    normalisations, rows first and last, times sqrt(row length) (`update_norms.Balanced.balance`).
 
     ``side``: whose vectors the last normalisation makes unit RMS, in the (fan_out, fan_in) view: "in" (rows: one
     fan-in vector per output coordinate, e.g. a head's per-vocabulary rows) or "out" (columns: one fan-out vector per
@@ -228,9 +228,24 @@ class Balanced(Transform):
     def transposed(self):
         return dataclasses.replace(self, side={"in": "out", "out": "in"}[self.side])
 
+    @staticmethod
+    def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
+        """Sinkhorn-balance a matrix, normalising rows last (columns when ``side="out"``)."""
+        if side == "out":
+            return Balanced.balance(g.T, tau, iterations, "in").T
+        rho = g.norm(dim=1, keepdim=True)
+        update = g * (rho > tau * rho.mean())
+        for k in range(iterations):
+            update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
+        return update * update.shape[1] ** 0.5
+
     def execute(self, g, state, t, betas, eps):
-        from .torch_precond import _balanced
-        return _balanced(g, state, self.momentum, self.tau, self.iterations, self.side)
+        import torch
+
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(self.momentum).add_(g, alpha=1 - self.momentum)
+        return self.balance(state["m"] * self.momentum + g * (1 - self.momentum), self.tau, self.iterations, self.side)
 
     def momentum_filter(self, betas):
         # G'_t = b M_t + (1 - b) G_t, M_t = (1 - b) sum_k b^k G_{t-k}: h_0 = 1 - b^2, h_k = b (1 - b) b^k
@@ -243,8 +258,7 @@ class Balanced(Transform):
     def null_map_sampler(self):
         import functools
 
-        from .torch_precond import balance
-        return functools.partial(balance, tau=self.tau, iterations=self.iterations, side=self.side)
+        return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
 
 
 # ----- QK-Clip: its factor on a bilinear score ---------------------------------------------------------------------

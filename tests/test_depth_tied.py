@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 HALF = Mono.of(depth="-1/2")
 

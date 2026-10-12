@@ -23,7 +23,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM,
                                   SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
-from tests.models import transformer
+from tensor_engine.model_zoo.models import transformer
 from tests.patching import patch_claim
 
 F = Fraction

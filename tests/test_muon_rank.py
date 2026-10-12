@@ -26,7 +26,7 @@ from tensor_engine.calculus import MUON, Chain, Orthogonal
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.param_geometry import param_geometry
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")

@@ -1,13 +1,17 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "tensor-engine"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Derive hyperparameter scaling rules (muP-family) from a network's structure"
 requires-python = ">=3.11"
 dependencies = ["numpy", "scipy", "highspy"]
 
 [project.optional-dependencies]
 torch = ["torch"]
-dev = ["pytest", "pytest-xdist", "mpmath", "prodigyopt"]     # prodigyopt: the reference Prodigy (tests/test_prodigy.py)
+dev = ["build", "pytest", "pytest-xdist", "mpmath", "prodigyopt"]     # prodigyopt: the reference Prodigy (tests/test_prodigy.py)
 experiments = ["matplotlib"]                                  # plots of experiments/coord_check*.py, plot_lr_transfer.py
 
 [tool.setuptools.packages.find]
@@ -16,3 +20,6 @@ include = ["tensor_engine*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.setuptools.dynamic]
+version = {attr = "tensor_engine._version.__version__"}

@@ -16,7 +16,7 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.updates import newton_schulz_core
 
-from .models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
@@ -319,7 +319,7 @@ def test_dropout_noise_orders_agree_with_the_engine():
     has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
     limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
     particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
-    from .models import dropout_mlp
+    from tensor_engine.model_zoo.models import dropout_mlp
     g = dropout_mlp(p=0.2)
     d = derive_for(g, ADAM)
     x = torch.randn(4, 1, 8)

@@ -39,7 +39,7 @@ def derivations() -> tuple[CertificateDerivation, ...]:
     """The shipped reference derivations, expressed as data for the general certificate entry point."""
     from tensor_engine import ADAM, SGD, MultiplierFree, derive_for
     from tensor_engine.calculus import Chain, Orthogonal
-    from tests.models import deep_transformer, mlp
+    from tensor_engine.model_zoo.models import deep_transformer, mlp
 
     gauge = MultiplierFree()
     muon = Chain(Orthogonal(rank="one"), "muon")

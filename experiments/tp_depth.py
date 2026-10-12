@@ -18,7 +18,7 @@ import torch
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
 from tensor_engine.tp.compare import by_tensor, lead_over_layers
 from tensor_engine.tp.program import LimitModel
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
 OPTS = {"sgd": (SGD, 0.5), "adam": (ADAM, 0.02)}

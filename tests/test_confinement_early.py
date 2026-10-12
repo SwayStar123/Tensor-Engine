@@ -209,7 +209,7 @@ def test_the_shipped_threshold_has_a_floor_and_the_first_window_starts_at_the_in
 def test_the_walk_uses_the_per_shape_orthogonalisation_map():
     """DoG's walk for Muon at 32 x 32: the measured per-shape map gives the simulated walk to 0.4%; the shape-independent
     table (one 128 x 128 higher-chaos part) is 0.8% high, and 1% low at 128 x 344 (opposite signs: it is the shape)."""
-    from .walk_simulation import noise_walk as simulate
+    from tensor_engine.model_zoo.walk_simulation import noise_walk as simulate
 
     muon = transform_named("muon")
     group = dict(transform=muon, sphere=True, per="matrix", step="normalized", side="in")

@@ -17,7 +17,7 @@ import torch
 
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
 
 graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"))

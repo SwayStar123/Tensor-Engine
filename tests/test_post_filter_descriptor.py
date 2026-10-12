@@ -10,7 +10,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Ide
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 def _execute(transform, gradient, states, step, beta):

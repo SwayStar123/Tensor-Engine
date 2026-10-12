@@ -3,7 +3,7 @@ from tensor_engine import ADAM, MUON, Mono, Sphere, derive_for, parameterize
 from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 MATRICES = ["embed", "W_q", "W_k", "W_v", "W_o", "W_up", "W_down", "unembed"]
 
