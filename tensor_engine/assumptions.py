@@ -39,7 +39,6 @@ class Coherence(Choice):
     """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the fourth kind."""
     ALIGNED = "aligned"           # correlated terms (LLN): K
     INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
-    DILUTED = "diluted"           # a shared direction diluted by a given count K_eff: max(K / sqrt(K_eff), sqrt(K))
 
 
 @dataclass(frozen=True)
@@ -154,6 +153,21 @@ SIMPLE_GIA_CHECK = Stated(
     "Simple GIA Check",
     "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "
     "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
+)
+
+DEPTH_COHERENCE = Stated(
+    "depth coherence",
+    "The L blocks' per-step changes are summed over depth by channel (`rules.depth_coherence`). Own updates "
+    "('shared') and update-driven changes rotated by a block matrix ('local') add coherently (L): every block writes "
+    "into the stream whose gradient they all receive, and a descent step pairs positively with it, so each block's "
+    "term in the stream's first-order loss change has the same sign. Changes propagated from the stream ('prop') add "
+    "as a random sum (sqrt L): each block's init Jacobian is independent of the others and mean zero; the coherent "
+    "remainders (the part built through the block's own transpose, at most its branch's share of the stream gradient, "
+    "and the grown part acting on the change) are dominated at alpha >= 1/2 and by the own-update sum. Depth-tied "
+    "blocks: coherent. Read coherently although the theory makes them independent (an upper bound, exact on the "
+    "depth axis alone): an update's fluctuation over the block's private features (a sign update whose positions "
+    "outgrow its fan-in) and the CLT part of a rotated change. Not derived: the pairing after the first step "
+    "(momentum, decay) and a Theta(1) stream gradient along training (docs/findings_log.md 2026-10-12).",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -325,22 +339,6 @@ class Assumptions:
         shared parameter's gradient across heads, so they add coherently (LLN), and the update dW
         contributes to backprop through W^T. Training scales are the larger, so they are the ones
         stability needs.
-    depth_alignment: how the parameter-driven changes of L repeated residual blocks add up (a `Coherence`
-        or a beta, see `rules.sum_gains`). DILUTED (default): the direction the blocks share (from
-        correlated backward signals) has relative size K^-1/2 with K = the graph's ``depth_dilution``, so
-        the sum is max(L / sqrt(K), sqrt(L)). With K fixed (the default) this is CompleteP's ALIGNED
-        (factor L) asymptotically. Measured K ~ 20-50 for a small transformer, roughly independent of
-        width and positions (docs/findings.md). Applies to the "shared" channel (changes set directly by
-        an update).
-    local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
-        block's own random init matrix).
-    prop_depth_alignment: the same for the "prop" channel (a stream change carried through each block's
-        Jacobian). None (default): INDEPENDENT: each block's last matrix is independent of the earlier changes, so the
-        blocks' propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in
-        trained stacks); a residual whose block shares every weight across depth reads ALIGNED instead (``depth_tied``).
-        ALIGNED is the worst case (L^2), which holds for any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth
-        multiplier L^-1 both readings give the same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
-        Given explicitly, it applies to every residual.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
@@ -381,9 +379,6 @@ class Assumptions:
     propagation: Propagation | None = None
     activation_alignment: Coherence = Coherence.ALIGNED
     gradient_scale: GradientScale = GradientScale.TRAINING
-    depth_alignment: Coherence | Beta = Coherence.DILUTED
-    local_depth_alignment: Coherence | Beta = Coherence.DILUTED
-    prop_depth_alignment: Coherence | Beta | None = None
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
@@ -400,15 +395,8 @@ class Assumptions:
                                 for name, how in self.structures))
         if self.propagation is not None and not isinstance(self.propagation, Propagation):
             raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
-        activation = _parse(self.activation_alignment, Coherence, False, "activation_alignment")
-        if activation == Coherence.DILUTED:
-            raise ValueError("activation_alignment must be 'aligned' or 'independent'")
-        put("activation_alignment", activation)
+        put("activation_alignment", _parse(self.activation_alignment, Coherence, False, "activation_alignment"))
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
-        put("depth_alignment", _unit(coherence(self.depth_alignment), "depth_alignment"))
-        put("local_depth_alignment", _unit(coherence(self.local_depth_alignment), "local_depth_alignment"))
-        if self.prop_depth_alignment is not None:
-            put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
         try:
             beta = Beta(self.value_independence)
         except ValueError:

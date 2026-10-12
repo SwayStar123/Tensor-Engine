@@ -8,7 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import DEPTH_COHERENCE, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -34,19 +34,17 @@ class Residual(Primitive):
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+    assumes = (DEPTH_COHERENCE,)
 
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
-                 free_axes: tuple[str, ...] | None = None, normalized: str | None = None,
-                 dilution: Mono | None = None) -> Tensor:
+                 free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
         """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it.
 
         ``normalized=<param name>``: the nGPT update ``Norm(stream + a * (branch - stream))`` with a
         learned per-channel step ``a`` ("eigen learning rate"; shared if the name is reused), for a
         stream kept at unit RMS. The engine derives a's scale like a residual multiplier; ``scale``
         is then an extra fixed factor.
-        ``dilution``: K, where K^-1/2 is the relative size of the direction the blocks' updates share
-        (default: the graph's ``depth_dilution``).
         """
         from . import of
         graph._same(stream, branch)
@@ -57,7 +55,6 @@ class Residual(Primitive):
             scale = ONE if scale is None else scale
         return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
-                         dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
@@ -77,8 +74,7 @@ class Residual(Primitive):
         if _tied(op, ctx.assumptions):
             # the layers share their weights and read near-identical inputs: the L branch outputs are the same vector, a
             # coherent sum (L), not the random one (sqrt L) the claim reads
-            gaps = [ctx.factor(op) + gain + branch - stream
-                    for gain in rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED, op.attrs.get("dilution", ONE))]
+            gaps = [ctx.factor(op) + gain + branch - stream for gain in rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED)]
         else:
             gaps = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
                                                  branch=branch)
@@ -88,22 +84,15 @@ class Residual(Primitive):
         return [kept]
 
     def delta(self, op, xs, dxs, p, ctx):
-        # Summed over the L blocks: updates of different blocks share a direction (backward signals are correlated
-        # across layers), diluted (the op's ``dilution``); stream changes pushed through each block's independent
-        # random Jacobian add like a random sum (CLT) by default (``prop_depth_alignment``: an assumption; the worst case,
-        # true for any trained stack, is aligned: claims.RESIDUAL_DEPTH_SUMS).
+        # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
+        # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
+        # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS).
         # A normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change;
         # its learned step a adds its own update times (branch - stream).
         a = ctx.assumptions
         mu = p.mu if p else None
         stream_change, branch_change = dxs
-        # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
-        tied = _tied(op, a)         # the layers' Jacobians coincide: what they rotate and propagate adds coherently
-        how = {rules.Channel.SHARED: a.depth_alignment,
-               rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)
-               }.get(ctx.channel, Coherence.INDEPENDENT)
-        over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
+        over_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(ctx.channel, _tied(op, a)))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]
         return rules._keep(stream_change, *(rules._sum(k, gain, branch_change) for gain in over_depth), *own)

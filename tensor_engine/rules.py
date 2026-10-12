@@ -61,13 +61,12 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
 
     A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight
     (CLT, nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the
-    noises of different blocks are independent (depth sums are random sums). A per-coordinate mask (``NOISE``) is also independent of every grown
+    noises of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask (``NOISE``) is also independent of every grown
     part and every other activation, so every update structure and activation contraction is read as independent:
     even a sum aligned with the signal adds the noise incoherently (claims.DROPOUT_NOISE_SUM). A per-example mask
     (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
     does (the assumptions' own update structures and activation alignment)."""
-    independent = dict(propagation=Propagation(default=None), depth_alignment=Coherence.INDEPENDENT,
-                       local_depth_alignment=Coherence.INDEPENDENT, prop_depth_alignment=Coherence.INDEPENDENT)
+    independent = dict(propagation=Propagation(default=None))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
                            structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
@@ -117,36 +116,42 @@ def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     return any(output.source is op.output.source for output in assumptions.init_coherent or ())
 
 
-def sum_gains(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> list[Mono]:
+def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
     Every sum in the engine is modelled the same way: each term is a common (coherent) direction
     of relative size K_eff^-1/2 plus an independent fluctuation, so the sum is
     K / sqrt(K_eff) + sqrt(K), i.e. max(K - K_eff/2, K/2) in exponents. ``how`` sets K_eff:
-    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), "diluted"
-    ``diluted_by`` (a shared direction diluted by that many independent contributions, e.g. the
-    graph's P_eff positions), or a fraction beta: K^beta.
-    When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
-    the min-of-power-laws rule (`solve._couplings`).
+    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), or a fraction beta: K^beta.
     """
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
-    # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of "diluted" / beta is assumed.
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how, diluted_by)))
+    # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how)))
 
 
-def _effective_count(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> Mono:
+def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     """K_eff of a sum of K = `size` terms (see `sum_gains`); ``how`` a `Coherence` or a fraction beta."""
     how = coherence(how)
     if how == Coherence.ALIGNED:        # c = 1 = K^-aligned_fraction (claims.EQUICORRELATED_SUM)
         return size * EQUICORRELATED_SUM.value("aligned_fraction")
     if how == Coherence.INDEPENDENT:    # c = 0, read as K_eff = K^independent_fraction
         return size * EQUICORRELATED_SUM.value("independent_fraction")
-    effective = diluted_by if how == Coherence.DILUTED else size * frac(how)
+    effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
     if isinstance(effective, Mono) and not ONE.le(effective):
         raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
+
+
+def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
+    """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
+    blocks' own updates, direct ("shared") or rotated by a block matrix ("local"), share the stream gradient's
+    direction (aligned); a change propagated from the stream ("prop") passes each block's independent mean-zero init
+    Jacobian (independent) unless the blocks share their weights (``tied``); a noise drawn per block is independent."""
+    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+        return Coherence.ALIGNED
+    return Coherence.INDEPENDENT
 
 
 def _prune(terms: list) -> list:
@@ -198,7 +203,7 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
-    return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...); validates ``how``
+    return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
@@ -216,12 +221,6 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     if share is None:
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
     return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
-
-
-def prop_depth_alignment(a: Assumptions):
-    """The depth coherence of a residual's propagated changes (`Assumptions.prop_depth_alignment`; underived assumptions
-    read it as independent blocks, the default of a graph without depth-tied blocks)."""
-    return Coherence.INDEPENDENT if a.prop_depth_alignment is None else a.prop_depth_alignment
 
 
 def built_share(a: Assumptions, op: Op) -> Mono | None:

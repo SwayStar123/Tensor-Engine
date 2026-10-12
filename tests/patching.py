@@ -50,3 +50,11 @@ def patch_claim(monkeypatch, module, name, value):
     """`monkeypatch.setattr(module, name, value)`, but in every module holding `module.name` (see patch_everywhere).
     The attribute must exist on `module`."""
     return patch_everywhere(monkeypatch, name, getattr(module, name), value)
+
+
+def patch_depth_coherence(monkeypatch, **channels):
+    """Read the named channels' depth sums (`rules.depth_coherence`, e.g. ``prop="aligned"``) with the given coherence
+    instead of the derived one: the counterfactuals the derivation rules out, to show what each reading would force."""
+    from tensor_engine import rules
+    derived = rules.depth_coherence
+    monkeypatch.setattr(rules, "depth_coherence", lambda channel, tied=False: channels.get(channel, derived(channel, tied)))

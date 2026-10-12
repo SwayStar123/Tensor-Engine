@@ -9,8 +9,8 @@ slope along depth of |change of the final stream| / |change of the stream's inpu
 
     python -m experiments.tied_blocks [--seeds 3] [--base-depth 2]
 
-`Assumptions.prop_depth_alignment` is then derived (`roles.depth_tied_streams`): aligned for the tied graph, independent for
-the untied one.
+The prop channel's depth coherence is then derived (`rules.depth_coherence`, `roles.depth_tied_streams`): aligned for the tied
+graph, independent for the untied one.
 
 The other two sums over depth that a tie makes coherent, measured the same way (L = 2 .. 32, executor, init):
   (a) the forward sum of the branches: RMS of (final stream - stream input) at branch multiplier L^-alpha,
@@ -26,7 +26,7 @@ import argparse
 import numpy as np
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize, roles
+from tensor_engine import ADAM, Mono, derive_for, parameterize, roles, rules
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _inputs, _ratios
@@ -37,13 +37,14 @@ DEPTHS = (2, 4, 8, 16, 32)
 
 
 def derived(alpha: str, tied: bool):
-    """The prop depth alignment the engine derives for the graph, and whether a stable parameterization exists with it."""
+    """The prop depth coherence the engine derives for the graph, and whether a stable parameterization exists with it."""
     graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
+    coherence = rules.depth_coherence(rules.Channel.PROP, tied=bool(roles.depth_tied_streams(graph)))
     try:
-        d = derive_for(graph, ADAM, init_independent_of=("depth",))
-        return d.assumptions.prop_depth_alignment, "stable parameterization exists"
+        derive_for(graph, ADAM, init_independent_of=("depth",))
+        return coherence, "stable parameterization exists"
     except DerivationError as e:
-        return roles.depth_tied_streams(graph) and "aligned", f"none: {str(e).split(': ')[-1]}"
+        return coherence, f"none: {str(e).split(': ')[-1]}"
 
 
 def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):

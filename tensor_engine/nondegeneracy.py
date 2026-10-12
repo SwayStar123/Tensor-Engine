@@ -261,13 +261,9 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     m = _STREAM.match(why)
     if m:
         kinds = {v.kind for v in _vars(term)}
-        if "mu" in kinds or "Dshared" in kinds:
-            assumption = "depth_alignment"           # blocks' own updates add coherently over depth
-        elif "Dlocal" in kinds:
-            assumption = "local_depth_alignment"
-        else:
-            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum (prop_depth_alignment)
-        return "stream", "S", m.group(1), assumption
+        if not kinds & {"mu", "Dshared", "Dlocal"}:
+            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
+        return "stream", "S", m.group(1), "depth coherence"   # blocks' own updates add coherently over depth
     m = _STABLE.match(why)
     if m:
         return "stability", None, m.group(1) or m.group(2), None

@@ -339,7 +339,7 @@ def test_certified_targets(name):
 def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
-    assert "depth_alignment" in dt["alpha[res_attn]"] and "depth_alignment" in dt["alpha[res_mlp]"]
+    assert "depth coherence" in dt["alpha[res_attn]"] and "depth coherence" in dt["alpha[res_mlp]"]
     for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
         assert "attention backward is not read" in dt[target], target
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]

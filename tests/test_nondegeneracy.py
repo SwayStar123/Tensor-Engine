@@ -172,7 +172,7 @@ def test_residual_multiplier_binds_through_depth_coherence(results):
     for name in ("res_attn", "res_mlp"):
         rows = _path(depth, f"alpha[{name}]")
         stream = [r for r in rows if r.cls == "stream"]
-        assert len(stream) == 1 and stream[0].assumption == "depth_alignment"
+        assert len(stream) == 1 and stream[0].assumption == "depth coherence"
         assert nd.row_status(stream[0], {})[0] == "assumption"
 
 

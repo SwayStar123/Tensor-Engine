@@ -1,6 +1,6 @@
 """Depth-tied blocks (engine finding 8): the layers' propagated changes add coherently when every weight of the block is
 shared across depth, and independently otherwise; derived from the graph (`roles.depth_tied_streams`,
-`Assumptions.prop_depth_alignment`), not chosen.
+`rules.depth_coherence`), not chosen.
 
 Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3 seeds, slopes of the log-log fit along depth):
   response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
@@ -17,6 +17,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tests import models as M
+from tests.patching import patch_depth_coherence
 
 HALF = Mono.of(depth="-1/2")
 
@@ -36,16 +37,16 @@ def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
     for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
         d = derive_for(M.deep_transformer(tied_depth=tied), opt, init_independent_of=("depth",))
         assert d.assumptions.depth_tied == expected
-        assert d.assumptions.prop_depth_alignment is None            # the global flag stays a given, never derived
     d = derive_for(M.deep_transformer(tied_depth=True), opt, Assumptions(depth_tied=()), init_independent_of=("depth",))
     assert d.assumptions.depth_tied == ()                             # given: not derived
 
 
-def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave():
-    """The pre-registered `transformer_tied_blocks` case set `prop_depth_alignment='aligned'` by hand on an untied graph;
+def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave(monkeypatch):
+    """The pre-registered `transformer_tied_blocks` case read the prop channel coherently by hand on an untied graph;
     the tie derives the same reading, so the same parameterization."""
-    by_hand = derive_for(M.deep_transformer(), ADAM, Assumptions(prop_depth_alignment="aligned"),
-                         init_independent_of=("depth",))
+    patch_depth_coherence(monkeypatch, prop="aligned")
+    by_hand = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
+    monkeypatch.undo()
     derived = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
     assert {n: (r.sigma, r.mu) for n, r in derived.params.items()} == {n: (r.sigma, r.mu) for n, r in by_hand.params.items()}
     assert derived.delta == by_hand.delta and derived.factors == by_hand.factors

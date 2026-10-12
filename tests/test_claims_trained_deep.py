@@ -4,7 +4,7 @@ pre-norm residual relu-MLP stack with depth as a growing axis (no gradient indep
 Numerical validation (float64, CPU, one thread) of what the Lean theorems state, on the real stack trained by the shipped
 Adam (`EngineOptimizer`) with the engine's derived parameterization (`derive_for` / `parameterize` of
 `tests/models.py: prenorm_mlp_stack`), alpha = 1 (derived) and alpha = 1/2 (imposed, init independent of depth):
-  * the claims' scales are the engine's rules, and the alpha statement (`prop_depth_alignment`): the coherent prop
+  * the claims' scales are the engine's rules, and the alpha statement (`rules.depth_coherence`): the coherent prop
     reading gives the same rules at alpha = 1 and none at alpha = 1/2;
   * the model's channel decomposition of the trained network (exactly the Lean definitions `PNNet.state`, `db`, ...:
     base point = init, the last step and the grown part of every block) has the engine's exponents: the stream's change
@@ -20,10 +20,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, DerivationError, Mono, derive_for, parameterize
+from tensor_engine import ADAM, DerivationError, Mono, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import prenorm_mlp_stack
+from .patching import patch_depth_coherence
 
 D = torch.float64
 ETA, EPS0, BETAS, EPS_NORM = 0.3, 0.1, (0.9, 0.99), 1e-5
@@ -57,12 +58,14 @@ def test_claims_registered():
 ALPHAS = {"1": (None, ()), "1/2": (Mono.of(depth="-1/2"), ("depth",))}
 
 
-@functools.lru_cache(maxsize=None)
-def _rules(alpha: str, prop: str = "independent"):
+def _derive(alpha: str):
     scale, iio = ALPHAS[alpha]
-    d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(prop_depth_alignment=prop), init_independent_of=iio)
+    d = derive_for(prenorm_mlp_stack(scale), ADAM, init_independent_of=iio)
     assert d.issues == []
     return parameterize(d, ADAM), d
+
+
+_rules = functools.lru_cache(maxsize=None)(_derive)
 
 
 def test_claim_scales_are_the_derived_rules():
@@ -81,14 +84,15 @@ def test_claim_scales_are_the_derived_rules():
             assert d.factors["res"] == Mono.of(depth=-1)
 
 
-def test_prop_alignment_alpha_statement():
+def test_prop_alignment_alpha_statement(monkeypatch):
     """Python side of `prenorm_prop_alpha`: the coherent prop reading leaves the alpha = 1 rules unchanged and admits no
     stable parameterization at alpha = 1/2 (the Lean model gives the stream change depth^1/2 there)."""
-    r1 = {k: (v.lr, v.eps, v.init_std) for k, v in _rules("1", "aligned")[0].items()}
     r2 = {k: (v.lr, v.eps, v.init_std) for k, v in _rules("1")[0].items()}
+    patch_depth_coherence(monkeypatch, prop="aligned")
+    r1 = {k: (v.lr, v.eps, v.init_std) for k, v in _derive("1")[0].items()}
     assert r1 == r2
     with pytest.raises(DerivationError):
-        _rules("1/2", "aligned")
+        _derive("1/2")
 
 
 class _Stack:
