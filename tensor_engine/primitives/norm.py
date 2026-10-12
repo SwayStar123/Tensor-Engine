@@ -24,6 +24,7 @@ def _eps(op, ctx):
 class Norm(Primitive):
     kind = "norm"
     equivariant = True
+    constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
