@@ -3,6 +3,30 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Batch Adam cancellation evidence is finite-horizon
+
+Correction to the entry below: orthogonality is a property of the population, width-limit recursion, not of an
+executed finite-width update. The finite-width `EngineOptimizer` tested-feature residual is nonzero; a calibrated
+four-width regression gives a two-sided interval containing the `width^-1` mean-square rate, while the control's lower
+bound exceeds `-1/2` and parameters move by order one. Independent squared-normal null simulations at the same four
+widths and replicate count gave 0.965% noncoverage, 0.005% constant-null false acceptance, and 0% `width^-1`-null
+false rejection in 20,000 validation draws. This does not prove almost-sure cancellation at every step. The width-limit
+cancellation remains a theoretical prediction pending an exact invariant; the generic
+sufficient batch criterion is an unverified external result, not a current engine theorem.
+
+## 2026-10-12 — Batch Adam feature positivity needs geometric isolation
+
+Adam feature positivity is false for a general batch. For the six inputs `(1,1)`, `(-1,-1)`, `(2,2)`, `(-2,-2)`,
+`(1,-1)`, `(-1,1)` with targets `1`, `-1`, `-1/2`, `1/2`, `1`, `-1`, the identity
+`φ(x) - φ(-x) = x` makes the population input-row gradient parallel to `(1,-1)` for ReLU, exact GELU and SiLU.
+Consequently every population update in the predicted width-limit recursion is orthogonal to the tested input `(1,1)`:
+its limiting feature stays fixed although its mean-loss derivative is `-1/6`. Executed finite-width
+`EngineOptimizer` updates have a nonzero residual that vanishes with width rather than exact orthogonality.
+
+A sufficient boundary for a batch positivity statement is an isolating direction `u` with
+`u · x_b0 > 0` and `u · x_b < 0` for all other examples (linearly independent inputs suffice), together with a
+nonzero first loss derivative for the isolated example. This condition is not needed when the batch has one example.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

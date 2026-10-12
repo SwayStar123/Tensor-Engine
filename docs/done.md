@@ -1,4 +1,8 @@
 # Done
+- **P0.11.6 batch regression (2026-10-12).** For the six-input ReLU/GELU/SiLU example, a four-width calibrated
+  `EngineOptimizer` regression gives a tested-feature mean-square residual rate consistent with `width^-1` and rejects
+  rates at or below `width^-1/2` for the control. The population every-step invariant remains open (`todo.md`).
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
