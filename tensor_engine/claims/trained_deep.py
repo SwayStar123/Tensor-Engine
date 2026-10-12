@@ -12,10 +12,10 @@ engine's rules for it (`Rules/PreNormStack.lean`, equal to `solve.derive_for`'s 
 `sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) are the kernel-computed lists `PreNorm.vals` (alpha = 1,
 derived) and `PreNorm.valsHalf` (alpha = 1/2, imposed: Depth-muP / Complete(d)P).
 
-The depth coherence of the residual's PROPAGATED change is the engine knob `Assumptions.prop_depth_alignment`
-(`propDepthAlignment` in the Lean model). `prenorm_prop_alpha` is the kernel-checked statement of what it does: reading
-the propagated change coherently over depth ("aligned", the worst case, true for ANY trained stack) leaves the alpha = 1
-rules unchanged and makes the alpha = 1/2 stream change depth^1/2, above the stream's own scale 1. The trained theorems
+The depth coherence of the residual's PROPAGATED change is `rules.depth_coherence`: independent for structurally
+untied blocks and aligned for structurally tied blocks. `prenorm_prop_alpha` kernel-checks those two graph readings:
+tying the blocks leaves the alpha = 1 rules unchanged and makes the alpha = 1/2 stream change depth^1/2, above the
+stream's own scale 1. The trained theorems
 prove the matching dichotomy for the executed Adam trajectories: alpha = 1 needs no hypothesis on the trained network;
 alpha = 1/2 needs exactly the depth-sum hypothesis of the blocks' propagated changes.
 """
@@ -144,7 +144,7 @@ _STREAM = '[("stream", some {e})]'
 
 PRENORM_PROP_ALPHA = Claim(
     name="prenorm_prop_alpha",
-    used_by=("the engine knob `Assumptions.prop_depth_alignment` (the depth coherence of a residual's propagated "
+    used_by=("the engine's `rules.depth_coherence` for the 'prop' channel (the depth coherence of a residual's propagated "
              "change, `rules._residual_delta` / `solve`'s stream loop): which depth exponent it forces for the pre-norm "
              "stack, and the dichotomy the trained theorems `prenorm_adam_trained_alpha_one` / "
              "`prenorm_adam_trained_alpha_half` prove for executed Adam trajectories"),
@@ -154,9 +154,7 @@ PRENORM_PROP_ALPHA = Claim(
                "(`Rules/PreNormStack.lean`: dense input, W_e, stream, [RMS norm, W_a, relu, W_b] added over L = depth "
                "blocks, final RMS norm, W_out; Adam's sign-like update structures; the blocks' scales are the ones "
                "`derive_for` finds). (1) alpha = 1 (derived: branch multiplier depth^-1, the blocks' learning rate "
-               "width^-1): reading the residual's propagated change coherently over depth (`propDepthAlignment` = "
-               "\"aligned\", the L^2 reading, true for any trained stack) gives EXACTLY the evaluation of the default "
-               "reading (\"independent\", the L reading): every activation and change Theta(1), the stream's "
+               "width^-1): structurally tying the residual blocks makes their propagated changes coherent over depth (the L^2 reading) and gives EXACTLY the evaluation of the structurally untied graph (the L reading): every activation and change Theta(1), the stream's "
                "accumulated change Theta(1), the readout width^-1/2 at init. (2) alpha = 1/2 (imposed: branch "
                "multiplier depth^-1/2, the blocks' learning rate depth^-1/2 width^-1): the default reading gives the "
                "same stream change Theta(1), with the blocks' own (shared, local) changes depth^-1/2; the coherent "

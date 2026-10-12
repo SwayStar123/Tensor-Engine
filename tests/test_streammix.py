@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.primitives import of
@@ -128,6 +128,19 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+
+
+def test_depth_tied_hyper_residual_derives_coherent_propagation_from_structure():
+    g = conformance_graph()
+    op = next(op for op in g.ops if op.kind == "hyper_residual")
+    primitive = of(op)
+    xs = [Mono()] * 4
+    dxs = [None, None, None, Mono.of(depth=-1)]
+    ctx = _Ctx(Assumptions(depth_tied=(op.output.name,)))
+    ctx.channel = rules.Channel.PROP
+    assert primitive.delta(op, xs, dxs, None, ctx) == [Mono()]
+    ctx.assumptions = Assumptions(depth_tied=())
+    assert primitive.delta(op, xs, dxs, None, ctx) == [Mono.of(depth="-1/2")]
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():

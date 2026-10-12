@@ -32,9 +32,6 @@ structure Assumptions where
   propagation : Propagation := {}   -- Python: None (not derived) reads as `Propagation()`
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
-  depthAlignment : String := "diluted"
-  localDepthAlignment : String := "diluted"
-  propDepthAlignment : String := "independent"   -- the "prop" channel's depth sum (stream changes through blocks)
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   positionsRank : List String := []         -- parameters whose cap is `POSITIONS_RANK` (this use's positions); disjoint from `updateRanks`
@@ -67,7 +64,6 @@ structure OpInfo where
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
   depth : Option Exp := none         -- attrs["depth"]
-  dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
   kernel : Option Exp := none        -- shortconv: number of taps
@@ -102,6 +98,17 @@ structure Ctx where
   channel : String := "shared"
   factor : Option Exp := none
   exact : Option Exp := none
+
+/-- Structural depth coherence: own and local changes align; propagated changes align exactly when the stream's
+    blocks share parameters across depth. Other channels are fresh per block. -/
+def depthCoherence (channel : String) (tied : Bool) : String :=
+  if channel == "shared" || channel == "local" || (tied && channel == "prop") then "aligned" else "independent"
+
+def opDepthCoherence (op : OpInfo) (a : Assumptions) (channel : String) : String :=
+  depthCoherence channel (a.depthTied.contains op.outputName)
+
+theorem untiedPropDepthIndependent : depthCoherence "prop" false = "independent" := by decide
+theorem tiedPropDepthAligned : depthCoherence "prop" true = "aligned" := by decide
 
 /-- Digits to a natural number (`none`: empty or a non-digit); structural, so the kernel evaluates it. -/
 def parseNatChars : List Char → Option Nat
@@ -407,7 +414,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       | _ => throw "residual forward: not two terms"
     if ctx.assumptions.depthTied.contains op.outputName then
       -- the layers share their weights and read near-identical inputs: the branch outputs add coherently
-      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" (op.dilution.getD Exp.one)
+      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" Exp.one
       for gain in gains do
         requireLe ((((← ctxFactor ctx).add gain).add branch).sub x) Exp.one
     else
@@ -565,12 +572,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "residual" then
     let streamChange := dx
     let branchChange ← nth dxs 1 "dxs[1]"
-    let how ← match ctx.channel with
-      | "shared" => pure a.depthAlignment
-      | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
-      | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
-      | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
-    let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
+    let how := opDepthCoherence op a ctx.channel
+    let overDepth ← sumGains (← need op.depth "attrs[depth]") how Exp.one
     let k ← residualFactor op p (← ctxFactor ctx)
     let own := match mu with
       | none => []
@@ -613,9 +616,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
-      a.localDepthAlignment else "independent"
-    let gains ← sumGains depth how (op.dilution.getD Exp.one)
+    let how := opDepthCoherence op a ctx.channel
+    let gains ← sumGains depth how Exp.one
     let entry ← nth dxs 1 "dxs[1]"
     return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
   if kind == "depth_read" then
@@ -711,10 +713,9 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dMixing ← nth dxs 1 "d_mixing"
     let dWrite ← nth dxs 2 "d_write"
     let dBranch ← nth dxs 3 "d_branch"
-    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
-      a.localDepthAlignment else "independent"
+    let how := opDepthCoherence op a ctx.channel
     let depth ← need op.depth "attrs[depth]"
-    let overDepth ← sumGains depth how (op.dilution.getD Exp.one)
+    let overDepth ← sumGains depth how Exp.one
     let factor ← ctxFactor ctx
     let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
     let mut terms ← match dStream with

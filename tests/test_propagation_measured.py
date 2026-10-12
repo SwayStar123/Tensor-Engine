@@ -82,7 +82,7 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
 def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not():
     """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream change,
     along depth 2 .. 32. At branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2 (slope 0.46
-    measured): the coherent sum that `prop_depth_alignment` = aligned, derived from the tie (`roles.depth_tied_streams`),
+    measured): the coherent prop sum (`rules.depth_coherence`), derived from the tie (`roles.depth_tied_streams`),
     says has no stable parameterization (`tests/test_depth_tied.py`)."""
     import numpy as np
 

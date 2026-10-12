@@ -59,7 +59,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
-                     tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
+                     tied: bool = False, positions=None, stream: str = "prenorm",
                      logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
                      kv_groups: bool = False, tied_depth: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
@@ -67,7 +67,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
     pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2. ``tied`` shares the embedding
     matrix with the output head (used transposed, with an engine-derived multiplier).
-    ``positions``, ``depth_dilution``: see `Graph`, e.g. ``Mono.of(positions=1)``.
+    ``positions``: see `Graph`, e.g. ``Mono.of(positions=1)``.
     ``stream="normalized"``: nGPT's stream instead of pre-norm residuals: the stream stays at unit
     RMS, blocks read it directly, their outputs are normalised, and each block moves the stream by a
     learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
@@ -81,7 +81,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
     """
     from tensor_engine import Mono
-    g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
+    g = Graph(positions=positions or Mono())
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
     head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)

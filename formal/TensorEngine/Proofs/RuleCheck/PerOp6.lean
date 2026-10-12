@@ -177,10 +177,8 @@ theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
     own update times (branch - stream): ms ≤ K (qs + kk qa D qb + qmu D (qx + qy)). -/
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.localDepthAlignment)) ∨
-      (ctx.channel = "prop" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.propDepthAlignment)))
-    (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
+    (hhow : how = opDepthCoherence op ctx.assumptions ctx.channel)
+    (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (qz qs qb qx qy qmu kk qa D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy)
@@ -192,9 +190,8 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   obtain ⟨ns, nb, nx, ny, nmu, nkk, nqa, nD⟩ := h0
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms mu ods x y)) := by
-    rcases hhow with ⟨hc, rfl⟩ | ⟨hc, rfl⟩ | ⟨hc, rfl⟩ <;>
-    (try simp only [List.contains_iff_mem] at hsg) <;>
-    simp [delta, hk, hn, hf, hd, hc, hsg, nth, need, ctxFactor, residualFactor] at h <;>
+    subst how
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> cases mu <;> rfl
   subst hts
   have nkqa : Nonneg (fun N => kk N * qa N) := nonneg_mul nkk nqa

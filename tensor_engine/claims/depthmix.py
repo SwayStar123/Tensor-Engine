@@ -134,7 +134,7 @@ ATTAINS_ENTRIES = {
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
-        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (depth_alignment / dilution "
+        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the depth coherence "
         "assumption)",
     ('depth_push', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
         ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (the 'prop' / 'local' "
