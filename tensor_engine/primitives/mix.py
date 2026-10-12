@@ -298,7 +298,7 @@ def _seen(op, dxs: list, ctx) -> list | None:
     """What a change of the weights acts on when their sums over the summed dim stay fixed (a doubly-stochastic producer)
     and the values carry that dim as a copy axis: the values' deviation along it (in `Channel.DEVIATION` along that
     axis, the deviation propagated; else the trained one, `ctx.deviation`); None: the values themselves."""
-    weights, values = op.inputs
+    values = op.inputs[1]
     over = op.attrs["over"]
     if len(over) != 1 or not _fixed_sums(op):
         return None
@@ -308,10 +308,13 @@ def _seen(op, dxs: list, ctx) -> list | None:
 
 
 def _fixed_sums(op) -> bool:
-    """Whether the weights' sums over the summed dim and over the targets stay fixed (a doubly-stochastic producer)."""
+    """Whether the weights' sums over the summed dim and over the targets stay fixed: a doubly-stochastic producer
+    (`Primitive.fixed_sums`) whose rows are the summed dim and whose columns the targets."""
     from . import of
     producer = op.inputs[0].producer
-    return producer is not None and of(producer).doubly_stochastic
+    dims = None if producer is None else of(producer).fixed_sums(producer)
+    over, targets = ([d.name for d in op.attrs.get(key, ())] for key in ("over", "targets"))
+    return dims is not None and (over, targets) == ([dims[0]], [dims[1]])
 
 
 def _summed(op) -> Mono:

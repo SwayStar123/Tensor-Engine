@@ -130,8 +130,6 @@ class Primitive:
     affine: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False
-    # its output is a doubly-stochastic matrix: rows and columns sum to 1 whatever its input (`mix`, `hyper_residual`)
-    doubly_stochastic: bool = False
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False
@@ -225,6 +223,11 @@ class Primitive:
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
+
+    def fixed_sums(self, op: Op) -> tuple[str, str] | None:
+        """The (rows, cols) dims of a doubly-stochastic output: its sums over either are 1 whatever its input, with
+        entries bounded below by Theta(1/n) (`mix`, `hyper_residual`); None: not doubly stochastic."""
+        return None
 
     def equivariant_at(self, op: Op) -> bool:
         """`equivariant` for this op (a variant of the kind may not be)."""

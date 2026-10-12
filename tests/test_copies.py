@@ -84,7 +84,7 @@ def test_coefficient_gradients_are_first_or_second_order_in_the_deviation():
     """At init the streams of a later block deviate by the write gates' per-stream fluctuation, r^-1/2 relative: the read
     gates and the collapse (a weighted read into a normalisation) see it once, the Sinkhorn gate (a doubly-stochastic
     mixing of copies into copies) through the stream's and the gradient's deviation, twice; the write gates not at all.
-    Against the same reading with the copies fully deviating (DISTINCT_STREAMS' old one)."""
+    Against the same reading with the copies fully deviating (the generic one)."""
     graph = conformance_graph()
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     a = replace(d.assumptions, gradient_scale=INIT)
@@ -110,7 +110,7 @@ def test_onset_of_the_copy_breaking():
     at leading order (damped Adam, SGD)."""
     graph = conformance_graph()
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    undamped, damped = (copies.onset(graph, d, ADAM, damped=flag).deficit for flag in (False, True))
+    undamped, damped = (copies.onset(graph, d, ADAM, linear_steps=flag).deficit for flag in (False, True))
     widths = {name: [_width(x) for x in steps] for name, steps in undamped.items()}
     assert widths["S_pre"] == widths["S_head_pre"] == [-0.5, -0.25, 0]
     assert widths["S_res"] == [-1, -0.25, 0]

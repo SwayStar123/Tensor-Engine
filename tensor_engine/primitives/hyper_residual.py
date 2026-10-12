@@ -7,7 +7,7 @@ writes its branch b (dims *d) into every stream with a write vector c (n,), time
 M and c are activations computed by the block (mHC: a gated projection of the normalised stream through a Sinkhorn
 projection and a sigmoid), so their changes are activation changes, not parameter updates. Uses: mHC (DeepSeek-V4,
 V4.1), hyper-connections with a doubly-stochastic mixing, and any n-stream residual whose streams are mixed by a
-Sinkhorn projection (the mixing must come from a doubly-stochastic op: `Primitive.doubly_stochastic`).
+Sinkhorn projection (the mixing must come from a doubly-stochastic op: `Primitive.fixed_sums`).
 
 Theory, the residual's (`primitives.residual`) generalised:
 * forward: a doubly-stochastic mixing is an l2 contraction closed under products that preserves the stream mean
@@ -114,7 +114,7 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "
                              f"{stream.dims[1:]}")
         producer = mixing.producer
-        if producer is None or not of(producer).doubly_stochastic:
+        if producer is None or of(producer).fixed_sums(producer) is None:
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from a doubly-stochastic op "
                              "(e.g. sinkhorn): only then is the stream bounded over depth (an unconstrained mixing's "
                              "products grow geometrically in depth, not as a power law)")

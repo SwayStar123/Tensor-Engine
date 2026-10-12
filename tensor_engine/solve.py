@@ -428,17 +428,22 @@ def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow
         return None
     if out.name not in flow.derived:
         return trained[out]
+    ctx.used_known = False
     terms = copies.deviation_terms(op, [trained[t] for t in op.inputs],
                                    [ctx.deviations.get((t, axis)) for t in op.inputs], p,
                                    None if p is None else p.mu, ctx, flow)
-    if not _in_stream(op):
-        return _bound_var(ctx, terms, Var("V", f"{out.name}@{axis}"), f"{out.name}'s deviation is O(1)")
-    stream = graph.stream_of(out).name
-    V = Affine.var(Var("V", f"{stream}@{axis}"))
-    for term in terms:
-        ctx.le(term - V, ONE, f"deviation of stream {stream}")
-    ctx.le(V, ONE, f"stream {stream}'s deviation is O(1)")
-    return V
+    ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
+    try:
+        if not _in_stream(op):
+            return _bound_var(ctx, terms, Var("V", f"{out.name}@{axis}"), f"{out.name}'s deviation is O(1)")
+        stream = graph.stream_of(out).name
+        V = Affine.var(Var("V", f"{stream}@{axis}"))
+        for term in terms:
+            ctx.le(term - V, ONE, f"deviation of stream {stream}")
+        ctx.le(V, ONE, f"stream {stream}'s deviation is O(1)")
+        return V
+    finally:
+        ctx.frozen = False
 
 
 def _noise_channels(graph: Graph) -> tuple:

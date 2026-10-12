@@ -57,7 +57,6 @@ class Sinkhorn(Primitive):
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
-    doubly_stochastic = True
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 
@@ -95,6 +94,9 @@ class Sinkhorn(Primitive):
         # the adjoint of the change map: the same bound
         return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
 
+    def fixed_sums(self, op):
+        return op.attrs["rows"].name, op.attrs["cols"].name       # entries >= 1/(n kappa^2): claims.SINKHORN_ENTRIES
+
     def copy_backward(self, op, xs, g, p, factor, a, sym):
         """Adding a constant along the rows or along the columns to the logits leaves the projection unchanged (exactly
         at convergence), so its backward annihilates the gradient's parts constant along either: with rows and columns
@@ -102,9 +104,10 @@ class Sinkhorn(Primitive):
         axis = op.attrs["rows"].name
         if op.attrs["cols"].name != axis or axis not in sym.out_axes:
             return super().copy_backward(op, xs, g, p, factor, a, sym)
+        grads, cen = super().copy_backward(op, xs, g, p, factor, a, sym)
         part = sym.centered[axis]
-        grads = [None if part is None else mono_max(self.backward(op, xs, part, p, factor, a))]
-        return grads, [{axis: grads[0]}]
+        grads[0] = cen[0][axis] = None if part is None else mono_max(self.backward(op, xs, part, p, factor, a))
+        return grads, cen
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates

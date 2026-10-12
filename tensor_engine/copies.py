@@ -37,10 +37,10 @@ COPY_DEVIATION = Stated(
 
 UNDAMPED_STEPS = Stated(
     "undamped copy-breaking steps",
-    "`copies.onset` takes a scale-invariant update (sign, Adam, Muon) at its full size whatever its gradient's size (its "
-    "damping below the gradient, within reach): a gradient that is all deviation then gives an update that deviates "
-    "fully. An update that shrinks with its gradient (SGD, or Adam with its damping at the gradient's scale) keeps the "
-    "deviations at their init order")
+    "`copies.onset` takes a scale-invariant update (sign, Adam: `Transform.copy_power`) at its full size whatever its "
+    "gradient's size (its damping below the gradient, within reach): a gradient that is all deviation then gives an "
+    "update that deviates fully. An update that shrinks with its gradient (SGD, or Adam with its damping at the "
+    "gradient's scale: ``linear_steps``) keeps the deviations at their init order")
 
 
 @dataclass(frozen=True)
@@ -238,21 +238,19 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
 @dataclass(frozen=True)
 class CopyOnset:
     """Per parameter whose gradient the copies' deviation reduces, for optimizer steps k = 1, 2, ... until the deviations
-    stop changing: ``grad[p]``, its gradient at theta_{k-1} read at init scale (the sums the steps align are not
-    followed; None: identically zero), and ``deficit[p]``, how far that lies below the same reading with the copies fully
-    deviating (``Mono`` 1: not below; None: zero). ``damped``: every update shrinks with its gradient (else a scale-invariant one does not,
-    `UNDAMPED_STEPS`)."""
-    grad: dict[str, tuple[Mono, ...]]
-    deficit: dict[str, tuple[Mono, ...]]
-    damped: bool
+    stop changing, ``deficit[p]``: how far its gradient at theta_{k-1}, read at init scale (the sums the steps align are
+    not followed), lies below the same reading with the copies fully deviating (``Mono`` 1: not below; None: zero), and
+    the assumptions it rests on (``stated``)."""
+    deficit: dict[str, tuple[Mono | None, ...]]
+    stated: tuple[Stated, ...]
 
 
-def onset(graph: Graph, derivation, optimizer, damped: bool = False) -> CopyOnset | None:
+def onset(graph: Graph, derivation, optimizer, linear_steps: bool = False) -> CopyOnset | None:
     """The per-copy parameters' deviations over optimizer steps from the init (random parts only): step k's update of a
     per-copy parameter deviates by its size times its gradient's relative centered part to the step's power
     (`Transform.copy_power`: 1/2 for a sign step), the size being the step's for a scale-invariant update and shrunk by
     the gradient's deficit below the derivation's (training scale, which its lr or damping is sized by) for one linear
-    in the gradient (every one, with ``damped``, whose steps are then linear too). Each state's gradients are
+    in the gradient (every one, with ``linear_steps``, whose steps are then linear too). Each state's gradients are
     `solve.evaluate`'s with those deviations."""
     from . import solve
     from .param_geometry import param_geometry
@@ -274,9 +272,9 @@ def onset(graph: Graph, derivation, optimizer, damped: bool = False) -> CopyOnse
             if r is None or part is None or not graph.params[name].trainable:
                 continue
             param = graph.params[name]
-            linear = damped or optimizer.noise_powers(param, geometry[name])[0]
+            linear = linear_steps or optimizer.noise_powers(param, geometry[name])[0]
             size = r.mu + (r.grad - derivation.params[name].grad if linear else Mono())
-            power = 1 if damped else optimizer.transform_for(param, geometry[name]).copy_power(len(readings) == 1)
+            power = 1 if linear_steps else optimizer.transform_for(param, geometry[name]).copy_power(len(readings) == 1)
             step = size + (part - r.grad) * power
             moved[(name, axis)] = step if state[(name, axis)] is None else state[(name, axis)].max(step)
         if moved == state:
@@ -284,10 +282,11 @@ def onset(graph: Graph, derivation, optimizer, damped: bool = False) -> CopyOnse
         state = moved
     else:
         raise RuntimeError(f"copies.onset: the per-copy deviations did not reach a fixed point: {state}")
+
     def grad(d, name):
         r = d.params.get(name)
         return None if r is None else r.grad
     names = [name for name, r in reference.params.items() if any(grad(d, name) != r.grad for d in readings)]
-    return CopyOnset({name: tuple(grad(d, name) for d in readings) for name in names},
-                     {name: tuple(None if grad(d, name) is None else grad(d, name) - reference.params[name].grad
-                                  for d in readings) for name in names}, damped)
+    return CopyOnset({name: tuple(None if grad(d, name) is None else grad(d, name) - reference.params[name].grad
+                                  for d in readings) for name in names},
+                     (COPY_DEVIATION,) if linear_steps else (COPY_DEVIATION, UNDAMPED_STEPS))
