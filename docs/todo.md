@@ -436,8 +436,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       V3.2 used a KL;
     - RoPE (and V4's inverse RoPE on the output) is not in the replicas.
   - **Open, AttnRes (DepthMix):**
-    - depth conformance at init does not conform in the K3 configuration. Per-step changes measure L^+0.5..+1.1 after
-      one step and 55 of 152 checks are whitelisted. Verify the "init transient" by measuring at later steps;
+    - calibrate selected per-step depth changes at steps 5/20/50 for Adam and Muon with the paired three-seed
+      finite-depth null harness, including a known violation injected into the executed model as a power control at
+      every operating point. The earlier 41/40/29 counts are uncalibrated and have no power control; only after this
+      run may an optimizer-dependent conclusion be drawn or the trained-depth changes be derived;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a conformance case for tensors read by every block, as a primitive-independent regression.
@@ -455,8 +457,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
       global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
-    - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) should be rechecked with the
-      positions as an axis (P_eff ∝ width).
+    - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) still need rechecking with
+      P_eff ∝ width. The shipped K3 graph/path now supports that joint ray and smaller base widths, but even the
+      width 16, depth 1, P = 1 pilot did not reach its first finite run promptly on CPU; a container-sized frontier
+      harness is still needed before recording a three-seed result.
 - `constants.act_corr` (2-D trapezoid on [−8, 8], 801 points per axis) at large input_rms with rho ≠ 0 was not
   examined; the separable case rho = 0 agrees with the 1-D rule to 1e-14 up to r = 30 and to 1e-7 at r = 100. Same fix
   as for `gaussian_mean` / `act_rms` (done 2026-10-03, T4, `docs/done.md`): panels at the feature scale.

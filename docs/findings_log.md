@@ -3,6 +3,38 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — The AttnRes later-step detector lacks a power control
+
+The proposed detector-fire check added a constant to already measured errors, so its zero-variance contrast was true
+by construction rather than measured through the model. It has been removed. The later-step result has no control that
+injects a known violation into the executed graph at steps 5/20/50, so neither the raw counts nor the paired-null
+harness establish the detector's power at those operating points.
+
+## 2026-10-11 — The AttnRes later-step counts are uncalibrated
+
+The later-step AttnRes slopes below reused the initialization tolerance without measuring its null at steps 5/20/50.
+They therefore do not establish an optimizer-dependent effect, and the 41/40/29 counts are descriptive raw results,
+not calibrated detections. A paired three-seed harness now compares the no-multiplier graph with the same graph using
+the engine-derived depth multiplier at each optimizer and step, subtracting the matched finite-depth bias and using a
+95% paired t interval; an injected +1 exponent checks that every detector can fire. The full CPU run did not complete
+within the available budget, so the result remains explicitly uncalibrated and open.
+
+## 2026-10-11 — AttnRes depth drift is optimizer-dependent, not solely an init transient
+
+The shipped `GraphModel` K3 DepthMix conformance case measured the individual updates at training steps 5, 20 and
+50 on CPU at depths 2/4/8 (three seeds, deterministic fresh batches, batch 4 × 16 positions). The existing calibrated
+conformance threshold is |slope − prediction| > 0.3; the engine predicts depth exponent 0.
+
+| optimizer | step 5 | step 20 | step 50 |
+|---|---:|---:|---:|
+| Adam | 41 / 41 whitelisted changes off, +0.34..+1.16 | 40 / 41, +0.41..+0.99 | 29 / 41, +0.31..+0.77 |
+| Muon | 41 / 41, +0.46..+1.17 | 41 / 41, +0.60..+1.25 | 41 / 41, +0.43..+1.06 |
+
+Adam approaches conformance only partially; Muon clears none. Thus the old “init transient” explanation is rejected.
+Twelve Adam checks clear by step 50, but none can be removed from the shared whitelist because every one remains off
+under Muon at the same operating point. Deriving the optimizer-dependent trained-depth change remains open; no engine
+rule was changed from these measurements.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
