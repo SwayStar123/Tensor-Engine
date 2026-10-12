@@ -286,12 +286,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules for the 11 excluded kinds (`Primitive.first_step_excluded`): per-tensor position counts in `Stat`
-         (concat, pool, route), Visibility-aware softmax / attend energies (keymask, sink_softmax), an entries axis (depth_*),
-         tied weights, grouped linears; and the 4 excluded transform cases. `step_constants` raises explicit unsupported errors
-         for depth-tied first-step constants (compose the joint cross-layer gradient laws first) and for ops that publish
+      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
+         `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
+         selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
+         marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
+         position count. Pool likewise still
+         needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
+         Other exclusions are route, depth operations, hyper_residual, sinkhorn, delta_rule, tied/grouped parameters
+         and four optimizer transforms, each
+         with its missing joint law stated explicitly. `step_constants` raises explicit unsupported errors for depth-tied first-step constants (compose the
+         joint cross-layer gradient laws first) and for ops that publish
          prediction metadata with an output scale (softmax attention under the unit gauge: carry the executed output scales
          through them) (PR #4 review, 2026-10-06);
+         - **First-step coverage gate (parked 2026-10-12 after rounds 8-9).** Missing: a variant inventory derived from
+           the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
+           exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
       6. the sweep's data law: only a unigram law is modelled, not the context dependence of the targets;
       7. Lean: the Stein / Daleckii-Krein divergence weights (checked against autograd to 1e-14 only), the population gradient,
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);

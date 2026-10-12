@@ -20,6 +20,9 @@
   aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
   `todo.md` (findings 2026-10-12).
 
+- **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
+  their missing laws and position-count gaps explicitly.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
