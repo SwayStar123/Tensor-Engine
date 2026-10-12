@@ -9,7 +9,7 @@ External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed
 stationary update law, not set by the gradient mean and covariance: a zero-mean asymmetric token law gives a strictly
 negative mean Adam update at (0.9, 0.95) where a symmetric law with equal moments gives zero. The engine keeps β fixed
 for transforms normalised after their momentum filter (Muon, Lion, sign), so their batch / duration factors rest on
-each transform's stationary response law, not yet derived; Adam's horizon-scaled betas are the slow class. Fixed β1 with 1 − β2 ∝ B/D
+each transform's stationary averaged response and integrated covariance, not yet derived; Adam's horizon-scaled betas are the slow class. Fixed β1 with 1 − β2 ∝ B/D
 (hybrid) gives Adam's weak-force factors from the gradient mean and covariance alone. The force regime is a task /
 trajectory statistic, not predictable from structure or the initial gradient law. Todo P0.10.6.
 
