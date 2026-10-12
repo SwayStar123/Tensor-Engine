@@ -146,6 +146,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the Lean rule model checks every deviation-channel rule call, but not `copies` itself (flows, the deviation
        rounds of `solve._sweep`, centered gradients) nor `sinkhorn` / `hyper_residual` (not modelled), nor so `mix`'s
        fixed-sum branch (`FIXED_SUM_ANNIHILATION`, listed in `tests/test_rulecheck.py`);
+       one copy analysis instead of two (`onset._copies` and `copies.flows`); skip copy flows no rule reads (a gate
+       broadcast over the features); index the centered gradients by tensor (`solve._evaluate` scans them per op);
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step;
