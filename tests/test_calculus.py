@@ -283,13 +283,15 @@ def test_soap_on_the_sphere_keeps_the_radius():
 def test_execution_reads_the_transform_from_the_descriptor():
     """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
     sign steps (the chain's vector rule), not Adam's."""
-    from tensor_engine.calculus import Elementwise, Identity, Kronecker
+    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Sphere
     from tensor_engine.torch_optim import update_config
     from tensor_engine.model_zoo.models import mlp
 
     graph = mlp()
     w, b = graph.params["W_h1"], graph.params["b_h1"]
     geometry = param_geometry(graph)
+    assert update_config(Sphere(ADAM), w, geometry["W_h1"])["transform"] == Elementwise()
+    assert update_config(ADAM, w, geometry["W_h1"])["transform"] == Elementwise()
     assert update_config(SHAMPOO2, w, geometry["W_h1"])["transform"] == Kronecker(0.5, 0.5)
     assert update_config(SHAMPOO, w, geometry["W_h1"])["transform"] == Kronecker(0.25, 0.25)
     assert update_config(LION, b, geometry["b_h1"])["transform"] == Elementwise(damped=False)
@@ -334,7 +336,7 @@ def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Rotated
     one = Mono()
     assert not Elementwise(power=2).executable and not Kronecker(block=(one, one)).executable
-    assert not Rotated(True, False).executable and not Grafted(Elementwise(), Kronecker()).executable
+    assert not Rotated(True, False).executable and Grafted(Elementwise(), Kronecker()).executable
     for t in (Elementwise(power=2), Kronecker(block=(one, one))):
         with pytest.raises(NotImplementedError, match="no torch execution"):
             t.momentum_filter((0.9, 0.99))

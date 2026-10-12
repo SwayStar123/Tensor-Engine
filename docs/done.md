@@ -1,4 +1,15 @@
 # Done
+- **P0.10.6 memory-class amendment (2026-10-12).** Memory is transform configuration, not a training-scale override:
+  Adam and SGD default slow, configured fixed variants keep both betas fixed, and hybrid Adam is supported exactly in
+  the weak-force noise/noise regime, where beta1 stays fixed while beta2 follows B/D. Central schedule validation
+  rejects every other hybrid dominance. Parameterization and execution derive the same clocks and assumptions from that
+  transform; impossible hybrid/no-second-moment and non-fixed/post-filter configurations fail at construction.
+  Variable-beta EMA transforms bias-correct each moment with its cumulative per-parameter beta product. A shared
+  composition rule resolves the clock owner through transform wrappers; parametrized slow, hybrid and fixed
+  regressions keep parameterization and execution clocks and assumptions aligned. Homogeneity is derived from
+  primitive powers and delegated through wrappers; Shampoo2's rendered lr, damping and update recurrence have a
+  trajectory regression sensitive to its homogeneity.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
@@ -509,6 +520,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     `primitives/residual.py`).
 
 ## The lr-free recipe and validation
+
+- **P0.10.6 two-moment batch / duration rule (2026-10-12).** Running-second-moment transforms now derive learning
+  rate, damping, both decay conventions and EMA clocks from stated A/σ scaling and independent dominance of the two
+  moment scales. The weak-force default is unchanged; crossings are errors, and regime changes report the
+  first-moment forgetting condition. SGD-like transforms retain their SDE rule.
 
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
