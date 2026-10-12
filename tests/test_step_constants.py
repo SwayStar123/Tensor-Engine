@@ -45,6 +45,68 @@ def check(sc, ms, names, tol):
             assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
 
 
+def test_position_concat_rejects_missing_cross_part_law():
+    """Unequal marginal laws do not determine the covariance between distinct concatenated parts."""
+    from tensor_engine.step_constants import Stat
+
+    g = Graph()
+    width = g.dim("width")
+    a, b = g.input("a", width, encoding="dense"), g.input("b", width, encoding="dense")
+    joined = g.concat([a, b], (width,), "joined", along="positions")
+    op = joined.producer
+    with pytest.raises(NotImplementedError, match="cross-part forward covariance"):
+        PRIMITIVES["concat"].first_step(op, [Stat(1.0, 0.1, positions=3),
+                                             Stat(2.0, 0.7, positions=5)], None, None)
+
+
+def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions():
+    """Score blocks also need a joint law; they must not silently double the common query-use count."""
+    g = Graph()
+    source, head, classes = g.dim("source"), g.dim("head"), g.dim("classes")
+    x = g.input("x", source, encoding="dense")
+    q = g.linear(x, head, "W_q")
+    k1, k2 = g.linear(x, head, "W_k1"), g.linear(x, head, "W_k2")
+    v = g.linear(x, head, "W_v")
+    s1 = g.contract(q, k1, over=head, name="scores1")
+    s2 = g.contract(q, k2, over=head, name="scores2")
+    scores = g.concat([s1, s2], (), "scores", along="positions")
+    attended = g.attend(g.softmax(scores, "probs"), v, "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+    with pytest.raises(NotImplementedError, match="concat.*cross-part forward covariance"):
+        predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
+
+
+def test_topk_keymask_rejects_missing_selector_covariance_law():
+    g = Graph()
+    positions = g.dim("positions")
+    width = g.dim("width", width=1)
+    head_dim = g.dim("head_dim")
+    classes = g.dim("classes")
+    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    query = g.linear(h, head_dim, "W_q")
+    key = g.linear(h, head_dim, "W_k")
+    score = g.contract(query, key, over=head_dim, name="score")
+    selector = g.contract(h, h, over=width, name="selector")
+    masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
+    probs = g.softmax(masked, "probs", mask="none")
+    attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+
+    with pytest.raises(NotImplementedError, match="top-k.*selector-covariance law"):
+        predict(g, ADAM,
+                {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
+                {"width": 1}, 2, 4)
+
+
+def test_pool_first_step_rejects_unknown_nonuniform_and_overlap_moments():
+    primitive = PRIMITIVES["pool"]
+    reason = primitive.first_step_excluded
+    assert "logits and positional bias laws" in reason
+    assert "boundary block" in reason
+    with pytest.raises(NotImplementedError, match="pool"):
+        primitive.first_step(None, [], None, None)
+
+
 # ----- the coverage gate ------------------------------------------------------------------------------------------------
 
 def test_every_primitive_has_a_first_step_rule_or_says_why_not():

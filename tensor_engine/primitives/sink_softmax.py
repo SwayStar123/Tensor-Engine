@@ -33,9 +33,7 @@ from .softmax import MASKS, softmax_keys
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     first_step_excluded = (
-        "its sink slot enters the softmax and attend energies (`keymask.Visibility.sink`), which the "
-        "first-step energies do not take (causal / unmasked rows, no sink), and the sink logit's own gradient "
-        "law is not derived")
+        "the sink logit's first-step parameter-gradient law is not derived")
 
     claims = ("SINK_SOFTMAX_NORMALISATION", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_ATTENTION,)
@@ -197,11 +195,21 @@ def sink_softmax(scores, sink, causal: bool = False):
 def mean_visible_weight_energy(keys: int, score_rms: float, sink: float | None,
                                samples: int = 20000) -> float:
     """Expected squared energy of visible weights when a sink logit is in the denominator."""
+    return visible_weight_moments(keys, score_rms, sink, samples)[0]
+
+
+@lru_cache(maxsize=None)
+def visible_weight_moments(keys: int, score_rms: float, sink: float | None,
+                           samples: int = 20000) -> tuple[float, float, float]:
+    """Visible weights' expected squared energy, one-key mean and distinct-key product."""
     import numpy as np
     if keys == 0:
-        return 0.0
+        return 0.0, 0.0, 0.0
     s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
     top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
     e = np.exp(s - top)
     total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
-    return float(((e / total) ** 2).sum(axis=1).mean())
+    p = e / total
+    energy = float((p ** 2).sum(axis=1).mean())
+    pair = float(((p.sum(axis=1) ** 2 - (p ** 2).sum(axis=1)) / (keys * (keys - 1))).mean()) if keys > 1 else 0.0
+    return energy, float(p.mean()), pair

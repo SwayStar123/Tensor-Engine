@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Concat needs a cross-part first-step law
+
+Concat remains excluded because marginal statistics do not determine cross-part covariance; pairwise key concat
+preserves query count.
+
+## 2026-10-11 — First-step use counts and attention energies are tensor-local
+
+First-step use counts are tensor-local; restricted attention requires per-row visibility and sink mass.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
