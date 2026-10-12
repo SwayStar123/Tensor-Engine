@@ -1,4 +1,9 @@
 # Done
+- **Rank-r onset (2026-10-12).** `onset.orders` derives per-step gradient / update / change orders from the graph
+  (states evaluated by the engine's rules, `solve.state`); `first_steps(..., orders)` and `tp.compare` use it. Matches
+  the limit at every row for the LoRA stack (Adam eps → 0, SGD); finite-width pre-registration partly failed
+  (findings 2026-10-12). Lean statement still open.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.

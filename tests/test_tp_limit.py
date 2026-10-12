@@ -233,11 +233,12 @@ def _tf_data():
 def test_tied_head_logits_are_order_one_at_init():
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
-    (before round 2 the engine said n^-1/2, the CLT reading)."""
+    (before round 2 the engine said n^-1/2, the CLT reading). k_norm's first update is damped: its init-scale gradient
+    is below the training scale its eps tracks, as the engine predicts (`onset.orders`)."""
     tokens, targets = _tf_data()
     bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
 
 
 def test_unit_scaled_tied_head_is_stable():
@@ -247,7 +248,7 @@ def test_unit_scaled_tied_head_is_stable():
     bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
                          targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
 
 
 def test_shared_qk_scores_are_order_one_at_init():
@@ -257,9 +258,10 @@ def test_shared_qk_scores_are_order_one_at_init():
                          steps=1, lr=0.5))
     # coherent (shared W_q = W_k): CONTRACT_SELF_DIAGONAL. The scores' gradient at init is a different matter: it sums g . v
     # over the growing value coordinates, independent mean-zero terms at init (a CLT sum, r^-1/2 against the engine's
-    # training-scale reading, which aligns them: `gradient_scale`)
+    # training-scale reading, which aligns them: `gradient_scale`), the engine's init-scale order at step 0
     assert not [r for r in bad if r.name == "scores" and r.quantity != "grad"]
-    assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {("grad", 0, "TP smaller")}
+    assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {
+        ("grad", 0, "TP smaller; engine's order from step 1")}
 
 
 def test_muon_rank_one_regime_matches_the_limit():

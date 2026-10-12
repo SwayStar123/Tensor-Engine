@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.tp.compare import compare
+from tensor_engine import ADAM, SGD, derive_for, parameterize
+from tensor_engine.onset import orders
+from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 
@@ -75,16 +76,46 @@ def test_the_sampled_fluctuation_matches_finite_width(second_moments, name):
         assert abs(a.mean() - b.mean()) < 4 * sem + 0.03 * b.mean(), (name, t, a.mean(), b.mean(), sem)
 
 
-def test_engine_agrees_with_the_limit_on_a_lora_stack():
-    """The engine's rules for adapters on a frozen base (every A at n^-1, B at lr 1) against the limit, over a stack whose
-    later blocks read a stream the earlier adapters changed: every order agrees from the second step; the first step is
-    degenerate (A x is n^-1/2, so the first adapter outputs change by n^-1/2), which the verdicts annotate."""
+def _stack_rows(opt, steps, lr):
+    """The limit's rows for the adapter stack (every A at n^-1, B at lr 1 under Adam) with damping below every gradient,
+    each with the engine's order predicted for its step (`onset.orders`); the 'stream' rows are left out (its layer 0 is
+    the frozen embedding, which never changes: a representative-block artefact)."""
     g = lora_stack()
-    d = derive_for(g, ADAM)
+    d = derive_for(g, opt)
     assert d.issues == [] and d.params["W_up_A"].sigma.get("width") == -1
-    base = {"vocab": 8, "d_model": 16, "rank": 2}
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, base, TOKENS[:4], TARGETS[:4], 4, base_depth={"stream": 2},
-                   base_lr=0.02, base_eps=None, virtual=64, sample=256)
-    bad = [r for r in rows if r.verdict != "agree" and r.name not in ("tokens", "stream")]
-    assert [str(r) for r in bad if "from step 2" not in r.verdict] == []
-    assert {r.step for r in bad} == {1}                 # only the first step is degenerate
+    ahead = orders(d, opt, damping=False)
+    rows = compare(g, d, parameterize(d, opt), opt, {"vocab": 8, "d_model": 16, "rank": 2}, TOKENS[:4], TARGETS[:4],
+                   steps, base_depth={"stream": 2}, base_lr=lr, base_eps=None, virtual=64, sample=256)
+    out = []
+    for r in rows:
+        if r.quantity in STEP_QUANTITIES and r.name not in ("tokens", "stream"):
+            quantity, shift = STEP_QUANTITIES[r.quantity]
+            out.append((r, width_exp(ahead.at(quantity, r.name, r.step - shift))))
+    return ahead, out
+
+
+def test_engine_agrees_with_the_limit_on_a_lora_stack():
+    """Adam: every order of the limit is the engine's prediction for its step. A x is n^-1/2 at init (A at n^-1 behind
+    the fixed rank), so the first step moves the adapters' outputs and the logits by n^-1/2 and A's outputs by n^-1 (no
+    part of the stream's change was built through A^T: B = 0 passed it no gradient); from step 2 every order is the
+    derivation's."""
+    ahead, rows = _stack_rows(ADAM, 4, 0.02)
+    assert [str(r) for r, predicted in rows if r.tp != predicted] == []
+    assert {r.step for r, _ in rows if r.verdict != "agree"} == {1}
+    assert {ahead.first("delta", t) for t in ("W_up_B", "W_down_B", "W_up_A", "W_down_A", "unembed")} == {2}
+    assert width_exp(ahead.at("delta", "unembed", 1)) == Fraction(-1, 2)
+    assert width_exp(ahead.at("delta", "W_up_A", 1)) == -1
+
+
+def test_sgd_stack_stays_at_its_saddle_deficit():
+    """SGD: the step grows with the gradient, so the init deficit of A x (n^-1/2) carries itself from step to step: at
+    every step B's update is n^-1/2, A's n^-3/2 and the logits change by n^-1, as the engine predicts, and its steady
+    orders are reached at no fixed step. The coefficients grow every step (the near-saddle's instability), so the
+    deficit closes after ~ ln(n) steps."""
+    ahead, rows = _stack_rows(SGD, 6, 0.5)
+    assert [str(r) for r, predicted in rows if r.tp != predicted] == []
+    assert all(ahead.first("update", p) is None for p in ("W_up_A", "W_up_B", "W_down_A", "W_down_B"))
+    updates = sorted((r.step, r.tp, r.coef) for r, _ in rows if r.quantity == "update" and r.name == "W_up_B")
+    assert {tp for _, tp, _ in updates} == {Fraction(-1, 2)}
+    coefs = [c for _, _, c in updates]
+    assert all(b > a for a, b in zip(coefs, coefs[1:])), coefs

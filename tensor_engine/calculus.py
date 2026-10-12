@@ -90,6 +90,11 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def damped_degree(self, param, geometry: ParamGeometry) -> int | None:
+        """The update's degree in the gradient where its damping dominates (a gradient below the scale eps tracks): the
+        damping replaces the normaliser, so the step is linear; None: no damping."""
+        return None if self.noise_powers(param, geometry)[1] is None else 1
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -1074,6 +1079,10 @@ class Manifold:
         """A normalised manifold rescales the filtered direction; a raw one preserves its transform."""
         return self.step == "normalized" or inner
 
+    def damped_degree(self, inner: int | None) -> int | None:
+        """A normalised step is rescaled to lr * radius whatever its damping."""
+        return None if self.step == "normalized" else inner
+
 
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `ParamGeometry`, optimizer,
@@ -1121,6 +1130,11 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def damped_degree(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.damped_degree(param, geometry)
+        return inner if manifold is None else manifold.damped_degree(inner)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
