@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — SDE factors fix noise and memory clocks, not the mean force
+
+External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factors fix the noise, EMA and decay clocks
+but leave a rescaled force √D·G. Counterexamples show fixed-task duration transfer of base constants can fail; a
+further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Sufficient for process transfer: convergence of the rescaled drift
+and the effective batch covariance; for optimal-constant transfer, in addition uniform objective / argmin control. `ISO_HORIZON` narrowed; shipped-path validation remains open.
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
