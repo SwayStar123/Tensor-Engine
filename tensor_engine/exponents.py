@@ -39,15 +39,37 @@ class Mono:
         return Mono(tuple(sorted((a, p) for a, p in items if p != 0)))
 
     def get(self, axis: str) -> Fraction:
-        return dict(self.powers).get(axis, Fraction(0))
+        for name, power in self.powers:
+            if name == axis:
+                return power
+            if name > axis:
+                break
+        return Fraction(0)
 
     @property
     def axes(self) -> set[str]:
         return {a for a, _ in self.powers}
 
     def _combine(self, other: "Mono", op) -> "Mono":
-        axes = self.axes | other.axes
-        return Mono.from_dict({a: op(self.get(a), other.get(a)) for a in axes})
+        left = iter(self.powers)
+        right = iter(other.powers)
+        a = next(left, None)
+        b = next(right, None)
+        result = []
+        while a is not None or b is not None:
+            if b is None or (a is not None and a[0] < b[0]):
+                item = (a[0], op(a[1], 0))
+                a = next(left, None)
+            elif a is None or b[0] < a[0]:
+                item = (b[0], op(0, b[1]))
+                b = next(right, None)
+            else:
+                item = (a[0], op(a[1], b[1]))
+                a = next(left, None)
+                b = next(right, None)
+            if item[1] != 0:
+                result.append(item)
+        return Mono(tuple(result))
 
     def __add__(self, other):
         if not isinstance(other, Mono):
@@ -60,11 +82,13 @@ class Mono:
         return self._combine(other, lambda x, y: x - y)
 
     def __neg__(self) -> "Mono":
-        return Mono.from_dict({a: -p for a, p in self.powers})
+        return Mono(tuple((a, -p) for a, p in self.powers))
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
-        return Mono.from_dict({a: p * k for a, p in self.powers})
+        if k == 0:
+            return ONE
+        return Mono(tuple((a, p * k) for a, p in self.powers))
 
     __rmul__ = __mul__
 
@@ -86,7 +110,9 @@ class Mono:
         return result
 
     def le(self, other: "Mono") -> bool:
-        return all(self.get(a) <= other.get(a) for a in self.axes | other.axes)
+        left = dict(self.powers)
+        right = dict(other.powers)
+        return all(left.get(a, 0) <= right.get(a, 0) for a in left.keys() | right.keys())
 
     def __str__(self) -> str:
         if not self.powers:
