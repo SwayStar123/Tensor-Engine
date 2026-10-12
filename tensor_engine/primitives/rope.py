@@ -6,6 +6,12 @@ from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
+def rotary(x, inverse: bool = False):
+    """Torch-level RoPE marker used by models that trace through the engine."""
+    from ..torch_ops import rope
+    return rope(x, x.dim() - 3, inverse=inverse)
+
+
 class Rope(Primitive):
     kind = "rope"
 
@@ -14,12 +20,21 @@ class Rope(Primitive):
     builders = ("rope",)
 
     @staticmethod
-    def rope(graph: Graph, x: Tensor, name: str, over: Dim) -> Tensor:
+    def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles. Orthogonal at every position, so scales, changes and gradients
         pass through unchanged."""
         graph._suffix(x, (over,))
-        return graph._op(Rope.kind, (x,), x.dims, name, over=over)
+        return graph._op(Rope.kind, (x,), x.dims, name, over=over, inverse=inverse)
+
+    def traced(self):
+        return (rotary,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import Value
+        x = args[0]
+        inverse = bool(builder.literal(node, 1, "inverse", False)[0])
+        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], inverse=inverse), list(x.axes))
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -54,7 +69,7 @@ class Rope(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.rope(xs[0], len(op.output.dims) - 1)      # feature dims between the positions and the last
+        return torch_ops.rope(xs[0], len(op.output.dims) - 1, inverse=op.attrs.get("inverse", False))
 
     def predict(self, op, xs, ctx):
         return xs[0][0], 0.0                # a different rotation at every position

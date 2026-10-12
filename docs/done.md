@@ -1,4 +1,10 @@
 # Done
+- **Frontier execution and replicas (2026-10-11).** Added frozen-table hash routing, Quantile Balancing and explicit-scale
+  aux-free bias state; expert granularity, RoPE/inverse RoPE, and a structural K3 Muon preset.
+
+- **P0 activation correlations (2026-10-11).** `constants.act_corr` now uses feature-scale composite panels; independent
+  adaptive quadrature covers correlated large inputs and the separable case is the one-dimensional rule.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

@@ -6,9 +6,11 @@ The exponent engine says how scales grow; exact unit scaling also needs constant
 from __future__ import annotations
 
 import math
+import warnings
 from functools import lru_cache
 
 import numpy as np
+from scipy.integrate import IntegrationWarning, quad
 
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
@@ -50,6 +52,13 @@ def _panel_mean(f, edges: np.ndarray, chunk: int = 4096) -> float:
             values = np.asarray(f(z), dtype=float)
         total += float(np.sum(w * values))
     return total
+
+
+def _panel_nodes(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    a, b = edges[:-1, None], edges[1:, None]
+    z = 0.5 * (b - a) * _GL_NODES + 0.5 * (a + b)
+    w = 0.5 * (b - a) * _GL_WEIGHTS * np.exp(-0.5 * z * z) * _INV_SQRT_2PI
+    return z.reshape(-1), w.reshape(-1)
 
 
 def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
@@ -97,7 +106,8 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=breaks))
 
 
-# 2-D expectations use a dense trapezoid grid: kinks (relu) defeat Gauss-Hermite in 2-D
+# Correlation maps use a dense grid because they evaluate 41 correlations.  A single correlation uses the same
+# feature-scale composite rule as the one-dimensional constants.
 _N2 = np.linspace(-8.0, 8.0, 801)
 _W2 = np.exp(-_N2 ** 2 / 2)
 _W2 = _W2 / _W2.sum()
@@ -105,13 +115,86 @@ _W2 = _W2 / _W2.sum()
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
-    (RMS input_rms) have correlation rho (2-D quadrature)."""
+    (RMS input_rms) have correlation rho. The 2-D composite Gauss-Legendre panels resolve the activation's feature
+    scale, including when the input RMS is large."""
+    if not -1.0 <= rho <= 1.0:
+        raise ValueError(f"act_corr rho must be in [-1, 1], got {rho}")
     f = ACTIVATIONS[fn]
-    z1, z2 = np.meshgrid(_N2, _N2, indexing="ij")
-    w = np.outer(_W2, _W2)
-    x = input_rms * z1
-    y = input_rms * (rho * z1 + math.sqrt(max(0.0, 1 - rho * rho)) * z2)
-    return float((w * f(x) * f(y)).sum() / (w * f(x) ** 2).sum())
+    r = abs(input_rms)
+    if r == 0:
+        value = float(f(np.array(0.0)))
+        if value == 0:
+            raise ValueError(f"act_corr is undefined for {fn} at zero input RMS")
+        return 1.0
+    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    norm = act_rms(fn, r) ** 2
+    if norm == 0:
+        raise ValueError(f"act_corr is undefined for {fn}: activation second moment is zero")
+    mean = gaussian_mean(lambda z: f(r * z), feature=1.0 / r, breaks=breaks)
+    if rho == 0:
+        return mean ** 2 / norm
+    if rho == 1:
+        return 1.0
+    if rho == -1:
+        cross = gaussian_mean(lambda z: f(r * z) * f(-r * z), feature=1.0 / r, breaks=breaks)
+        return cross / norm
+
+    edges = _panel_edges(1.0 / r, breaks)
+    node_count = (len(edges) - 1) * GL_ORDER
+    conditional = math.sqrt(1.0 - rho * rho)
+    if node_count > 20_000:
+        cross = _adaptive_corr_mean(f, r, rho, conditional, breaks)
+        return cross / norm
+
+    nodes, weights = _panel_nodes(edges)
+    cross = 0.0
+    tile = 1024
+    for first in range(0, len(nodes), tile):
+        z1 = nodes[first:first + tile, None]
+        w1 = weights[first:first + tile, None]
+        for second in range(0, len(nodes), tile):
+            z2 = nodes[None, second:second + tile]
+            values = f(r * z1) * f(r * (rho * z1 + conditional * z2))
+            cross += float(np.sum(w1 * weights[None, second:second + tile] * values))
+    return cross / norm
+
+
+def _adaptive_corr_mean(f, r: float, rho: float, conditional: float, breaks: tuple[float, ...]) -> float:
+    """Nested adaptive Gaussian expectation with an explicit quadrature-error check."""
+    max_inner_error = 0.0
+
+    def outer(z: float) -> float:
+        nonlocal max_inner_error
+        points = [(point - rho * z) / conditional for point in breaks]
+        points = [point for point in points if -TAIL < point < TAIL]
+        value, error = quad(
+            lambda q: float(f(r * (rho * z + conditional * q)))
+            * math.exp(-0.5 * q * q) * _INV_SQRT_2PI,
+            -TAIL,
+            TAIL,
+            points=points or None,
+            epsabs=1e-8,
+            epsrel=1e-8,
+            limit=200,
+        )
+        max_inner_error = max(max_inner_error, error)
+        return float(f(r * z)) * value * math.exp(-0.5 * z * z) * _INV_SQRT_2PI
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", IntegrationWarning)
+        value, outer_error = quad(
+            outer,
+            -TAIL,
+            TAIL,
+            points=list(breaks) or None,
+            epsabs=1e-8,
+            epsrel=1e-8,
+            limit=200,
+        )
+    error = outer_error + max_inner_error
+    if not math.isfinite(value) or error > 1e-6:
+        raise RuntimeError(f"act_corr quadrature failed with estimated absolute error {error:.3g}")
+    return value
 
 
 @lru_cache(maxsize=None)

@@ -24,7 +24,7 @@ from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import MOE_BASE, moe_block, route
+from tensor_engine.primitives.route import AuxFreeBias, HashRouting, MOE_BASE, QuantileBalancing, moe_block, route
 from tensor_engine import torch_ops
 from tests import references as ref
 
@@ -301,6 +301,81 @@ def test_route_matches_a_loop_and_selects_by_the_biased_scores():
     raw = route(s, v, 2, normalize=False)
     top = s.topk(2, -1).indices
     assert torch.allclose(raw, (s.gather(-1, top)[..., None] * v.gather(1, top[..., None].expand(4, 2, 3))).sum(1))
+
+
+def test_hash_routing_uses_a_frozen_balanced_token_table():
+    table = torch.tensor([[0, 1], [2, 3], [0, 2], [1, 3]])
+    config = HashRouting(table)
+    token_ids = torch.tensor([[0, 1], [2, 3]])
+    scores = torch.arange(1, 17, dtype=torch.float32).reshape(2, 2, 4)
+    values = torch.eye(4).expand(2, 2, 4, 4)
+    out = route(scores, values, 2, normalize=False, configuration=config, token_ids=token_ids)
+    for index in torch.cartesian_prod(torch.arange(2), torch.arange(2)):
+        i, j = index.tolist()
+        selected = table[token_ids[i, j]]
+        want = (scores[i, j, selected, None] * values[i, j, selected]).sum(0)
+        assert torch.equal(out[i, j], want)
+    scores.fill_(1000)
+    assert torch.equal(config.table, table)
+
+
+def test_hash_routing_rejects_nonuniform_structural_exposure():
+    with pytest.raises(ValueError, match="exposure k/N"):
+        HashRouting([[0], [0], [1]])
+
+
+def test_aux_free_bias_is_nonmutating_by_default_and_updates_explicitly_during_training():
+    config = AuxFreeBias(3, step=0.25)
+    scores = torch.tensor([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0]], requires_grad=True)
+    values = torch.eye(3).expand(2, 3, 3)
+    first = route(scores, values, 1, normalize=False, configuration=config)
+    second = route(scores, values, 1, normalize=False, configuration=config)
+    assert torch.equal(first, second)
+    assert torch.equal(config.bias, torch.zeros(3))
+
+    out = route(scores, values, 1, normalize=False, configuration=config, update_state=True)
+    out.sum().backward()
+    assert torch.equal(config.bias, torch.tensor([-0.25, 0.25, 0.25]))
+    assert config.bias.requires_grad is False
+    assert scores.grad is not None
+    with pytest.raises(ValueError, match="not derivable"):
+        AuxFreeBias(3, step=None)
+
+
+def test_quantile_balancing_executes_the_exact_scale_free_update():
+    scores = torch.tensor([[0.9, 0.5, 0.2], [0.8, 0.4, 0.1], [0.7, 0.6, 0.3]])
+    values = torch.randn(3, 3, 2)
+    config = QuantileBalancing(3)
+    route(scores, values, 1, configuration=config, update_state=True)
+    cutoff = scores.topk(2, dim=-1).values[:, -1]
+    want = -torch.quantile(scores - cutoff[:, None], 2 / 3, dim=0)
+    want -= want.mean()
+    assert torch.allclose(config.bias, want)
+
+
+def test_routing_module_updates_balance_only_in_training_mode():
+    class Router(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.configuration = AuxFreeBias(3, step=0.25)
+
+        def forward(self, scores, values):
+            return route(scores, values, 1, configuration=self.configuration, update_state=self.training)
+
+    router = Router()
+    scores = torch.tensor([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0]])
+    values = torch.eye(3).expand(2, 3, 3)
+    router.eval()
+    assert torch.equal(router(scores, values), router(scores, values))
+    assert torch.equal(router.configuration.bias, torch.zeros(3))
+    router.train()
+    router(scores, values)
+    assert torch.equal(router.configuration.bias, torch.tensor([-0.25, 0.25, 0.25]))
+
+
+def test_route_rejects_state_update_without_configuration():
+    with pytest.raises(ValueError, match="requires a routing configuration"):
+        route(torch.ones(1, 2), torch.ones(1, 2, 1), 1, update_state=True)
 
 
 def test_values_gradient_carries_the_exposure():
