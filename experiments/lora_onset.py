@@ -45,6 +45,7 @@ BASE = {"vocab": 8, "d_model": 16, "rank": 2}
 BASE_DEPTH = {"stream": 2}
 ARMS = {"adam": (ADAM, 0.02, 1e-12, 4), "muon": (MUON, 0.02, 1e-12, 4), "sgd": (SGD, 0.5, None, 8)}
 JUDGED = {"adam": 4, "muon": 4, "sgd": 4}
+# as pre-registered; the init logits are n^-1/2 (a CLT readout), not n^0 (findings 2026-10-12)
 INIT_NULL = {"W_up_A": -0.5, "W_down_A": -0.5, "W_up": 0.0, "W_down": 0.0, "unembed": 0.0}
 
 

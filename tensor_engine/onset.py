@@ -263,7 +263,8 @@ class Orders:
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
                 damping: bool) -> Mono | None:
     """The order of an update on a gradient of order ``g`` (`calculus`): the lr sizes the step for the run's largest
-    gradient ``peak``, so the order is mu + degree (g - peak); where the damping (tracking the training-scale gradient
+    gradient ``peak`` (`Chain.lr`), so the order is mu + degree (g - peak), above mu for a negative degree (an undamped
+    inverse-root preconditioner amplifies a small gradient); where the damping (tracking the training-scale gradient
     ``training``) exceeds g, the step has the damped degree, measured from ``training``."""
     if g is None:
         return None
@@ -287,7 +288,7 @@ def orders(derivation, optimizer, damping: bool = True, max_steps: int = 16) -> 
     gradient. Orders are compared componentwise (`Mono.max`), an approximation when axes disagree."""
     graph = derivation.graph
     geometry = param_geometry(graph)
-    trained = [p for p, prm in graph.params.items() if prm.trainable]
+    trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
     on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
     scales, a = derivation.scales, derivation.assumptions
     prop = a.propagation or Propagation()

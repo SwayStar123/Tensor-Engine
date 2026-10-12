@@ -84,11 +84,12 @@ def test_rank_bottleneck_onset_from_the_graph():
 @pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
                          ids=["mlp", "transformer", "deep"])
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
-def test_orders_reach_the_derivation_without_a_deficit(build, opt):
+@pytest.mark.parametrize("damping", [False, True])
+def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
     d = derive_for(build(), opt)
-    o = orders(d, opt, damping=False)
+    o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}
     late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
@@ -102,6 +103,13 @@ def test_orders_read_zero_inits_from_the_derivation():
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
+
+
+def test_orders_skip_parameters_the_loss_ignores():
+    g = mlp(depth=2, biases=False)
+    g.linear(g.tensors["h0"], g.dims["hidden"], "W_unused")
+    d = derive_for(g, ADAM)
+    assert "W_unused" not in orders(d, ADAM).update[0]
 
 
 def test_a_sphere_step_breaks_the_saddle():
