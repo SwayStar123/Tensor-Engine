@@ -503,12 +503,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
        extra), then a versioned PyPI release.
-    6. **Regime-indexed batch / duration rules** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). Implement
-       the two-moment normalisation: per group, the stated regime (weak force = today's factors, coherent drift with a
-       noise denominator, signal denominator) selects a, b and hence the exponents of lr, ε, AdamW decay (1 − β ~ B/D
-       in all), reported as a stated assumption; replaces the engine's current noise / signal split for normalising
-       optimizers. Report the forgetting condition for runs that change regime. Validation: a prospective, calibrated
-       shipped-path protocol (per-group force, joint noise and second-moment forcing across budgets).
+    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
+       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
+       scale b, derive lr = c h b/a, ε = e b, decoupled decay = ℓ a/b, 1 − β ~ B/D; the stated assumptions are how the
+       mean gradient A and token noise σ scale and the axis range over which that holds. The three regimes in the note
+       are examples, not a switch. Replaces the current noise / signal split for normalising optimizers. Report the
+       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
+       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
+       second-moment forcing across budgets).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -543,9 +545,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).
-   - Candidate explanations (external, `docs/research/adam_clock_rule.md`): residual-weighted spectrum exponent α
-     with the schedule endpoint (cosine: γ = (3α − 2)/(3α + 1), 0.36 at α ≈ 1.23), or a decaying signal-to-noise
-     profile. Measure α and check whether β was held fixed in the tuned runs.
+   - Candidate explanations (external, `docs/research/adam_clock_rule.md`): residual-weighted spectrum exponent q
+     with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), or a decaying signal-to-noise
+     profile. Measure q and check whether β was held fixed in the tuned runs.
    - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k). gamma, the horizon
      exponent of the tuned peak lr, is ≈ 0.36 (2 seeds) vs the engine's 1/2, and the finite-T prediction "decay exponent
      = gamma" fails at that value (α = 1/3 loses to α = ½ at 8000 steps; `docs/done.md`).
