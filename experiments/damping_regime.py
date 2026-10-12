@@ -155,6 +155,16 @@ def slopes(rs, ys):
     return (float(np.mean(full)), float(np.std(full))), (float(np.mean(tail)), float(np.std(tail)))
 
 
+def _running_max(steps):
+    """The width exponent of sqrt(v_hat): the running max of the gradient's (None before the onset)."""
+    out, peak = [], None
+    for s in steps:
+        if s.grad is not None:
+            peak = width_exp(s.grad) if peak is None else max(peak, width_exp(s.grad))
+        out.append(peak)
+    return out
+
+
 def engine_columns(d, rules, report, params):
     """Per parameter: the predicted stored update exponent at each step and (G_k - E) for sqrt(v_hat) / eps."""
     out = {}
@@ -162,8 +172,8 @@ def engine_columns(d, rules, report, params):
         m = width_exp(rules[p].multiplier)
         out[p] = {"update": [None if (u := report.update(p, k)) is None else float(width_exp(u) - m)
                              for k in range(1, len(report.steps[p]) + 1)],
-                  "ratio": [None if s.grad is None else float(width_exp(s.grad) - width_exp(report.training[p]))
-                            for s in report.steps[p]]}
+                  "ratio": [None if s.grad is None else float(peak - width_exp(report.training[p]))
+                            for s, peak in zip(report.steps[p], _running_max(report.steps[p]))]}
     return out
 
 
@@ -189,7 +199,7 @@ def main():
     rs = np.array(args.ratios)
     runs = {r: [run(case, d, rules, opt, r, args.seed0 + s, args.steps, args.lr, args.eps) for s in range(args.seeds)]
             for r in rs}
-    tag = f"{args.case}_{args.opt}_lr{args.lr:g}_eps{args.eps:g}_s{args.seed0}"
+    tag = f"{args.case}_{args.opt}_lr{args.lr:g}_eps{args.eps:g}_k{args.steps}_s{args.seed0}"
     os.makedirs("results", exist_ok=True)
     with open(f"results/damping_regime_{tag}.json", "w") as f:
         json.dump({"ratios": rs.tolist(), "runs": {str(r): v for r, v in runs.items()}, "engine": engine}, f)

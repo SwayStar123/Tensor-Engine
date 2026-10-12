@@ -1,40 +1,27 @@
 """Damped steps: per parameter and step, how far its update falls below its derived size because its gradient does.
 
-The derivation sizes every update for its training-scale gradient E (`GradientScale.TRAINING`): Adam's eps, Muon's
-||G|| + eps and SGD's lr track it. A gradient below E gives a smaller step through every update that is linear in the
-gradient there (`Optimizer.linear_below_damping`: SGD, a normaliser below its damping), by the ratio.
+Each update is sized for the training-scale gradient E (Adam's eps, Muon's ||G|| + eps, SGD's lr track it). At step k
+(gradient at theta_{k-1}) the gradient is a retained term, the init-scale reading G0 (from step 1 unless the onset is
+later), plus a built term: the training reading's coherence, made by the changes of the tensors the gradient reads and
+first order in their accumulated change (`BUILT_FIRST_ORDER`), so at E - C with C the smallest accumulated deficit of
+those changes. Momentum and the bias-corrected moments weight g_1 .. g_k by Theta_k(1) factors, so a step linear below
+its damping (`Transform.linear_below_damping`) has the deficit D_k = (ref - max_{i<=k} G_i)_+, ref = E (SGD: the peak
+gradient its lr is sized by). Step k's changes are the derivation's with each update lowered by D_k, the onset's
+structural zeros kept and the built shares re-derived from that step's gradient reading (init until something has
+changed: one reading for the whole graph, an approximation where only part of it has built).
 
-Gradient series of a parameter at step k (taken at theta_{k-1}), exponents at fixed k as every axis grows:
-  g_k = r + b_k,
-  * r, the retained term: the init-scale reading G0 (`GradientScale.INIT`, independent terms add like a CLT), present
-    from step 1 unless the gradient is structurally zero at init (`onset`);
-  * b_k, the built term: the coherence the training reading assumes (aligned sums, activations at their trained size)
-    is made by the changes of the tensors the gradient reads. It is first order in their accumulated change
-    (`BUILT_FIRST_ORDER`): exponent E - C, C the smallest deficit of those accumulated changes, present from the step
-    after the first of them changes, and growing linearly with the steps at a rate proportional to the lr.
-Momentum and Adam's bias-corrected moments are sums of g_1 .. g_k with weights Theta_k(1) (second moment:
-(1 - b2) b2^(k-i) / (1 - b2^k) >= (1 - b2) b2^(k-1)), so their exponent is the running max of the G_i (exact for the
-second moment; for the first, no cancellation, the onset's genericity). The deficit at step k is
-  D_k = (ref - max_{i<=k} G_i)_+,  ref = E for a damping (it tracks E), the peak gradient for SGD (its lr is sized by
-  `ParamResult.grad_peak`); 0 for a step normalised whatever the gradient's size.
-The changes at step k are the derivation's changes with each update lowered by its D_k (`solve._evaluate`), the
-structural zeros of `onset` kept, and each contraction's built share (`provenance.derive_propagation`) re-derived from
-that step's gradients: the init-scale reading until something has changed, the derivation's after (one reading for the
-whole graph, an approximation where only part of it has built). Their accumulated deficits feed C at the next step.
-
-Exact: these exponents under the stated assumptions. Not determined: the constants. Once the built term leads (in
-exponents usually from step 2), the regime is set by its constant against the damping's (c / eps_0): below 1 the update
-is still linear, damped by a constant, not an exponent. At finite width the retained and built terms are comparable
-until n^delta (k - k_b + 1) lr ~ a / beta (delta = E - G0, a and beta their constants), so a width slope measured over
-the first steps lies between the retained and the built exponents and rises with k and lr (findings 2026-10-12).
+Exponents only: once the built term leads, whether the step leaves the linear regime depends on its constant against
+eps_0, and at finite width the two terms cross at k - 1 ~ (a / beta) n^-(E - G0) (findings 2026-10-12).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import reduce
 
 from .assumptions import GradientScale, Stated
-from .exponents import ONE, Mono, mono_max as _max
+from .exponents import ONE, Mono, mono_max
 from .graph import Graph
+from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
 from .solve import Derivation, _derived_propagation, _evaluate
 
@@ -66,9 +53,9 @@ class Damping:
     stated: tuple[Stated, ...] = (BUILT_FIRST_ORDER,)
 
     def update(self, param: str, k: int) -> Mono | None:
-        """The update's entry scale at step k (None: no update)."""
+        """The update's entry scale at step k (None: no update), on the power law the derivation was evaluated at."""
         deficit = self.steps[param][k - 1].deficit
-        return None if deficit is None else self.derivation.params[param].mu - deficit
+        return None if deficit is None else self.derivation.scales[param].mu - deficit
 
     @property
     def damped(self) -> dict[str, list[int]]:
@@ -86,16 +73,14 @@ class Damping:
 
 
 def _gradient_reads(graph: Graph) -> dict[str, frozenset[str]]:
-    """Per parameter, the tensors its loss gradient depends on: its uses' inputs, everything downstream of their
-    outputs, and what the ops downstream read, with their ancestors."""
+    """Per parameter, the tensors its loss gradient may depend on: its uses' inputs, everything downstream of their
+    outputs, every input of the ops there, and their ancestors. An over-approximation (a linear op's other operand is
+    included), which errs toward reading the built term as undamped."""
     consumers: dict[str, list] = {t: [] for t in graph.tensors}
     for op in graph.ops:
         for t in op.inputs:
             consumers[t.name].append(op)
-    ancestors: dict[str, frozenset[str]] = {}
-    for t in graph.tensors.values():
-        if t.producer is None:
-            ancestors[t.name] = frozenset({t.name})
+    ancestors = {t.name: frozenset({t.name}) for t in graph.tensors.values() if t.producer is None}
     for op in graph.ops:
         ancestors[op.output.name] = frozenset({op.output.name}).union(*(ancestors[t.name] for t in op.inputs))
     out: dict[str, frozenset[str]] = {}
@@ -116,13 +101,9 @@ def _gradient_reads(graph: Graph) -> dict[str, frozenset[str]]:
     return out
 
 
-def _positive(m: Mono) -> Mono:
-    return m.max(ONE)
-
-
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
-    """The damped regime of every trained parameter over optimizer steps 1 .. ``steps`` (see the module docstring)."""
-    from .nondegeneracy import onset_of
+    """The damped regime of every trained parameter over optimizer steps 1 .. ``steps`` under ``optimizer`` (the one
+    the derivation was derived for)."""
     d, graph = derivation, derivation.graph
     geometry = param_geometry(graph)
     training = _evaluate(graph, d.scales, d.assumptions, d.evaluated_factors)
@@ -136,8 +117,8 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     linear = {p: optimizer.linear_below_damping(graph.params[p], geometry[p]) for p in trained}
     full = {t: v for t, v in training.delta.items() if v is not None}
     history: dict[str, list[Step]] = {p: [] for p in trained}
-    peak: dict[str, Mono | None] = dict.fromkeys(trained)
-    least: dict[str, Mono] = {}               # accumulated deficit per parameter (smallest so far)
+    peak: dict[str, Mono] = {}
+    least: dict[str, Mono] = {}               # smallest deficit so far per parameter (its accumulated updates')
     accumulated: dict[str, Mono] = {}         # accumulated change deficit per tensor
     changes = []
     for k in range(1, steps + 1):
@@ -149,18 +130,19 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
             terms = [(G0[p], False)] if start == 1 else []
             built = [accumulated[t] for t in reads[p] if t in accumulated]
             if built:
-                terms.append((E[p] - _min(built), True))
-            g = _max(m for m, _ in terms)
-            is_built = terms[-1][1] and g == terms[-1][0]
-            peak[p] = g if peak[p] is None else peak[p].max(g)
-            deficit = _positive(ref[p] - peak[p]) if linear[p] else ONE
-            history[p].append(Step(g, is_built, deficit))
-            least[p] = deficit if p not in least else least[p].min(deficit)
+                terms.append((E[p] - reduce(Mono.min, built), True))
+            if not terms:
+                raise RuntimeError(f"damping: {p} updates from step {start} but nothing it reads has changed")
+            g = mono_max(m for m, _ in terms)
+            peak[p] = peak[p].max(g) if p in peak else g
+            deficit = (ref[p] - peak[p]).max(ONE) if linear[p] else ONE
+            history[p].append(Step(g, terms[-1][1] and g == terms[-1][0], deficit))
+            least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)
         for p in trained:
             s, deficit = d.scales[p], history[p][-1].deficit
             scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
-                                grown=s.grown if p not in least else s.grown - least[p])
+                                grown=s.grown - least[p] if p in least else s.grown)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
         evaluated = _derived_propagation(replace(d.assumptions, gradient_scale=reading, propagation=None),
                                          lambda a, scales=scales: _evaluate(graph, scales, a, d.evaluated_factors))
@@ -168,13 +150,6 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
         changes.append(step)
         for t, v in step.items():
             if v is not None and t in full:
-                gap = _positive(full[t] - v)
-                accumulated[t] = gap if t not in accumulated else accumulated[t].min(gap)
+                gap = (full[t] - v).max(ONE)
+                accumulated[t] = accumulated[t].min(gap) if t in accumulated else gap
     return Damping(d, G0, E, history, changes)
-
-
-def _min(items: list[Mono]) -> Mono:
-    out = items[0]
-    for m in items[1:]:
-        out = out.min(m)
-    return out

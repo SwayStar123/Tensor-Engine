@@ -159,7 +159,7 @@ SIMPLE_GIA_CHECK = Stated(
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "Retained lower-order gradients require separate analysis.",
+    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
 

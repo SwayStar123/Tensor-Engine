@@ -3,6 +3,73 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Damped first steps: a retained gradient is damped, the built term ends it by constants, not exponents
+
+**Question** (todo `unit_scores`). Under engine-scaled damping (eps tracks the training-scale gradient E), when does a
+parameter whose init gradient is a retained lower-order term (exponent G0 < E) leave the linear, damped regime, and what
+width slopes follow over the first k steps? Three open discrepancies: Adam attention logit change -0.43 where the
+engine says 0 (PR #6), mHC damped steps recovering 0.1-0.3 (PR #5), tied-head `k_norm` first update r^-1/2 (2026-10-10).
+
+**Theory** (`tensor_engine.damping`). Exact at fixed k as the axes grow: bias-corrected v_hat_k = sum_i w_ki g_i^2,
+w_ki = (1 - b2) b2^(k-i) / (1 - b2^k) in [(1 - b2) b2^(k-1), 1], so sqrt(v_hat_k) = Theta_k(max_{i<=k} |g_i|); with no
+cancellation in m_hat (generic) the step is n^-(E - max_i G_i)_+ times its derived size. The same holds for SGD (lr
+sized by the peak gradient) and Muon (||G|| + eps), not for sign / Lion or a normalised sphere step. The gradient at
+step k is a retained term a n^G0 (`GradientScale.INIT`) plus a built term: the training reading's coherence, made by the
+changes of the tensors the gradient reads and first order in their accumulated change (`BUILT_FIRST_ORDER`, stated),
+so (k - 1) beta n^E with beta ~ lr once any of them moves at full size; if all are damped the deficit persists at every
+finite k. In exponents the damping therefore ends at step 2; in constants it does not:
+(i) sqrt(v_hat) reaches eps = eps_0 n^E only when beta^2 sum_i w_ki (i - 1)^2 >= eps_0^2, about sqrt(3) eps_0 / beta
+steps while k (1 - b2) << 1 (b2 enters only through w), width independent; until then the step is linear in g;
+(ii) the two terms cross at k* - 1 ~ (a / beta) n^-(E - G0), so a width slope over the first k steps lies between the
+retained and the built exponent and rises with k, lr and n.
+At the validation point (base eps 1) sqrt(v_hat)/eps is 0.002 (W_q) to 0.34 (a norm gain) for every parameter
+followed: these Adam runs are SGD with lr / eps throughout. Newton-Schulz multiplies small singular values by
+3.4445^5 ~ 488, which moves Muon's damped regime ~500x further out.
+
+**Engine.** `damping(derivation, optimizer, steps)` (public): per parameter and step, the leading gradient term,
+whether it is built, the update's deficit; per step, every tensor's change. Attention (head_dim grows): W_q, W_k damped
+n^-1/2 at step 1 only (Adam, SGD, Muon; not Lion). deep_transformer: q_norm, k_norm n^-1/2 at step 1. DeepSeek-V4 on
+PR #5's head: every mHC gate at step 1 (base_pre n^-1, base_res n^-3/2, collapse n^-1). `Transform.linear_below_damping`
+(read off entry and eps degrees; UnitRMS by "actual" and Grafted override it; a normalised sphere step is not linear). Derivation golden: unchanged (no rule changes).
+
+**Pre-registered, measured** (`experiments/damping_regime.py`, predictions committed first; shipped path, float64,
+3 new seeds; slope all widths | tail = 3 largest; nulls are undamped parameters):
+
+| | predicted | measured |
+|---|---|---|
+| P1.1 attention, W_q step-1 update (r 1-256) | -1.50 | -1.51 +- 0.03 (null W_v -1.02, pred -1) |
+| P1.1 sqrt(v_hat)/eps, W_q / null W_v | -1/2 / 0 | -0.52 +- 0.04 / -0.02 |
+| P1.2 built term rms(g_k - g_1), W_q, tail, k 2-10 | -1 +- 0.15 | -1.03 .. -1.04; per step within 19% |
+| P1.3 built term lr 0.1 / lr 0.02 | 5 +- 1 | 5.5 |
+| P1.4 scores' change step 1 | -1/2 +- 0.1 | -0.56 +- 0.01 |
+| P1.4 rise of its tail slope, k 4 -> 40 | >= 0.1 | -0.44 -> -0.16 (W_q update tail -1.47 -> -0.99) |
+| P1.5 base eps 1e-6: W_q step 1; scores | -1; 0 | -1.00 +- 0.00; -0.07 +- 0.01 |
+| P1.6 Muon eps 1: scores step 1 | 0 +- 0.15 | -0.04 +- 0.02 |
+| P1.6 Muon eps 1e4 vs 1: W_q step 1 | -1/2 +- 0.1 | -0.53 |
+| P2.1 tied k_norm step-1 update (r 1-128) | -1/2 | **-0.35 +- 0.01, tail -0.26 +- 0.09: fails** (null ln_attn +0.03) |
+| P2.2 built term k_norm, tail, k 2-10 | 0 +- 0.15 | -0.12, -0.11 at k 2, 3; **-0.36 .. -0.39 at k 5-10: fails** |
+| P2.3 base eps 1e-6: k_norm step 1 | 0 +- 0.1 | 0.00 |
+| P2.4 untied k_norm step 1 | -1/2 | -0.53 +- 0.01, **tail -0.13 +- 0.08** |
+| P3.1 V4 (x1-x8) built minus retained slope, base_pre / collapse | >= +0.5 | **+0.12, -0.16, -0.03 / +0.75, +0.41, +0.13: fails** (null 0) |
+| P3.2 V4 rms(g_3-g_1)/rms(g_2-g_1) | 2 +- 0.5 | **0.77, 0.65: fails** |
+| P3.3 V4 base_pre step-3 slope, lr 0.1 nearer 0 | yes | **no: -1.55 vs -0.68** |
+
+**Reading.** The step-1 deficit is right everywhere it was measured at small and moderate widths (W_q, W_k, scores,
+Muon at a dominant eps, the mHC gates: base_pre -0.85, base_res -1.45, collapse -1.03 against -1, -1.5, -1). PR #6's
+-0.43 at steps 4-10 is the retained term: at lr 0.02, eps 1 the built term overtakes it only after k* - 1 = a / beta
+~ 12-36 steps for r <= 256 (measured; it falls like r^-0.55 from r 64 to 256); PR #6's SGD (lr 0.5, 25x the
+effective lr / eps) crossing within 4 steps fits, not rerun.
+Failures: (a) `k_norm`. A follow-up with 10 new seeds (not pre-registered) puts the untied step 1 at -0.49 +- 0.10
+(tail -0.47 +- 0.24: the 3-seed tail was noise) and the tied one at -0.35 +- 0.06 (tail -0.23 +- 0.21): the TP's
+r^-1/2 is this damping, but the tied head adds an init-gradient part the INIT reading does not have. (b) g_k - g_1
+isolates the built term only while the retained term is unchanged; once the gradient itself moves by O(1) (k_norm by step 5; V4's gates change 2-4x in one step at lr 0.02 and collapse 30x by
+step 3 at lr 0.1) the statistic mixes both, and PR #5's damped recovery is not explained by this model: unresolved.
+
+**Open.** The engine's per-step changes read a bilinear contraction's operand change as aligned (`activation_alignment`)
+from step 1, so it reports the scores' step-1 change at n^0; the aligned part is built through the contraction's own
+backward, which is retained at step 1 (n^-1/2, measured). Extending `provenance.built_parts` to `contract` operands
+would derive it. Second-order built terms (the Sinkhorn gate) are outside `BUILT_FIRST_ORDER`.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

@@ -3,9 +3,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, LION, MUON, SGD, Sphere, derive_for
+from tensor_engine import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Grafted, Kronecker,
+                           Sphere, derive_for)
 from tensor_engine.damping import damping
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .models import deep_transformer, gpt
 from .tp_models import attention_graph, mlp_zero_readout
@@ -36,10 +39,19 @@ def test_an_undamped_normaliser_takes_the_full_step():
     assert r.steps["W_q"][0].grad == Mono.of(width=Fraction(-3, 2))
 
 
-def test_a_normalised_sphere_step_is_not_damped():
-    optimizer = Sphere(ADAM)
-    r = _report(attention_graph(scale_heads=False), optimizer)
-    assert "W_q" not in r.damped and "W_k" not in r.damped
+@pytest.mark.parametrize("optimizer, linear", [
+    (SGD, True), (ADAM, True), (ADAFACTOR, True), (MUON, True), (SHAMPOO, True), (SOAP, True),
+    (Chain(UnitRMS()), True), (Sphere(ADAM, step="raw"), True),
+    (Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25))), True),
+    (LION, False), (Chain(Balanced()), False), (Chain(UnitRMS(by="actual")), False), (Sphere(ADAM), False),
+    (Chain(Grafted(Elementwise(damped=False), Kronecker(0.25, 0.25))), False)])
+def test_which_steps_are_linear_below_their_damping(optimizer, linear):
+    """Linear: the step grows with the gradient, or a normaliser's damping scales with it; not: the step's size is fixed
+    whatever the gradient (sign, balancing, a measured-RMS rescale, a normalised sphere, a grafted undamped norm)."""
+    graph = attention_graph(scale_heads=False)
+    w_q = graph.params["W_q"]
+    assert optimizer.linear_below_damping(w_q, param_geometry(graph)["W_q"]) is linear
+    assert ("W_q" in _report(graph, optimizer).damped) is linear
 
 
 def test_structural_zeros_stay_the_onsets():
@@ -49,6 +61,13 @@ def test_structural_zeros_stay_the_onsets():
     assert [s.deficit for s in r.steps["W_h1"]] == [None, ONE, ONE]
     assert r.steps["W_h1"][1].built
     assert r.change[0]["h1"] is None and r.change[1]["h1"] is not None
+
+
+def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
+    graph = mlp_zero_readout()
+    graph.freeze("W_out", pretrained=True)
+    r = _report(graph, ADAM)
+    assert [s.deficit for s in r.steps["W_h1"]] == [ONE, ONE, ONE]
 
 
 def test_qk_norm_gains_are_damped_at_the_first_step():

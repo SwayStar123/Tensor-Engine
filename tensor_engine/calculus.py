@@ -91,11 +91,8 @@ class Optimizer:
         return False
 
     def linear_below_damping(self, param, geometry: ParamGeometry) -> bool:
-        """Whether the step is linear in a gradient below the scale its rules were sized for (`damping`): one that grows
-        with the gradient (SGD) or a normaliser below its damping (Adam's sqrt(v) + eps, Muon's ||G|| + eps); not an
-        undamped normaliser (sign, Lion)."""
-        e, p = self.noise_powers(param, geometry)
-        return e > 0 or p is not None
+        """Whether this parameter's step is linear in a gradient below the scale its rules were sized for (`damping`)."""
+        return self.transform_for(param, geometry).linear_below_damping
 
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
@@ -197,6 +194,15 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    @property
+    def linear_below_damping(self) -> bool:
+        """Whether the step is linear in a gradient below the scale its rules were sized for (`damping`): one that grows
+        with the gradient (SGD) or a normaliser below a damping that scales with it (Adam's sqrt(v) + eps, Muon's
+        ||G|| + eps); not an undamped normaliser (sign, Lion)."""
+        probe = Mono.of(gradient=1)
+        damping = self.eps(probe, ONE, ONE)
+        return self.entry(probe, ONE, ONE).get("gradient") > 0 or (damping is not None and damping.get("gradient") > 0)
 
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
@@ -911,6 +917,10 @@ class Grafted(Transform):
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
+
+    @property
+    def linear_below_damping(self):
+        return self.norm.linear_below_damping           # the step's size is the norm's
 
     @property
     def spectral(self):

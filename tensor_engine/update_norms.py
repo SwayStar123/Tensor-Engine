@@ -102,6 +102,10 @@ class UnitRMS(Transform):
     def eps(self, g, fi, fo):
         return self.inner.eps(g, fi, fo)
 
+    @property
+    def linear_below_damping(self):
+        return self.by == "shape" and self.inner.linear_below_damping     # "actual" pins the step's RMS
+
     def vectors(self):
         return self.inner.vectors()
 
