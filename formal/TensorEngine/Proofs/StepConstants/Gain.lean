@@ -145,6 +145,72 @@ theorem muon_rank_one (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : 
     rw [double_sum, ← hA, ← hB, ← ha2, ← hb2, sign_sq_of_ne hk]
     field_simp
 
+theorem orthogonalise_rank_one (m n steps : ℕ) (eps sigma : ℝ) (u : Fin m → ℝ) (v : Fin n → ℝ)
+    (hsigma : 0 < sigma)
+    (hu : ∑ i, u i ^ 2 = 1) (hv : ∑ j, v j ^ 2 = 1) :
+    Ops.orthogonalise steps eps (fun i j => sigma * u i * v j) =
+      fun i j => Updates.nsPoly^[steps] (sigma / (sigma + eps)) * u i * v j := by
+  let U : Matrix (Fin m) (Fin 1) ℝ := Matrix.of fun i _ => u i
+  let V : Matrix (Fin n) (Fin 1) ℝ := Matrix.of fun j _ => v j
+  let S : Fin 1 → ℝ := fun _ => sigma
+  have hU : Uᵀ * U = 1 := by
+    ext p q
+    fin_cases p
+    fin_cases q
+    change ∑ j, u j * u j = 1
+    simpa only [pow_two] using hu
+  have hV : Vᵀ * V = 1 := by
+    ext p q
+    fin_cases p
+    fin_cases q
+    change ∑ j, v j * v j = 1
+    simpa only [pow_two] using hv
+  have hG : U * Matrix.diagonal S * Vᵀ = Matrix.of (fun i j => sigma * u i * v j) := by
+    ext i j
+    simp [Matrix.mul_apply, U, V, S]
+    left
+    ring
+  have h := newton_schulz_spectral_identity_holds m n 1 steps eps U S V hU hV
+  rw [hG] at h
+  have hsqrt : Real.sqrt (∑ k : Fin 1, S k ^ 2) = sigma := by
+    simp [S, Real.sqrt_sq hsigma.le]
+  rw [hsqrt] at h
+  funext i j
+  have hij := congrFun (congrFun h i) j
+  simp only [Matrix.of_apply, Equiv.symm_apply_apply] at hij
+  rw [hij]
+  have hP : (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) = Updates.nsPoly := rfl
+  rw [hP]
+  simp [Matrix.mul_apply, U, V, S]
+  left
+  ring
+
+/-- Nonvanishing of a normalized positive rank-one input. -/
+theorem orthogonalise_rank_one_ne_zero (m n steps : ℕ) (eps sigma : ℝ) (u : Fin m → ℝ) (v : Fin n → ℝ)
+    (hm : 0 < m) (hn : 0 < n) (heps : 0 ≤ eps) (hsigma : 0 < sigma)
+    (hu : ∑ i, u i ^ 2 = 1) (hv : ∑ j, v j ^ 2 = 1) :
+    Ops.orthogonalise steps eps (fun i j => sigma * u i * v j) ≠ 0 := by
+  rw [orthogonalise_rank_one m n steps eps sigma u v hsigma hu hv]
+  have ht0 : 0 < sigma / (sigma + eps) := div_pos hsigma (by linarith)
+  have ht1 : sigma / (sigma + eps) ≤ 121 / 100 := by
+    have : sigma ≤ sigma + eps := by linarith
+    have := div_le_one (by linarith : 0 < sigma + eps) |>.2 this
+    linarith
+  obtain ⟨hlo, _⟩ := Updates.nsPoly_iterate ht0.le ht1 steps
+  have hp : 0 < Updates.nsPoly^[steps] (sigma / (sigma + eps)) :=
+    lt_of_lt_of_le (lt_min (mul_pos (pow_pos (by norm_num) _) ht0) (by norm_num)) hlo
+  obtain ⟨i, hi⟩ : ∃ i, u i ≠ 0 := by
+    by_contra hzero
+    push_neg at hzero
+    simp [hzero] at hu
+  obtain ⟨j, hj⟩ : ∃ j, v j ≠ 0 := by
+    by_contra hzero
+    push_neg at hzero
+    simp [hzero] at hv
+  intro hzero
+  have := congrFun (congrFun hzero i) j
+  simp [hp.ne', hi, hj] at this
+
 end Muon
 
 end StepConstants
