@@ -1,4 +1,7 @@
 # Done
+- **P0.7.6.5 first-step exclusions (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
+  their missing laws and position-count gaps explicitly; implementing them remains in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
