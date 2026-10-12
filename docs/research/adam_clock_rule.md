@@ -41,9 +41,43 @@ SDE factors fix noise and memory clocks but not the rescaled force (findings 202
 - **Reported, not reproduced:** algebra checks against raw AdamW and two small simulations (a two-neuron weak-force
   model at B = 1, 4, 16; a constant-force full-Adam check at B = 1, 16, 256).
 
+## Follow-up (external, 2026-10-12): regime identification, memory classes, other optimizers
+
+Unverified; raw source on origin branch `w-staged` (`staged/results/adam_clock_followup_c1c4.txt`). Arithmetic of
+Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; proofs not.
+
+- **The regime is a task / trajectory statistic.** An exact two-neuron family has identical architecture, init and
+  entire initial sample-gradient law for every curvature H, yet different gradients after one Adam step; gradient
+  units cancel in A²/σ². Given A/σ ∝ D^−γ and B ∝ D^b: exp_D ζ = 1 − 2γ, exp_D χ = b − 2γ (sign decides). One D-token
+  run cannot consistently tell zero mean from an O(D^−½) mean (bounded KL). A history-window mean estimator has error
+  (Lh(m + 1)/2) + σ̄√(2ℓ/(Bm)), optimum ~ (σ̄² L ℓ / D)^⅓ (minimax under Lipschitz paths); half-batch differences
+  estimate σ² unbiasedly. Intervals crossing a regime boundary should be reported unresolved.
+- **Online scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
+  (½ M d[A] − Γ d[W, A], 2V d[C]) that change the limit (exact finite-support check: 0.48185 vs 0.76902 without them).
+  κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
+  diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
+  threshold does not give whole-trajectory matching.
+- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ;
+  at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
+  (proved bounds [−0.0285, −0.0039]) while a symmetric law with equal moments gives 0. So fixed-β weak-force scaling
+  needs a centred stationary response (and nonzero susceptibility J; sign-like updates have J = 0) as a stated
+  assumption. **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
+  coupled to a second-moment ODE, full covariance, no symmetry assumption (Theorem 5; checked to SE at
+  T = 4096-16384, B = 1-16).
+- **Other optimizers:** a slow normalised state with output scale u_D gives η = c h / u_D, λ = ℓ u_D (SGD/EMA u = a,
+  Adam a/b, slow polar / sign u = 1 so η ∝ h); fast states need averaged response and integrated covariance. Muon's
+  normalisation ε scales with a, not b; Frobenius SNR does not control small singular directions. Lion's two betas
+  play different roles (direct-gradient weight survives only at O(√h)). Rotating frames (SOAP) add transport terms. On
+  a sphere, radial decay is exactly a step-size change and retraction curvature supplies an Itô drift.
+- **0.36 discriminator:** measure the preconditioned, gradient-weighted spectral measure μ(I) = ½ g̃ᵀK†E_K(I)g̃ (K = P^½HP^½,
+  g̃ = P^½G) with an
+  unbiased two-independent-probe estimator (same-probe estimates are biased upward); the spectral mechanism predicts
+  q = 59/48 and γ = 0.551 / 0.422 / 0.36 for constant / linear-endpoint / cosine schedules (change the endpoint to
+  test it). The decaying-SNR mechanism predicts A/σ ∝ D^−0.64 and eventual drift of the exponent to ½.
+
 ## Open
 
-- Which regime each group of a real run is in (measuring an O(D^−½) mean costs Ω(D) probe tokens), and moment
-  histories across a regime change.
+- The engine's current Adam rule (betas fixed, √(B/D) factors) is in the fixed-β class: it needs a centred-response
+  assumption, or the hybrid memory class (1 − β2 ∝ B/D, β1 fixed), which needs only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
