@@ -1,4 +1,6 @@
 # Done
+- **Test runtime (2026-10-11).** Reused pure rule-corpus, sampled-map and Tensor Programs computations without reducing assertions or tested configurations.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

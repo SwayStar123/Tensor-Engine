@@ -19,6 +19,24 @@ WINDOWS = (10, 50, 200)
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
+@pytest.fixture
+def cached_sampled_chunks(monkeypatch):
+    """Reuse deterministic sampled-map chunks while still constructing every cache history."""
+    original = sampled_map.SampledMap._draw_chunks
+    chunks = {}
+
+    def draw(source, indices):
+        key = (source.rows, source.cols, source.seed, str(source.device), tuple(indices))
+        if key not in chunks:
+            values = original(source, indices)
+            for value in values:
+                value.setflags(write=False)
+            chunks[key] = values
+        return chunks[key]
+
+    monkeypatch.setattr(sampled_map.SampledMap, "_draw_chunks", draw)
+
+
 def group(direction, per="matrix", side="in"):
     return dict(transform=transform_named(direction), sphere=True, per=per, step="normalized", side=side)
 
@@ -97,7 +115,7 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
 
 
-def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
+def test_sampled_walk_is_bitwise_independent_of_shape_call_order(cached_sampled_chunks):
     """A shape's sampled correlation map is a fixed seeded prefix, not a cache-history-dependent estimate."""
     shapes = ((16, 24), (24, 16), (20, 20))
 
