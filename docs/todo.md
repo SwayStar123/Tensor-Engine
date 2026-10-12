@@ -241,9 +241,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Open from T1:
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
-          included) after one SGD or first-step Adam step (`docs/research/hdepth_one_step.md`). The engine's HDEPTH
-          stays open: verification, transfer to the finite-width event-truncated statement, two or more steps, the
-          joint ray L ≍ n, and a Lean version.
+          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (any fixed rates; linear,
+          logistic or normalised-probe loss) (`docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
+          verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
+          with a loss-modulus term; a 1/n rate is false), three or more steps, Adam's full channel, the joint ray
+          L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
