@@ -9,7 +9,6 @@ BRANCH of the modelled rules is run by some query of the differential test
 test, not a silent gap between the engine and the verified model."""
 import re
 
-
 from tests import gen_rulecheck_claims as gen
 
 MODEL = gen.TARGET.parent / "Model.lean"
@@ -156,8 +155,12 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 
     _check_unitrms_symbolic_entries()
     monkeypatch.setattr(UnitRMS, "entry", zero_symbolic)
-    with pytest.raises(AssertionError):
+    try:
         _check_unitrms_symbolic_entries()
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("zero symbolic entries passed the UnitRMS coverage gate")
 
 
 def _modelled_claims() -> set[str]:
