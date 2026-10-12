@@ -75,6 +75,33 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   q = 59/48 and γ = 0.551 / 0.422 / 0.36 for constant / linear-endpoint / cosine schedules (change the endpoint to
   test it). The decaying-SNR mechanism predicts A/σ ∝ D^−0.64 and eventual drift of the exponent to ½.
 
+## Second follow-up (external, 2026-10-12): fixed-momentum Muon, Lion, sign; hybrid Adam beyond weak force
+
+Unverified; raw text at `origin/w-staged:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
+filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
+
+- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1}; Lion's
+  w0 = 1 − u, wj = u(1 − v)v^{j−1}), the √(B/D) lr needs the stationary update offset b_B = O(√h) (o(√h) for the
+  centred limit), plus susceptibility J and integrated covariance Λ (lag sum kept). Gaussian constants are closed
+  form for sign / Lion and Gaussian integrals of the finite quintic for Muon (with 2-sided bounds on Λ).
+- **Skewness survives batching as √D/B.** For sign / Lion (Edgeworth hypothesis) b_B ≈ −γ3 τ_w /(3√(2πB)) with
+  τ_w = S3/S2^{3/2}; under lr ∝ √h the extra drift is ∝ γ3 √D/B, so B = D^q with q > ½ removes it, q = ½ leaves a
+  finite drift, q < ½ breaks the centred limit. A distribution-free sufficient condition: 2ρ3 τ_w √D/B ≤ ε_bias
+  (ρ3 the absolute third moment). Zero third moment is not enough; exact symmetry is. Muon needs the joint
+  third-cumulant tensor: an exact rational 2×2 counterexample has zero marginal skewness but E[Ψ(X)11] ≈ −0.218.
+- **Middle-memory alternative:** 1 − μ = δ_D → 0 with h/δ_D → 0 gives lr ∝ √(hδ_D), decay ∝ √(h/δ_D) and a limit set
+  by Gaussian integrals of the transform; δ_D = h^a, ½ < a < 1, removes the skewness offset at fixed B (Lion's direct
+  weight must shrink too). A different memory class, not a justification for fixed 0.95.
+- **Hybrid Adam beyond weak force:** fixed β1, 1 − β2 ∝ B/D and the same (a, b) normalisation give a limit in all three
+  regimes and across crossovers; constants transfer only with an isolated limiting minimum. Lost relative to slow β1:
+  inertia (first- vs second-order tracking of a moving optimum); neither dominates.
+- **Regime certificate:** block-coupled, Hoeffding-calibrated test returning conditional / falsified / unresolved, with
+  explicit false-alarm and power bounds; it cannot resolve all near-boundary cases in one run. Half-batch differences
+  are symmetric, so they carry no third-moment information.
+- **Finite quintic depth:** for fixed K Newton-Schulz steps, p^{∘K}(x) = a^K x + O(x³) (a⁵ ≈ 484.9), so once stable
+  rank grows (‖Y‖op/‖Y‖F → 0) the executed map is ≈ a^K Y/‖Y‖F, not the polar factor: width asymptotics of a fixed-K
+  quintic differ from exact polar.
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
