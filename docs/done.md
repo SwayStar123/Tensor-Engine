@@ -1,4 +1,6 @@
 # Done
+- **P0.9 affected-test selection (2026-10-12).** Records clean-tree dependencies on Python 3.12+ and conservatively always selects tests that start child processes; it accelerates fix rounds, not merge gates.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

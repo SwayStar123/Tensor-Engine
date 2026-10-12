@@ -308,6 +308,9 @@ pip install -e ".[experiments]"        # also matplotlib, for the experiments th
 
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
+The optional pytest dependency recorder in `tools/pytest_dependency.py` is a development
+tool that requires Python 3.12 or newer; the library itself continues to support Python 3.11.
+
 ```bash
 python -m experiments.coord_check --axis depth
 ```
