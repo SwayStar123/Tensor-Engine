@@ -3,6 +3,75 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Engine alpha=1/2 learned gains violate bounded depth coherence in the measured range
+
+Measured with `python -m experiments.prenorm_depth_alpha` (float64 CPU, three seeds). Entries are mean κ ± seed
+standard deviation; slope uncertainty is regression standard error. `engine` executes the gained graph's folded
+`W_b` coordinates with every derived Adam initialization, rate and epsilon. `scaled` additionally multiplies only
+the gain rate by c = L^-alpha; `frozen` freezes only the gains, not the matrices. `pre` holds the parameters before
+the measured update at both operands; `post` is the external theorem's channel and holds the parameters after that
+update at both operands. Thus `post` after step one uses gamma^1, A^1 and W_b^1 at both operands.
+
+| step | channel | alpha | gain arm | n | L=16 | 32 | 64 | 128 | 256 | log-log slope ± SE |
+|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | pre | 0.5 | frozen | 64 | 1.003±0.133 | 1.128±0.256 | 1.303±0.198 | 1.068±0.146 | 1.095±0.274 | 0.018±0.050 |
+| 1 | post | 0.5 | frozen | 64 | 1.151±0.117 | 1.602±0.236 | 2.623±0.508 | 5.131±1.195 | 11.050±0.414 | 0.821±0.074 |
+| 1 | pre | 0.5 | frozen | 128 | 1.198±0.048 | 1.107±0.100 | 1.087±0.144 | 1.049±0.185 | 1.102±0.125 | -0.032±0.018 |
+| 1 | post | 0.5 | frozen | 128 | 1.134±0.092 | 1.404±0.021 | 2.320±0.136 | 4.890±0.311 | 10.461±0.629 | 0.821±0.097 |
+| 1 | pre | 0.5 | engine | 64 | 1.048±0.107 | 1.172±0.222 | 1.291±0.188 | 1.044±0.158 | 1.056±0.313 | -0.014±0.049 |
+| 1 | post | 0.5 | engine | 64 | 1.512±0.296 | 2.755±0.263 | 5.287±1.310 | 10.996±1.812 | 23.905±1.381 | 0.996±0.030 |
+| 1 | pre | 0.5 | engine | 128 | 1.173±0.079 | 1.126±0.056 | 1.058±0.148 | 1.039±0.194 | 1.090±0.111 | -0.033±0.017 |
+| 1 | post | 0.5 | engine | 128 | 1.415±0.166 | 2.549±0.119 | 5.283±0.533 | 10.531±0.982 | 22.564±0.950 | 1.004±0.024 |
+| 1 | pre | 0.5 | scaled | 64 | 1.014±0.128 | 1.136±0.248 | 1.302±0.201 | 1.065±0.148 | 1.093±0.279 | 0.012±0.049 |
+| 1 | post | 0.5 | scaled | 64 | 1.278±0.206 | 1.850±0.232 | 3.038±0.634 | 5.828±1.316 | 12.198±0.460 | 0.817±0.063 |
+| 1 | pre | 0.5 | scaled | 128 | 1.192±0.062 | 1.111±0.090 | 1.082±0.144 | 1.047±0.187 | 1.101±0.124 | -0.031±0.017 |
+| 1 | post | 0.5 | scaled | 128 | 1.187±0.115 | 1.648±0.023 | 2.764±0.161 | 5.564±0.384 | 11.534±0.660 | 0.832±0.071 |
+| 1 | pre | 0.75 | frozen | 64 | 1.150±0.157 | 1.371±0.072 | 1.480±0.170 | 1.145±0.160 | 1.181±0.247 | -0.018±0.061 |
+| 1 | post | 0.75 | frozen | 64 | 1.188±0.100 | 1.431±0.111 | 2.575±0.670 | 3.926±0.269 | 9.123±0.869 | 0.734±0.089 |
+| 1 | pre | 0.75 | frozen | 128 | 1.252±0.036 | 1.175±0.069 | 1.224±0.101 | 1.158±0.076 | 1.265±0.125 | 0.001±0.021 |
+| 1 | post | 0.75 | frozen | 128 | 1.056±0.047 | 1.300±0.088 | 2.115±0.348 | 4.756±0.296 | 9.162±0.375 | 0.811±0.095 |
+| 1 | pre | 0.75 | engine | 64 | 1.122±0.046 | 1.433±0.065 | 1.459±0.216 | 1.154±0.174 | 1.182±0.272 | -0.016±0.066 |
+| 1 | post | 0.75 | engine | 64 | 1.633±0.123 | 2.488±0.149 | 4.867±0.737 | 8.954±0.473 | 19.612±1.308 | 0.902±0.050 |
+| 1 | pre | 0.75 | engine | 128 | 1.257±0.064 | 1.169±0.063 | 1.214±0.105 | 1.150±0.092 | 1.248±0.097 | -0.004±0.021 |
+| 1 | post | 0.75 | engine | 128 | 1.278±0.235 | 2.291±0.196 | 4.499±0.876 | 10.356±0.562 | 19.814±1.470 | 1.009±0.033 |
+| 1 | pre | 0.75 | scaled | 64 | 1.147±0.141 | 1.378±0.070 | 1.480±0.173 | 1.145±0.161 | 1.181±0.248 | -0.018±0.061 |
+| 1 | post | 0.75 | scaled | 64 | 1.271±0.058 | 1.520±0.122 | 2.705±0.690 | 4.097±0.279 | 9.357±0.880 | 0.719±0.087 |
+| 1 | pre | 0.75 | scaled | 128 | 1.257±0.039 | 1.176±0.066 | 1.224±0.100 | 1.158±0.078 | 1.265±0.124 | -0.001±0.021 |
+| 1 | post | 0.75 | scaled | 128 | 1.085±0.080 | 1.381±0.098 | 2.245±0.381 | 4.956±0.308 | 9.400±0.392 | 0.807±0.086 |
+| 2 | pre | 0.5 | frozen | 64 | 1.412±0.145 | 1.194±0.221 | 1.223±0.363 | 1.262±0.421 | 1.575±0.374 | 0.039±0.057 |
+| 2 | post | 0.5 | frozen | 64 | 1.467±0.146 | 1.657±0.438 | 1.925±0.740 | 1.750±1.104 | 2.112±0.709 | 0.113±0.034 |
+| 2 | pre | 0.5 | frozen | 128 | 1.027±0.173 | 1.255±0.130 | 1.446±0.290 | 1.266±0.104 | 1.662±0.392 | 0.140±0.049 |
+| 2 | post | 0.5 | frozen | 128 | 1.317±0.322 | 1.625±0.402 | 2.016±0.489 | 1.561±0.228 | 2.391±0.530 | 0.166±0.076 |
+| 2 | pre | 0.5 | engine | 64 | 1.197±0.240 | 1.231±0.187 | 1.233±0.243 | 2.889±1.312 | 6.726±4.296 | 0.621±0.183 |
+| 2 | post | 0.5 | engine | 64 | 1.103±0.256 | 1.453±0.217 | 1.520±0.102 | 3.880±1.808 | 9.877±6.468 | 0.774±0.169 |
+| 2 | pre | 0.5 | engine | 128 | 1.078±0.284 | 1.161±0.110 | 1.338±0.198 | 2.385±1.080 | 6.486±3.763 | 0.622±0.164 |
+| 2 | post | 0.5 | engine | 128 | 1.267±0.322 | 1.270±0.174 | 1.274±0.069 | 3.178±1.398 | 10.055±5.997 | 0.730±0.232 |
+| 2 | pre | 0.5 | scaled | 64 | 1.360±0.212 | 1.199±0.247 | 1.251±0.387 | 1.235±0.507 | 1.683±0.550 | 0.066±0.062 |
+| 2 | post | 0.5 | scaled | 64 | 1.415±0.279 | 1.633±0.587 | 1.931±0.948 | 1.746±1.176 | 2.369±0.968 | 0.158±0.044 |
+| 2 | pre | 0.5 | scaled | 128 | 1.050±0.199 | 1.276±0.134 | 1.456±0.281 | 1.246±0.176 | 1.796±0.553 | 0.151±0.059 |
+| 2 | post | 0.5 | scaled | 128 | 1.302±0.428 | 1.660±0.445 | 2.003±0.534 | 1.491±0.102 | 2.638±0.862 | 0.188±0.096 |
+| 2 | pre | 0.75 | frozen | 64 | 1.291±0.158 | 1.021±0.194 | 0.797±0.126 | 1.152±0.174 | 2.966±0.434 | 0.258±0.216 |
+| 2 | post | 0.75 | frozen | 64 | 1.260±0.212 | 0.958±0.133 | 0.963±0.170 | 1.416±0.295 | 4.503±0.063 | 0.424±0.232 |
+| 2 | pre | 0.75 | frozen | 128 | 1.052±0.072 | 1.106±0.040 | 1.111±0.103 | 1.498±0.200 | 2.664±0.225 | 0.312±0.099 |
+| 2 | post | 0.75 | frozen | 128 | 1.076±0.035 | 1.116±0.081 | 1.190±0.144 | 1.798±0.225 | 3.925±0.340 | 0.442±0.133 |
+| 2 | pre | 0.75 | engine | 64 | 1.495±0.327 | 1.235±0.223 | 1.121±0.131 | 2.025±0.301 | 7.671±0.766 | 0.543±0.269 |
+| 2 | post | 0.75 | engine | 64 | 1.362±0.276 | 1.082±0.125 | 1.320±0.120 | 2.757±0.799 | 11.417±1.009 | 0.749±0.271 |
+| 2 | pre | 0.75 | engine | 128 | 1.060±0.145 | 1.280±0.158 | 1.579±0.404 | 2.862±0.419 | 6.624±1.037 | 0.645±0.121 |
+| 2 | post | 0.75 | engine | 128 | 1.055±0.175 | 1.250±0.112 | 1.946±0.530 | 3.778±0.657 | 10.402±1.480 | 0.820±0.135 |
+| 2 | pre | 0.75 | scaled | 64 | 1.361±0.251 | 1.020±0.187 | 0.796±0.125 | 1.165±0.184 | 3.027±0.451 | 0.250±0.225 |
+| 2 | post | 0.75 | scaled | 64 | 1.291±0.299 | 0.928±0.122 | 0.957±0.147 | 1.461±0.333 | 4.647±0.075 | 0.435±0.239 |
+| 2 | pre | 0.75 | scaled | 128 | 1.024±0.034 | 1.100±0.050 | 1.133±0.122 | 1.513±0.200 | 2.737±0.208 | 0.330±0.096 |
+| 2 | post | 0.75 | scaled | 128 | 1.056±0.033 | 1.081±0.121 | 1.218±0.103 | 1.834±0.225 | 4.092±0.282 | 0.467±0.133 |
+
+For alpha = 1/2, the second-step pre channel grows with exponents 0.621±0.183 (n=64) and 0.622±0.164 (n=128) in
+the engine arm, while the c-scaled and frozen-gain controls are approximately flat (exponents 0.04–0.15). This
+contradicts bounded κ, hence depth incoherence, for the engine's alpha = 1/2 learned-gain rule over the measured
+range. The post-step channel grows faster in the engine arm at step two (0.774±0.169 and 0.730±0.232), but it also
+grows at step one in every arm because its trained matrices—not only its gain—are used at both operands; the source's
+matrix rates differ from the engine's. The largest depth L=256 exceeds both measured widths. These finite-range,
+sublinear second-step fits do not establish κ = Θ(L), an asymptotic exponent, or the external theorem's claimed
+parameterisation correspondence.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

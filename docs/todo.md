@@ -245,8 +245,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains (external: an order-one gain rate breaks HDEPTH; gain rate ∝ c with matrix rates c/n, fixed
           normalised ε and bounded retentions restores it for one step at α = ½; the engine's `deep_alpha_half / adam`
-          gives the gains lr 1 and ε L^−1 n^−1, possibly the divergent regime: map the parametrisations, then check κ
-          numerically on the shipped rules), other losses under Adam, the joint ray
+          gives the gains lr 1 and ε L^−1 n^−1, possibly the divergent regime. The corrected folded-coordinate sweep
+          measures both pre- and post-step channels through L=256: for α = ½ the engine arm grows while the frozen-gain
+          and c-scaled controls are much flatter (findings 2026-10-12). **P0:** derive from graph structure the depth
+          exponents of the learned-gain learning rate and Adam epsilon, with the external η_gain ∝ c scaling as the
+          candidate), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the

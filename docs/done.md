@@ -1,4 +1,8 @@
 # Done
+
+- **P0.7.4 learned-gain HDEPTH measurement (2026-10-12).** Added the folded-coordinate engine-derived Adam gained-stack sweep, its
+  frozen and c-scaled controls, both exact pre/post propagated-own splits, and three-seed measurements through depth
+  256. The structural derivation of the gain coefficients remains open.
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.

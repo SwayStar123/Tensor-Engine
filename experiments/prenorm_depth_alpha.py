@@ -1,118 +1,158 @@
-"""Depth alpha in [1/2, 1) for the pre-norm residual stream: forward scale and ONE SGD / Adam step, with the
-propagated-change coherence statistic (`claims/prenorm_limit.py`: `prenorm_init_depth_theta`, `prenorm_depth_incoherence`).
+"""Depth coherence of a pre-norm ReLU stack under engine-derived Adam coefficients.
 
-Network (float64, CPU, the engine's gauge: W' = W / sqrt(n) has std n^-1/2):
-    x_0 = U 1,  x_(l+1) = x_l + c W'_l tanh(gamma x_l / sqrt(ms(x_l) + eps)),  f = <v', x_L>,  loss = log(1 + e^-f),
-    c = c0 L^-alpha, with the engine's rules for the pre-norm stream with a non-trained gain
-    (`tests/test_claims_prenorm_limit.py::test_engine_rules`, and for Adam `derive_for(..., ADAM)`):
-        SGD : lr_U = eta0 n, lr_W = eta0 L^(2 alpha - 1), lr_v = eta0 / n
-        Adam: lr_U = eta0, lr_W = eta0 L^(alpha - 1) / n, lr_v = eta0 / n   (the first step is lr * sign(grad))
+The residual multiplier is folded into ``W_b``, exactly as in the engine graph.  For
+each Adam step two exact splits are measured.  The pre-step-parameter split uses
+``P_pre = branch(theta_old, x_new) - branch(theta_old, x_old)`` and an own channel
+at ``x_new``.  The post-step split uses ``P_post = branch(theta_new, x_new) -
+branch(theta_new, x_old)`` and an own channel at ``x_old``.  The latter is the
+external theorem's channel: after step one it uses gain^1, A^1 and B^1 at both
+operands.  In either split ``delta_x = delta_x0 + sum(P + own)`` exactly, and
+``kappa = ms(sum(P)) / sum(ms(P))``.
 
-One step changes the weights by dW_l; the stream's change obeys, EXACTLY,
-    s_(l+1) = s_l + P_l + own_l,   P_l = c W'^0_l (tanh(a^1_l) - tanh(a^0_l)),   own_l = c dW_l tanh(a^1_l),
-the PROPAGATED part P_l (the init matrix acting on the changed branch input) and the block's OWN update.
-Statistics (mean squares over the width, averages over seeds):
-    sL      ms(x_L^1 - x_L^0)
-    own     ms(sum_l own_l)               (coherent over depth by the learning-rate rule: Theta(1) for every alpha)
-    prop    ms(sum_l P_l)
-    diag    sum_l ms(P_l)
-    kappa   ms(sum_l P_l) / sum_l ms(P_l)   (1: orthogonal; L: coherent)
-Run:  python -m experiments.prenorm_depth_alpha  [--n 256] [--seeds 3]
+Run the recorded sweep with::
+
+    python -m experiments.prenorm_depth_alpha
 """
 from __future__ import annotations
 
 import argparse
-import math
+import functools
 
 import numpy as np
 import torch
 
+from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+
 D = torch.float64
-GAMMA, EPS, C0, ETA0 = 1.0, 1e-12, 1.0, 0.5
+BASE_LR, BASE_EPS, NORM_EPS = 0.5, 1e-12, 1e-12
 
 
-def _ms(x):
-    return float((x ** 2).mean())
+def _ms(x: torch.Tensor) -> float:
+    return float(x.square().mean())
 
 
-def _norm(x):
-    return GAMMA * x / torch.sqrt((x ** 2).mean() + EPS)
+@functools.lru_cache(maxsize=None)
+def engine_coefficients(alpha: float, n: int, depth: int) -> dict[str, tuple[float, float, float]]:
+    """Return (init std, lr, epsilon), evaluated from the gained engine graph."""
+    scale = Mono.of(depth=str(-alpha))
+    derivation = derive_for(
+        prenorm_mlp_stack(scale, gain=True), ADAM, Assumptions()
+    )
+    if derivation.issues:
+        raise RuntimeError("gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    ratios = {"width": float(n), "depth": float(depth)}
+    value = lambda x: 1.0 if x is None else x.value(ratios)
+    return {
+        name: (value(rule.init_std), BASE_LR * value(rule.lr), BASE_EPS * value(rule.eps))
+        for name, rule in parameterize(derivation, ADAM).items()
+    }
 
 
-def forward(u, Ws, c, v):
-    xs = [u]
-    for W in Ws:
-        xs.append(xs[-1] + c * (W @ torch.tanh(_norm(xs[-1]))))
-    return xs, v @ xs[-1]
+def _norm(x: torch.Tensor) -> torch.Tensor:
+    return x / torch.sqrt(x.square().mean() + NORM_EPS)
 
 
-def one_step(n, L, alpha, optimizer, seed, s0=1.0):
-    """Init, one step of `optimizer` ('sgd' or 'adam'), and the exact decomposition of the stream's change."""
+def _branch(theta, l: int, x: torch.Tensor) -> torch.Tensor:
+    return theta["W_b"][l] @ torch.relu(theta["A"][l] @ (theta["gain"][l] * _norm(x)))
+
+
+def _forward(theta) -> tuple[list[torch.Tensor], torch.Tensor]:
+    xs = [theta["u"]]
+    for l in range(len(theta["A"])):
+        xs.append(xs[-1] + _branch(theta, l, xs[-1]))
+    return xs, theta["v"] @ xs[-1]
+
+
+def _parameter_groups(theta, hp, depth: int, alpha: float, arm: str):
+    groups = []
+    for key, rule_name in (("u", "W_e"), ("v", "W_out"), ("A", "W_a"), ("W_b", "W_b"), ("gain", "ln")):
+        values = theta[key] if isinstance(theta[key], list) else [theta[key]]
+        lr = hp[rule_name][1]
+        if key == "gain":
+            lr *= 0.0 if arm == "frozen" else depth ** -alpha if arm == "scaled" else 1.0
+        groups.append({"params": values, "lr": lr, "eps": hp[rule_name][2], "rule_name": rule_name})
+    return groups
+
+
+def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int = 1) -> dict[str, float]:
+    """Run actual Adam and return the final step's exact split statistics."""
+    if arm not in {"engine", "scaled", "frozen"}:
+        raise ValueError(f"unknown gain arm {arm!r}")
+    hp = engine_coefficients(alpha, n, depth)
     gen = torch.Generator().manual_seed(seed)
-    c = C0 * L ** -alpha
-    u = s0 * torch.randn(n, generator=gen, dtype=D)
-    v = torch.randn(n, generator=gen, dtype=D) / n
-    Ws = [torch.randn(n, n, generator=gen, dtype=D) / math.sqrt(n) for _ in range(L)]
-    params = [u.clone().requires_grad_(True), v.clone().requires_grad_(True)] + [W.clone().requires_grad_(True) for W in Ws]
-    xs0, f = forward(params[0], params[2:], c, params[1])
-    loss = torch.log1p(torch.exp(-f))
-    grads = torch.autograd.grad(loss, params)
-    if optimizer == "sgd":
-        lr_u, lr_v, lr_w = ETA0 * n, ETA0 / n, ETA0 * L ** (2 * alpha - 1)
-        steps = [-lr_u * grads[0], -lr_v * grads[1]] + [-lr_w * g for g in grads[2:]]
-    else:
-        lr_u, lr_v, lr_w = ETA0, ETA0 / n, ETA0 * L ** (alpha - 1) / n
-        steps = [-lr_u * torch.sign(grads[0]), -lr_v * torch.sign(grads[1])] + [-lr_w * torch.sign(g) for g in grads[2:]]
-    with torch.no_grad():
-        x0 = [x.detach() for x in xs0]
-        u1, v1 = u + steps[0], v + steps[1]
-        W1 = [W + s for W, s in zip(Ws, steps[2:])]
-        x1, _ = forward(u1, W1, c, v1)
-        prop, own = [], []
-        for l in range(L):
-            prop.append(c * (Ws[l] @ (torch.tanh(_norm(x1[l])) - torch.tanh(_norm(x0[l])))))
-            own.append(c * (steps[2 + l] @ torch.tanh(_norm(x1[l]))))
-        sL = x1[L] - x0[L]
-        # the exact identity: s_L = s_0 + sum_l (P_l + own_l)
-        s0v = x1[0] - x0[0]
-        assert torch.allclose(sL, s0v + sum(prop) + sum(own), atol=1e-9, rtol=1e-9)
-        P, O = sum(prop), sum(own)
-        diag = sum(_ms(p) for p in prop)
-        return {"sL": _ms(sL), "x0L": _ms(x0[L]), "own": _ms(O), "prop": _ms(P), "diag": diag, "kappa": _ms(P) / diag,
-                "emb": _ms(s0v)}
+    init = lambda name, shape: hp[name][0] * torch.randn(*shape, generator=gen, dtype=D)
+    theta = {
+        "u": init("W_e", (n,)).requires_grad_(),
+        "v": init("W_out", (n,)).requires_grad_(),
+        "A": [init("W_a", (n, n)).requires_grad_() for _ in range(depth)],
+        "W_b": [init("W_b", (n, n)).requires_grad_() for _ in range(depth)],
+        "gain": [torch.ones(n, dtype=D, requires_grad=True) for _ in range(depth)],
+    }
+    groups = _parameter_groups(theta, hp, depth, alpha, arm)
+    optimizer = torch.optim.Adam(groups, betas=(0.9, 0.99), weight_decay=0.0)
+    result = None
+    for _ in range(steps):
+        old = {k: [z.detach().clone() for z in v] if isinstance(v, list) else v.detach().clone()
+               for k, v in theta.items()}
+        old_xs, output = _forward(theta)
+        old_xs = [x.detach().clone() for x in old_xs]
+        optimizer.zero_grad()
+        torch.nn.functional.softplus(-output).backward()
+        optimizer.step()
+        with torch.no_grad():
+            new_xs, _ = _forward(theta)
+            pre = [_branch(old, l, new_xs[l]) - _branch(old, l, old_xs[l]) for l in range(depth)]
+            pre_own = [_branch(theta, l, new_xs[l]) - _branch(old, l, new_xs[l]) for l in range(depth)]
+            post = [_branch(theta, l, new_xs[l]) - _branch(theta, l, old_xs[l]) for l in range(depth)]
+            post_own = [_branch(theta, l, old_xs[l]) - _branch(old, l, old_xs[l]) for l in range(depth)]
+            delta = new_xs[-1] - old_xs[-1] - (new_xs[0] - old_xs[0])
+            pre_residual = delta - sum(pre) - sum(pre_own)
+            post_residual = delta - sum(post) - sum(post_own)
+            result = {
+                "pre_kappa": _ms(sum(pre)) / sum(_ms(p) for p in pre),
+                "post_kappa": _ms(sum(post)) / sum(_ms(p) for p in post),
+                "residual": max(float(pre_residual.abs().max()), float(post_residual.abs().max())),
+            }
+    assert result is not None
+    return result
 
 
-def table(n=256, seeds=3, alphas=(1.0, 0.75, 0.5), depths=(4, 8, 16, 32, 64), optimizers=("sgd", "adam")):
-    out = {}
-    for opt in optimizers:
-        for alpha in alphas:
-            for L in depths:
-                rows = [one_step(n, L, alpha, opt, seed) for seed in range(seeds)]
-                out[(opt, alpha, L)] = {k: (float(np.mean([r[k] for r in rows])), float(np.std([r[k] for r in rows])))
-                                        for k in rows[0]}
-    return out
+def _slope_with_se(depths, values):
+    x, y = np.log(depths), np.log(values)
+    fit = np.polyfit(x, y, 1)
+    residual = y - np.polyval(fit, x)
+    se = np.sqrt(np.sum(residual ** 2) / (len(x) - 2) / np.sum((x - x.mean()) ** 2))
+    return float(fit[0]), float(se)
 
 
-def slope(depths, ys):
-    return float(np.polyfit(np.log(depths), np.log(ys), 1)[0])
+def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
+    for steps in (1, 2):
+        for alpha in (0.5, 0.75):
+            for arm in ("frozen", "engine", "scaled"):
+                for n in widths:
+                    rows = []
+                    for depth in depths:
+                        cases = [run_case(n, depth, alpha, arm, seed, steps) for seed in range(seeds)]
+                        samples = {channel: [case[f"{channel}_kappa"] for case in cases]
+                                   for channel in ("pre", "post")}
+                        rows.append({channel: float(np.mean(values)) for channel, values in samples.items()})
+                        for channel, values in samples.items():
+                            print(f"steps={steps} channel={channel} alpha={alpha} arm={arm} n={n} L={depth} "
+                                  f"kappa={np.mean(values):.6g} spread={np.std(values, ddof=1):.6g} seeds={values}")
+                    for channel in ("pre", "post"):
+                        slope, se = _slope_with_se(depths, [row[channel] for row in rows])
+                        print(f"SLOPE steps={steps} channel={channel} alpha={alpha} arm={arm} n={n}: "
+                              f"{slope:.4f} +/- {se:.4f}")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=256)
-    ap.add_argument("--seeds", type=int, default=3)
-    args = ap.parse_args()
-    depths = (4, 8, 16, 32, 64)
-    res = table(args.n, args.seeds, depths=depths)
-    for opt in ("sgd", "adam"):
-        for alpha in (1.0, 0.75, 0.5):
-            print(f"\n{opt}  alpha={alpha}  n={args.n}  seeds={args.seeds}")
-            print("   L        sL       own      prop     diag    kappa    x0L")
-            for L in depths:
-                r = res[(opt, alpha, L)]
-                print(f"{L:4d}  " + "  ".join(f"{r[k][0]:7.3f}" for k in ("sL", "own", "prop", "diag", "kappa", "x0L")))
-            print("slopes vs L:", {k: round(slope(depths, [res[(opt, alpha, L)][k][0] for L in depths]), 2)
-                                   for k in ("sL", "own", "prop", "diag", "kappa", "x0L")})
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, nargs="+", default=[64, 128])
+    parser.add_argument("--depths", type=int, nargs="+", default=[16, 32, 64, 128, 256])
+    parser.add_argument("--seeds", type=int, default=3)
+    args = parser.parse_args()
+    measurement(args.n, args.depths, args.seeds)
 
 
 if __name__ == "__main__":
