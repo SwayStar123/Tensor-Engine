@@ -28,24 +28,23 @@ dB_l,P.
 
 ## Follow-up: the full trained-weight channel (same source, unverified)
 
-- **Full channel.** For the engine's dB_l,P = c B_l^1 [φ(A_l^1 u_l^1) − φ(A_l^1 u_l^0)] (grown-A and grown-B parts
-  included, nothing reassigned to the own channel), same model plus a positive embedding learning rate: width first,
-  one SGD or first-step Adam step (sign included), tanh or ReLU, κ ≤ 1 + c0² R*² uniformly in L, with an explicit
-  R* that depends on the learning-rate multipliers (no longer the rate-free 1 + c0²/(q0 + ε)) and does not blow up as
-  ε → 0. Key steps: each dB_l,P = c(M_l + D_l(Z_{l+1})), M_l fresh and independent across blocks with E M_l² ≥ v* > 0
-  uniformly in depth, and the drift ‖D_l‖ ≤ c R* ‖M_l‖.
-- **Grown pieces can be coherent.** An untied genuine-SGD witness (tanh, small c0) has κ = Θ(L) for the grown-B piece
-  alone; its amplitude is O(c²), so the full channel keeps κ = O(1). Depth-uniform incoherence holds for the whole
-  propagated channel, not for each grown piece. Measured: full κ ≈ 1.01–1.09, grown-only 12–53 (n = L ≤ 128); a large
-  base rate (SGD 5) gives full κ ≈ 8.8 at L = 64, so the constant is rate dependent.
-- **Fixed unscaled Adam ε:** raw hidden changes are O(1/n); the n²-rescaled channel is an infinitesimal-SGD limit
-  with the rate-free bound (tangent rates λ/ε).
-- **Two steps:** for SGD at fixed depth and steps, stream coordinates and adjoints stay jointly Gaussian; the second
-  terminal adjoint has an exact cross-history Gram and a depth-uniform bound. Measured κ 0.86–1.39 (n = L ≤ 128).
-  Missing: a depth-uniform relative drift bound through the second backward sweep (then κ ≤ 4(1 + c0 K)²).
-- **Joint ray:** a sufficient weak-Gram estimate |Γ^n − Γ^∞|_ik ≤ (C/n) sqrt(Γ_ii Γ_kk) with C depth independent
-  would give κ_n ≤ (κ_∞ + C j/n)/(1 − C/n); not proved.
+- **Source claims (full channel):** for the executed-network analogue of the engine's propagated channel,
+  c B_l^1 [φ(A_l^1 u_l^1) − φ(A_l^1 u_l^0)] (grown-A and grown-B parts included; not reconciled with the hybrid
+  base point and event truncation of `prenorm_adam_trained_alpha_half`), same model plus a positive embedding learning
+  rate, width first, one SGD or first-step Adam step (sign included), tanh or ReLU: the width-limit Gram ratio is at
+  most 1 + c0² R*² uniformly in L, with an explicit R* that depends on the learning-rate multipliers and does not blow
+  up as ε → 0. The source attributes it to a fresh / drift decomposition; proof not checked.
+- **Source claims (grown pieces):** an untied genuine-SGD witness (tanh, small c0) where the grown-B piece alone has
+  κ = Θ(L); its amplitude is O(c²), so the full channel is unaffected. Source reports full κ ≈ 1.01–1.09 and
+  grown-only 12–53 (n = L ≤ 128), and full κ ≈ 8.8 at base SGD rate 5, L = 64.
+- **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
+  infinitesimal-SGD limit with the rate-free bound.
+- **Source reports (two steps):** κ 0.86–1.39 at n = L ≤ 128; for SGD it claims stream coordinates and adjoints stay
+  jointly Gaussian and gives the second terminal adjoint's Gram.
 
 ## Open
-- Two or more steps (the relative drift bound above) and the joint ray L ≍ n (the weak-Gram estimate).
+- Two or more steps: a depth-uniform relative drift bound through the second backward sweep (would give
+  κ ≤ 4(1 + c0 K)²).
+- The joint ray L ≍ n: a depth-independent weak-Gram estimate |Γ^n − Γ^∞|_ik ≤ (C/n) sqrt(Γ_ii Γ_kk).
+- Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
