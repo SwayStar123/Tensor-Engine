@@ -19,7 +19,7 @@ projection's multiplier is 1/√n rather than 1/√(H n) (H is a fixed constant:
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "AttentionHeads"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionHeads.Limit", "TensorEngine.Proofs.AttentionHeads.Grad",
@@ -361,4 +361,4 @@ HEADS_ONEHOT_EMBEDDING = Claim(
 CLAIMS: tuple[Claim, ...] = (HEADS_MERGE_PROJECTION, HEADS_T_STEPS_EXECUTED, HEADS_BACKWARD_IS_GRADIENT, HEADS_LIMIT,
                              HEADS_T_STEPS_LIMIT, HEADS_INIT_UNIFORM, HEADS_FIRST_STEP_ATTENTION, HEADS_ONEHOT_EMBEDDING)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

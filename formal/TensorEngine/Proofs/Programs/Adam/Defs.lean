@@ -1,7 +1,7 @@
 /- T μP Adam steps of an MLP with an n × n hidden matrix: definitions (Tensor Programs IVb).
 
    Network (that of `netsor_mlp_t_steps`, `GenX.netOut`): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n (readout multiplier 1/n), trained on the
-   input x0 = (1, 0) for T steps, batch size 1, by the shipped Adam (`torch_precond._adam`: EMA moments
+   input x0 = (1, 0) for T steps, batch size 1, by the shipped Adam (`calculus.Elementwise.execute`: EMA moments
    m ← β₁ m + (1 − β₁) g, w ← β₂ w + (1 − β₂) g g, update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + ε_p), parameter
    ← parameter − lr_p · update) with the μP learning rates and epsilons of this gauge:
      U (fan-in 2):   lr η,      eps ε/n          (gradient entries Θ(1/n))

@@ -22,18 +22,13 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import deep_transformer
-from .test_claims_trained_deep import BETAS, D, EPS0, ETA, EPS_NORM, _ms
+from tensor_engine.model_zoo.models import deep_transformer
+from .prenorm_scaffolding import BETAS, D, EPS0, EPS_NORM, ETA, mean_square
 
 T, HD, D0 = 6, 8, 4          # positions, head_dim (fixed), input features
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _one_thread():
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(old)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_claims_registered():
@@ -131,14 +126,14 @@ def _measure(n, L, seeds=3, steps=5):
         p1 = _detach(net.p)
         with torch.no_grad():
             h1 = net.stream(p1)
-            sl.append(_ms(h1 - h0))
+            sl.append(mean_square(h1 - h0))
             for lst, p in ((lip0, p0), (lip1, p1)):
                 ratios = []
                 for l in range(L):
                     h = net.stream(p, upto=l)
                     v = torch.randn(T, n, generator=gen, dtype=D)
                     v = v / torch.sqrt((v ** 2).mean())
-                    ratios.append(_ms(net.attn(p, l, h + 0.3 * v) - net.attn(p, l, h)) / 0.09)
+                    ratios.append(mean_square(net.attn(p, l, h + 0.3 * v) - net.attn(p, l, h)) / 0.09)
                 lst.append(max(ratios))
     return float(np.mean(sl)), float(np.mean(lip0)), float(np.mean(lip1))
 

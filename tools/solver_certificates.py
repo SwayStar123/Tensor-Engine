@@ -1,7 +1,7 @@
 """The certified derivations and the CLI of the solver certificates (`tensor_engine.claims.solver_certificates`).
 
 The certificate machinery (capture, certify, verify, the Lean rendering) is general and lives in the package;
-which derivations get certified is a choice of reference models (tests/models.py, tests/test_coherence.py), so it
+which derivations get certified is a choice of reference models (tensor_engine/model_zoo/models.py, tests/test_coherence.py), so it
 lives here, outside the engine.
 
     python tools/solver_certificates.py [--write]
@@ -36,10 +36,10 @@ CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransforme
 
 
 def derivations():
-    """Name -> (description, call of derive), on the reference models of tests/models.py."""
+    """Name -> (description, call of derive), on the reference models of tensor_engine/model_zoo/models.py."""
     from tensor_engine import ADAM, MUON, SGD, derive_for
     from fractions import Fraction
-    from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
     from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
 
     return {

@@ -482,16 +482,16 @@ def value(e: Expr, point: dict[str, float]) -> float:
 @lru_cache(maxsize=None)
 def _moment_value(kind: str, v: float) -> float:
     """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
-    import numpy as np
+    from ..gaussian_quadrature import normal_nodes
     from ..torch_ops import ACTIVATIONS
     import torch
-    nodes, weights = np.polynomial.hermite_e.hermegauss(120)
+    nodes, weights = normal_nodes(120)
     fn, what = kind.rsplit("_", 1)
     z = torch.tensor(nodes * math.sqrt(max(v, 0.0)), dtype=torch.float64, requires_grad=True)
     y = ACTIVATIONS[fn](z)
     if what == "d":
         (y,) = torch.autograd.grad(y.sum(), z)
-    return float((weights * y.detach().numpy() ** 2).sum() / weights.sum())
+    return float((weights * y.detach().numpy() ** 2).sum())
 
 
 def gauss(kind: str, a: Expr) -> Expr:

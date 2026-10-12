@@ -35,6 +35,7 @@ class Plan:
     parameter; a parameter scaled per coordinate carries every feature dim of the score."""
     score: str
     entries: tuple[tuple[str, Op, float, bool], ...]
+    operands: tuple[Tensor, ...]
 
 
 def _uses(graph: Graph) -> dict[str, int]:
@@ -71,17 +72,50 @@ def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
     uses = _uses(graph)
     sides = [scaling_param(graph, t, uses) for t in score.inputs]
     dims = set(score.output.dims)
-    per = [s is not None and dims <= set(s.param.shape) for s in sides]
+    per = [s is not None and _carries_score_dims(s, operand, dims)
+           for s, operand in zip(sides, score.inputs)]
     if sides[0] is not None and sides[1] is not None and sides[0].param.name == sides[1].param.name:
         # both operands from one parameter (e.g. a shared query / key projection): the score is quadratic in it
-        return Plan(score.output.name, ((sides[0].param.name, sides[0], 0.5, per[0]),))
+        coordinatewise = per[0] and per[1] and score.inputs[0].dims == score.inputs[1].dims
+        return Plan(score.output.name, ((sides[0].param.name, sides[0], 0.5, coordinatewise),),
+                    (score.inputs[0],))
     shares = [alpha, 1 - alpha]
     if per[0] != per[1] and all(s is not None for s in sides):
         shares = [1.0 if p else 0.0 for p in per]       # only one side can be scaled per coordinate: it takes all
     elif sides[0] is None or sides[1] is None:
         shares = [0.0 if s is None else 1.0 for s in sides]
-    return Plan(score.output.name, tuple((s.param.name, s, share, p)
-                                         for s, share, p in zip(sides, shares, per) if s is not None and share > 0))
+    kept = [(s, operand, share, p) for s, operand, share, p in zip(sides, score.inputs, shares, per)
+            if s is not None and share > 0]
+    return Plan(score.output.name, tuple((s.param.name, s, share, p) for s, _, share, p in kept),
+                tuple(operand for _, operand, _, _ in kept))
+
+
+def _carries_score_dims(use: Op, operand: Tensor, score_dims: set) -> bool:
+    """Whether independent slices of ``use``'s parameter carry the score coordinates through to ``operand``.
+
+    Besides dimensions represented explicitly in the stored parameter, a matrix's output rows retain coordinates
+    through plain regrouping reshapes (and rotations, which commute with a scalar on each retained coordinate).
+    Anything else is not treated as a coordinate map: equal total size alone is insufficient.
+    """
+    if not _retains_rows(operand, use, score_dims):
+        return False
+    if score_dims <= set(use.param.shape):
+        return True
+    return (use.param.is_matrix and score_dims <= set(operand.dims) and use.output.size == operand.size)
+
+
+def _retains_rows(tensor: Tensor, use: Op, score_dims: set) -> bool:
+    """Whether primitive rules retain independent row scales from ``use`` to ``tensor``."""
+    from .primitives import of
+    op = tensor.producer
+    if op is use:
+        return True
+    if op is None:
+        return False
+    input_index = of(op).coordinate_scale_input(op, score_dims)
+    if input_index is None:
+        return False
+    return _retains_rows(op.inputs[input_index], use, score_dims)
 
 
 class ScoreClip:
@@ -132,10 +166,10 @@ class ScoreClip:
                 if hit == 0:
                     continue
                 clipped[plan.score] = clipped.get(plan.score, 0) + hit
-                for name, use, share, per_coordinate in plan.entries:
+                for (name, use, share, per_coordinate), operand in zip(plan.entries, plan.operands):
                     p = model.params[self._key(use, layer)]
                     if per_coordinate:
-                        factor = self._broadcast(eta ** share, op.output.dims, use.param.shape)
+                        factor = self._broadcast_operand(eta ** share, op.output.dims, operand, use)
                     else:
                         factor = eta.min() ** share
                     p.mul_(factor.to(p.dtype))
@@ -144,6 +178,20 @@ class ScoreClip:
         model.output_max.clear()
         self.history.append(clipped)
         return clipped
+
+    def _broadcast_operand(self, factor, score_dims, operand: Tensor, use: Op):
+        """Broadcast a per-score-coordinate factor through a flattened matrix output when necessary."""
+        if set(score_dims) <= set(use.param.shape):
+            return self._broadcast(factor, score_dims, use.param.shape)
+        order = sorted(range(len(score_dims)), key=lambda i: operand.dims.index(score_dims[i]))
+        factor = factor.permute(*order) if order else factor
+        shape = [1] * len(operand.dims)
+        for axis, i in enumerate(order):
+            shape[operand.dims.index(score_dims[i])] = factor.shape[axis]
+        full = factor.reshape(shape).expand(*(self.model._dim_size(d) for d in operand.dims))
+        out_dims = use.param.group_dims + use.param.out_dims
+        rows = full.reshape(*(self.model._dim_size(d) for d in out_dims))
+        return rows.reshape(rows.shape + (1,) * len(use.param.in_dims))
 
 
 def _new_radius(optimizer, p) -> None:

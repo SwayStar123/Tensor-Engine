@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tests.hdit import HDiT
+from tensor_engine.model_zoo.hdit import HDiT
 from experiments.lr_transfer import hdit_task
 
 BASE = {"width_outer": 32, "width_mid": 64}

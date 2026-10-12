@@ -21,8 +21,8 @@ import torch
 
 from tensor_engine import Assumptions, Mono
 from tensor_engine.solve import derive_for
-from tests import models as M
-from tests.test_claims_trained_deep import ADAM, ALPHAS
+from tensor_engine.model_zoo import models as M
+from tests.prenorm_scaffolding import ADAM, ALPHAS
 
 D = torch.float64
 

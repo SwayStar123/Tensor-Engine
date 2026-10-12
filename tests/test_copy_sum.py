@@ -8,6 +8,7 @@ graph (`tp.program`, which the engine's reading did not enter) and (2) finite-wi
 (`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
 """
 from fractions import Fraction
+from functools import cache
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ import torch
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.tp.program import LimitModel
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.tp_checks import limit_vs_finite
 
 
@@ -52,6 +53,7 @@ def _limit(trainable, optimizer, lr, virtual):
     return cmp.rows[(1, ("grad V", 0))]
 
 
+@cache
 def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
     graph = M.copy_sum(trainable, grow_slot)

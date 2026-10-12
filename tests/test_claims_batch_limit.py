@@ -25,7 +25,7 @@ from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED
                                   BATCH_RELU_MLP_T_STEPS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment
 
 D = torch.float64

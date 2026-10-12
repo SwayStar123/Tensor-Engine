@@ -26,7 +26,7 @@ Lemmas under `formal/TensorEngine/Proofs/TrainedAttention/Gauss*.lean` (namespac
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedAttention"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedAttention.Natural",
@@ -549,4 +549,4 @@ CLAIMS: tuple[Claim, ...] = (
     TRAINED_ATTENTION_LOWER_EVENT,
 )
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

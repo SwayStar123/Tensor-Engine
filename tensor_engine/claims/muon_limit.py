@@ -14,7 +14,7 @@ from these claims (they validate the engine's Muon rules on a concrete network).
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Limits.Defs",
@@ -25,7 +25,7 @@ _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_execute
             "computed with `Ops.linear` (U : n x 2, W : n x n stored with multiplier 1/√n, v : n), trained on the "
             "single input x0 = (1, 0) (batch size 1). U and v take μP SGD steps (`netStepU`, `netStepV`, learning rate "
             "η n in this gauge: the engine's SGD exponents). W takes executed Muon steps (`Programs.GenX.Muon.muonStep`, "
-            "= tensor_engine/torch_precond.py `_muon` then `EngineOptimizer._step` on its free path: sphere=False, "
+            "= tensor_engine/calculus.Orthogonal.execute then `EngineOptimizer._step` on its free path: sphere=False, "
             "lr_free and anytime off): with the gradient G = ∂L/∂W "
             "(`netGradW` = δh2 act(h1)ᵀ/(n√n), the derivative of the loss by `netsor_mlp_sgd_step_executed`), the "
             "buffer M ← μ M + G (M_0 = 0), the direction O = `Ops.orthogonalise ks (ε0/√n) (G + μ M)` (Nesterov; "
@@ -189,4 +189,4 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
 
 CLAIMS: tuple[Claim, ...] = (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())
