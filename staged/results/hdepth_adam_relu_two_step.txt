@@ -1,0 +1,880 @@
+**The main new result is a two-step, width-first HDEPTH theorem for the full trained-weight channel of an untied pre-norm ReLU stack trained by actual Adam.** It covers both zero and positive matched optimizer epsilon, including the real bias-corrected second moment update—not a fresh-sign approximation at step two.
+
+The argument does **not** assume Gaussian closure of Adam-trained coordinates. It uses a more specific fact: the second adjoint is a Gaussian linear form plus bounded functions of the original Gaussian histories, and it retains a uniformly nondegenerate Gaussian component. That component permits bounded-variation estimates for Adam’s ratio.
+
+**The finite-width growing-depth target is not closed.** I obtain an explicit, non-asymptotic bound for inserting the operator-norm event \(E\), but not for the remaining finite-width-to-limit Gram discrepancy on \(L\le n^\gamma\). Those are separate errors.
+
+For arbitrary fixed \(t\), there is an additional theorem in the **fixed-unscaled-positive-epsilon, frozen-readout tangent regime**. I do not claim an arbitrary-\(t\) feature-learning theorem.
+
+HDEPTH_Adam_ReLU.md[Technical note: full proofs and explicit constants](sandbox:/mnt/data/hdepth_adam_relu/HDEPTH_Adam_ReLU.md) · hdepth_adam_relu_research_bundle.zip[Code, tests, and raw measurements](sandbox:/mnt/data/hdepth_adam_relu_research_bundle.zip) · NUMERICAL_RESULTS.md[Numerical report](sandbox:/mnt/data/hdepth_adam_relu/NUMERICAL_RESULTS.md)
+
+---
+
+# 1. Two-step Adam/ReLU theorem
+
+Let \(\|v\|_n^2=n^{-1}\|v\|^2\). For limiting coordinate variables, \(\|X\|_2^2=\mathbb E X^2\).
+
+Use the network in the question, with scalar input \(1\), embedding coordinates \(N(0,q_0)\), \(q_0>0\), scalar readout \(V/n\), \(V_i\sim N(0,1)\), and **loss \(-y\)**. All initial blocks, embedding, and readout are independent. Set
+\[
+c=\frac{c_0}{\sqrt L},\qquad m/n\to\rho\in(0,\infty).
+\]
+
+The Adam raw learning rates on embedding, \(A\), \(B\), and readout are
+\[
+\left(\lambda_e,\frac{\lambda_Ac}{n},
+\frac{\lambda_Bc}{n},\frac{\lambda_o}{n}\right),
+\]
+where \(\lambda_e>0\) and the other multipliers are finite and nonnegative. The raw optimizer epsilons are
+\[
+\left(\frac{e_e}{n},\frac{ce_A}{n},
+\frac{ce_B}{n},e_o\right),
+\]
+with fixed finite \(e_g\ge0\). Mixed zero/positive choices are allowed. Assume
+\[
+0\le\beta_1<1,\qquad 0<\beta_2<1.
+\]
+There is no weight decay or learned normalization gain in this theorem.
+
+The gradients at both steps are the actual gradients of the current network. Both moments are bias corrected.
+
+The channels are exactly
+\[
+\boxed{
+P_\ell^{2:a}
+=
+cB_\ell^2
+\left[
+\operatorname{ReLU}(A_\ell^2U_\ell^2)
+-
+\operatorname{ReLU}(A_\ell^2U_\ell^a)
+\right],
+\qquad a\in\{0,1\}.
+}
+\tag{1}
+\]
+Here \(a=0\) is the total two-step change and \(a=1\) is the second-step increment. **Both trained matrices occur in both evaluations.**
+
+## Theorem 1 — proved, width first
+
+There are explicit finite constants \(L_{\mathrm{cut}}\), \(C_{\mathrm{full}}\), and \(v_{\mathrm{all}}>0\), independent of width and depth, with the following properties.
+
+At every fixed \(L\ge L_{\mathrm{cut}}\), the empirical channel Grams converge in probability and expectation to deterministic limiting Grams. The same limits hold after inserting \(1_E\). The limiting channels admit a representation
+\[
+P_\ell^{2:a}=c(M_\ell^{2:a}+D_\ell^{2:a}),
+\tag{2}
+\]
+where the \(M_\ell\) are independent centered Gaussians across layers and
+\[
+\boxed{
+\|M_\ell\|_2^2\ge v_{\mathrm{all}},\qquad
+\|D_\ell\|_2\le cC_{\mathrm{full}}
+\le cK_{\mathrm{rel}}\|M_\ell\|_2,
+\quad
+K_{\mathrm{rel}}=\frac{C_{\mathrm{full}}}{\sqrt{v_{\mathrm{all}}}}.
+}
+\tag{3}
+\]
+
+The \(M_\ell\) need **not** be independent of the \(D_k\).
+
+Consequently, for either channel and every prefix,
+\[
+\boxed{
+\sum_{i,k<j}\Gamma^{2:a,L}_{ik}
+\le
+K_2\sum_{i<j}\Gamma^{2:a,L}_{ii},
+\qquad
+K_2=\max\!\left\{
+L_{\mathrm{cut}},\,4(1+c_0K_{\mathrm{rel}})^2
+\right\}.
+}
+\tag{4}
+\]
+
+Depths below \(L_{\mathrm{cut}}\) already satisfy the stronger finite-width statement \(\kappa\le L\le K_2\), pointwise. Thus no unnecessary small-depth rank condition is needed.
+
+The complete constant recipe is in equations (4.3)–(8.6) of the note. It consists of algebraic operations, normal densities, exponentials, and ceilings of the displayed parameters—**not an unspecified infimum over depths or a history-Gram eigenvalue assumption**. The constants are extremely conservative.
+
+The only positive-rate hypothesis is \(\lambda_e>0\). I have not removed it.
+
+---
+
+# 2. The mechanism replacing Gaussian closure
+
+## 2.1 The actual two-step Adam ratio has bounded variation
+
+For two gradients \(g_0,g_1\), bias correction gives
+\[
+\mathcal R_e(g_0,g_1)
+=
+\frac{a_0g_0+a_1g_1}
+{\sqrt{b_0g_0^2+b_1g_1^2}+e},
+\]
+where
+\[
+a_0=\frac{\beta_1}{1+\beta_1},\quad
+a_1=\frac1{1+\beta_1},\qquad
+b_0=\frac{\beta_2}{1+\beta_2},\quad
+b_1=\frac1{1+\beta_2}.
+\tag{5}
+\]
+This is the standard bias-corrected Adam convention. [arXiv](https://arxiv.org/abs/1412.6980)
+
+Define
+\[
+A_2=\sqrt{\frac{a_0^2}{b_0}+\frac{a_1^2}{b_1}}.
+\]
+Weighted Cauchy–Schwarz gives
+\[
+|\mathcal R_e|\le A_2.
+\tag{6}
+\]
+
+The stronger property needed here is
+\[
+\boxed{
+\operatorname{TV}\bigl[x\mapsto
+\mathcal R_e(p_0x+q_0,p_1x+q_1)\bigr]\le6A_2.
+}
+\tag{7}
+\]
+For \(e=0\), \(4A_2\) suffices.
+
+**Proof.** On an affine line, the ratio has the form
+\[
+f(x)=\frac{ax+b}{\sqrt{Ax^2+2Bx+C}+e}.
+\]
+Away from a possible zero of the square root, the sign of its derivative is the sign of
+\[
+(aB-bA)x+(aC-bB)+ae\sqrt{Ax^2+2Bx+C}.
+\]
+Unless identically zero, this expression has at most two zeros. Hence there are at most three monotone pieces, each with range at most \(2A_2\). The zero-epsilon line-through-origin case is a sign function and is handled directly. ∎
+
+This applies to the real second update. In general,
+\[
+\mathcal R_0(g_0,g_1)\ne\operatorname{sign}(g_1).
+\]
+
+## 2.2 What remains Gaussian
+
+The proof uses Gaussian variables associated with **queries of the initial matrices**, denoted by hats. Their covariances equal the corresponding input Grams. For example,
+\[
+\operatorname{Cov}(\widehat R_\ell^r,\widehat R_\ell^s)
+=
+\frac1\rho\mathbb E[Z_{\ell+1}^rZ_{\ell+1}^s],
+\]
+and
+\[
+\operatorname{Cov}(\widehat D_\ell^r,\widehat D_\ell^s)
+=
+\rho\,\mathbb E[v_\ell^rv_\ell^s].
+\tag{8}
+\]
+Here \(Z=n\delta\), and \(v\) is the hidden adjoint.
+
+**The actual \(Z_\ell^1\) is not asserted Gaussian.** Only its initial-matrix query variables are Gaussian.
+
+The conditional-Gaussian/nonlinear-outer-product framework is the relevant Tensor Programs machinery. Importantly, the published Gaussian NEXORT theorem assumes pseudo-Lipschitz nonlinearities; it cannot simply be cited as already proving the ReLU/sign case. The note supplies a fixed-query extension using the exact zero-gradient cells, almost-everywhere continuity, and the nondegenerate query innovations proved below. [arXiv](https://arxiv.org/html/2308.01814v2)
+
+The previous one-step scale and overlap bounds enter as inputs. In particular, they give a positive conditional variance for the first new \(A\)-forward query. HDEPTH_full_note
+
+---
+
+# 3. ReLU’s kink: the missing boundary term is small enough
+
+The first trained hidden preactivation has the form
+\[
+a_\ell^1
+=
+\widehat a_\ell^1
++
+c\,1_{\{\widehat a_\ell^0>0\}}
+F_\ell(\widehat R_\ell^0),
+\tag{9}
+\]
+where
+\[
+F_\ell(r)=t_\ell r-j_\ell(r).
+\]
+The \(t_\ell\) are uniformly bounded, and \(j_\ell\) is odd, increasing, bounded, and of bounded variation. For zero \(e_A\),
+\[
+j_\ell(r)=b_\ell\operatorname{sign}(r).
+\]
+
+The one-step theorem supplies
+\[
+\operatorname{Var}(\widehat a_\ell^1\mid\widehat a_\ell^0)
+\ge\sigma_1^2>0
+\tag{10}
+\]
+uniformly in depth.
+
+The second true backward sweep contains
+\[
+R_\ell^1
+=
+\widehat R_\ell^1
++c\alpha_{\ell0}h_\ell^0
++c\alpha_{\ell1}h_\ell^1
+-\lambda_Bc\,\mathcal B_\ell(h_\ell^0),
+\]
+\[
+v_\ell^1=1_{\{a_\ell^1>0\}}R_\ell^1,
+\qquad
+\mathcal B_\ell(h)
+=
+\mathbb E[\Psi_{e_B}(Z_{\ell+1}^0h)Z_{\ell+1}^1].
+\tag{11}
+\]
+The function \(\mathcal B_\ell\) is bounded by \(\|Z_{\ell+1}^1\|_2\) and has variation at most twice that bound.
+
+There are two relevant weak derivatives.
+
+### The bulk delta term
+
+The apparently dangerous term is
+\[
+\mathbb E[\widehat R_\ell^1\delta(a_\ell^1)].
+\]
+At \(c=0\), it is zero. Conditional on \(\widehat a_\ell^0\) and the \(R\)-history, subtract the unshifted Gaussian density of \(\widehat a_\ell^1\). Since that density has derivative bounded by
+\[
+\frac{e^{-1/2}}{\sigma_1^2\sqrt{2\pi}},
+\]
+\[
+\boxed{
+\left|\mathbb E[\widehat R_\ell^1\delta(a_\ell^1)]\right|
+\le
+c\,\frac{e^{-1/2}}{\sigma_1^2\sqrt{2\pi}}
+\mathbb E|\widehat R_\ell^1F_\ell(\widehat R_\ell^0)|.
+}
+\tag{12}
+\]
+
+### The boundary at the old ReLU kink
+
+There is also an actual jump at \(\widehat a_\ell^0=0\):
+\[
+\boxed{
+\delta(\widehat a_\ell^0)\widehat R_\ell^1
+\left[
+1_{\{\widehat a_\ell^1+cF_\ell(\widehat R_\ell^0)>0\}}
+-
+1_{\{\widehat a_\ell^1>0\}}
+\right].
+}
+\tag{13}
+\]
+Its expectation is \(O(c)\), by the conditional density bound in (10).
+
+This must be treated as a **jump difference**. Multiplying formal delta functions would not be a valid substitute.
+
+The bounded-variation terms from \(\mathcal B_\ell\) are handled similarly, including its possible jump at zero. Combining these terms gives the second backward recurrence
+\[
+\boxed{
+Z_\ell^1
+=
+Z_{\ell+1}^1
++\frac c{r_\ell^1}\widehat D_\ell^1
++c^2E_\ell.
+}
+\tag{14}
+\]
+Thus Gaussian noise enters at order \(c\), while the conditional mean enters at order \(c^2\).
+
+**ReLU’s strong gate perturbation is only \(O(\sqrt c)\).** That is not a contradiction: the weak mean correction in (12)–(13) is \(O(c)\). The two estimates serve different parts of the proof.
+
+---
+
+# 4. The second adjoint stays bounded and retains smoothing noise
+
+## 4.1 A residual-time backward estimate
+
+Let
+\[
+z_\ell=\|Z_{\ell+1}^1\|_2,
+\]
+and let \(W_\ell\) bound the sum of the two weak responses of \(Z_{\ell+1}^1\) to the first two \(B\)-forward Gaussian histories, divided by \(c\).
+
+The explicit local calculations give constants \(N,Q_b,Q_w\), independent of depth, such that
+\[
+\left\|\frac{\widehat D_\ell^1}{r_\ell^1}\right\|_2
+\le N(z_\ell+cW_\ell),
+\]
+\[
+\|E_\ell\|_2\le Q_b(z_\ell+W_\ell),
+\]
+\[
+W_\ell
+\le
+W_{\rm term}+\sum_{k>\ell}c^2Q_w(z_k+W_k).
+\tag{15}
+\]
+
+The trained readout is retained:
+\[
+V^1=V+\lambda_o\Psi_{e_o}(U_L^0),
+\]
+\[
+\boxed{
+Z_L^1
+=
+-\frac{V^1}{r_L^1}
++
+\frac{M X_L^1}{(r_L^1)^3},
+\qquad M=\mathbb E[V^1X_L^1].
+}
+\tag{16}
+\]
+The radial normalization term is not dropped.
+
+Partition depth into intervals of residual duration \(\sum c^2\le\delta\), choosing
+\[
+\delta
+\le
+\min\left\{
+1,\frac1{16N^2},\frac1{4(Q_b+Q_w)}
+\right\}.
+\]
+The independent-between-layer \(\widehat D_\ell^1\) terms cost \(N\sqrt\delta\), while the mean and response terms cost \(\delta(Q_b+Q_w)\). The combined norm/response bound at most doubles on each interval.
+
+There are at most
+\[
+J=\left\lceil\frac{2c_0^2}{\delta}\right\rceil+1
+\]
+intervals. Therefore
+\[
+\boxed{
+\sup_\ell(z_\ell+W_\ell)
+\le
+S:=2^J(Z_{\rm term}+W_{\rm term}).
+}
+\tag{17}
+\]
+No Gaussian closure of \(Z^1\) was used.
+
+## 4.2 ReLU produces new backward noise
+
+For a centered Gaussian pair \(G_0,G_1\) with correlation \(r\),
+\[
+\boxed{
+\mathbb E\operatorname{Var}(1_{\{G_1>0\}}\mid G_0)
+=
+\frac{\arccos(r^2)}{2\pi}.
+}
+\tag{18}
+\]
+
+**Proof.** Take two conditionally independent copies of \(G_1\) given \(G_0\). Their correlation is \(r^2\). Their joint-positive probability is
+\[
+\frac14+\frac{\arcsin(r^2)}{2\pi},
+\]
+by the angle between two Gaussian half-planes. Subtract this from \(1/2\). ∎
+
+Since \(\operatorname{Var}(G_1)\le1\) and the conditional variance is at least \(\sigma_1^2\), this gives
+\[
+\mathbb E\operatorname{Var}(1_{\{G_1>0\}}\mid G_0)
+\ge\frac{\sigma_1}{\pi\sqrt2}.
+\tag{19}
+\]
+In particular, ReLU’s innovation lower bound is **linear in the fresh standard deviation**.
+
+The terminal adjoint has a positive lower bound because RMSNorm’s derivative has smallest eigenvalue \(\varepsilon/(r_L^1)^3\), and \(\|V^1\|_2\ge1\). Equation (17) preserves that lower bound over a terminal interval of fixed positive residual duration.
+
+Combining this with (19), and using the \(O(\sqrt c)\) strong perturbation only to preserve a positive floor, yields
+\[
+\operatorname{Var}(\widehat D_\ell^1\mid\widehat D_\ell^0)
+\ge h_{\rm new}>0
+\tag{20}
+\]
+on that terminal interval, for sufficiently small \(c\).
+
+## 4.3 Smoothing survives at every layer
+
+The second adjoint has the representation
+\[
+\boxed{
+Z_j^1
+=
+G_j^{\rm aff}(H_{\rm initial})
++B_j(H_{\rm initial})
++G_j^{\rm new},
+}
+\tag{21}
+\]
+where \(H_{\rm initial}\) is the original Gaussian forward/backward history, \(B_j\) is bounded, and \(G_j^{\rm new}\) is Gaussian independent of that history.
+
+The bounded part is a sum of univariate bounded-variation functions of original Gaussian coordinates. This representation is special to the first trained backward sweep.
+
+There are two sources of new Gaussian variance:
+
+* Earlier in the backward sweep, the terminal interval’s innovations in (20) have accumulated.
+* Near the head, the terminal adjoint contains a nonzero coefficient of the new first-forward Gaussian components.
+
+For the second point,
+\[
+M=\mathbb E[V^1X_L^1]>0
+\]
+follows from the first-step descent overlap. Its contribution to the coefficient of the first-forward Gaussian variables cannot be canceled over a sufficiently short terminal interval.
+
+Together these give
+\[
+\boxed{
+\operatorname{Var}(G_j^{\rm new})\ge s_Z^2>0
+}
+\tag{22}
+\]
+at **every** layer, uniformly in depth.
+
+At the input, a stronger statement holds: even after conditioning on the entire first trained forward history, \(Z_0^1\) retains a Gaussian component of variance at least \(v_Z>0\), supplied by the second backward sweep.
+
+This is the replacement for Gaussian closure.
+
+---
+
+# 5. Controlling Adam through \(B^0\)
+
+## 5.1 A non-Gaussian smoothing lemma
+
+Suppose \(X\) is Gaussian with variance in \([g_-,D^2]\), and
+\[
+Y=G_{\rm aff}(H)+B(H)+\sigma G,
+\qquad \sigma\ge s>0,\quad |B|\le B_*,
+\]
+where \(G\) is independent of the Gaussian history \(H\).
+
+Let \(F(x,y)\) have uniformly bounded variation \(T\) in each coordinate section. Then
+\[
+\mathbb E|\partial_yF(X,Y)|
+\le\frac{T}{s\sqrt{2\pi}}.
+\tag{23}
+\]
+There is also an explicit finite bound
+\[
+\mathbb E|\partial_xF(X,Y)|\le T C_{\rm direct}.
+\tag{24}
+\]
+
+For example, if the regression coefficient of \(X\) in the Gaussian affine part is bounded by \(\beta_*\), one may take
+\[
+\begin{aligned}
+d_g&=(2\pi g_-)^{-1/2},\\
+S_0&=1+D\sqrt{\pi/2},\\
+S_1&=1+D^2+2D\sqrt{\pi/2},\\
+C_{\rm direct}
+&=
+d_g\left[
+S_0\left(1+\frac{2B_*}{s\sqrt{2\pi}}\right)
++
+\frac{2\beta_*S_1}{s\sqrt{2\pi}}
+\right].
+\end{aligned}
+\tag{25}
+\]
+
+**Proof.** For (23), condition on \(H\) and integrate the derivative’s variation measure against a Gaussian density.
+
+For (24), condition on the Gaussian bridge independent of \(X\). Partition the \(X\)-axis into \(k\le|x|<k+1\). On each set, bound its Gaussian density and integrate the supremum of the \(Y\)-densities as their means range over an interval of length at most \(2(\beta_*(k+1)+B_*)\). Sum the resulting Gaussian tails. ∎
+
+Applying the BV chain inequality before conditioning gives
+\[
+\boxed{
+\left|
+\mathbb E\partial_{\widehat D_\ell^s}
+F(Z_j^0,Z_j^1)
+\right|
+\le c\,C_{\rm BV}\,T,
+\qquad s=0,1.
+}
+\tag{26}
+\]
+The formal derivatives are taken with population moments fixed. Their coefficients are not incorrectly replaced by coefficients obtained after conditioning the Gaussian family.
+
+## 5.2 Zero epsilon does not require pointwise differentiation
+
+At \(e_A=0\), hold the \(A\)-Gaussian variables and \(\widehat R^1\) fixed, and vary \(\widehat R^0\).
+
+On each half-axis,
+\[
+a^1=\widehat a^1+c(t\widehat R^0-b\operatorname{sign}\widehat R^0)
+\]
+is affine, with at most one gate crossing. Thus the hidden gradient history
+\[
+(v^0,v^1)
+\]
+is affine on at most four intervals.
+
+Apply (7) on those intervals and count the boundary jumps. The total variation of the two-step \(A\)-update kernel is bounded by
+\[
+\lambda_A(2+30A_2)
+\]
+in \(\widehat R^0\), and by \(6\lambda_AA_2\) in \(\widehat R^1\).
+
+Although the actual adjoints are non-Gaussian, the query pair \((\widehat R^0,\widehat R^1)\) is Gaussian. Equation (22) supplies positive conditional variances for both directions of that pair. Its conditional Gaussian densities therefore convert these variation bounds into finite weak-response bounds.
+
+For positive \(e_A\), the simpler Lipschitz bound
+\[
+\sum_i|\partial_i\mathcal R_e|
+\le
+\frac{1+A_2(\sqrt{b_0}+\sqrt{b_1})}{e}
+\]
+can be used instead.
+
+The \(B\)-update kernels are functions of \((Z^0,Z^1)\). Their coordinate-section variation is bounded by (7), so (26) controls them without Gaussianizing the actual adjoints.
+
+## 5.3 Closing the final forward pass
+
+The twice-trained \(A\)-action on any selected input \(U\) is
+\[
+A_\ell^2U
+=
+\widehat a_\ell(U)
++c\sum_{s=0}^1k_{\ell s}(U)v_\ell^s
+-c\mathcal A_\ell(v_\ell^0,v_\ell^1;U),
+\tag{27}
+\]
+where \(\mathcal A_\ell\) contains both actual Adam updates.
+
+The preceding bounds give a forward-response inequality
+\[
+R_\ell
+\le
+E_0+\sum_{i<\ell}c^2(b_1R_i+b_0).
+\]
+Hence
+\[
+R_\ell
+\le
+(E_0+b_0c_0^2)e^{b_1c_0^2}.
+\tag{28}
+\]
+
+Subtract the two evaluations in (1), and apply the initial \(B\)-posterior **plus both explicit \(B\)-updates**. This gives
+\[
+P_\ell^{2:a}=c(M_\ell^{2:a}+D_\ell^{2:a}),
+\]
+\[
+\mathbb E M_\ell^2
+=
+\mathbb E\left[
+\operatorname{ReLU}(A_\ell^2U_\ell^2)
+-\operatorname{ReLU}(A_\ell^2U_\ell^a)
+\right]^2,
+\]
+\[
+\boxed{\|D_\ell\|_2\le cC_{\mathrm{full}}.}
+\tag{29}
+\]
+
+This is the missing bound through \(B_\ell^0\), not merely a grown-\(B\) bound.
+
+---
+
+# 6. From absolute drift to relative drift
+
+The denominator requires its own argument.
+
+At the input, condition on the computation before the second backward innovations:
+\[
+Z_0^1=m(H_{\rm old})+sG,\qquad s^2\ge v_Z>0.
+\]
+The second embedding update is
+\[
+-\lambda_e\mathcal R_{e_e}(Z_0^0,Z_0^1).
+\]
+
+On an event where \(Z_0^0\) and \(m\) are bounded, choose fixed positive and negative intervals for \(Z_0^1\). The ratio has opposite, uniformly separated values on those intervals, each with positive conditional Gaussian probability. Therefore
+\[
+\boxed{
+\left\|X_0^2-\mathbb E[X_0^2\mid H_{\rm old}]\right\|_2
+\ge d_X>0.
+}
+\tag{30}
+\]
+The first embedding update and both old inputs are \(H_{\rm old}\)-measurable. Thus the new component cannot cancel into either the total or incremental base.
+
+For an initial interval of residual duration \(\tau_F>0\), the final forward displacement from \(X_0^2\) is at most
+\[
+H_2\sqrt{\ell c^2}+D_2\ell c^2.
+\]
+Choose \(\tau_F\) so this is at most \(d_X/2\). The new \(A\)-forward Gaussian then has a positive conditional variance off the two old input directions.
+
+For sufficiently small \(c\), its trained preactivation is positive with probability at least \(1/4\). Gaussian integration by parts in this new component gives a positive hidden-difference energy for both channels.
+
+This also creates fresh \(B\)-forward innovations on the early interval. During the final forward pass, all drift terms are functions of already-computed adjoints. They cannot cancel these **new final-forward** Gaussian components. The accumulated components therefore preserve the input-innovation floor at later layers.
+
+One explicit floor construction is
+\[
+\begin{aligned}
+\tau_F
+&=\min\left\{
+c_0^2,\frac{d_X^2}{16H_2^2},\frac{d_X}{4D_2}
+\right\},\\
+s_{\rm early}^2&=\frac{d_X^2}{4b_2^2},\qquad
+v_F=\frac{s_{\rm early}^2}{16},\\
+s_{\rm all}^2
+&=\min\left\{
+s_{\rm early}^2,\frac{\tau_Fv_F}{2b_2^2}
+\right\},\\
+v_{\rm all}&=\frac{s_{\rm all}^2}{16}.
+\end{aligned}
+\tag{31}
+\]
+Here \(b_2^2\) is the explicit upper bound on the second-trained normalization denominator.
+
+Equations (29) and (31) prove the relative bound (3).
+
+Finally, when \(cK_{\rm rel}\le1/2\),
+\[
+\left\|\sum_{\ell<j}P_\ell\right\|_2
+\le
+c\left(1+cK_{\rm rel}\sqrt j\right)
+\left(\sum_{\ell<j}\|M_\ell\|_2^2\right)^{1/2},
+\]
+while
+\[
+\sum_{\ell<j}\|P_\ell\|_2^2
+\ge
+c^2(1-cK_{\rm rel})^2
+\sum_{\ell<j}\|M_\ell\|_2^2.
+\]
+Their ratio is at most \(4(1+c_0K_{\rm rel})^2\). Smaller depths are handled by \(\kappa\le L\).
+
+That completes the width-first theorem.
+
+### A necessary warning about smoothing
+
+**Softplus followed by sign is not a valid approximation to ReLU sign-Adam.** On an inactive unit, ReLU’s gradient is exactly zero; a softplus derivative remains strictly positive, so its sign remains one.
+
+The proof retains inactive gradient cells exactly. On active cells, nonstructural zero sets have Gaussian measure zero. The fixed-query convergence argument approximates the composed optimizer functions on those cells—not the activation derivative before taking its sign.
+
+---
+
+# 7. H3′: a rigorous finite-width truncation bound, but not yet a power ray
+
+There is a useful finite-width result valid for **any fixed number of actual Adam steps**.
+
+For bias-correction weights \(a_{sr},b_{sr}\), set
+\[
+A_s=\sqrt{\sum_{r\le s}\frac{a_{sr}^2}{b_{sr}}},
+\qquad T_t=\sum_{s\le t}A_s.
+\]
+Pathwise, for arbitrary dependent gradient histories,
+\[
+\frac{|\widehat m_s|}{\sqrt{\widehat v_s}+\varepsilon_A}\le A_s.
+\]
+Therefore
+\[
+\|A_\ell^t-A_\ell^0\|_{\rm op}
+\le\lambda_Ac\sqrt{m/n}\,T_t,
+\]
+and likewise for \(B\).
+
+Because RMS-normalized inputs have normalized norm at most one,
+\[
+\boxed{
+\|P_\ell\|_n
+\le
+2c\|A_\ell^t\|_{\rm op}\|B_\ell^t\|_{\rm op}.
+}
+\tag{32}
+\]
+This concerns the full channel and holds for any two inputs.
+
+Let
+\[
+K_A=8\sqrt{1+m/n},\qquad K_B=8\sqrt{1+n/m},
+\]
+and include the corresponding standardized embedding/readout norm bounds in \(E\). Define
+\[
+\delta_E
+=
+\min\left\{
+1,\;2(2L+2)e^{-(8-\log9)(\min(n,m)+1)}
+\right\},
+\]
+\[
+\begin{aligned}
+M_A&=K_A+7+\lambda_Ac_0\sqrt{m/n}\,T_t,\\
+M_B&=K_B+7+\lambda_Bc_0\sqrt{m/n}\,T_t,\\
+H_4&=2M_AM_B.
+\end{aligned}
+\]
+
+## Proposition — proved, finite width
+
+For the truncated and untruncated Grams of the **same finite network**,
+\[
+\boxed{
+|\Gamma^{n,E}_{ik}-\Gamma^n_{ik}|
+\le
+c^2H_4^2\sqrt{\delta_E}.
+}
+\tag{33}
+\]
+
+**Proof.** A \(1/4\)-net argument for the two unit spheres gives
+\[
+\Pr(\|G\|_{\rm op}>8\sqrt{p+q})
+\le2e^{-(8-\log9)(p+q)}
+\]
+for a standard Gaussian \(p\times q\) matrix. Integrating the same tail gives
+\[
+\|\|G/\sqrt q\|_{\rm op}\|_{L^8}
+\le8\sqrt{(p+q)/q}+7.
+\]
+Combine this with the pathwise update bounds and (32) to obtain
+\[
+\|\|P_\ell\|_n\|_{L^4}\le cH_4.
+\]
+Cauchy–Schwarz and Hölder applied on \(E^c\) prove (33). ∎
+
+Thus inserting \(E\) is exponentially harmless on any polynomial depth ray. But
+\[
+\Gamma^{n,E}-\Gamma^\infty
+=
+(\Gamma^{n,E}-\Gamma^n)+(\Gamma^n-\Gamma^\infty),
+\]
+and **the second difference is still not quantitatively controlled here**.
+
+The exact transfer remains
+\[
+\kappa_{n,j}\le\frac{K_2+e_j}{1-d_j},
+\]
+where \(d_j,e_j\) are the normalized diagonal and total Gram errors. Equation (33) supplies the truncation contribution to them, not the finite-width-to-limit contribution.
+
+I therefore do **not** claim an explicit \(\gamma>0\) for \(L\le n^\gamma\).
+
+The package also includes a conservative Hoeffding-based finite-sample certificate for a fixed network size and all prefixes. It was evaluated on the experiments below; every denominator lower bound was nonpositive. **Those samples do not certify the finite-width population inequality.**
+
+---
+
+# 8. H4 and fixed unscaled positive epsilon
+
+## A restricted arbitrary-fixed-\(t\) theorem — proved
+
+Suppose the raw embedding and block epsilons are fixed and strictly positive, and **freeze the readout**. Keep loss \(-y\) and recompute the actual gradients and moments at every step.
+
+For every fixed \(t>a\), the nontrivial channel is \(nP_\ell^{t:a}\), and its limiting Gram satisfies
+\[
+\boxed{
+\sum_{i,k<j}\widehat\Gamma_{ik}^{t:a}
+\le
+\left[1+\frac{(j-1)c^2}{q_0+\varepsilon}\right]
+\sum_{i<j}\widehat\Gamma_{ii}^{t:a}.
+}
+\tag{34}
+\]
+The depth-uniform constant \(1+c_0^2/(q_0+\varepsilon)\) is independent of fixed \(t\).
+
+**Proof.** At fixed depth and fixed step count, hidden changes vanish with width. With a frozen readout, the scaled true gradients converge to their initial values. ReLU’s tangent remainder is controlled by
+\[
+\left|
+\frac{\operatorname{ReLU}(a+hv)-\operatorname{ReLU}(a)}h
+-1_{\{a>0\}}v
+\right|
+\le |v|\,1_{\{|a|\le h|v|\}},
+\]
+followed by moment truncation and a Gaussian small-ball bound.
+
+Bias-corrected first moments therefore converge to that same gradient, while the second-moment denominator is negligible relative to the fixed raw epsilon. Each step has the same tangent-SGD limit, with multipliers
+\[
+\eta_e=\lambda_e/\varepsilon_e,\qquad
+\eta_A=\lambda_Ac/\varepsilon_A,\qquad
+\eta_B=\lambda_Bc/\varepsilon_B.
+\]
+Thus \(nP^{t:a}\) is \((t-a)\) times the one-step tangent channel. Apply the established rate-independent tangent bound; the factor \((t-a)^2\) cancels between numerator and denominator. ∎
+
+**The frozen-readout restriction matters.** A trained scaled readout can change at leading order even when hidden changes vanish. That changes later leading adjoints.
+
+For feature-learning \(t>2\), the current proof does not yet iterate. The second-sweep bounded part is a sum of univariate functions of original Gaussian coordinates. Subsequent sweeps introduce multihistory functions; at zero epsilon, the hidden-history curve is no longer guaranteed to have the four affine pieces used above.
+
+A fixed-\(t\) extension needs a multihistory smoothing/variation estimate and fresh-noise floors for each new history. The scalar ratio bound \(A_t\) alone does not provide these.
+
+---
+
+# 9. A counterexample to the bounded-history shortcut
+
+Let \(G_1,\ldots,G_L\) be independent standard Gaussians and \(\zeta\) an independent random sign. Define
+\[
+P_\ell=c\zeta G_\ell\operatorname{sign}(G_\ell)
+=c\zeta|G_\ell|.
+\]
+Each \(P_\ell\) is centered; the histories are bounded; the initial Gaussian variables are independent. Nevertheless,
+\[
+\boxed{
+\frac{\mathbb E(\sum_\ell P_\ell)^2}
+{\sum_\ell\mathbb EP_\ell^2}
+=
+1+(L-1)\frac2\pi.
+}
+\tag{35}
+\]
+
+This is **not a genuine-training counterexample**. It shows why neither bounded ratios nor conditioning on signs restores incoherence: conditioning on a Gaussian’s sign produces a half-normal variable with a nonzero mean.
+
+The additional smoothing and response estimates in this proof are substantive requirements, not technical decoration.
+
+---
+
+# 10. Float64 checks
+
+All runs used true autograd through the complete current network, float64, one CPU thread, \(m=n\), \(q_0=c_0=1\), RMS epsilon \(0.1\), base rate \(0.5\), and
+\[
+(\beta_1,\beta_2)=(0.9,0.999).
+\]
+Ratios pool numerator and denominator energies across seeds.
+
+## Two actual Adam steps, ReLU
+
+| Normalized optimizer epsilon | \(n=m=L\) | Seeds | Total \(0\to2\) | Increment \(1\to2\) | Largest pooled prefix, either channel |
+|---:|---:|---|---:|---:|---:|
+| 0 | 32 | 0–15 | 0.91704 | 1.06242 | 1.18500 |
+| 0 | 64 | 0–15 | 0.86458 | 1.03761 | 1.05530 |
+| 0 | 128 | 0–7 | 0.88909 | 0.99400 | 1.09165 |
+| 0.1 | 32 | 0–15 | 0.93836 | 0.98523 | 1.12520 |
+| 0.1 | 64 | 0–15 | 0.87914 | 0.98894 | 1.06625 |
+| 0.1 | 128 | 0–7 | 0.91811 | 0.95918 | 1.07292 |
+
+The positive-epsilon rows use raw epsilons \((e/n,ce/n,ce/n,e)\).
+
+At fixed \(L=16,n=m=256\), seeds \(0,\ldots,15\), the incremental ratios were
+\[
+1.02023\quad(e=0),\qquad 1.01184\quad(e=0.1).
+\]
+Their descriptive seed-bootstrap 95% intervals were respectively
+\[
+[0.98148,1.06070],\qquad[0.96513,1.05759].
+\]
+Bootstrap seed \(20261012\), 20,000 resamples. These are not certified population bounds.
+
+## Independent local ReLU checks
+
+For a Gaussian test case, the exact weak bulk and boundary terms were checked against independent one-dimensional quadrature. The largest discrepancy was below \(1.1\times10^{-17}\).
+
+A Sobol-Gaussian check with 524,288 points and scramble seed \(17\) gave:
+
+| \(c\) | Weak bulk term divided by \(c\) | Boundary term divided by \(c\) | Strong gate \(L^2\) error divided by \(\sqrt c\) |
+|---:|---:|---:|---:|
+| 0.1 | −0.07852 | 0.11254 | 0.46326 |
+| 0.025 | −0.08014 | 0.11361 | 0.46445 |
+| 0.00625 | −0.08024 | 0.11368 | 0.46452 |
+
+These check the precise weak-versus-strong distinction used in the proof.
+
+The actual two-step bias-correction formula agreed with a direct moment recursion to maximum absolute error \(6.8\times10^{-15}\).
+
+All 176 configuration–seed runs recorded and passed the explicit operator-norm event. Eight implementation/scalar-identity tests passed. The maximum exact channel-decomposition residual was \(7.11\times10^{-15}\). No Lean verification is included.
+
+Four-step feature-learning runs are included as **numerical evidence only**. At \(n=m=L=128\), their incremental ratios were \(1.16007\) for zero epsilon and \(1.20482\) for matched epsilon \(0.1\).
+
+---
+
+## What the engine can conclude
+
+**H1 and H2 now have a two-step width-first witness for the executed activation and optimizer:** ReLU, genuine Adam moments, full trained-\(A\)/trained-\(B\) channel, every prefix, with zero or matched positive epsilon.
+
+**H3′ remains a separate quantitative obligation.** The operator-norm truncation is controlled explicitly, but that does not replace the missing finite-width Gram-convergence estimate. The current finite-width engine should therefore retain HDEPTH as an assumption unless supplied with an additional certificate.
+
+For the proved two-step class, every fixed finite choice of rate multipliers has a finite depth-uniform constant; there is no fixed-rate depth transition in this width-first statement. The constant may be enormous. It is not a practical safe-learning-rate recommendation.
+
+The new theoretical step is that **Adam’s non-Gaussian history is manageable without Gaussian closure—but only after proving that the history retains fresh Gaussian smoothing and that the final propagated channel retains fresh noise.**

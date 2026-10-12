@@ -1,0 +1,825 @@
+**The executed five-step map needs a spectrum-dependent width rule.** For full-rank Marchenko–Pastur noise, its eventual width limit is Frobenius-normalized momentum, not an orthogonal matrix. But there is another, potentially earlier crossover: a gradient assembled from a fixed number of token outer products need not have a Marchenko–Pastur spectrum at all.
+
+For F2, the leading joint-third-moment contraction simplifies substantially under spatial isotropy: it reduces to
+\[
+E\!\left[\delta\|\delta\|^2x^\top\|x\|^2\right].
+\]
+Under input/backward independence, this is an outer product of two vectors.
+
+For F3, I obtained a full non-Gaussian middle-memory diffusion theorem for the finite quintic with positive normalized epsilon, including bounded finite-support noise. The proof establishes the response limit, covariance limit, and functional central limit theorem rather than assuming the last one.
+
+REPORT.md[Full report with proofs and qualifications](sandbox:/mnt/data/quintic_width_memory/REPORT.md) · quintic_width_memory.zip[Code, tests, and numerical results](sandbox:/mnt/data/quintic_width_memory.zip)
+
+## 1. F1 — The exact five-step spectral map
+
+Let \(p=\min(\text{rows},\text{cols})\), \(q=\max(\text{rows},\text{cols})\), and
+\[
+P(t)=3.4445t-4.7750t^3+2.0315t^5,\qquad f=P^{\circ5}.
+\]
+Define
+\[
+\boxed{
+A=3.4445^5=484.876287100183,\qquad
+A^2=235105.0137920591.
+}
+\]
+
+For \(Y=U\operatorname{diag}(s_i)V^\top\), Frobenius normalization gives exactly
+\[
+\boxed{
+\Phi_5(Y)=U\operatorname{diag}\!\left[
+f\!\left(\frac{s_i}{\|Y\|_F+\epsilon_{\rm NS}}\right)
+\right]V^\top.
+}
+\tag{1}
+\]
+This is the executed finite quintic, not a polar-factor approximation. The reference code uses these coefficients, Frobenius normalization, the current-gradient Nesterov blend, and bfloat16 arithmetic. Its final multiplier is \(\sqrt{\max(1,\mathrm{rows}/\mathrm{cols})}\), which is different from your possible \(\sqrt{\max(\mathrm{rows},\mathrm{cols})}\) multiplier. I keep the multiplier explicit below. [GitHub](https://raw.githubusercontent.com/KellerJordan/Muon/master/muon.py)
+
+Put
+\[
+t_i=\frac{s_i}{\|Y\|_F+\epsilon_{\rm NS}},\qquad
+v=\frac{\|Y\|_F}{\|Y\|_F+\epsilon_{\rm NS}}.
+\]
+Then
+\[
+\begin{aligned}
+\|\Phi_5(Y)\|_F^2&=\sum_i f(t_i)^2,\\
+\|\Phi_5(Y)\|_{\rm op}&=\max_i f(t_i),\\
+\operatorname{RMS}_{\rm entry}(\Phi_5)&=
+\frac{\sqrt{\sum_i f(t_i)^2}}{\sqrt{pq}},\\
+\cos(\Phi_5,Y)&=
+\frac{\sum_i t_i f(t_i)}
+{v\sqrt{\sum_i f(t_i)^2}}.
+\end{aligned}
+\tag{2}
+\]
+
+**The maximum cannot generally be replaced by \(f(t_{\max})\).** The five-step map is nonmonotone on its saturated range.
+
+### 1.1 A deterministic certificate for all spectra
+
+Define the *clipped spectral count*
+\[
+\boxed{
+N_5(Y)=\sum_i\min\{A^2t_i^2,1\}.
+}
+\tag{3}
+\]
+
+**Theorem 1.** For every \(t\in[0,1]\),
+\[
+\frac23\min\{At,1\}
+\le f(t)\le
+\frac54\min\{At,1\}.
+\tag{4}
+\]
+Consequently,
+\[
+\boxed{
+\frac23\sqrt{N_5}
+\le\|\Phi_5(Y)\|_F
+\le\frac54\sqrt{N_5},
+}
+\]
+and
+\[
+\frac23\min\{At_{\max},1\}
+\le\|\Phi_5(Y)\|_{\rm op}
+\le\frac54\min\{At_{\max},1\}.
+\tag{5}
+\]
+There is also the stronger universal upper bound
+\[
+\boxed{
+\|\Phi_5(Y)\|_F
+\le\min\!\left\{Av,\frac54\sqrt{\operatorname{rank}Y}\right\}.
+}
+\tag{6}
+\]
+
+**Proof.** The scalar polynomial maps \([1/4,5/4]\) into \([2/3,5/4]\), and the latter interval is invariant. These inequalities follow from its two positive critical points; the package includes exact rational Sturm certificates.
+
+For small \(t\), \(P(t)\le at\), \(a=3.4445\). Multiplying the corresponding lower factors gives
+\[
+f(t)\ge At(1-C_5t^2),\qquad
+C_5=\frac{4.7750}{a}\sum_{j=0}^4a^{2j}
+=29998.13659541724.
+\tag{7}
+\]
+At \(t=1/A\), this lower bound exceeds \(2/3\), and the fourth iterate already exceeds \(1/4\). Monotonicity before reaching \(1/4\), followed by the invariant interval, proves the lower bound for every larger input. Summing the scalar inequalities proves the norm bounds. ∎
+
+This gives the engine a useful sufficient statistic: **\(N_5\), not rank or stable rank alone**. One large spike can stay saturated while most modes remain linear.
+
+### 1.2 A quantitative all-linear regime
+
+**Theorem 2.** If
+\[
+C_5t_{\max}^2\le\varepsilon<1,
+\]
+then
+\[
+\boxed{
+\left\|\Phi_5(Y)-A\frac{Y}{\|Y\|_F+\epsilon_{\rm NS}}\right\|_F
+\le\varepsilon Av.
+}
+\tag{8}
+\]
+The same relative bound holds in operator norm. With negligible epsilon, it suffices that
+\[
+\boxed{\operatorname{stable\,rank}(Y)\ge C_5/\varepsilon.}
+\tag{9}
+\]
+
+**Proof.** Apply (7) to every singular value and sum squared errors. ∎
+
+In this regime,
+\[
+\cos(\Phi_5,Y)\ge
+\frac{2\sqrt{1-\varepsilon}}{2-\varepsilon}.
+\tag{10}
+\]
+Thus the map becomes nearly parallel to its input, not increasingly orthogonalized.
+
+### 1.3 Width exponents
+
+Suppose \(p,q\propto n\), with a well-spread, full-rank spectrum. The two branches are:
+
+| Quantity | Saturated full-rank branch | All-linear branch |
+|---|---:|---:|
+| Raw Frobenius norm | \(\Theta(\sqrt n)\) | \(A(1+o(1))\) |
+| Raw operator norm | \(\Theta(1)\) | \(\Theta(A/\sqrt n)\) |
+| Raw entry RMS | \(\Theta(n^{-1/2})\) | \(\Theta(A/n)\) |
+| Entry RMS after multiplying by \(\sqrt n\) | \(\Theta(1)\) | \(\Theta(A/\sqrt n)\) |
+
+**At fixed quintic depth and diverging full effective rank, the linear row is the true width asymptote.** The saturated row is a pre-asymptotic branch, unless rank stays bounded, block size stays bounded, or polynomial depth grows.
+
+More generally, for \(p\asymp n^u\), \(q\asymp n^v\), and \(r_{\rm eff}\asymp n^\kappa\) comparably sized nonzero modes, the raw exponents are
+\[
+\begin{array}{c|ccc}
+&\|\cdot\|_F&\|\cdot\|_{\rm op}&\mathrm{RMS}_{\rm entry}\\ \hline
+\text{saturated}&\kappa/2&0&(\kappa-u-v)/2\\
+\text{linear}&0&-\kappa/2&-(u+v)/2.
+\end{array}
+\tag{11}
+\]
+Add the exponent of the actual shape multiplier to each column. Mixed spike/bulk spectra need not fit either operator-norm row.
+
+A post-normalization by
+\[
+\sqrt{pq}/\|\Phi_5(Y)\|_F
+\]
+would restore entry RMS exactly, but **changes the optimizer** and does not restore its polar-like spectrum or alignment.
+
+## 2. Marchenko–Pastur noise, spikes, and the crossover width
+
+Assume
+\[
+Y=\tau Z/\sqrt q,\qquad Z_{ia}\stackrel{\rm iid}{\sim}N(0,1),
+\qquad p/q\to\beta\in(0,1].
+\]
+The squared singular values divided by \(\tau^2\) have the Marchenko–Pastur law \(\nu_\beta\), with mean one and support
+\[
+\lambda_\pm=(1\pm\sqrt\beta)^2.
+\]
+This random-matrix assumption is separate from the optimizer algebra. [arXiv](https://arxiv.org/html/1506.04922v1)
+
+The finite-width deterministic equivalents are
+\[
+\|\Phi_5\|_F^2
+\approx p\int f(\sqrt{\lambda/p})^2\,d\nu_\beta(\lambda),
+\tag{12}
+\]
+\[
+\cos(\Phi_5,Y)
+\approx
+\frac{\int\sqrt\lambda\,f(\sqrt{\lambda/p})\,d\nu_\beta}
+{\sqrt{\int f(\sqrt{\lambda/p})^2\,d\nu_\beta}}.
+\tag{13}
+\]
+
+The modewise knee is
+\[
+A\sqrt{\lambda/p}=1.
+\]
+Hence
+\[
+\boxed{
+p_{\rm typical}\approx235{,}105,\qquad
+p_{\rm upper\,edge}\approx235{,}105(1+\sqrt\beta)^2.
+}
+\tag{14}
+\]
+For a square matrix, the upper-edge knee is about **940,420 rows**. A sufficient 10% all-linear certificate from (9) is approximately **1.20 million rows**.
+
+These are smooth crossover scales, not a sharp phase transition. For square noise, arbitrarily small bulk modes remain linear even when most modes are saturated.
+
+### Numerical size and alignment
+
+These are one-dimensional MP quadratures—not simulations of million-row matrices:
+
+| Square width \(p\) | Raw Frobenius norm | RMS after \(\sqrt p\) multiplier | Input cosine |
+|---:|---:|---:|---:|
+| 1,024 | 29.1328 | 0.91040 | 0.84594 |
+| 4,096 | 56.0253 | 0.87540 | 0.84288 |
+| 65,536 | 239.2340 | 0.93451 | 0.92085 |
+| 235,105 | 381.8198 | 0.78746 | 0.99199 |
+| 1,000,000 | 457.0407 | 0.45704 | 0.99955 |
+| 100,000,000 | 484.5855 | 0.04846 | 0.999999955 |
+
+The exact large-width expansions are
+\[
+\boxed{
+\|\Phi_5\|_F
+=
+A\left[1-\frac{C_5(1+\beta)}p+O_K(p^{-2})\right],
+}
+\]
+\[
+\boxed{
+\cos(\Phi_5,Y)
+=
+1-\frac{C_5^2\beta}{2p^2}+O_K(p^{-3}).
+}
+\tag{15}
+\]
+
+They follow by expanding \(f(t)=At-AC_5t^3+O(t^5)\) and using the first three MP moments. The oscillatory constants at smaller widths are genuine finite-quintic behavior; a power law alone will not explain them.
+
+### 2.1 Low-rank signal changes which modes cross
+
+For
+\[
+Y=S+\tau Z/\sqrt q,
+\]
+use the actual singular spectrum in (2). A useful energy scale is
+\[
+p_{\rm eff}=p+\|S\|_F^2/\tau^2.
+\]
+Noise-mode knees become approximately \(p_{\rm eff}=A^2\lambda\). Each spike separately crosses when
+\[
+s_{\rm out}/\|Y\|_F\approx1/A.
+\]
+
+For a fixed spike \(\theta\), the Gaussian rectangular outlier is
+\[
+\frac{s_{\rm out}}{\tau}
+\longrightarrow
+\frac{\sqrt{(t^2+1)(t^2+\beta)}}t,
+\qquad t=\theta/\tau>\beta^{1/4};
+\]
+below this threshold it merges into the bulk edge. This is the standard additive-spike result, used here only to locate the singular-value knee. [arXiv](https://arxiv.org/html/1103.2221v2)
+
+A particularly informative case has fixed rank and
+\[
+\theta_j=\tau\kappa_j\sqrt p,\qquad
+E=1+\sum_j\kappa_j^2.
+\]
+Then the normalized spikes stay finite, while the bulk becomes linear:
+\[
+\boxed{
+\|\Phi_5(Y)\|_F^2
+\longrightarrow
+\sum_j f(\kappa_j/\sqrt E)^2+\frac{A^2}{E},
+}
+\tag{16}
+\]
+\[
+\boxed{
+\|\Phi_5(Y)\|_{\rm op}
+\longrightarrow
+\max_j f(\kappa_j/\sqrt E).
+}
+\tag{17}
+\]
+
+**Proof.** The bounded noise operator norm is negligible relative to the \(\sqrt p\)-sized spikes, so their normalized singular values and subspaces converge. The remaining noise energy fraction tends to \(1/E\), and its largest normalized singular value tends to zero. Apply the linear bound on that complement. ∎
+
+This has constant raw Frobenius **and** operator norms. Pure MP linear noise instead has operator norm \(p^{-1/2}\). An entry-RMS exponent cannot distinguish the two.
+
+### 2.2 Which gradient is aligned?
+
+Equation (2) is alignment with the **Nesterov input** \(Y\).
+
+For centered isotropic Gaussian minibatch gradients at a frozen state,
+\[
+E[\widehat G_k\mid Y_k]=(w_0/S_2)Y_k.
+\]
+For Nesterov \(0.95\),
+\[
+w_0=0.0975,\qquad S_2=0.03039102564,
+\qquad w_0/\sqrt{S_2}=0.5592834.
+\]
+Under norm concentration, the current-minibatch cosine is approximately \(0.55928\) times the input cosine.
+
+Population-gradient alignment is different again. In the all-linear regime,
+\[
+\cos(\Phi_5(Y),S)
+\approx
+\frac{\|S\|_F}{\sqrt{\|S\|_F^2+p\tau^2}}.
+\]
+Outside it, singular values alone do not determine the realized overlap with \(S\).
+
+There is an exact expected Gaussian identity:
+\[
+\boxed{
+E\langle\Phi_5(Y),S\rangle
+=
+E\langle\Phi_5(Y),Y\rangle
+-\frac{\tau^2}{q}E\,\operatorname{div}\Phi_5(Y).
+}
+\tag{18}
+\]
+The report derives the divergence, including the derivative of the Frobenius normalizer. It includes bulk contributions that an outlier-only alignment approximation can miss; this is the same integration-by-parts mechanism underlying spectral SURE. [arXiv](https://arxiv.org/html/1210.4139v1)
+
+## 3. An earlier crossover: finite token exposure versus MP noise
+
+This is important for applying the preceding width numbers to real gradients.
+
+Let
+\[
+Y=\sum_\ell\alpha_\ell\delta_\ell x_\ell^\top,
+\]
+with independent isotropic Gaussian factors. Conditional on the \(\delta_\ell\), columns of \(Y\) are Gaussian with covariance
+\[
+K=\sum_\ell\alpha_\ell^2\delta_\ell\delta_\ell^\top.
+\]
+Write
+\[
+s_2=\sum\alpha_\ell^2,\quad s_4=\sum\alpha_\ell^4,\quad
+\alpha_{\max}^2=\max\alpha_\ell^2.
+\]
+
+**Theorem 3.** With probability at least \(1-\varepsilon\),
+\[
+\boxed{
+\|K/s_2-I\|_{\rm op}
+\le
+4\frac{\sqrt{us_4}}{s_2}
++4\frac{u\alpha_{\max}^2}{s_2},
+\quad
+u=p\log9+\log(2/\varepsilon).
+}
+\tag{19}
+\]
+
+**Proof.** Apply the exponential-moment bound for weighted Gaussian squares in each direction, union-bound a \(1/4\)-net of size at most \(9^p\), and use the quadratic-form net inequality. ∎
+
+For \(B\) tokens per lag, \(\alpha_{j,b}=w_j/B\). Thus the covariance effective sample count is
+\[
+\boxed{
+N_{\rm cov}=B\,S_2^2/S_4.
+}
+\tag{20}
+\]
+For Nesterov \(0.95\),
+\[
+\boxed{N_{\rm cov}=8.1937384\,B.}
+\]
+A sufficient MP approximation needs this, and the maximum-weight condition in (19), to dominate \(p\). This number is **not** an assertion that stable rank equals \(8.19B\).
+
+There is also an exact alternative width limit.
+
+**Theorem 4.** At fixed \(B,\mu\), as both matrix dimensions grow, the normalized singular spectrum of the independent Gaussian-factor model converges to
+\[
+\frac{w_j}{\sqrt{BS_2}},
+\qquad\text{each repeated }B\text{ times}.
+\]
+Consequently,
+\[
+\boxed{
+\|\Phi_5(Y)\|_F^2
+\longrightarrow
+B\sum_{j\ge0}f\!\left(\frac{w_j}{\sqrt{BS_2}}\right)^2.
+}
+\tag{21}
+\]
+
+**Proof.** For any finite set of token factors, their normalized left vectors become orthogonal, and independently so do their right vectors. Singular values therefore converge to the token weights. The remaining tail is controlled in squared Frobenius norm by the squared filter weights. ∎
+
+For Nesterov \(0.95\), the limiting raw Frobenius norms are
+\[
+9.52165\quad(B=1),\qquad
+18.02190\quad(B=4).
+\]
+At square width 1,024, two-seed simulations give approximately \(9.432\) and \(17.272\), respectively—not the MP value \(29.133\).
+
+**Therefore the engine needs both a quintic-spectrum certificate and a token/memory-rank certificate.** Isotropic entry covariance does not establish an MP spectrum.
+
+---
+
+## 4. F2 — Expressing the third contraction through \(x,\delta\)
+
+For a token gradient \(Z=\delta x^\top\), let \(M_{ia}=E[\delta_i x_a]\). Then
+\[
+\begin{aligned}
+T_{ia,jb,kc}
+={}&E[\delta_i\delta_j\delta_kx_ax_bx_c]\\
+&-M_{ia}E[\delta_j\delta_kx_bx_c]
+-M_{jb}E[\delta_i\delta_kx_ax_c]\\
+&-M_{kc}E[\delta_i\delta_jx_ax_b]
++2M_{ia}M_{jb}M_{kc}.
+\end{aligned}
+\tag{22}
+\]
+This is a joint sixth-order input/backward moment, not a collection of marginal skewnesses.
+
+### 4.1 The isotropic contraction reduces to two cubic matrices
+
+Assume the centered token matrix \(V\) has
+\[
+EV=0,\qquad
+\operatorname{Cov}(\operatorname{vec}V)=I,
+\]
+and the transform is left/right orthogonally equivariant. Put \(d=pq\), and define
+\[
+H_R(Z)=(\|Z\|_F^2-d-2)Z,
+\]
+\[
+H_M(Z)=ZZ^\top Z-(p+q+1)Z.
+\]
+
+**Theorem 5.** For \(p,q\ge2\), the third Gaussian-chaos projection of the finite quintic is
+\[
+\Psi_3(Z)=\alpha H_R(Z)+\beta H_M(Z).
+\tag{23}
+\]
+The two coefficients are obtained from
+\[
+d
+\begin{pmatrix}
+2(d+2)&2(p+q+1)\\
+2(p+q+1)&d+p+q+3
+\end{pmatrix}
+\binom{\alpha}{\beta}
+=
+\binom{E\langle\Psi,H_R\rangle}
+{E\langle\Psi,H_M\rangle}.
+\tag{24}
+\]
+Under the stated Edgeworth test-function expansion,
+\[
+\boxed{
+b_B=
+\frac{\tau_w}{\sqrt B}
+\left[
+\alpha E(V\|V\|_F^2)+
+\beta E(VV^\top V)
+\right]+O(B^{-1}).
+}
+\tag{25}
+\]
+
+**Proof.** Orthogonal invariance leaves two pairing types in the symmetric tensor mapping three input matrices to one output matrix. They are represented by \(Z\|Z\|^2\) and \(ZZ^\top Z\). Subtracting their linear Gaussian contractions gives \(H_R,H_M\). Wick expectations give the Gram matrix in (24). Taking the expectation of this third-chaos projection under \(V\) gives the Edgeworth contraction. ∎
+
+The coefficients depend on shape, finite polynomial, and epsilon convention—not on the task. They can be precomputed.
+
+### 4.2 For mean-zero rank-one tokens, only one matrix remains
+
+Pointwise,
+\[
+VV^\top V=\|V\|_F^2V
+\quad\text{when }V=\delta x^\top.
+\]
+Therefore
+\[
+\boxed{
+b_B=
+\frac{\tau_w}{\sqrt B}(\alpha+\beta)
+E[\delta\|\delta\|^2x^\top\|x\|^2]
++O(B^{-1}).
+}
+\tag{26}
+\]
+
+Under independence and isotropic, centered factor laws,
+\[
+\boxed{
+E[\delta\|\delta\|^2x^\top\|x\|^2]
+=
+E[\delta\|\delta\|^2]\,
+E[x\|x\|^2]^\top.
+}
+\tag{27}
+\]
+These are two vectors. If factor coordinates are also independent, they reduce to vectors of marginal third moments.
+
+With dependence, the structural quantity is
+\[
+E\!\left[E(\delta\|\delta\|^2\mid x)\,x^\top\|x\|^2\right],
+\]
+with the bound
+\[
+\boxed{
+\|R\|_F
+\le
+E\!\left[\|x\|^3\|E(\delta\|\delta\|^2\mid x)\|\right]
+\le E[\|\delta\|^3\|x\|^3].
+}
+\tag{28}
+\]
+
+The qualifications matter:
+
+**Nonzero mean:** \(Z-M\) is no longer rank one. Keep both centered cubic matrices in (25).
+
+**Anisotropic covariance:** whitening for analysis generally destroys the two-scalar equivariance reduction. The report gives a tensor-free Hermite contraction for that case, but not a universal two-vector shortcut.
+
+**Correlated tokens:** replace iid cumulants by connected cross-token cumulant sums. Counting tokens alone does not establish the \(B^{-1/2}\) expansion.
+
+### 4.3 Exact structural centering
+
+A sufficient condition for zero offset at every batch and memory length is
+\[
+\boxed{
+(\delta\mid x)\overset d=(-\delta\mid x),
+}
+\tag{29}
+\]
+or the corresponding conditional sign symmetry of \(x\) holding \(\delta\) fixed, at the zero-force base law. Linear filters preserve central symmetry, and the quintic is odd.
+
+Independence plus central symmetry of one factor suffices. **Marginal symmetry alone does not.**
+
+For an exact counterexample, take \(x=\pm1\) with probability \(1/3\) each and \(x=\pm\sqrt2\) with probability \(1/6\) each. Set \(\delta=-x\) on the first pair and \(\delta=x\) on the second. Both marginals are symmetric, but
+\[
+\delta x=
+\begin{cases}
+-1,&2/3,\\
+2,&1/3,
+\end{cases}
+\]
+has mean zero and third moment \(2\).
+
+A simultaneous sign flip of \(x\) and \(\delta\) leaves their product unchanged.
+
+### Numerical check
+
+For a \(2\times3\) five-step map with negligible epsilon, Gaussian integration gives
+\[
+\alpha+\beta\approx-0.04417.
+\]
+With independent skewed factor coordinates and batch \(32\), the predicted projected offset is \(-0.0095635\); the finite-support calculation gives
+\[
+-0.0091731\pm0.0005564.
+\]
+At batch \(128\), prediction is \(-0.0047817\), versus
+\[
+-0.0043432\pm0.0005539.
+\]
+Each pooled estimate uses seeds \(11,23\), with 131,072 independent batches per seed. The smaller-batch discrepancy is retained in the report. These check the leading expansion, not exact finite-batch equality.
+
+---
+
+## 5. F3 — A full non-Gaussian middle-memory theorem
+
+Let
+\[
+h=B/D,\qquad \delta_m=1-\mu\to0,
+\qquad h/\delta_m\to0.
+\]
+Here \(\delta_m\) is the memory coefficient, not the backward signal.
+
+Consider a fixed matrix/block dimension and
+\[
+\widehat G_k(\theta)
+=
+\frac{\sigma}{\sqrt D}F(\theta)
++\frac{\sigma}{\sqrt B}\xi_{B,k},
+\qquad
+\xi_{B,k}=B^{-1/2}\sum_{b=1}^B\xi_{k,b}.
+\tag{30}
+\]
+Assume iid centered token noise with covariance \(I\), bounded support, and a bounded smooth Lipschitz force on a controlled trajectory region. Noise need not be symmetric. The state-independent additive-noise assumption is substantive.
+
+For the actual finite quintic use
+\[
+\epsilon_{\rm NS}=e\,\sigma\sqrt{S_2/B},\qquad e>0,
+\]
+so epsilon is fixed in standardized input units.
+
+### Theorem 6
+
+Use
+\[
+\boxed{
+\eta=c\sqrt{h\delta_m}\,\rho(s),\qquad
+\lambda=\ell\sqrt{h/\delta_m},\qquad
+\mu=1-\delta_m.
+}
+\tag{31}
+\]
+Assume
+\[
+\boxed{
+\rho_3L_2\,\delta_m\frac{\sqrt D}{B}\to0,\qquad
+\frac h{\delta_m}\log(1/h)\to0,
+}
+\tag{32}
+\]
+where \(\rho_3=E\|\xi\|^3\) and \(L_2\) bounds the Lipschitz derivative of the standardized transform.
+
+Then actual EMA-input or Nesterov-input finite-quintic dynamics converge to
+\[
+\boxed{
+d\theta
+=
+-c\rho(s)\,[\sqrt2J_0F(\theta)+\ell\theta]\,ds
++c\rho(s)C_\Psi^{1/2}dW,
+}
+\tag{33}
+\]
+where, for stationary standard-matrix OU noise \(Z_t\),
+\[
+J_0=E[D\Psi_e(Z_0)],
+\]
+\[
+C_\Psi=
+2\int_0^\infty
+E[\operatorname{vec}\Psi_e(Z_0)
+\operatorname{vec}\Psi_e(Z_t)^\top]\,dt.
+\tag{34}
+\]
+
+Under spatial isotropy,
+\[
+J_0=j_0I,\qquad
+C_\Psi=C_0I,\qquad
+C_0=2\int_0^1H_\Psi(r)\,\frac{dr}{r}.
+\]
+
+The estimates are uniform over compact control sets under common force and stability bounds. Uniformly integrable terminal losses then have uniformly convergent risks. An isolated limiting minimizer and control compactness are additional requirements for transferring optimal base constants.
+
+### Why the theorem is genuinely non-Gaussian
+
+There are three ingredients.
+
+**First, a normal-approximation bound controls centering without an Edgeworth assumption.** For any odd \(C^{1,1}\) transform with derivative-Lipschitz bound \(L_2\),
+\[
+\boxed{
+\|E\Psi(V)\|
+\le
+\frac{3\sqrt{2\pi}}8
+L_2\rho_3\frac{\tau_w}{\sqrt B}.
+}
+\tag{35}
+\]
+This holds for standardized weighted sums, including finite-support tokens.
+
+To prove it, solve the Gaussian Stein equation. Its OU representation gives
+\[
+\|D^3f\|\le\frac{\sqrt{2\pi}}4L_2.
+\]
+A leave-one-summand-out expansion costs at most \(3/2\) times this derivative bound times the sum of third absolute moments. That sum is exactly \(\rho_3\tau_w/\sqrt B\). Gaussian oddness supplies the zero reference mean.
+
+For middle EMA and Nesterov,
+\[
+\tau_w\sim\frac{2\sqrt2}{3}\sqrt{\delta_m}.
+\]
+After multiplication by \(\eta/h\), the bound is proportional to
+\[
+\rho_3L_2\,\delta_m\sqrt D/B,
+\]
+which explains (32).
+
+**Second, stationary response and covariance converge.** The standardized EMA noise obeys
+\[
+V_{k+1}=\mu V_k+\sqrt{1-\mu^2}\,\xi_{B,k}.
+\]
+Weighted Lindeberg gives its OU finite-dimensional limit. Synchronous coupling gives an exponentially summable covariance bound, uniformly in fast time, so
+\[
+\delta_m\Lambda_{\delta_m}\to C_\Psi.
+\]
+The bounded continuous derivative of the positive-epsilon quintic gives susceptibility convergence too.
+
+**Third, a Poisson decomposition proves the functional CLT.** For a centered projected update \(f_\delta\), define
+\[
+u_\delta=\sum_{j\ge0}P_\delta^jf_\delta.
+\]
+Then
+\[
+\operatorname{Lip}(u_\delta)\le L_1/\delta_m,
+\]
+and its martingale increments satisfy, for available moment \(2+\nu\),
+\[
+E|D_{k+1}|^{2+\nu}
+\le C\,\delta_m^{-1-\nu/2}.
+\]
+After scaling by \(\eta\), the Lindeberg sum is \(O(h^{\nu/2})\).
+
+The normalized conditional variance satisfies
+\[
+q_\delta=\delta_mE[D_{k+1}^2\mid V_k]
+\le2dL_1^2,
+\qquad
+\operatorname{Lip}(q_\delta)\le2dL_1L_2,
+\]
+hence
+\[
+\operatorname{Var}\!\left(h\sum_{k<T}q_\delta(V_k)\right)
+\le C_q\,h/\delta_m.
+\tag{36}
+\]
+The boundary corrector is
+\[
+O_P\!\left(\sqrt{\frac h{\delta_m}\log(1/h)}\right).
+\]
+These establish the uniform functional CLT. Slow force variation can then be averaged through the filter; its error vanishes because \(h/\delta_m\to0\). ∎
+
+The finite quintic with positive normalized epsilon is globally bounded and \(C^{1,1}\), including at rank-deficient matrices. The report gives explicit conservative \(L_1,L_2,C_q\). They can be very large for tiny epsilon; a theorem with explicit constants should not pretend those constants are practically small.
+
+### 5.1 The complete exponent set
+
+Take \(\delta_m=c_\mu h^a\). In the weak-force class:
+
+| Control | Scaling |
+|---|---|
+| Learning rate | \(h^{(1+a)/2}\) |
+| LR-coupled decay coefficient | \(h^{(1-a)/2}\) |
+| Muon \(1-\mu\) | \(h^a\) |
+| Lion \(1-\beta_{\rm buffer}\) | \(h^a\) |
+| Lion \(1-\beta_{\rm update}\) | \(c_u h^a\), finite \(c_u>0\) |
+| NS epsilon in raw entry-gradient units | \(\sigma B^{-1/2}h^{a/2}\) |
+| Quintic coefficients and depth | Pinned separately, with the width-spectrum certificate |
+
+If epsilon is expressed relative to typical Frobenius norm, also include the declared \(\sqrt{pq}\) width factor.
+
+At fixed batch,
+\[
+\boxed{\tfrac12<a<1}
+\]
+is sufficient for the non-Gaussian centering condition with fixed dimension and bounded constants. More generally, for \(B\asymp D^b\),
+\[
+\boxed{a(1-b)+b>\tfrac12.}
+\tag{37}
+\]
+Exact central symmetry removes this centering inequality, but not the other limit conditions.
+
+The nonlinear-response regimes also change:
+
+\[
+\begin{array}{c|cc}
+z=\sqrt B A_{\rm signal}/\sigma
+&\eta&\lambda\\ \hline
+z=O(\sqrt h)&\sqrt{h\delta_m}&\sqrt{h/\delta_m}\\
+\sqrt h\ll z\ll\sqrt{\delta_m}
+&h\sqrt{\delta_m}/z&z/\sqrt{\delta_m}\\
+z\gg\sqrt{\delta_m}
+&h&1.
+\end{array}
+\tag{38}
+\]
+Arbitrary crossovers require the response profile, not interpolation of powers.
+
+### 5.2 Exact sign and Lion
+
+Sign is not \(C^{1,1}\). The same middle-memory limit requires a local response estimate at the shrinking force shift, covariance domination, and the corresponding Poisson increment bounds.
+
+A concrete non-Gaussian sufficient subclass is a fixed positive independent Gaussian component plus bounded non-Gaussian token noise. Gaussian smoothing gives the required derivative estimates, with at most logarithmic factors in the martingale bounds. Then
+\[
+\boxed{
+\sqrt{\delta_m}J_\delta\to2/\sqrt\pi,\qquad
+\delta_m\Lambda_\delta\to2\log2.
+}
+\]
+For arbitrary purely finite-support sign laws, the ordinary CLT alone does not supply the missing shrinking-shift response condition. I have not assumed it.
+
+Lion needs both coefficients in the table to scale. Keeping its direct-gradient weight fixed retains a different fast component.
+
+### 5.3 Numerical check
+
+The actual five-step \(2\times3\) Nesterov map was run with
+\[
+a=0.65,\quad B=1,\quad e=0.1,
+\]
+and nonsymmetric finite-support token entries. The predicted limiting projected mean and variance are approximately
+\[
+-0.30553,\qquad 0.42499.
+\]
+
+| \(T\) | Pooled projected mean | Mean standard error | Average sample variance |
+|---:|---:|---:|---:|
+| 4,096 | \(-0.29617\) | 0.01387 | 0.39369 |
+| 16,384 | \(-0.29177\) | 0.01394 | 0.39796 |
+
+Each row uses seeds \(11,23\), 1,024 paths each. The fast horizons \(T\delta_m\) are only 18.4 and 29.9, so finite-correlation effects remain. These support the limiting calculation but do not establish a convergence rate from the noisy path estimates.
+
+## 6. What I would add to the engine
+
+**Executed polynomial depth belongs in the width contract.** Before saturation, each iteration multiplies a small singular value by approximately \(3.4445\). Thus the depth needed for a typical MP bulk mode is
+\[
+\boxed{K(p)=\tfrac12\log_{3.4445}p+O(1).}
+\tag{39}
+\]
+One extra iteration shifts the rank knee by approximately \(3.4445^2=11.8646\). The smallest square-matrix modes need a separate least-singular-value condition; a bulk depth rule does not cover them.
+
+**Blockwise normalization changes the crossover dimension.** With bounded per-head/block shape, increasing the number of blocks does not force each map into the full-tensor linear regime. For dense tiling, operator norm still needs cross-block alignment assumptions; only block-diagonal operator norm is simply the maximum block norm.
+
+**Exact inverse-root transforms are a different spectral class.** Instantaneously,
+\[
+(YY^\top)^{-1/4}Y(Y^\top Y)^{-1/4}=UV^\top
+\]
+on the support. Actual Shampoo uses accumulated preconditioners, so that identity is not its general update law. Approximation depth, damping, and whether the preconditioners share the current singular frames must be explicit. [Proceedings of Machine Learning Research](https://proceedings.mlr.press/v80/gupta18a.html)
+
+The resulting contract has three linked parts: an executed-map spectral certificate such as \(N_5\); a spatial-noise certificate such as conditional symmetry or the outer-product moment bound; and a memory certificate with response, covariance, and martingale bounds. **They are not independent:** the ratio \(p(1-\mu)/B\) links the spatial spectrum to the duration/memory choice.
+
+The main operational correction is therefore not simply “add a missing \(n^{1/2}\).” It is: **assign the width exponent from the executed map and its declared spectrum, then apply the memory scaling only while that spatial regime remains valid.**
+
