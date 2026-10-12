@@ -65,7 +65,7 @@ from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _en
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
-from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min
+from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
@@ -158,7 +158,7 @@ class Derivation(DesiderataReport):
     reads: tuple[str, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
-    coupled_unmet: dict[str, str] = field(default_factory=dict)  # sampled ray -> reason joint enforcement failed
+    coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -593,10 +593,12 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
             else:
                 try:
                     result = _enforce(rows, variables, order, axis, pinned, desiderata)
-                except (CaseSplitLimitError, Infeasible, Unbounded):
+                except (CaseSplitLimitError, Infeasible, Unbounded) as error:
                     del certificates[before:]
                     requests = _branch_requests.get()
-                    if requests is not None:
+                    # a search abandoned at its case limit proves nothing, so there is nothing to certify: the caller
+                    # keeps the order's (certified) solution and reports the abandoned search (`_solve`)
+                    if requests is not None and not isinstance(error, CaseSplitLimitError):
                         requests.append((rows, variables, order, axis, pinned, desiderata, None))
                     raise
                 else:
@@ -1250,15 +1252,19 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             wanted.append(_build(graph, assumptions, known, zero, grown, True)[1])
         return wanted[0]
 
+    abandoned: dict[str, str] = {}
+
     def attempt(axis) -> dict[Var, Fraction]:
         try:
             return _solve_axis(rows, variables, order, axis, pins(axis), desiderata() if mode[axis] == "enforced" else ())
         except CertificateValidationError:
             raise
-        except (CaseSplitLimitError, Infeasible, Unbounded):
+        except (CaseSplitLimitError, Infeasible, Unbounded) as error:
             if mode[axis] != "enforced":
                 raise
             mode[axis] = "rejected"
+            if isinstance(error, CaseSplitLimitError):
+                abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
             return _solve_axis(rows, variables, order, axis, pins(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -1289,6 +1295,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         raise DerivationError("stream changes did not settle at their attained values")
     derivation.reads, derivation.exempt = reads, exempt
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
+    derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation

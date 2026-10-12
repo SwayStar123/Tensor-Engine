@@ -94,8 +94,9 @@ class DesiderataReport:
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
-        ``"coupled"`` records sampled rays where joint enforcement failed, with the fallback reason; these can be
-        unmet even when each individual axis satisfies the requirements."""
+        ``"coupled"`` records the rays where enforcement fell back to the order's solution, with the reason: sampled
+        rays (these can be unmet even when each axis alone satisfies the requirements) and axes whose case split was
+        abandoned at its limit."""
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
