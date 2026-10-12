@@ -42,10 +42,12 @@ Unverified transcription of the source's statements (its proofs are not in the r
   C_T can grow exponentially in T (no duration transfer); the init-averaged optimum moves O(1/n), a seed's O(n^−½).
   Standard mean-field coupling, stated for this setting; no depth, residual or attention.
 - **Marginal q/r is not enough.** Endogenous tracking (the conditional optimum moved by the other groups' own
-  updates) has a drift and a covariance with the group's own noise. For e⁺ = (1 − a)e + aε − Δ with ε centred,
-  r = Var ε, d = EΔ, c = Cov(ε, Δ), the unconstrained optimal gain is (e² − ed + c)/(e² + r); at e = d = 0 and a ≥ 0,
-  Δ = ε and Δ = −ε have equal q = r but optimal gains 1 and 0. Exact moment model: the tied
-  hidden/readout rate ~1/((2 + ε)σ²) while the bias gain → 1, a curvature-normalised separation ∝ σ².
+  updates) has a drift and a covariance with the group's own noise. Given the current error e (fixed),
+  e⁺ = (1 − a)e + aξ − Δ with ξ centred, r = Var ξ, d = EΔ, q = Var Δ, c = Cov(ξ, Δ); the unconstrained minimiser of
+  E(e⁺)² is a = (e² − ed + c)/(e² + r). At e = d = 0, Δ = ξ and Δ = −ξ both have q = r, but argmin_{a ≥ 0} is 1 and
+  the boundary 0. In a two-step model (hidden/readout rate tied, primary-target noise of s.d. σ, bias weight κ in the
+  loss), the optimal hidden/readout rate is ~1/((2 + κ)σ²) while the bias gain → 1: a curvature-normalised
+  separation ∝ σ².
 - **Degenerate optima.** With the w/a rates untied, the optimum freezes one factor (η_a = 0) at every tested σ. A
   unique positive constant vector cannot be assumed (compare todo "nondegeneracy").
 - **A tuning-free guarantee, narrow model.** Gaussian location (Y_t = μ + ε_t, p ≥ 3, unknown σ²) realized by a
