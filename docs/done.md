@@ -1,4 +1,9 @@
 # Done
+- **P0.7.4 depth coherence derived (2026-10-12).** `rules.depth_coherence` replaces the three depth-alignment knobs
+  and `depth_dilution`: own updates coherent (shared stream gradient, descent pairing), propagated changes independent
+  unless tied; α = 1 under non-laziness. Paper claims in `tests/references.py`; CPU probe `experiments/depth_coherence.py`
+  (findings 2026-10-12: P5/P6 pass; P1/P2 pass but for the registered small-N null, a design error; P3/P4 partly fail through the coherent grown-part term). Open items: todo P0.7.4.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
