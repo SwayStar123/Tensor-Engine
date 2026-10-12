@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -145,6 +147,14 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
+  - The structural-zero onset is exact; `onset.orders` predicts the remaining transient orders under its stated
+    steady-state propagation-share approximation (2026-10-12). With a normalised step every order is the derivation's from
+    step 2 (step-1 output changes n^-1/2); with SGD, or damping above the deficient gradient, never at a fixed step
+    (~½ ln n / ln λ steps). Matches the limit for every parameter and non-stream tensor row; the recorded stream
+    is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
+    width step 1 and the SGD deficit hold, while
+    steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
+    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the

@@ -1,11 +1,20 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
-from tensor_engine import ADAM, MUON, SGD
+import subprocess
+import sys
+
+import pytest
+
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
+from tensor_engine.geometry import HYPERP
+from tensor_engine.onset import onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from .models import deep_transformer, mlp, transformer
-from .tp_models import attention_graph, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
+from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
+
+n = Mono.of
 
 
 def test_parity_algebra():
@@ -53,6 +62,140 @@ def test_first_steps_of_zero_init_readout():
     f = first_steps(mlp_zero_readout())
     assert f["update"] == {"W_out": 1, "W_h1": 2, "W_in": 2}
     assert f["delta"]["h1"] == 2 and f["delta"]["W_out"] == 1
+
+
+def test_rank_bottleneck_onset_from_the_graph():
+    """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
+    g = lora_stack()
+    sign = orders(derive_for(g, ADAM), ADAM, damping=False)
+    assert [item.name for item in sign.stated] == ["steady-state transient propagation"]
+    f = first_steps(g, orders=sign)
+    assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
+    assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
+    assert sign.first("grad", "W_up_B") == 3
+    assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
+    adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
+    for opt, damping in ((SGD, True), (ADAM, True)):
+        o = orders(derive_for(g, opt), opt, damping=damping)
+        assert "linearised logarithmic onset" in {item.name for item in o.stated}
+        assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
+        # The final two entries are the independently witnessed fixed point, not merely a late transient.
+        for quantity in ("grad", "update", "tensor_grad", "delta"):
+            states = getattr(o, quantity)
+            assert len(states) >= 2 and states[-2] == states[-1]
+        for state in o.update[-2:]:
+            assert {p: state[p] for p in adapters} == {
+                "W_up_A": n(width="-3/2"), "W_up_B": n(width="-1/2"),
+                "W_down_A": n(width="-3/2"), "W_down_B": n(width="-1/2"),
+            }
+        for state in o.grad[-2:]:
+            assert {p: state[p] for p in adapters} == {
+                "W_up_A": n(width="-1/2", depth="-1"), "W_up_B": n(width="-3/2", depth="-1"),
+                "W_down_A": n(width="-1/2", depth="-1"), "W_down_B": n(width="-3/2", depth="-1"),
+            }
+        for state in o.delta[-2:]:
+            assert state["W_up_A"] == state["W_down_A"] == n(width="-1/2")
+            assert state["W_up_B"] == state["W_down_B"] == state["unembed"] == n(width="-1")
+        for state in o.tensor_grad[-2:]:
+            assert state["W_up_A"] == state["W_down_A"] == n(width="-1/2", depth="-1")
+            assert state["W_up_B"] == state["W_down_B"] == n(width="-1", depth="-1")
+
+
+@pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
+                         ids=["mlp", "transformer", "deep"])
+@pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+@pytest.mark.parametrize("damping", [False, True])
+def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
+    """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
+    every order reaches it at a fixed step."""
+    d = derive_for(build(), opt)
+    o = orders(d, opt, damping=damping)
+    assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
+    assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}
+    late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
+            if o.first(q, name) is None and o.steady[q][name] is not None]
+    assert late == []
+    assert [item.name for item in o.stated] == ["steady-state transient propagation"]
+
+
+def test_orders_read_zero_inits_from_the_derivation():
+    """A readout zeroed by ``init`` (not by the graph) delays the hidden updates to step 2, as a graph's zero init
+    does."""
+    d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
+    o = orders(d, ADAM, damping=False)
+    assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
+
+
+def test_orders_follow_structural_onset_past_sixteen_steps():
+    g = Graph()
+    d = g.dim("d")
+    inputs = [g.input(f"x{i}", d, encoding="dense") for i in range(36)]
+    params = [g.linear(inputs[2 * i], d, f"W{i}", zero_init=True) for i in range(18)]
+    y = inputs[-1]
+    for i in reversed(range(1, 18)):
+        y = g.add(inputs[2 * i + 1], g.mul(params[i], y, f"mul{i}"), f"add{i}")
+    g.loss(g.mul(params[0], y, "logits"))
+
+    assert onset(g).update["W17"] == 18
+    o = orders(derive_for(g, ADAM), ADAM, damping=False)
+
+    assert o.first("update", "W17") == 18
+    assert len(o.update) > 18
+
+
+def test_orders_reject_an_increasing_order_recurrence():
+    code = r'''
+from dataclasses import replace
+import importlib
+
+from tensor_engine import Mono, SGD, derive_for
+from tensor_engine.assumptions import GradientScale
+from tests.models import mlp
+
+module = importlib.import_module("tensor_engine.onset")
+d = derive_for(mlp(depth=2, biases=False), SGD)
+real_state = module.state
+training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
+at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
+calls = 0
+
+def increasing_state(derivation, scales, assumptions):
+    global calls
+    calls += 1
+    change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+    if calls <= 2:
+        return change, tensor_grad, grads
+    for p in training:
+        anchor = scales[p].grown if scales[p].grown is not None else d.scales[p].mu
+        grads[p] = anchor + Mono.of(width=1) - d.scales[p].mu + training[p].max(at_init[p])
+    return change, tensor_grad, grads
+
+module.state = increasing_state
+try:
+    module.orders(d, SGD, damping=False)
+except RuntimeError as error:
+    print(error)
+else:
+    raise AssertionError("strictly increasing recurrence was accepted")
+'''
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert "transient update order for parameter" in result.stdout
+    assert "exceeds its steady bound on width" in result.stdout
+
+
+def test_orders_skip_parameters_the_loss_ignores():
+    g = mlp(depth=2, biases=False)
+    g.linear(g.tensors["h0"], g.dims["hidden"], "W_unused")
+    d = derive_for(g, ADAM)
+    assert "W_unused" not in orders(d, ADAM).update[0]
+
+
+def test_a_sphere_step_breaks_the_saddle():
+    """A sphere-normalised step escapes the saddle."""
+    g = lora_stack()
+    o = orders(derive_for(g, HYPERP), HYPERP, damping=True)
+    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 3)
 
 
 def test_zero_init_attention_output_delays_qkv():

@@ -33,6 +33,37 @@ def test_chains_give_the_classic_closed_forms():
                 assert rules[name].eps == eps, (opt.name, name)
 
 
+def test_every_damped_transform_states_its_below_damping_degree():
+    """The transient rule belongs to the transform, including wrappers; Chain resolves matrices and vectors."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.update_norms import UnitRMS
+
+    damped = (
+        (Elementwise(), 1),
+        (Elementwise(power=2), 1),
+        (Orthogonal(), 1),
+        (Kronecker(), 1),
+        (Rotated(), 1),
+        (Grafted(Identity(), Orthogonal()), 1),
+        (Grafted(Elementwise(), Orthogonal()), 0),
+        (UnitRMS(Orthogonal(), by="shape"), 1),
+        (UnitRMS(Orthogonal(), by="actual"), 0),
+    )
+    probe = Mono.of(gradient=1)
+    for transform, degree in damped:
+        assert transform.eps(probe, Mono(), Mono()) is not None
+        assert transform.below_damping_degree() == degree, transform
+    for transform in (Identity(), Elementwise(damped=False)):
+        assert transform.eps(probe, Mono(), Mono()) is None
+        assert transform.below_damping_degree() is None
+
+    graph = mlp()
+    geometry = param_geometry(graph)
+    chain = Chain(UnitRMS(Orthogonal(), by="actual"))
+    assert chain.below_damping_degree(graph.params["W_h1"], geometry["W_h1"]) == 0
+    assert chain.below_damping_degree(graph.params["b_h1"], geometry["b_h1"]) == 1
+
+
 def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
     """spread 0: Qiu et al.'s SOAP (hidden lr constant); spread 1: Adam's rules exactly; in between the
     hidden lr is n^-spread."""
