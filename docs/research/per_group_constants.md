@@ -56,6 +56,12 @@ Unverified transcription of the source's statements (its proofs are not in the r
   rotation-equivariant constant-rate rule + (2 − 2/p + O(1/T)) σ²/T. Excludes coordinatewise Adam; the readout alone
   can express the target, so the net plays no statistical role.
 
+Duration and batch (second follow-up, same source): see findings 2026-10-12. Under the SDE factors the rescaled force
+√D·G diverges at a fixed task; fixed base rates can have no terminal-risk limit and the optimum falls as D^−½. After a
+further D^−½ the corrected constants converge (error O(B/D + 1/D)), but group by group: two-mode groups can drift. With
+long momentum the tracking statistic is the filtered response and lagged cross-covariance of the target motion,
+not fresh q/r (fresh q is O(h³)); in the two-layer model a bias/hidden ratio ≈ 112 survives as both constants vanish.
+
 Consequence: for this two-layer finite-support model, minimizers over a compact constant set transfer in init-averaged
 terminal risk at fixed T; nothing here covers seedwise, duration, depth, residual or attention transfer. Drift and its
 covariance with own noise can change a group's best gain, so an lr-free method should estimate them; whether

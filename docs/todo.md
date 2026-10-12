@@ -501,7 +501,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
-    6. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
+    6. **Duration regime of the SDE rules** (findings 2026-10-12). The batch / duration factors preserve the update
+       process only under noise dominance (√D·G bounded); state per group which regime the rules assume (statistic
+       χ_g = B G_g²/Σ_gg, measurable by a probe), and decide from theory what the drift-dominated duration rule is
+       (the corrected ODE limit puts a further D^−½ on Adam's base constants). Validation on the shipped path.
+    7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
 
