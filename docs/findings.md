@@ -9,8 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Batch Adam regression reports fitted slopes only](findings_log.md#2026-10-12--batch-adam-regression-reports-fitted-slopes-only)
-- [Batch Adam cancellation evidence is finite-horizon](findings_log.md#2026-10-12--batch-adam-cancellation-evidence-is-finite-horizon)
+- [Batch Adam cancellation is a width-limit prediction; the finite-width residual decays](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-the-finite-width-residual-decays)
 - [Batch Adam feature positivity needs geometric isolation](findings_log.md#2026-10-12--batch-adam-feature-positivity-needs-geometric-isolation)
 
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
@@ -60,12 +59,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-12)
 
-The six-input batch construction predicts an exact population/width-limit Adam cancellation. Over widths 512, 2,048,
-8,192, and 32,768 on independent seeds, the finite-width `EngineOptimizer` tested-feature residual decays faster than
-`width^-1/2`; the control does not. Fitted tested-feature slopes are -1.132 (ReLU), -1.146 (GELU), and -1.151 (SiLU).
-Fitted control slopes are 0.0031 (ReLU), 0.0030 (GELU), and 0.0026 (SiLU). These four-width regressions do not establish
-an asymptotic rate or calibrated interval, and the every-step width-limit invariant is not checked. A generic sufficient
-batch criterion and every-finite-step `B = 1` positivity are externally reported, not yet engine theorems.
+The six-input batch construction predicts an exact width-limit Adam cancellation; the finite-width residual decays
+faster than `width^-1/2` over four widths (not a calibrated rate; [log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-the-finite-width-residual-decays)).
+A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

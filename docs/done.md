@@ -1,8 +1,6 @@
 # Done
-- **P0.11.6 batch regression (2026-10-12).** On independent seeds over widths 512, 2,048, 8,192, and 32,768, the
-  tested-feature residual decays faster than `width^-1/2`; the control does not. Fitted tested-feature slopes:
-  ReLU -1.132, GELU -1.146, SiLU -1.151. Fitted control slopes: ReLU 0.0031, GELU 0.0030, SiLU 0.0026. The population
-  every-step invariant remains open (`todo.md`).
+- **P0.11.6 batch regression (2026-10-12).** Finite-width residual decays faster than `width^-1/2` (findings log,
+  same date); the every-step invariant remains open (`todo.md`).
 
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
