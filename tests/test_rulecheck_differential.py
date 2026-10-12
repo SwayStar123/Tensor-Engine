@@ -44,6 +44,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
+from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced
@@ -298,6 +299,8 @@ RANK_OPTS = ("muon_rank", "balanced")
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
 
 def _m(m: Mono) -> str:
+    if isinstance(m, Envelope):
+        raise NotImplementedError(f"the Lean rule model has no piecewise scales ({m}; docs/todo.md P0.10.1)")
     return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
 
 
@@ -687,13 +690,16 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             for oname, opt in OPTS.items():
                 if oname not in SLOW.get(gname, OPTS) or (oname in RANK_OPTS and gname not in RANKED):
                     continue
+                found: dict = {}
                 try:
                     args = _final_evaluation(make(), opt, a)
+                    _record(args, found)
+                    q, expected = _sweep_query(args)
                 except (solve.DerivationError, NotImplementedError) as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
-                _record(args, queries)
-                q, expected = _sweep_query(args)
+                for query, answer in found.items():
+                    queries.setdefault(query, answer)
                 assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
