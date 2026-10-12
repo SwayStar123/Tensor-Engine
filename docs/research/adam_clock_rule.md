@@ -104,6 +104,31 @@ filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-thir
   rank grows (‖Y‖op/‖Y‖F → 0) the executed map is ≈ a^K Y/‖Y‖F, not the polar factor: width asymptotics of a fixed-K
   quintic differ from exact polar.
 
+## Third follow-up (external, 2026-10-12): the executed quintic's width rule, Muon's third cumulant, middle memory
+
+Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.txt` (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds below on
+a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95 constants (N_cov = 8.194 B, w0/√S2 = 0.559).
+
+- **Executed map:** five Frobenius-normalised quintic steps act on singular values t_i = s_i/(‖Y‖F + ε_NS) by
+  f = P^∘5. With the clipped spectral count N5 = Σ min(a¹⁰ t_i², 1): ⅔√N5 ≤ ‖Φ5(Y)‖F ≤ 5/4 √N5 (spectrum, not rank,
+  decides). If stable rank ≥ C5/η the map is within relative error η of a⁵ Y/(‖Y‖F + ε_NS), which is close to
+  a⁵ Y/‖Y‖F only when ε_NS ≪ ‖Y‖F (nearly parallel to its input).
+- **Width exponents:** for full effective rank ∝ n the saturated (polar-like) branch has Frobenius ∝ √n, operator
+  Θ(1), entry RMS ∝ n^−½; the linear branch, the true fixed-K asymptote, has Frobenius → a⁵, operator ∝ n^−½, entry RMS
+  ∝ n^−1. Marchenko-Pastur knee at p ≈ 2.4·10⁵ (square upper edge 9.4·10⁵); spikes ∝ √p stay saturated. Each extra
+  step moves the knee by a² ≈ 11.9; bounded block sizes stay saturated. The reference code's multiplier is
+  √max(1, rows/cols), not √max(rows, cols).
+- **Token exposure (an earlier crossover):** a gradient of B tokens per step under a fixed momentum filter has a
+  singular spectrum given by the filter weights when width ≫ N_cov = B S2²/S4 (8.19 B for Nesterov 0.95), not
+  Marchenko-Pastur; isotropic entries do not imply an MP spectrum.
+- **Muon's third cumulant:** under spatial isotropy and centred rank-one tokens the offset is
+  τ_w (α + β)/√B · E[δ‖δ‖² xᵀ‖x‖²] (α + β a precomputable shape constant), a product of two vectors under
+  input/backward independence. Conditional sign symmetry (δ | x) =d (−δ | x) gives zero offset at every B; marginal
+  symmetry does not (exact counterexample).
+- **Middle memory:** bounded non-symmetric noise has a diffusion limit when lr ∝ √(hδm), decay ∝ √(h/δm),
+  1 − μ = δm, h log(1/h)/δm → 0 and ρ3 δm √D/B → 0. For the finite quintic, ε_NS ∝ σ B^−½ h^{a/2} when δm = h^a; with
+  B ∝ D^b, centring requires a(1 − b) + b > ½.
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations

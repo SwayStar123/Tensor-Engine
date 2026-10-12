@@ -65,8 +65,30 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
   recursion (0.89, 1.26); n = L ≤ 128: SGD 0.86–1.40, Adam 0.93–1.17; four steps empirical only; base rate 5 grows
   (9.5 → 16.5, no plateau at the tested depths).
 
+## Third follow-up: two actual-Adam steps on a ReLU stack (same source, unverified)
+
+Raw text `external/2026-10-12b:staged/results/hdepth_adam_relu_two_step.txt` (commit aec2d407). Checked here: the indicator-variance identity E Var(1{G1>0} | G0) = arccos(r²)/(2π) and the
+counterexample ratio 1 + (L − 1)2/π.
+
+- **Source claims (two Adam steps, ReLU, width first):** untied pre-norm ReLU stack, loss −y, actual bias-corrected
+  Adam moments (0 ≤ β1 < 1, 0 < β2 < 1), raw epsilons zero or matched positive (mixed allowed), positive embedding
+  rate, no weight decay or learned gains: the total and incremental full trained-weight channels have a depth-uniform
+  Gram-ratio bound with explicit (very conservative) constants, for every fixed finite rate choice.
+- **Mechanism:** no Gaussian closure. The second adjoint is a Gaussian linear part plus bounded univariate BV functions
+  of the initial Gaussian history plus fresh Gaussian noise of uniformly positive variance; the two-step Adam ratio
+  has total variation ≤ 6A2 along any line, so the fresh noise smooths it. ReLU's kink: the weak mean correction is
+  O(c) (bulk delta and old-kink jump terms), the strong gate perturbation O(√c).
+- **Finite width:** inserting the operator-norm event costs ≤ c² H4² √δ_E with δ_E exponentially small (any fixed number
+  of Adam steps); the finite-width-to-limit Gram error is still uncontrolled, so no explicit L ≤ n^γ ray.
+- **Fixed unscaled positive Adam ε, frozen readout:** for the channel from step a to step t (t > a, any fixed t), the
+  width limit is (t − a) times the one-step tangent-SGD channel, so it keeps the bound 1 + c0²/(q0 + ε_RMS) (ε_RMS the
+  RMS-norm epsilon). Feature-learning t > 2 is not proved (multihistory smoothing missing).
+- **Counterexample:** bounded histories and sign-conditioning do not give incoherence (c ζ |G_l| has ratio 1 + (L−1)2/π).
+- **Source reports:** n = m = L ≤ 128, two Adam steps, ε 0 or 0.1: total 0.86–0.94, increment 0.96–1.06; four steps
+  1.16–1.20 (empirical only).
+
 ## Open
-- Three or more steps; Adam's full channel at two or more steps.
+- Three or more feature-learning steps (multihistory smoothing); learned norm gains, weight decay, other losses for Adam.
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
