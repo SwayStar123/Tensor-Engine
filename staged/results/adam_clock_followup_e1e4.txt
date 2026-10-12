@@ -1,0 +1,702 @@
+
+
+<pasted_content id="0bce">
+Main result
+For your corrected engine, the missing condition for fixed-momentum Muon, Lion, and sign is centering of the stationary transformed update, together with its local response and temporal covariance—not merely a small population gradient.
+I obtained three concrete replacements:
+For fixed momentum, the leading skewness obstruction is generally amplified as
+\[
+\boxed{\frac{\sqrt D}{B}.}
+\]
+For scalar sign transforms, there is an explicit coefficient depending on the complete momentum filter, plus a conservative distribution-free bound. Muon requires joint third moments, not just per-coordinate skewness.
+For an alternative growing-but-sublinear momentum memory, the appropriate weak-force rule is
+\[
+\boxed{
+\eta\propto\sqrt{h(1-\mu)},\qquad
+\lambda\propto\sqrt{\frac{h}{1-\mu}},
+\qquad h=B/D.
+}
+\]
+This can remove skewness bias even at fixed batch under stated conditions. It is a different memory class, not a justification for retaining fixed \(0.95\).
+For hybrid Adam, fixed \(\beta_1\) and \(1-\beta_2\propto h\) extend beyond weak force using the same first-/second-moment normalization rule. What disappears is the retained inertial state—not just an inconvenient proof term.
+REPORT.md · fixed_transform_scaling.zip
+The numerical work includes 23 passing deterministic tests, an exact rational counterexample, finite-support stationary calculations, and float64 checks of the actual five-step quintic. It does not certify the reference implementation’s bfloat16 arithmetic or transformer-optimal hyperparameters.
+1. E3 first: the actual fixed filters
+Write the input to the nonlinear transform as
+\[
+Y_k=\sum_{j\ge0}w_j\widehat G_{k-j},\qquad \sum_jw_j=1,
+\]
+and the update as \(U_k=\Psi(Y_k)\). Define
+\[
+S_p=\sum_jw_j^p,\qquad
+\rho_\ell=\frac{\sum_jw_jw_{j+\ell}}{S_2},
+\qquad
+\tau_w=\frac{S_3}{S_2^{3/2}}.
+\tag{1}
+\]
+The filters are different:
+Transform	\(w_0\)	\(w_j,\ j\ge1\)
+Sign of updated EMA, momentum \(\mu\)	\(1-\mu\)	\((1-\mu)\mu^j\)
+Muon’s Nesterov input	\(1-\mu^2\)	\((1-\mu)\mu^{j+1}\)
+Lion, update coefficient \(u\), buffer coefficient \(v\)	\(1-u\)	\(u(1-v)v^{j-1}\)
+
+
+These follow from the actual update timing. The Muon reference first updates \(m\), then uses \((1-\mu)g+\mu m\). Lion signs \((1-u)g+um_{\rm old}\), then updates its buffer with \(v\). Treating either as a plain EMA changes the constants. GitHub
+All have the form
+\[
+w_0=A,\qquad w_j=Lr^{j-1},
+\]
+so
+\[
+S_p=A^p+\frac{L^p}{1-r^p},
+\quad
+\rho_\ell=
+\frac{ALr^{\ell-1}+L^2r^\ell/(1-r^2)}{S_2}.
+\tag{2}
+\]
+These identities are exact.
+1.1 What the engine must match
+At a frozen parameter state, define
+\[
+b_B=E[U_k]\quad\text{at zero population mean},
+\]
+the susceptibility \(J_B\) to a small population-mean perturbation, and the integrated covariance
+\[
+\Lambda_B=
+\operatorname{Cov}(U_0)+
+\sum_{\ell\ge1}
+\left[
+\operatorname{Cov}(U_0,U_\ell)+
+\operatorname{Cov}(U_\ell,U_0)
+\right].
+\tag{3}
+\]
+The fixed-memory matching conditions are
+\[
+\boxed{
+\frac{\eta}{h}\bar U_D\to \text{drift},\qquad
+\frac{\eta^2}{h}\Lambda_D\to\text{diffusion covariance},
+\qquad
+\frac{\eta\lambda}{h}\to\text{decay}.
+}
+\tag{4}
+\]
+In particular, \(\eta=c\sqrt h\) requires
+\[
+b_B=O(\sqrt h).
+\]
+To recover the centered weak-force limit, it requires \(b_B=o(\sqrt h)\).
+For a state-independent standardized noise family, \(G=\sigma F(\theta)/\sqrt D\), regular susceptibility, summable dependence, and
+\[
+b_B/\sqrt h\to b_*,
+\]
+the limit is
+\[
+d\theta=
+-c\rho\,[JF(\theta)+b_*+\ell\theta]\,ds
++c\rho\,\Lambda^{1/2}dW.
+\tag{5}
+\]
+A martingale decomposition of the centered fast process gives the diffusion; expansion of its stationary response gives \(JF\). For state-dependent base-noise geometry, a joint homogenization correction can also enter. Matching frozen-state scalar means and variances alone does not automatically identify that correction.
+Thus centering is necessary for the intended centered class, but is not the entire certificate.
+1.2 Sign and Lion: exact Gaussian constants
+Theorem 1. For scalar Gaussian token noise with variance \(\sigma^2\), put \(z=\sqrt B\,G/\sigma\). Then
+\[
+\bar U(z)=2\Phi(z/\sqrt{S_2})-1,
+\]
+\[
+\boxed{
+J=\frac{\sqrt{2/\pi}}{\sqrt{S_2}},\qquad
+\Lambda=1+\frac4\pi\sum_{\ell\ge1}\arcsin\rho_\ell.
+}
+\tag{6}
+\]
+Proof. The filtered input is Gaussian with variance \(\sigma^2S_2/B\). Its sign mean is its threshold probability. Two centered Gaussian signs with correlation \(\rho\) have covariance \((2/\pi)\arcsin\rho\); summing the lag covariances yields \(\Lambda\). ∎
+Numerically:
+Filter	\(S_2\)	\(\tau_w\)	Sign susceptibility \(J\)	Sign integrated covariance \(\Lambda\)
+Plain EMA \(0.95\)	0.0256410	0.213457	4.98279	27.11150
+Nesterov \(0.95\)	0.0303910	0.296544	4.57686	22.26475
+Lion \((0.9,0.99)\)	0.0140704	0.613866	6.72648	45.92699
+
+
+The Nesterov row is sign applied to Muon’s input filter, not the matrix-quintic response.
+Notice that momentum’s reduction of instantaneous variance does not equal its reduction of integrated variance. The lag sum must be retained.
+1.3 Muon: the finite quintic, not a polar surrogate
+I pinned the map to five iterations of
+\[
+X_0=\frac{Y}{\|Y\|_F+\epsilon_{\rm NS}},
+\]
+\[
+X_{j+1}
+=3.4445X_j-4.7750X_jX_j^\top X_j
++2.0315(X_jX_j^\top)^2X_j.
+\tag{7}
+\]
+The structural aspect-ratio multiplier is absorbed into the supplied width units. This is the reference quintic; it does not output an exact polar factor. GitHub
+Let \(\Psi\) denote this finite map in fixed normalized epsilon units. For an \(r\times c\) standard Gaussian matrix \(Z\), \(d=rc\), define
+\[
+j_0=\frac1dE\langle\Psi(Z),Z\rangle_F,\qquad
+v_0=\frac1dE\|\Psi(Z)\|_F^2,
+\]
+\[
+H_\Psi(t)=\frac1dE\left\langle
+\Psi(Z),\Psi(tZ+\sqrt{1-t^2}Z')
+\right\rangle_F.
+\]
+Theorem 2. Under isotropic Gaussian noise,
+\[
+\boxed{
+J=\frac{j_0}{\sqrt{S_2}}I,\qquad
+\Lambda_{\rm matrix}=
+\left[v_0+2\sum_{\ell\ge1}H_\Psi(\rho_\ell)\right]I.
+}
+\tag{8}
+\]
+Moreover,
+\[
+H_\Psi(t)=\sum_{\substack{q\ge1\\q\ {\rm odd}}}d_qt^q,
+\quad d_q\ge0,\quad d_1=j_0^2,\quad \sum_qd_q=v_0.
+\]
+Consequently,
+\[
+\boxed{
+v_0+j_0^2(1/S_2-1)
+\le\Lambda\le v_0/S_2.
+}
+\tag{9}
+\]
+Truncating at lag \(L\) has error at most
+\[
+2v_0\frac{\rho_{L+1}}{1-r_{\rm filter}}.
+\tag{10}
+\]
+Proof. Differentiating the shifted Gaussian density gives the response operator \(E[\operatorname{vec}\Psi(Z)\operatorname{vec}Z^\top]/\sqrt{S_2}\). Left/right orthogonal equivariance makes it scalar; its trace identifies \(j_0\). Expand the output in multivariate Hermite polynomials. Oddness removes even degrees, correlated Gaussians multiply degree-\(q\) terms by \(t^q\), and squared coefficients give \(d_q\ge0\). Equation (9) follows from
+\[
+t j_0^2\le H_\Psi(t)\le t v_0.
+\]
+∎
+These are computable Gaussian integrals of the actual finite map. No polar replacement occurs.
+For \(2\times3\) matrices, five iterations, negligible epsilon, and Nesterov \(0.95\), two independent checks give
+\[
+J\approx2.4187,\qquad v_0\approx0.2581.
+\]
+The covariance sum through lag 120 is
+\[
+\Lambda_{\le120}\approx6.2118
+\]
+with Monte Carlo standard error \(0.0393\); the remaining positive tail has a conservative deterministic bound below \(0.036\). Each seed, \(11\) and \(23\), used 8,192 independent Gaussian pairs.
+A useful regularity distinction
+The finite quintic requires no singular-value gap. It is smooth at rank-deficient nonzero matrices. Its sensitivity issue is the normalization near \(Y=0\), unlike the exact polar map.
+Writing \(p(x)=3.4445x-4.775x^3+2.0315x^5\), a derivative calculation gives
+\[
+p([0,5/4])\subset[0,5/4].
+\]
+Thus the output is bounded. Positive \(\epsilon_{\rm NS}\) gives a global, though potentially large, Lipschitz constant; negligible epsilon needs a small-ball or nonzero-input condition. Finite-map analyses likewise avoid assuming a positive floor on every output singular value. arXiv
+Also preserve
+\[
+\boxed{\epsilon_{\rm NS}/[\sigma\sqrt{S_2/B}]}
+\tag{11}
+\]
+or keep it uniformly negligible. A fixed raw epsilon eventually dominates as \(B\) increases. Then the map becomes approximately linear, and the degree-zero scaling rule changes.
+What to output for fixed coefficients
+Let \(z=\sqrt B\,A/\sigma\). In a centered, regular location family:
+Regime	Learning rate	LR-coupled decay coefficient	Momentum
+\(z=O(\sqrt h)\)	\(\sqrt h\)	\(\sqrt h\)	Fixed coefficients
+\(\sqrt h\ll z\ll\sqrt{S_2}\)	\(h\sqrt{S_2}/z\)	\(z/\sqrt{S_2}\)	Fixed coefficients
+\(z\gg\sqrt{S_2}\), nonzero signal directions	\(h\)	\(1\)	Fixed coefficients
+
+
+The middle LR is \(\sqrt B\,\sigma/(DA)\), up to a fixed filter constant. At a crossover, use the nonlinear response, not just an interpolation of exponents.
+2. E1: how skewness survives batching
+2.1 Sign/Lion have an explicit leading offset
+Let token skewness be
+\[
+\gamma_3=\frac{E(X-G)^3}{\sigma^3}.
+\]
+The filtered centered input satisfies the exact cumulant identities
+\[
+\operatorname{Var}Y=\frac{\sigma^2S_2}{B},\qquad
+\operatorname{cum}_3Y=\frac{\sigma^3\gamma_3S_3}{B^2}.
+\]
+Its skewness is therefore
+\[
+\frac{\gamma_3\tau_w}{\sqrt B}.
+\tag{12}
+\]
+Theorem 3, conditional Edgeworth version. Assume a first-order Edgeworth CDF expansion with uniform remainder \(C_E/B\) near the tested locations. Put \(t=z/\sqrt{S_2}\). Then
+\[
+\bar U_B(z)
+=
+2\Phi(t)-1+
+\frac{\gamma_3\tau_w}{3\sqrt B}(t^2-1)\phi(t)
++R_B(t),
+\quad |R_B(t)|\le 2C_E/B.
+\]
+In particular,
+\[
+\boxed{
+b_B=-\frac{\gamma_3\tau_w}{3\sqrt{2\pi B}}+O(B^{-1}).
+}
+\tag{13}
+\]
+Proof. The standardized log characteristic function has cubic term
+\[
+(it)^3\gamma_3\tau_w/(6\sqrt B).
+\]
+Under the stated inversion/remainder hypothesis, the CDF correction is
+\[
+\frac{\gamma_3\tau_w}{6\sqrt B}(1-x^2)\phi(x).
+\]
+Evaluate the sign expectation at threshold \(-t\). ∎
+The regularity hypothesis matters. “Small skewness” alone does not justify an Edgeworth approximation, especially for discrete laws and discontinuous transforms.
+The leading term is equivalently an apparent-gradient displacement:
+\[
+\boxed{
+G_{\rm apparent}
+=
+G-\frac{E(X-G)^3}{6\sigma^2B}\frac{S_3}{S_2}.
+}
+\tag{14}
+\]
+A mean-zero but positively skewed gradient can therefore act as a negative population gradient.
+The coefficient multiplying \(\gamma_3/\sqrt B\) is
+\[
+\begin{array}{ll}
+-0.02838573 & \text{plain EMA }0.95,\\
+-0.03943464 & \text{sign of Nesterov }0.95,\\
+-0.08163234 & \text{Lion }(0.9,0.99).
+\end{array}
+\]
+Nesterov’s direct-gradient contribution increases the skewness coefficient relative to the plain EMA.
+2.2 The batching threshold
+Under \(\eta=c\sqrt h\), the extra normalized drift is
+\[
+\frac{b_B}{\sqrt h}
+\approx
+-\frac{\gamma_3\tau_w}{3\sqrt{2\pi}}\frac{\sqrt D}{B}.
+\tag{15}
+\]
+For bounded nonzero skewness and \(B=D^q\):
+\[
+\boxed{
+q>\tfrac12:\ \text{offset vanishes};\qquad
+q=\tfrac12:\ \text{additional finite drift};\qquad
+q<\tfrac12:\ \text{centered weak-response limit fails}.
+}
+\tag{16}
+\]
+At the boundary, a common limit may still exist, but it includes skewness as another task statistic. Below the boundary, this does not rule out a shifted or singular parameter limit; it rules out the claimed centered regular limit.
+A finite-budget inequality under Theorem 3 is
+\[
+\boxed{
+\frac{|\gamma_3|\tau_w}{3\sqrt{2\pi}}
+\frac{\sqrt D}{B}
++
+2C_E\frac{\sqrt D}{B^{3/2}}
+\le\varepsilon_{\rm bias}.
+}
+\tag{17}
+\]
+If skewness varies with duration, substitute \(\gamma_{3,D}\). It is the product \(|\gamma_{3,D}|\sqrt D/B\), not batch size alone, that matters.
+A conservative bound without an Edgeworth assumption
+Let
+\[
+\rho_3=E|X-G|^3/\sigma^3.
+\]
+Applying the weighted independent-summand Berry–Esseen inequality with a conservative constant \(1\) gives
+\[
+\boxed{
+|b_B|\le \min\{1,2\rho_3\tau_w/\sqrt B\}.
+}
+\tag{18}
+\]
+This handles atoms at zero and requires no density or nonlattice assumption. The constant is deliberately conservative; sharper Berry–Esseen constants are unnecessary here. Springer
+Thus
+\[
+\boxed{
+2\rho_3\tau_w\frac{\sqrt D}{B}
+\le\varepsilon_{\rm bias}
+}
+\tag{19}
+\]
+is a distribution-free sufficient scalar certificate.
+This removes the centering obstruction; it does not independently establish susceptibility, covariance, or trajectory stability.
+Exact central symmetry gives zero offset for every \(B\). Zero third moment does not: \(X=-2,1,3\) with probabilities \(0.4,0.5,0.1\) has mean and third moment zero, but \(E\operatorname{sign}X=0.2\).
+2.3 Muon needs a joint third-moment tensor
+For standardized vectorized token noise with covariance \(I\), let \(T_{abc}\) be its third-cumulant tensor. Under the corresponding test-function Edgeworth hypothesis,
+\[
+\boxed{
+b_B=
+\frac{\tau_w}{6\sqrt B}
+\sum_{abc}T_{abc}\,
+E[\Psi(Z)H_{abc}(Z)]
++O(B^{-1}),
+}
+\tag{20}
+\]
+where
+\[
+H_{abc}(Z)=Z_aZ_bZ_c
+-Z_a\delta_{bc}-Z_b\delta_{ac}-Z_c\delta_{ab}.
+\]
+This is a Gaussian integral of the finite quintic. The same \(\sqrt D/B\) amplification appears, but the coefficient is a tensor contraction.
+A per-coordinate skewness bound cannot replace it.
+Exact counterexample
+Let
+\[
+X=\begin{pmatrix}c&a\\ab&b\end{pmatrix},
+\qquad a,b,c\ \text{independent Rademachers}.
+\]
+Then
+\[
+EX=0,\qquad
+\operatorname{Cov}(\operatorname{vec}X)=I,
+\qquad EX_{ij}^3=0
+\]
+for every coordinate, but
+\[
+E[X_{12}X_{22}X_{21}]=1.
+\]
+For the five-step map without momentum,
+\[
+\boxed{E[\Psi(X)_{11}]=-0.217667339736\ldots.}
+\tag{21}
+\]
+This sign is certified by exact rational arithmetic, not just floating-point enumeration. Conditional on \(c=1\), the matrix has rank one; conditional on \(c=-1\), it has equal singular values. This reduces the expectation to two rational polynomial recursions, detailed in the report.
+With the actual Nesterov \(0.95\) filter, two finite-support simulations give the pooled estimate
+\[
+\boxed{E[U_{11}]=-0.03605\pm0.00087.}
+\]
+Each seed, \(11\) and \(23\), used 32,768 independent histories and 384 burn-in steps. This is numerical evidence for the fixed-\(0.95\) stationary bias, distinct from the exact zero-memory certificate.
+Therefore, a Muon certificate must use joint Gaussianity/symmetry, a joint cumulant/remainder bound, or direct response measurements. Marginal skewness is insufficient.
+Numerical check of the scalar expansion
+For tokens \(+2\) with probability \(1/3\) and \(-1\) with probability \(2/3\):
+Filter, batch	Stationary offset	Leading prediction
+EMA \(0.95,\ B=16\)	\(-0.00502108946\)	\(-0.00501793566\)
+EMA \(0.95,\ B=256\)	\(-0.00125453310\)	\(-0.00125448391\)
+Nesterov-sign \(0.95,\ B=256\)	\(-0.00174340352\)	\(-0.00174278115\)
+Lion \((0.9,0.99),\ B=256\)	\(-0.00361069653\)	\(-0.00360767394\)
+
+
+These are float64 characteristic-function inversions, not Monte Carlo estimates. The Lion refinement changed by approximately \(3\times10^{-15}\); the report retains the distinction between numerical convergence and a certified Fourier-tail bound.
+3. A middle-memory alternative for Muon and sign
+This goes beyond your current fixed-\(0.95\) setting.
+Let
+\[
+\delta_D=1-\mu_D\to0,\qquad h/\delta_D\to0.
+\]
+Memory grows in updates but vanishes in normalized time.
+For plain EMA and Muon Nesterov,
+\[
+S_2\sim\delta_D/2,\qquad
+\tau_w\sim\frac{2^{3/2}}3\sqrt{\delta_D},
+\qquad
+\rho_{\lfloor t/\delta_D\rfloor}\to e^{-t}.
+\]
+For centered Gaussian input, the correct weak-force controls are
+\[
+\boxed{
+\eta=c\sqrt{h\delta_D},\qquad
+\lambda=\ell\sqrt{h/\delta_D}.
+}
+\tag{22}
+\]
+Muon’s epsilon must be expressed in input units \(\sigma\sqrt{\delta_D/B}\).
+The response and covariance satisfy
+\[
+\sqrt{\delta_D}\,J_D\to\sqrt2\,j_0,
+\]
+\[
+\delta_D\Lambda_D\to
+C_\Psi
+=
+2\int_0^\infty H_\Psi(e^{-t})\,dt
+=
+2\sum_{q\ {\rm odd}}d_q/q.
+\tag{23}
+\]
+For scalar sign,
+\[
+\boxed{\sqrt{\delta_D}J_D\to2/\sqrt\pi,\qquad
+\delta_D\Lambda_D\to2\log2.}
+\]
+Under the stated smooth-force, state-independent Gaussian-noise and stability assumptions, the limit is
+\[
+d\theta=-c\sqrt2\,j_0F(\theta)\,ds
++c\sqrt{C_\Psi}\,dW-c\ell\theta\,ds.
+\tag{24}
+\]
+Proof outline. The covariance series becomes a Riemann integral. Hermite expansion and Gaussian blocking yield the functional CLT because the normalized correlation time \(h/\delta_D\) vanishes. The stationary response expansion gives the drift. ∎
+For non-Gaussian scalar sign inputs, the rigorous bound (18) makes the additional drift at most a constant times
+\[
+\boxed{\rho_3\,\delta_D\frac{\sqrt D}{B}.}
+\tag{25}
+\]
+At fixed \(B\), choosing
+\[
+\delta_D=h^a,\qquad \tfrac12<a<1
+\]
+removes this obstruction. The controls become
+\[
+\boxed{
+\eta\propto h^{(1+a)/2},\quad
+\lambda\propto h^{(1-a)/2},\quad
+1-\mu=h^a.
+}
+\tag{26}
+\]
+A complete non-Gaussian diffusion theorem still needs response/covariance convergence and a uniform functional CLT. Equation (25) proves the skewness part, not all those properties.
+For Lion, its direct-gradient weight must shrink too—for example,
+\[
+1-\beta_{\rm update}=O(\delta_D),\qquad
+1-\beta_{\rm buffer}=\delta_D.
+\]
+Keeping the direct weight fixed preserves a fresh, potentially skewed component and defeats this averaging mechanism.
+This is a genuine alternative memory class. Simply adding a slow scalar normalization outside unchanged sign or Muon does not provide Adam’s hybrid guarantee.
+4. E2: hybrid Adam beyond weak force
+Your current Adam remains the slow class. Nothing above forces a change to it.
+For the alternative, keep \(\beta_1<1\) fixed and set
+\[
+\beta_2=e^{-\kappa_2h}.
+\]
+Choose scales \(a_g,b_g\) and controls
+\[
+\eta_g=c_gh\frac{b_g}{a_g}\rho_g,\qquad
+\epsilon_g=e_gb_g,\qquad
+\lambda_g=\ell_g\frac{a_g}{b_g}.
+\tag{27}
+\]
+Define
+\[
+F_g=\frac{G_g}{a_g},\quad
+Q_{gh}=\frac{\Sigma_{gh}}{Da_ga_h},\quad
+H_g=\frac{G_g^{\odot2}+\operatorname{diag}\Sigma_{gg}/B}{b_g^2}.
+\tag{28}
+\]
+4.1 Limit theorem
+Theorem 4. Suppose these profiles and normalized initial laws converge uniformly over a compact control set on a regular trajectory region, with the required smoothness, moment, stability, denominator, and startup conditions. Then actual bias-corrected AdamW converges to
+\[
+\begin{aligned}
+d\theta_g={}&-c_g\rho_gP_g(V_g,s)F_g(\theta)\,ds\\
+&-c_g\rho_gP_g(V_g,s)Q^{1/2}_{g,\cdot}(\theta)\,dW
+-c_g\rho_g\ell_g\theta_g\,ds,\\
+dV_g={}&\kappa_{2,g}[H_g(\theta)-V_g]\,ds,
+\end{aligned}
+\tag{29}
+\]
+where
+\[
+P_g(V,s)=
+\operatorname{diag}\left[
+\bigl(\sqrt{V/(1-e^{-\kappa_{2,g}s})}+e_g\bigr)^{-1}
+\right].
+\]
+No symmetry assumption is needed.
+Proof. Fixed first momentum satisfies the exact identity
+\[
+m_{k+1}=\widehat G_k-
+\frac{\beta_1}{1-\beta_1}(m_{k+1}-m_k).
+\tag{30}
+\]
+Summation by parts turns preconditioned momentum into preconditioned raw gradients plus a vanishing boundary/variation term. The second moment is slow and has finite-variation limiting paths, so its interaction with that correction vanishes. The remaining raw-gradient martingale supplies \(Q\), while the second-moment innovations vanish and leave the \(H\)-ODE. ∎
+One explicit bound is useful. If
+\[
+\sup_k\sqrt h\,\|m_k/a\|_{L^2}\le M_2,\quad
+\|P_k\|\le P_*,
+\quad
+\sum_k\|P_{k+1}-P_k\|_{L^2}\le V_*,
+\]
+then the expected telescoping error is at most
+\[
+\boxed{
+\frac{\beta_1}{1-\beta_1}
+M_2(2P_*+V_*)\sqrt h,
+}
+\tag{31}
+\]
+apart from the explicit LR/schedule factors.
+Bias correction for fixed \(\beta_1\) contributes a summable initial term. Zero-start second-moment correction needs the initial-layer/warmup conditions; its variation is not assumed uniformly regular at time zero. Memory scaling and startup are substantive parts of an adaptive-optimizer limit. GitHub
+4.2 The three regimes and crossover
+Under an actual amplitude model \(G=Af,\ \Sigma=\sigma^2S\), take
+\[
+a=\sqrt{A^2+\sigma^2/D},\qquad
+b=\sqrt{A^2+\sigma^2/B}.
+\]
+Then
+\[
+F=\sqrt{\frac{\zeta}{1+\zeta}}f,\qquad
+Q=\frac{S}{1+\zeta},\qquad
+H=\frac{\chi f^{\odot2}+\operatorname{diag}S}{1+\chi}.
+\tag{32}
+\]
+The resulting table is:
+Regime	LR	Epsilon	AdamW coefficient
+Weak force	\(\sqrt{B/D}\)	\(\sigma/\sqrt B\)	\(\sqrt{B/D}\)
+Coherent drift, noise denominator	\(\sqrt B\,\sigma/(DA)\)	\(\sigma/\sqrt B\)	\(\sqrt B\,A/\sigma\)
+Signal denominator	\(B/D\)	\(A\)	\(1\)
+
+
+Here \(\beta_1\) is fixed and \(1-\beta_2\propto B/D\).
+This extends to the smooth two-layer feature-learning model at fixed width, or to a previously justified regular mean-field limit. It does not freeze the features or covariance.
+At a crossover, preserve the continuous profiles and the inherited \(V\). The hybrid eliminates long first-moment inheritance, not early second-moment energy. A singularly changing second-moment scale still requires a transition analysis.
+4.3 Optimal constants and what is lost
+Under quantitative regularity,
+\[
+\sup_{c\in\mathcal C}|R_{D,B}(c)-R_0(c)|
+\le C(\sqrt h+\delta_{D,B}).
+\tag{33}
+\]
+An isolated limiting minimum then transfers. If
+\[
+R_0(c)-R_0(c^*)\ge m\|c-c^*\|^2
+\]
+and the uniform error is \(\varepsilon_{D,B}\), then
+\[
+\boxed{\|c_{D,B}^*-c^*\|\le\sqrt{2\varepsilon_{D,B}/m}.}
+\tag{34}
+\]
+Without compactness and identifiability, there is no such conclusion. Even the deterministic frozen-denominator quadratic has risk proportional to \(e^{-2K\lambda}\), strictly decreasing with an unconstrained base \(K\). A common limit on compact sets does not create a finite optimum.
+What disappears relative to slow \(\beta_1\) is visible on one quadratic mode:
+\[
+\text{hybrid:}\quad \dot e=-K\lambda e,
+\]
+\[
+\text{slow first moment:}\quad
+\ddot e+\kappa_1\dot e+\kappa_1K\lambda e=0.
+\tag{35}
+\]
+For a moving optimum, their transfer functions are
+\[
+\frac{K\lambda}{p+K\lambda},
+\qquad
+\frac{\kappa_1K\lambda}{p^2+\kappa_1p+\kappa_1K\lambda}.
+\tag{36}
+\]
+Inertia, phase, overshoot, and high-frequency tracking differ. Neither uniformly dominates. Fixed-\(\beta_1\) momentum can matter substantially in finite runs, but it has no retained inertial state in this particular vanishing-step limit.
+Actual-Adam checks
+The simulations retained moving \(m,v\), both bias corrections, and skewed finite-support noise.
+For a coherent-force scalar family with \(G=1,\sigma=4\), \(T=1024\), and the normalizers above, the common ODE endpoint is \(-0.18001206\):
+\(B\)	\(\chi\)	Estimated endpoint	Standard error
+1	0.0625	\(-0.17710210\)	0.00008710
+16	1	\(-0.17994631\)	0.00009000
+256	16	\(-0.18003402\)	0.00003357
+
+
+Each uses seed \(23\), 2,048 paths, and an unbiased linear-recursion control variate. The first case still has visible finite-step bias. These check the limit across the denominator crossover, not globally optimal constants.
+5. E4: an ordinary-training certificate with error control
+5.1 Use blocks, not fictitiously independent optimizer updates
+Take disjoint blocks of \(L\) updates. At a block’s start, define a virtual frozen parameter state. Couple its gradients to the same fresh tokens used by the actual run.
+Suppose token gradients are bounded by \(K_g\), are \(L_g\)-Lipschitz in parameters, and the within-block parameter displacement is at most \(\Delta_j\). For a truncated filter, the input discrepancy from a virtual stationary filter is bounded by
+\[
+E_j=K_gt_L+L_g\Delta_j,\qquad
+t_L=\sum_{\ell\ge L}w_\ell.
+\tag{37}
+\]
+The truncated value can be reconstructed from the optimizer’s buffer. Alternatively, use the already computed full-buffer update and replace \(K_gt_L\) by \(2K_gt_L\), allowing both old tails. This needs no new tokens or nonlinear transform.
+For a bounded Lipschitz map, a projected update discrepancy is at most
+\[
+\min\{2R,L_\Psi E_j\}.
+\]
+For sign, use the pathwise bound
+\[
+2\,\mathbf1\{|Y_{j,\rm truncated}|\le E_j\}.
+\tag{38}
+\]
+No fictitious Lipschitz constant for sign is needed. Many ambiguous near-zero inputs make the test unresolved.
+5.2 False alarms and power
+Let \(W_j\in[-R,R]\) be the block-end projected statistic, \(b_j\) its virtual stationary response, and let the average coupling allowance be \(e_n\).
+Theorem 5. For \(J\) predetermined tests, with probability at least \(1-\alpha\),
+\[
+\boxed{
+\left|\bar W-\frac1n\sum_jb_j\right|
+\le
+e_n+R\sqrt{\frac{2\log(2J/\alpha)}n}
+=:r_n.
+}
+\tag{39}
+\]
+Proof. Conditional on the block’s start, its virtual stationary output has mean \(b_j\) and is bounded. Conditional Hoeffding controls its martingale sum. Add the pathwise discrepancy and union-bound the tests. Parameter states may depend on previous training history; raw optimizer updates are not assumed independent. ∎
+For an asserted envelope \(|\text{average response}|\le\tau\), return:
+- Conditional: \(|\bar W|+r_n\le\tau\).
+- Falsified-on-interval: \(|\bar W|-r_n>\tau\).
+- Unresolved: otherwise.
+The probability of falsely rejecting any true tested envelope is at most \(\alpha\).
+If an alternative exceeds the envelope by \(\Delta\), with coupling allowance at most \(e\), power is at least \(1-\beta\) whenever
+\[
+\boxed{
+\Delta>
+2e+\frac R{\sqrt n}
+\left[
+\sqrt{2\log(2J/\alpha)}
++\sqrt{2\log(1/\beta)}
+\right].
+}
+\tag{40}
+\]
+For repeated monitoring, allocate error across tests, for example
+\[
+\alpha_j=6\alpha/(\pi^2j^2),
+\]
+rather than repeatedly applying an unadjusted 5% threshold.
+A model-predicted task response can be subtracted predictably, with its uncertainty included. Otherwise, a large response falsifies the weak regime but does not distinguish task force from skewness.
+What a positive certificate means
+It certifies the tested interval-average, projected envelope, conditional on the stated bounds. It does not certify every coordinate, an entire stationary kernel, future intervals, or optimality. Sign changes can cancel over an interval; shorter predetermined windows or temporal regularity bounds are needed for pointwise conclusions.
+Near the weak boundary, \(\tau=O(T^{-1/2})\), while \(n\approx T/L\) gives statistical error \(O(\sqrt{L/T})\). That ratio does not vanish. A single run cannot consistently resolve every local weak-force alternative.
+For a fixed skewness offset \(O(B^{-1/2})\), detection typically requires
+\[
+D\gg LB^2
+\]
+up to coefficients and logarithms. The test can cheaply detect strong violations without being able to certify all near-boundary cases.
+5.3 Why half-batch differences are insufficient
+For independent same-state half-batch means \(X_1,X_2\), write
+\[
+s=(X_1+X_2)/2,\qquad d=(X_1-X_2)/2.
+\]
+Then
+\[
+BE[d^2]=\sigma^2,\qquad E[X_1X_2]=G^2.
+\]
+These are useful.
+But
+\[
+\boxed{X_1-X_2\overset d=-(X_1-X_2)}
+\]
+regardless of the token law. Its odd moments—including the joint tensor needed by Muon—are identically zero.
+With known \(G\), or an independent unbiased same-state estimate,
+\[
+B^2E[d^2(s-G)]=E(X_{\rm token}-G)^3.
+\tag{41}
+\]
+A biased mean observer introduces a third-moment bias as large as \(B\sigma^2|\Delta_G|\). This is one reason to retain direct update sketches and raw sums, not only half-batch differences and second moments.
+Calibration check
+For bounded independent block signs, \(n=2048\), \(\alpha=0.05\), \(R=1\), and \(\tau=0.03\), the radius is \(0.06002017\). Exact binomial calculations give:
+True response	Rejection probability
+\(0.03\), null boundary	0.0031314
+\(0.06\)	0.0844737
+\(0.10\)	0.6701434
+\(0.15\)	0.9967821
+
+
+Four simulations, seeds \(11,23,47,101\), with 20,000 certificate trials each, agree. This validates the statistical procedure; it does not validate stationarity assumptions for an LLM.
+One additional obligation for the structural engine
+Finite quintic depth belongs in the width specification.
+For fixed \(K\),
+\[
+p^{\circ K}(x)=a^Kx+O_K(x^3).
+\]
+If a matrix’s stable rank grows so that \(\|Y\|_{\rm op}/\|Y\|_F\to0\), then
+\[
+\boxed{
+\Psi_K(Y)=a^K\frac{Y}{\|Y\|_F}
++O_K\!\left(\frac{\|Y\|_{\rm op}^2}{\|Y\|_F^2}\right)
+}
+\tag{42}
+\]
+in Frobenius norm. For five steps, \(a^5=484.8762871\).
+Thus fixed-depth quintic and exact-polar asymptotics eventually differ. This is not necessarily a practical problem at your widths, but the engine should not silently assign exact-polar width behavior to an arbitrary fixed polynomial depth. Finite-map analyses explicitly distinguish these spectral behaviors. arXiv
+Engine-level conclusion
+Your slow-Adam rule and your fixed post-momentum-transform rule should carry different certificates.
+For fixed Muon/sign/Lion, retain the square-root factors only with a stated bound on stationary response bias, matching susceptibility and integrated covariance, and the actual filter/quintic/epsilon specification. Scalar skewness gives an explicit batching condition; Muon needs joint information.
+The hybrid Adam alternative removes the fixed-fast-denominator centering requirement under its regularity assumptions, but changes inertia. The growing-sublinear-memory alternative can suppress skewness for normalized transforms, but changes LR, decay, and momentum exponents together.
+The engine can derive exponents from structure plus a declared memory-and-response class. It cannot infer that class from parameter units or second-moment statistics alone.
+</pasted_content id="0bce">
