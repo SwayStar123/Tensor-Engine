@@ -1061,13 +1061,25 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
-            derivation.issues.extend(derivation.degenerate_issues())
+            derivation.issues.extend(_at_returned_rules(graph, derivation).degenerate_issues())
             return derivation
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
+    """``d`` evaluated at the rules it returns: its own evaluation is at the product of the per-axis solutions, which
+    differs where the coupling pass returned an envelope (a learning rate or multiplier larger on some rays)."""
+    mus = {name: r.mu for name, r in d.params.items()}
+    if not any(isinstance(m, Envelope) for m in [*mus.values(), *d.factors.values()]):
+        return d
+    scales = {name: s if s.mu is None else replace(s, mu=mus[name], grown=mus[name]) for name, s in d.scales.items()}
+    returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
+    returned.reads, returned.exempt = d.reads, d.exempt
+    return returned
 
 
 def _same_scales(a: Derivation, b: Derivation) -> bool:
