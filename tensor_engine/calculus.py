@@ -90,6 +90,13 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def linear_below_damping(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the step is linear in a gradient below the scale its rules were sized for (`damping`): one that grows
+        with the gradient (SGD) or a normaliser below its damping (Adam's sqrt(v) + eps, Muon's ||G|| + eps); not an
+        undamped normaliser (sign, Lion)."""
+        e, p = self.noise_powers(param, geometry)
+        return e > 0 or p is not None
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -1121,6 +1128,11 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def linear_below_damping(self, param, geometry):
+        """A normalised sphere step is rescaled to lr * radius whatever the gradient's size."""
+        optimizer, manifold = self._update(param, geometry)
+        return (manifold is None or manifold.step == "raw") and optimizer.linear_below_damping(param, geometry)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
