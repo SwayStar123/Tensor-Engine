@@ -646,6 +646,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       mixed Adam / Lion / Muon / SGD run read its Muon matrices +0.36% ± 0.12% over all checks (2-3 σ) while the dedicated
       Muon run reads no step-0 deficit: unresolved.
 
+19. **Tracking test for the vector constants** (`docs/research/per_group_constants.md`). At a matched checkpoint of the
+    small GPT, freeze every other group and re-sweep the vector (gain / bias) and readout lr over a fixed further
+    horizon, measuring their conditional error, gradient noise and curvature. Tracking of moving conditional optima
+    predicts the optimum drops by about an order of magnitude; if it does not, tracking is not the explanation.
+    Then: per-group geometry estimation (curvature normalisation, exposure, tracking demand) under one shared schedule.
+
 ## P2 — connect to reality
 
 12. **Probe-measured structural inputs.** The frontend measures, from one or a few forward/backward

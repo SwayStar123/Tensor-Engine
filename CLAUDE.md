@@ -14,10 +14,13 @@ assumptions they rest on, tunes the O(1) base constants on a small model, and tr
 coefficients; never add tuning helpers or per-group constant estimation. Lean work serves coefficient correctness and
 must be tied to the shipped engine.
 
-**Later:** engine geometry + unit scaling + hypersphere optimization + Prodigy-style step-size estimation as an lr-free
-recipe. Hypothesis: parameter-free methods fail on deep nets because they estimate one global scale for tensors with
-different natural scales; with all relative scales fixed by the engine only one O(1) scalar is left. Status in
-`docs/findings.md`.
+**Later:** engine geometry + unit scaling + hypersphere optimization + online step-size estimation as an lr-free
+recipe. The engine fixes every width / depth / batch / duration exponent; the per-group O(1) constants are task
+statistics (residual-weighted curvature spectrum, gradient-noise law, tracking of moving conditional optima), not
+architecture constants, so "one global scalar is left" is false in general (`docs/research/per_group_constants.md`).
+Hypothesis: an lr-free method should take the engine's exponents as given and estimate per-group geometry online
+(curvature normalisation, exposure, tracking demand) under one shared adaptive schedule, not a best constant-rate
+vector. Status in `docs/findings.md`.
 
 ## The derivation recipe
 
