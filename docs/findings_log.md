@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Damped first steps: review correction
+
+At fixed step, the second-moment exponent is the largest observed gradient exponent, subject to momentum
+non-cancellation. Built-gradient exponents are conditional on the reported `BUILT_DERIVATIVE_ORDER` genericity
+assumption; structurally vanishing derivatives are undetermined. Attention/qk-norm measurements support only the
+checked eps-dominated configurations; tied `k_norm` and V4 remain unresolved. Run
+`python experiments/damping_regime.py --case CASE`.
+
+Chronology: `prereg/pr7-attention` (`7b64ef9c`), then `prereg/pr7-mhc` (`e241a799`), preceded `prereg/pr7-results` (`5cd3ee03`).
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):

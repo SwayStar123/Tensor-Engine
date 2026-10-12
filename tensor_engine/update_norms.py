@@ -102,6 +102,10 @@ class UnitRMS(Transform):
     def eps(self, g, fi, fo):
         return self.inner.eps(g, fi, fo)
 
+    @property
+    def below_damping_degree(self):
+        return self.inner.below_damping_degree if self.by == "shape" else 0
+
     def vectors(self):
         return self.inner.vectors()
 
@@ -185,6 +189,8 @@ class Balanced(Transform):
     @property
     def name(self):
         return "balanced"
+
+    below_damping_degree = 0
 
     @classmethod
     def variants(cls):
