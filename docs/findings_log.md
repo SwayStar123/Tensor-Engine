@@ -24,9 +24,12 @@ negatively takes the previous solve's exact scale (frozen rows; was a free upper
 residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
 of alternatives and desiderata that remove no feasible point.
 
-Derivation golden: 23 of the dump's configurations change, no coefficient. 20 report the attention scores' degenerate
-init read in `issues` (superseded: issues now test the trained scale, which muP scores reach); 3
-(`deep_modern_tied_pos` / adam, hyperp, ngpt) read `grad tokens` as max(n^-1/2, positions^-1/2), not 1.
+Degenerate reads are issues when the trained scale (init or change) vanishes on a ray: the op stays linear in
+training. muP attention scores vanish at init only (uniform attention, still `unmet()["nondegenerate"]`).
+
+Derivation golden: 3 lines change, no coefficient: `deep_modern_tied_pos` / adam, hyperp, ngpt read `grad tokens` as
+max(n^-1/2, positions^-1/2), not 1. Both LoRA presets now derive (master: case-split limit), with non-laziness of the
+frozen base's bias outputs along depth certified unattainable.
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
