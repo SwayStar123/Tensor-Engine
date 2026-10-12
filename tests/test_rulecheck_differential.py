@@ -16,7 +16,10 @@ The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
 tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
 sweeps that solve's own run gave (its last `_propagate` call).
-The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
+The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...);
+a copy whose shifted scales make a rule's result piecewise (`exponents.Envelope`, e.g. a norm's saturation of unordered
+scales) is left out, as is a derivation with a piecewise scale: the Lean model has no piecewise scales (docs/todo.md
+P0.10.1).
 Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
 or by both raising.
 
@@ -501,8 +504,11 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             sh = lambda m: _shift(m, rng, axes)       # noqa: E731
             ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
             sxs = [sh(x) for x in xs]
-            q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
-                                sxs[0] if exact is not None else None, a, channel)
+            try:
+                q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
+                                    sxs[0] if exact is not None else None, a, channel)
+            except NotImplementedError:       # the shift made a scale piecewise: not in the Lean model (module doc)
+                continue
             queries.setdefault(q, expected)
         if p is not None:
             # the op's weight absent: the rules must still agree, by the same result or by both raising
