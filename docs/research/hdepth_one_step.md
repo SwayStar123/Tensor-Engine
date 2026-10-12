@@ -41,7 +41,7 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
 - **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
   infinitesimal-SGD limit with the rate-free bound.
 
-## Second follow-up: two SGD steps (same source, unverified; raw text at `origin/w-staged:staged/results/hdepth_two_step.txt`)
+## Second follow-up: two SGD steps (same source, unverified; raw text `external/2026-10-12:staged/results/hdepth_two_step.txt`)
 
 - **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
   a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output

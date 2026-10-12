@@ -513,14 +513,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
        fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
        stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
-       susceptibility). Today: Adam is slow; post-filter normalisers (Muon, Lion, sign) are fixed, with these laws
-       underived (report so). Replaces the current noise / signal split for normalising optimizers. Report the
+       susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
+       these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
+       one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
+       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
+    8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
+       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
+       n × n noise: n ≫ 10⁶); check whether `Orthogonal`'s width exponents assume convergence, and state the width range they hold on (or derive
+       the fixed-K exponents) instead of assigning exact-polar asymptotics.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
