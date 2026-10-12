@@ -1,0 +1,751 @@
+**The saturated entry-RMS rule can fail at widths of hundreds or thousands under steep spectra, yet an order-one learning rate can remain correct.** The distinction is between the size of the update matrix and its action on the layer’s inputs.
+
+The main new theorem is this: in a well-sampled, independent Gaussian-factor model with rank-ordered covariance eigenvalues
+\[
+\lambda_i(C_\delta)\asymp i^{-\alpha_\delta},
+\qquad
+\lambda_j(C_x)\asymp j^{-\alpha_x},
+\qquad \alpha_\delta,\alpha_x>1,
+\]
+the squared gradient singular-value tail has exponent
+\[
+\boxed{\gamma=\alpha_\delta+\alpha_x-1,}
+\]
+not \(\alpha_\delta+\alpha_x\).
+
+At your stated \(B=10^5\!-\!10^6\) and widths \(10^3\!-\!10^4\), independent-token exposure limitation is unlikely under that model. But this does **not** imply ordinary MP noise: covariance anisotropy and coherent signal can place the update deep in a mixed branch.
+
+REPORT.md[Full report with proofs and qualifications](sandbox:/mnt/data/muon_spectral_contract/REPORT.md) · muon_spectral_contract.zip[Code, tests, and numerical results](sandbox:/mnt/data/muon_spectral_contract.zip)
+
+Here, covariance exponents refer to **rank-ordered eigenvalues**, not a fitted eigenvalue-density exponent. No actual LLM gradient checkpoint was analyzed; the numerical results below are conditional-model calculations.
+
+## 1. Q1 — What determines the branch?
+
+### 1.1 The exact quantities the engine needs
+
+Let \(Y\) have \(m\) rows and \(d\) columns, \(p=\min(m,d)\), \(q=\max(m,d)\), and squared singular-value fractions
+\[
+r_i=\frac{s_i(Y)^2}{\|Y\|_F^2}.
+\]
+For the pinned quintic,
+\[
+P(t)=3.4445t-4.7750t^3+2.0315t^5,\qquad f=P^{\circ5},
+\]
+define
+\[
+A=3.4445^5=484.876287100183,\qquad
+L=A^2=235105.0137920591.
+\]
+The reference implementation uses these coefficients, Frobenius normalization, and the stated Nesterov timing. It executes the matrix products in bfloat16; the results here concern real arithmetic and float64 checks. [GitHub](https://raw.githubusercontent.com/KellerJordan/Muon/master/muon.py)
+
+With negligible NS epsilon,
+\[
+U=\Phi_5(Y)
+=L_Y\operatorname{diag}\bigl(f(\sqrt{r_i})\bigr)R_Y^\top.
+\]
+
+The previous clipped-map bound gives
+\[
+\frac23\min(A t,1)\le f(t)\le\frac54\min(A t,1),
+\]
+and therefore
+\[
+\boxed{
+N_5=\sum_i\min(Lr_i,1),\qquad
+\frac49N_5\le\|U\|_F^2\le\frac{25}{16}N_5.
+}
+\tag{1}
+\]
+Thus
+\[
+\boxed{\operatorname{RMS}_{\rm entry}(U)\asymp
+\frac{\sqrt{N_5}}{\sqrt{md}}.}
+\tag{2}
+\]
+The bound being reused is a deterministic statement about the executed polynomial, not an exact-polar approximation. REPORT
+
+Define the above-knee count and fraction by
+\[
+m_{\rm sat}=\#\{i:Lr_i\ge1\},\qquad
+f_{\rm sat}=\frac{m_{\rm sat}}p.
+\]
+This is distinct from the input energy or update energy carried by those modes.
+
+Your saturated RMS envelope is valid when
+\[
+\boxed{N_5/p\ge c_0>0}
+\tag{3}
+\]
+over the intended width range. The exact tolerance \(c_0\) is part of the contract. Requiring, for example, 80% of modes above the knee is a different, stronger-looking but not equivalent condition.
+
+A universal restriction remains:
+\[
+1\le N_5\le\min(p,L).
+\]
+Consequently, **with fixed \(K=5\), saturated full-rank growth cannot be an infinite-width asymptote**. The useful question is its finite validity range.
+
+### 1.2 Marginal covariance spectra do not identify that range
+
+Even knowing both full factor covariances is insufficient without a joint model for \(x,\delta\).
+
+**Counterexample.** For \(n\ge2\), choose three equally likely token types. In the first,
+\[
+x=\sqrt3\,\epsilon e_1,\qquad
+\delta=\sqrt3\,\zeta e_1,
+\]
+with independent Rademachers \(\epsilon,\zeta\). In the second, \(x\) has independent \(\sqrt3\)-Rademacher entries in coordinates \(2,\ldots,n\), and \(\delta=0\). In the third, reverse the second type.
+
+Then
+\[
+E[xx^\top]=E[\delta\delta^\top]=I,\qquad
+E[\delta x^\top]=0,
+\]
+but every sample gradient is supported only in entry \((1,1)\). Its Muon input has rank at most one and \(N_5\le1\). Independent isotropic factors have the same marginal covariances and zero mean gradient but a full spatial noise law.
+
+**Proof.** Each active token type contributes the identity on its designated subspace after multiplying probability \(1/3\) by squared amplitude \(3\). Only the first type produces a nonzero outer product. ∎
+
+So there is no universal map
+\[
+(p,q,B,\alpha_x,\alpha_\delta)\longmapsto N_5.
+\]
+A declared independence/Gaussian closure, cross-moment model, or comparable structural condition is required.
+
+Also, use the **actual layer-input second moment** \(E[xx^\top]\), not automatically its centered covariance. Large nearly constant features can contribute strongly to the former. Massive-activation measurements establish that such features occur, but do not establish a universal Muon gradient spectrum or branch. [arXiv](https://arxiv.org/html/2402.17762v2)
+
+## 2. A positive covariance-to-spectrum theorem
+
+Assume a frozen gradient law over the momentum window, with independent centered Gaussian token factors
+\[
+\delta=C_\delta^{1/2}u,\qquad x=C_x^{1/2}v,
+\]
+independent across tokens. After sufficient exposure, the normalized spectrum is approximated by that of
+\[
+Y_{\rm noise}\propto C_\delta^{1/2}ZC_x^{1/2}/\sqrt q.
+\tag{4}
+\]
+The exposure approximation and its error are addressed in Section 6.
+
+### Theorem 1: two summable covariance tails
+
+Suppose
+\[
+a_-i^{-\alpha}\le a_i\le a_+i^{-\alpha},\qquad
+c_-j^{-\beta}\le c_j\le c_+j^{-\beta},
+\qquad \alpha,\beta>1.
+\]
+Define the infinite Gaussian matrix
+\[
+T_{ij}=\sqrt{a_ic_j}\,Z_{ij}.
+\]
+It is Hilbert–Schmidt almost surely. Its ordered squared singular values satisfy, almost surely for sufficiently large \(k\),
+\[
+\boxed{
+C_-k^{-(\alpha+\beta-1)}
+\le \lambda_k(TT^\top)
+\le C_+k^{-(\alpha+\beta-1)}.
+}
+\tag{5}
+\]
+
+**Proof.**
+
+For the upper bound, remove the first \(k\) rows and first \(k\) columns. The removed matrix has rank at most \(2k\). The remaining tail \(R_k\) has
+\[
+E\|R_k\|_F^2
+\asymp k^{2-\alpha-\beta}.
+\]
+Weighted chi-square concentration gives the same upper order with exponentially small failure probability. Hence
+\[
+k\,\lambda_{3k}\le\sum_{i>2k}\lambda_i
+\le\|R_k\|_F^2,
+\]
+which yields the asserted upper exponent.
+
+For the lower bound, compress to \(k\) rows and \(2k\) columns, all with indices proportional to \(k\). The standard Gaussian block has its smallest singular value of order \(\sqrt k\), with exponentially high probability. The diagonal covariance factors therefore give
+\[
+\lambda_k\gtrsim k^{-\alpha}k^{-\beta}k.
+\]
+Compression cannot increase singular values. Summable failure probabilities and Borel–Cantelli establish the almost-sure tail bounds. ∎
+
+The report supplies explicit constants and an elementary chi-square/net alternative to the Gaussian smallest-singular-value bound.
+
+**Consequences.** Under this closure:
+\[
+(\alpha_\delta,\alpha_x)=(1.5,1.5)
+\quad\Rightarrow\quad \gamma=2,
+\]
+\[
+(\alpha_\delta,\alpha_x)=(2,2)
+\quad\Rightarrow\quad \gamma=3.
+\]
+
+This determines the tail exponent, **not the exact normalized first few singular values**. The random Frobenius norm affects the knee coefficient.
+
+For a one-sided power-law covariance with the other side well conditioned, and an aspect ratio bounded away from the square hard edge, a Loewner comparison instead gives the same squared-singular exponent as that one covariance. Do not extend the sum-minus-one rule through \(\alpha=1\) or \(\beta=1\) without analyzing the critical logarithms.
+
+### Numerical check of the new tail law
+
+At width 1,024, fitting squared singular values over ranks \(8\!-\!128\) gives:
+
+| Covariance exponents | Predicted asymptotic \(\gamma\) | Fitted slopes, seeds 11 and 23 |
+|---|---:|---:|
+| \(1.25,1.25\) | 1.5 | 1.690, 1.696 |
+| \(1.5,1.5\) | 2 | 2.122, 2.135 |
+| \(2,2\) | 3 | 3.044, 3.069 |
+| \(1.5,2\) | 2.5 | 2.595, 2.609 |
+
+The shallower profiles have visible finite-truncation effects. These fits support the asymptotic result; they are not exact finite-width laws.
+
+## 3. Closed-form branch thresholds and a covariance quadrature
+
+### 3.1 Harmonic-sum rule
+
+For an explicitly declared normalized gradient-energy model
+\[
+r_i=\frac{i^{-\gamma}}{H_{p,\gamma}},
+\qquad H_{p,\gamma}=\sum_{i=1}^p i^{-\gamma},
+\]
+set
+\[
+m=\min\left\{p,
+\left\lfloor
+\left(\frac{L}{H_{p,\gamma}}\right)^{1/\gamma}
+\right\rfloor\right\}.
+\]
+Then, exactly,
+\[
+\boxed{
+N_5=m+\frac{L}{H_{p,\gamma}}
+\left(H_{p,\gamma}-H_{m,\gamma}\right),
+\qquad f_{\rm sat}=m/p.
+}
+\tag{6}
+\]
+
+The width at which a chosen saturated fraction \(\phi\) is lost solves
+\[
+\boxed{H_{p,\gamma}(\phi p)^\gamma\approx L.}
+\tag{7}
+\]
+The useful leading estimates are
+\[
+p_\phi\approx
+\begin{cases}
+L(1-\gamma)\phi^{-\gamma},&0\le\gamma<1,\\
+\text{solution of }p\log p=L/\phi,&\gamma=1,\\
+(L/\zeta(\gamma))^{1/\gamma}/\phi,&\gamma>1.
+\end{cases}
+\]
+Use the exact sum near \(\gamma=1\).
+
+| Gradient-energy exponent \(\gamma\) | First width below 80% saturated modes | \(N_5\) at \(p=1{,}000\) | \(N_5\) at \(p=10{,}000\) |
+|---|---:|---:|---:|
+| 0 | 235,106 | 1,000 | 10,000 |
+| 0.5 | 131,693 | 1,000 | 10,000 |
+| 1 | 27,238 | 1,000 | 10,000 |
+| 1.5 | 2,536 | 1,000 | 4,241.42 |
+| 2 | 473 | 612.90 | 741.34 |
+| 3 | 73 | 86.48 | 86.57 |
+
+These are **exact for the stated pure-gradient-spectrum model**, not measurements of LLMs and not exact consequences of covariance exponents alone. The covariance theorem supplies a tail-based justification, with an additional coefficient/prefix qualification.
+
+For \(\gamma=2,p=10{,}000\), the actual five-step calculation gives
+\[
+m_{\rm sat}=378,\qquad \|U\|_F=26.84535.
+\]
+Its raw entry RMS is about \(0.268\) times the full polar prediction. The operator norm nevertheless remains order one.
+
+The finite quintic also has order-one oscillatory coefficients. \(N_5\) predicts an envelope; applying \(f\) to the modeled singular values predicts the constants more accurately.
+
+### 3.2 Full covariance profiles: two scalar equations
+
+For the centered separable Gaussian surrogate, let \(a_i,c_j\) be the backward and input covariance eigenvalues, orienting the matrix with \(p\le q\). Put
+\[
+E_F=\frac{\operatorname{tr}C_\delta\operatorname{tr}C_x}{q},
+\qquad t=E_F/L.
+\]
+Solve
+\[
+\boxed{
+u=\frac1q\sum_i\frac{a_i}{t+a_iv},
+\qquad
+v=\frac1q\sum_j\frac{c_j}{1+c_ju}.
+}
+\tag{8}
+\]
+The resulting ridge-count prediction is
+\[
+\widehat R(t)=\sum_j\frac{c_ju}{1+c_ju}.
+\tag{9}
+\]
+These are the negative-real resolvent equations for a separable covariance matrix. Standard deterministic-equivalent results justify them under their regularity hypotheses. [arXiv](https://arxiv.org/html/1905.13060v3)
+
+For a **realized** spectrum, with its actual threshold
+\[
+t_Y=\|Y\|_F^2/L,
+\]
+there is the exact inequality
+\[
+\boxed{
+R(t_Y):=\sum_i\frac{s_i^2}{s_i^2+t_Y}
+\le N_5\le2R(t_Y).
+}
+\tag{10}
+\]
+Thus the inexpensive positive-root calculation gives a branch envelope when its approximation error is controlled.
+
+The report and code also include the complex-resolvent quadrature. Integrating its singular-value density against
+\[
+\min(Ls^2/E_F,1),\quad
+\mathbf1\{s^2\ge E_F/L\},\quad
+f(s/\sqrt{E_F})^2
+\]
+gives predictions for \(N_5\), saturated fraction, and actual update energy.
+
+**Do not treat the deterministic-equivalent interval as a finite-sample confidence interval.** In particular,
+\[
+\boxed{
+\frac{\operatorname{Var}\|Y\|_F^2}
+{(E\|Y\|_F^2)^2}
+=
+\frac{2}{r_{\rm eff}(C_\delta)r_{\rm eff}(C_x)},
+\qquad
+r_{\rm eff}(C)=\frac{(\operatorname{tr}C)^2}{\operatorname{tr}C^2}.
+}
+\tag{11}
+\]
+For two untruncated exponent-2 profiles, each effective rank tends to \(5/2\). Relative trace standard deviation tends to **0.5657**. Replacing the random Frobenius normalizer by its expectation is not asymptotically exact there.
+
+For such steep profiles, the compact-operator theorem remains applicable, but precise knee constants need integration over the random leading modes or direct Gaussian-model calculation.
+
+### 3.3 How \(B\) enters
+
+At zero mean, the scalar noise amplitude \(\sqrt{S_2/B}\) cancels from a homogeneous Muon map. **Increasing batch does not whiten covariance anisotropy.**
+
+A coherent mean \(S\), however, introduces
+\[
+\boxed{
+\chi_F=
+\frac{B\|S\|_F^2}
+{S_2\,\operatorname{tr}C_\delta\,\operatorname{tr}C_x}.
+}
+\tag{12}
+\]
+Larger batch can expose mean spikes rather than make the normalized spectrum more MP-like.
+
+For \(k\) normalized spikes of energies \(\psi_j\), with a flat residual bulk of total energy \(t=1-\sum_j\psi_j\),
+\[
+\boxed{
+N_5=\sum_{j=1}^k\min(L\psi_j,1)
++\min(p-k,Lt).
+}
+\tag{13}
+\]
+For an MP bulk, replace the last term by
+\[
+(p-k)\int\min\!\left(\frac{Lt\,\lambda}{p-k},1\right)d\nu_\beta(\lambda).
+\]
+
+For example, one spike carrying 99% of normalized gradient energy leaves only \(Lt=2351.05\) for the bulk. At \(p=10{,}000\), the flat-bulk model has \(N_5=2352.05\), despite an order-one operator norm. The assumed spike-energy fraction is essential input.
+
+## 4. Q2 — The maximal-update LR is input-weighted
+
+### 4.1 Exact local output-change rule
+
+Write the effective parameter update as
+\[
+\Delta W=-\eta\,s_{\rm shape}U,
+\]
+where \(s_{\rm shape}\) contains all already-specified storage and shape multipliers.
+
+For a fresh input with second moment \(C_{\rm in}=E[xx^\top]\),
+\[
+\boxed{
+\frac1mE\|\Delta W x\|^2
+=
+\frac{\eta^2s_{\rm shape}^2}{m}\,
+\mathcal H_U,
+}
+\]
+\[
+\boxed{
+\mathcal H_U
+=
+\operatorname{tr}(UC_{\rm in}U^\top)
+=
+\sum_i f(\sqrt{r_i})^2\,\omega_i,
+\qquad
+\omega_i=v_i^\top C_{\rm in}v_i.
+}
+\tag{14}
+\]
+For realized training inputs, the same identity holds exactly using their empirical second moment, without assuming the update is independent of them.
+
+Therefore,
+\[
+\boxed{
+\eta_{\rm RMS}
+=
+\frac{\sqrt m}
+{s_{\rm shape}\sqrt{\mathcal H_U}}
+}
+\tag{15}
+\]
+produces a unit layer-output RMS change.
+
+This is a **local maximal-output condition**, not a complete all-layer/all-step μP theorem. Coordinate localization, downstream composition, and trained-trajectory stability remain separate obligations; the full feature-learning parameterization problem is broader than this one-layer identity. [arXiv](https://arxiv.org/abs/2011.14522)
+
+If
+\[
+cI\preceq C_{\rm in}\preceq CI
+\]
+on the update’s right subspace, then \(\mathcal H_U\asymp N_5\). For square width \(n\), a clipped-count envelope \(N_5\asymp n^\nu\) gives:
+
+| Quantity | Width exponent |
+|---|---:|
+| Raw update Frobenius norm | \(\nu/2\) |
+| Raw entry RMS | \(\nu/2-1\) |
+| Maximal-output LR, before shape factors | \((1-\nu)/2\) |
+
+Thus the saturated envelope gives LR exponent \(0\); a bounded-\(N_5\) update acting on isotropic inputs gives exponent \(+1/2\).
+
+But if
+\[
+\mathcal H_U/N_5\asymp n^\omega,
+\]
+the answer is instead
+\[
+\boxed{
+\operatorname{exp}_n\eta
+=
+\frac{1-\nu-\omega}{2}
+-\operatorname{exp}_n s_{\rm shape}.
+}
+\tag{16}
+\]
+
+### 4.2 Same gradient singular values, different LR exponents
+
+**Theorem 2.** Let \(A_n=\operatorname{diag}(i^{-\alpha})_{i\le n}\), \(\alpha>1\). Compare
+\[
+Y_{\rm left}=A_n^{1/2}Z/\sqrt n,\qquad C_{\rm in}=I,
+\]
+with
+\[
+Y_{\rm right}=Y_{\rm left}^\top,\qquad
+C_{\rm in}=\frac{nA_n}{\operatorname{tr}A_n}.
+\]
+Overall scalar gradient normalizations are immaterial.
+
+The two gradients have **exactly the same singular values** under this coupling. Nevertheless,
+\[
+\boxed{
+\eta_{\rm left}=\Theta(\sqrt n),
+\qquad
+\eta_{\rm right}=\Theta(1).
+}
+\tag{17}
+\]
+
+**Proof.** The normalized squared singular spectrum converges to
+\[
+r_i=\frac{i^{-\alpha}}{\zeta(\alpha)}.
+\]
+This follows by a law of large numbers on each finite covariance block and control of the summable tail. Hence \(\|U\|_F\) tends to a positive finite constant.
+
+In the left model, \(\mathcal H_U=\|U\|_F^2\), yielding \(\eta\asymp\sqrt n\).
+
+In the right model,
+\[
+\frac{\mathcal H_U}{n}
+\longrightarrow
+\sum_i\frac{i^{-\alpha}}{\zeta(\alpha)}
+f\!\left(\sqrt{\frac{i^{-\alpha}}{\zeta(\alpha)}}\right)^2
+>0.
+\]
+Equation (15) gives an order-one LR. ∎
+
+This is not an artificial permutation of unrelated matrices. It moves the same steep covariance from the backward side to the input side in an independent Gaussian-factor model.
+
+Float64 checks for \(\alpha=2\), averaging seeds 11 and 23:
+
+| Width | LR with steep backward covariance | LR with steep input covariance |
+|---:|---:|---:|
+| 256 | 1.1287 | 0.9735 |
+| 1,024 | 1.4427 | 0.9747 |
+| 2,048 | 1.8497 | 0.9806 |
+
+Within each run, the two update singular spectra are identical.
+
+### Both covariance tails summable
+
+Under Theorem 1, with the input covariance normalized to trace \(n\),
+\[
+\boxed{
+\operatorname{RMS}_{\rm entry}(U_n)=\Theta(n^{-1}),
+\qquad
+\eta_{\rm RMS}=\Theta(1)
+}
+\tag{18}
+\]
+for fixed aspect ratio and no growing shape multiplier.
+
+**Proof.** The Gaussian matrix converges to a compact Hilbert–Schmidt operator \(T\), and the finite quintic converges to \(U_\infty=\Phi_5(T)\). Meanwhile
+\[
+C_{{\rm in},n}/n\to
+C_0=\operatorname{diag}(c_j)/\sum_jc_j.
+\]
+Therefore
+\[
+\mathcal H_{U_n}/n
+\to\operatorname{tr}(U_\infty C_0U_\infty^\top)>0.
+\]
+The raw Frobenius norm tends to a finite positive limit. ∎
+
+**This is the main warning for the engine:** failure of the saturated entry-size assumption does not automatically justify multiplying LR by \(\sqrt n\). The inputs may concentrate in precisely the directions retained by the update.
+
+### 4.3 A closed rule with an explicit alignment exponent
+
+For a square layer, suppose the model additionally declares
+\[
+\omega_i=\frac{n\,i^{-\chi}}{H_{n,\chi}}.
+\]
+This is an alignment assumption, not a generic consequence of covariance eigenvalues.
+
+Define
+\[
+M_{\gamma,\chi}
+=
+H_{m,\chi}
++\frac{L}{H_{n,\gamma}}
+\left(H_{n,\gamma+\chi}-H_{m,\gamma+\chi}\right).
+\]
+Then the clipped-map certificate gives
+\[
+\boxed{
+\eta_{\rm RMS}
+\asymp
+\frac1{s_{\rm shape}}
+\sqrt{\frac{H_{n,\chi}}{M_{\gamma,\chi}}}.
+}
+\tag{19}
+\]
+It applies across saturated and mixed regimes.
+
+For fixed quintic depth, its ultimate power exponent is
+\[
+\boxed{
+\operatorname{exp}_n\eta
+=
+\frac{s(\gamma)+s(\chi)-s(\gamma+\chi)}2
+-\operatorname{exp}_n s_{\rm shape},
+\quad
+s(t)=(1-t)_+,
+}
+\tag{20}
+\]
+with logarithmic corrections at exponent one. The formula follows from harmonic-sum asymptotics. In an all-linear regime, the leading expression is
+\[
+\eta_{\rm RMS}\sim
+\frac1{A\,s_{\rm shape}}
+\sqrt{\frac{H_{n,\gamma}H_{n,\chi}}{H_{n,\gamma+\chi}}}.
+\]
+
+### 4.4 Alignment and operator norm
+
+The alignment with the **Nesterov input** is exactly
+\[
+\boxed{
+\cos(U,Y)=
+\frac{\sum_i\sqrt{r_i}\,f(\sqrt{r_i})}
+{\sqrt{\sum_i f(\sqrt{r_i})^2}}.
+}
+\tag{21}
+\]
+For the pure-power model, the clipped approximation is
+\[
+\frac{
+H_{m,\gamma/2}/\sqrt{H_{n,\gamma}}
++\frac{A}{H_{n,\gamma}}(H_{n,\gamma}-H_{m,\gamma})
+}{\sqrt{N_5}}.
+\tag{22}
+\]
+
+In a fully saturated envelope, this is comparable to
+\[
+\frac{H_{n,\gamma/2}}{\sqrt{nH_{n,\gamma}}}.
+\]
+It is order one for \(\gamma<1\), order \(1/\sqrt{\log n}\) at \(\gamma=1\), and order \(n^{(1-\gamma)/2}\) for \(1<\gamma<2\). At \(\gamma=2\), it is \(\log n/\sqrt n\); above 2, \(n^{-1/2}\).
+
+Those saturated envelopes cannot persist indefinitely at fixed \(K\). In the actual fixed-\(K\) limit, \(\gamma\le1\) eventually becomes linear and the input cosine tends to one; \(\gamma>1\) retains a positive mixed-spectrum cosine. For \(\gamma<1\), the eventual operator norm is order \(n^{-(1-\gamma)/2}\); at \(\gamma=1\), it decays logarithmically; for \(\gamma>1\), it remains order one.
+
+Alignment with the current minibatch or population gradient needs more information. For centered Gaussian noise,
+\[
+E[g_k\mid Y_k]=(w_0/S_2)Y_k.
+\]
+Under norm concentration, current-gradient cosine is approximately
+\[
+\frac{w_0}{\sqrt{S_2}}\cos(U,Y)
+=0.5592834\,\cos(U,Y).
+\]
+That approximation is not justified in a trace-nonconcentrating model, and it is not a population-signal alignment formula.
+
+## 5. Q3 — At \(10^5\!-\!10^6\) tokens, which sampling regime applies?
+
+For the actual Nesterov filter,
+\[
+w_0=1-\mu^2,\qquad
+w_j=(1-\mu)\mu^{j+1},
+\]
+and
+\[
+S_2=0.03039102564,\qquad
+S_4=0.00011272198261.
+\]
+In the independent Gaussian-factor model, the covariance effective sample count is
+\[
+\boxed{
+N_{\rm cov}=B\,\frac{S_2^2}{S_4}
+=8.1937384\,B.
+}
+\tag{23}
+\]
+
+### A nonasymptotic check
+
+Conditioning on one factor gives a weighted Gaussian sample covariance. With
+\[
+u=p\log9+\log(2/\varepsilon),
+\]
+a weighted chi-square bound plus a \(1/4\)-net gives, with probability at least \(1-\varepsilon\),
+\[
+\boxed{
+\left\|
+\frac{B}{S_2}
+C_\delta^{-1/2}K_\delta C_\delta^{-1/2}-I
+\right\|_{\rm op}
+\le
+4\sqrt{\frac{u}{N_{\rm cov}}}
++
+4u\frac{w_0^2}{BS_2}.
+}
+\tag{24}
+\]
+The relative bound does not require \(C_\delta\) to be well conditioned. One may condition on the opposite factor to use the smaller dimension.
+
+At your sizes:
+
+| \(B\) | \(p\) | \(N_{\rm cov}/p\) |
+|---:|---:|---:|
+| \(10^5\) | \(10^3\) | 819.4 |
+| \(10^5\) | \(10^4\) | 81.9 |
+| \(10^6\) | \(10^3\) | 8,193.7 |
+| \(10^6\) | \(10^4\) | 819.4 |
+
+So, **under those independence assumptions, the fixed-exposure rank limit is not the main concern at these sizes**. The worst of the explicit 99% bounds is still a conservative relative error of about \(0.93\); I am not claiming percent-level approximation from this inequality.
+
+For white Gaussian noise, MP quadrature gives:
+
+| Smaller dimension \(p\) | Aspect \(p/q\) | \(N_5/p\) | Saturated fraction |
+|---:|---:|---:|---:|
+| 1,000 | 1 | 0.9723 | 0.9585 |
+| 10,000 | 1 | 0.9126 | 0.8689 |
+| 1,000 | 0.25 | 1 | 1 |
+| 10,000 | 0.25 | 1 | 1 |
+
+Thus the saturated RMS envelope is reasonable for this **white-noise model** at the stated dimensions. Steep covariance models can fail it much earlier, as the harmonic and Gaussian examples show.
+
+### Why “MP, token-limited, or spike-dominated” is not a single choice
+
+These are two different axes.
+
+The exposure axis decides whether the token sum is well sampled. The geometry axis decides whether its spectrum is white, covariance-shaped, or concentrated in spikes. A well-sampled gradient can still be strongly spike-dominated.
+
+An exact counterexample to using nominal \(B\) is to repeat every independent token gradient \(L_{\rm rep}\) times within a batch. The effective count becomes
+\[
+N_{\rm cov}=8.1937384\,B/L_{\rm rep}.
+\]
+At \(B=10^5,p=10^4\), repetition by about 82 reaches \(N_{\rm cov}/p=1\).
+
+This is **not** a reason to divide an LLM batch by sequence length. Actual correlations may be partial, directional, and layer-specific. They require their own model. Rare large token norms likewise modify the weighted effective count and maximum-weight condition.
+
+The frozen-law assumption over the momentum window also matters. Drifting means and covariances over that window are not automatically described by a single checkpoint’s \(C_x,C_\delta\).
+
+## 6. Further changes worth making to the engine
+
+### Polynomial depth from the required saturated fraction
+
+To place a declared fraction \(\phi\) of modes above the knee, choose depth satisfying
+\[
+\boxed{
+3.4445^{2K}\,r_{\lceil\phi p\rceil}\ge1,
+\qquad
+K\ge
+\left\lceil
+\frac{-\log r_{\lceil\phi p\rceil}}
+{2\log3.4445}
+\right\rceil.
+}
+\tag{25}
+\]
+For the pure-power model,
+\[
+K\approx
+\frac{\log H_{p,\gamma}+\gamma\log(\phi p)}
+{2\log3.4445}.
+\]
+For \(\gamma>1\), restoring a fixed saturated fraction requires approximately \(\gamma\log p/(2\log3.4445)\), not the isotropic coefficient. At \(p=10^4\), the pure \(\gamma=2\) model needs about eight iterations for the all-mode knee; \(\gamma=3\) needs about twelve.
+
+This certifies spectral size, not convergence to the exact polar factor. The pinned polynomial continues oscillating within its band, and higher-depth finite-precision error is a separate obligation.
+
+### Per-head or blockwise orthogonalization
+
+For block-diagonal \(Y\), with block energy fractions \(\omega_b\),
+\[
+N_{\rm global}
+=\sum_{b,i}\min(L\omega_b r_{bi},1)
+\le\sum_bN_5(Y_b).
+\]
+Independent block normalization prevents a spike in one block from consuming the normalization budget of all other blocks.
+
+If block shape remains fixed while head count grows, the within-block width crossover does not occur merely by adding heads. For arbitrary dense tiling, singular spectra do not concatenate; output summation and cross-block alignment still require analysis.
+
+### Accumulated preconditioners
+
+Under the explicit approximation that accumulated factors equal the population covariances,
+\[
+C_\delta^{-1/4}
+[C_\delta^{1/2}ZC_x^{1/2}]
+C_x^{-1/4}
+=
+C_\delta^{1/4}ZC_x^{1/4}.
+\]
+Thus the noise covariance exponents are halved. Full two-sided inverse-square-root whitening gives \(Z\).
+
+These identities do not justify treating actual Shampoo/SOAP as current-gradient spectral functions: their accumulated, damped, and sometimes rotating states matter. Shampoo’s use of accumulated matrix statistics is part of its definition. [Proceedings of Machine Learning Research](https://proceedings.mlr.press/v80/gupta18a.html)
+
+## 7. Verification and the resulting contract
+
+The archive contains **17 passing deterministic tests**, including the direct finite-map/SVD identity, harmonic counts, ridge bounds, output-change identity, covariance nonidentifiability, and the same-spectrum LR counterexample.
+
+Gaussian spectrum experiments use widths 256–2,048 with seeds 11 and 23. A 16-seed robustness check for \(\alpha_x=\alpha_\delta=2\), width 512, gives
+\[
+N_5=92.23\pm14.87
+\]
+where the uncertainty is **seed standard deviation**, not a confidence interval for a deterministic spectrum. The range was \(67.56\!-\!117.22\). The corresponding unit-output LR ranged from \(0.949\) to \(1.280\), despite raw entry RMS being substantially below the polar prediction. This persistent randomness agrees with the trace-concentration calculation.
+
+The engine should therefore keep three quantities separate:
+\[
+\boxed{
+\begin{aligned}
+N_5
+&\quad\text{controls raw update-size scaling},\\
+\mathcal H_U=\operatorname{tr}(UC_{\rm in}U^\top)
+&\quad\text{controls local maximal-output LR},\\
+N_{\rm cov}\ \text{and dependence assumptions}
+&\quad\text{control the token-to-Gaussian closure}.
+\end{aligned}
+}
+\]
+
+**Covariance-tail assumptions can produce a useful branch rule, but a gradient-spectrum rule is not yet a maximal-update rule.** In particular, “the saturated RMS exponent failed, therefore increase LR by \(\sqrt n\)” is false for input-aligned low-effective-rank gradients.
