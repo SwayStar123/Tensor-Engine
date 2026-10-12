@@ -1,4 +1,8 @@
 # Done
+- **P0.11.6 batch boundary (2026-10-12).** Added the six-input ReLU/GELU/SiLU row-law counterexample: Adam leaves the
+  tested feature fixed in the width limit while its per-example loss derivative is nonzero. Batch positivity therefore
+  needs an explicit isolating-direction hypothesis.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.

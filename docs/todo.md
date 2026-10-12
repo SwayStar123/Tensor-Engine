@@ -514,7 +514,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Adam feature learning (formalization).** The independent-row SGD support condition and its composed ReLU/GELU/SiLU
        corollaries and the shipped bias-corrected Adam first-step positivity theorem on the training input are proved
        (`docs/done.md`). Open: extend positivity to Adam's coupled, non-jointly-Gaussian recursion at steps t >= 2;
-       the missing lemma is non-cancellation of the history-dependent coordinatewise Adam feature sum. TP IVb's false
+       the missing lemma is non-cancellation of the history-dependent coordinatewise Adam feature sum. For batches,
+       any future positivity statement must assume an isolating direction (for example, linearly independent inputs):
+       the six-input cancellation counterexample is now checked by a limit-row simulation. TP IVb's false
        Lemma 3.1.5 and gelu-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
        Parked 2026-10-11 after one gpt-6-astra round (branch `w-adam2`): it reached only a scalar two-step bound
        under same-sign gradients, which fail on ~19% of coordinates in practice. Missing: a positive-measure event for

@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Batch Adam feature positivity needs geometric isolation
+
+Adam feature positivity is false for a general batch. For the six inputs `(1,1)`, `(-1,-1)`, `(2,2)`, `(-2,-2)`,
+`(1,-1)`, `(-1,1)` with targets `1`, `-1`, `-1/2`, `1/2`, `1`, `-1`, the identity
+`φ(x) - φ(-x) = x` makes the population input-row gradient parallel to `(1,-1)` for ReLU, exact GELU and SiLU.
+Consequently every executed Adam update is orthogonal to the tested input `(1,1)`: its feature stays fixed although
+its mean-loss derivative is `-1/6`. A limit-row simulation checks the cancellation through three Adam steps.
+
+A sufficient boundary for a batch positivity statement is an isolating direction `u` with
+`u · x_b0 > 0` and `u · x_b < 0` for all other examples (linearly independent inputs suffice), together with a
+nonzero first loss derivative for the isolated example. This condition is not needed when the batch has one example.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
