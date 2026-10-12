@@ -47,3 +47,19 @@ SDE factors fix noise and memory clocks but not the rescaled force (findings 202
   histories across a regime change.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
+
+## Follow-up: memory class and output scale
+
+The clock rule is per parameter group and includes a declared transform memory class. **Slow** memory scales both
+`1 - beta1` and `1 - beta2` as `B/D`. **Hybrid** memory fixes beta1 and scales only `1 - beta2`; in the weak-force
+regime Theorem 5 gives lr and coupled decay proportional to `sqrt(B/D)` and epsilon proportional to `B^-1/2` from
+the force and covariance alone. **Fixed** memory fixes both betas. Its same weak-force factors additionally assume a
+centred stationary averaged response with nonzero susceptibility; non-weak-force factors are undetermined unless that
+response is supplied.
+
+For slow memory, each transform declares its output homogeneity `u_D` in the moment scales and the rule is
+`lr = c h / u_D`, `weight_decay = l u_D`: an EMA has `u_D = a`, Adam has `u_D = a/b`, and a slow polar/sign transform
+has `u_D = 1`. This is transform data, not an optimizer-name branch. Post-filter normalisers instead need their own
+stationary averaged response and integrated covariance; Adam's centred response does not transfer, and sign updates
+have zero susceptibility in the Rademacher example. Lion's direct-gradient weight, rotating frames and sphere
+retraction terms remain undetermined where that response is not stated.
