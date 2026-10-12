@@ -102,6 +102,11 @@ class UnitRMS(Transform):
     def eps(self, g, fi, fo):
         return self.inner.eps(g, fi, fo)
 
+    def below_damping_degree(self):
+        if self.by == "actual" and self.inner.below_damping_degree() is not None:
+            return 0
+        return self.inner.below_damping_degree()
+
     def vectors(self):
         return self.inner.vectors()
 
@@ -170,6 +175,9 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
+
+    def below_damping_degree(self):
+        return None
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):

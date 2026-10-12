@@ -276,17 +276,24 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
 
 # ----- exact-zero dataflow over steps -------------------------------------------------------------
 
-def first_steps(graph: Graph, steps: int = 4) -> dict[str, dict[str, int]]:
+def first_steps(graph: Graph, steps: int = 4, orders=None) -> dict[str, dict[str, int]]:
     """From which step each tensor's change ("delta", 1-based updates), each tensor's loss gradient
     ("grad", 1-based: the gradient used by update t) and each parameter's update ("update") is not
     exactly zero; absent: zero for the first ``steps`` steps. A view of `onset.onset`, the single
-    structural-zero analysis (it also rejects nothing here: ``strict=False``)."""
+    structural-zero analysis (it also rejects nothing here: ``strict=False``). With ``orders`` (`onset.orders` of a
+    derivation of ``graph``), also from which step each has the derivation's order ("delta_order", "grad_order",
+    "update_order"; absent: not within ``steps``, e.g. a zero-init parameter behind a fixed-rank bottleneck under SGD,
+    whose deficit closes only after a number of steps growing with the width)."""
     from .onset import onset
     on = onset(graph, strict=False)
 
     def within(d):
         return {k: v for k, v in d.items() if v is not None and v <= steps}
-    return {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
+    out = {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
+    if orders is not None:
+        for key, quantity in (("delta", "delta"), ("grad", "tensor_grad"), ("update", "update")):
+            out[key + "_order"] = within({name: orders.first(quantity, name) for name in orders.steady[quantity]})
+    return out
 
 
 # ----- training-time coherence (activation_alignment; the propagation reading is `built_parts`) -------
