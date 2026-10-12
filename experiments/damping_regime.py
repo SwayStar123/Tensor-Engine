@@ -28,6 +28,17 @@ the width ratio r, mean +- sd over seeds; "tail": the three largest widths. ``en
     P2.2 built term: tail slope of rms(g_k - g_1) for k_norm = E (0) +- 0.15 at k = 2 .. 10.
     P2.3 base eps 1e-6: k_norm's step-1 update slope 0 +- 0.1.
     P2.4 the untied deep_transformer gives P2.1 too (not specific to tying).
+  deepseek_v4 (PR #5's damped mHC recovery; run on PR #5's head with this module applied, whose copies analysis gives the
+  gates' retained orders; muP gauge, Adam lr 0.02, eps 1, 16 positions, widths x1 - x8, depth 2 per stack). Engine:
+  base_pre retained n^-1, collapse.base n^-1, base_res n^-3/2, all at training scale n^0 (L^-1 / L^-2), recovered in
+  exponent from step 2; the null wq_a undamped. Pre-registered (step k uses the gradient after k - 1 updates):
+    P3.1 slope(rms(g_k - g_1)) - slope(rms(g_1)) >= +0.5 for base_pre and collapse.base at k = 2 .. 4 (the built term
+         is at the training scale; the retained one is not); for the null wq_a it is 0 +- 0.25.
+    P3.2 first order for the read gates: rms(g_3 - g_1) / rms(g_2 - g_1) = 2 +- 0.5 for base_pre and collapse.base
+         (largest width); base_res's Sinkhorn gate is second order in the copies' deviation, so its built term is not
+         first order in the steps: its ratio exceeds base_pre's (BUILT_FIRST_ORDER does not cover it).
+    P3.3 the recovery grows with lr: the step-3 gradient slope of base_pre at lr 0.1 is closer to its training scale
+         (0) than at lr 0.02.
 
     python -m experiments.damping_regime --case attention [--ratios 1 2 4 8 16 32 64 128 256] [--seeds 3] [--steps 10]
 """
@@ -36,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from dataclasses import dataclass, field
 
 import numpy as np
 import torch
@@ -46,37 +58,66 @@ from tensor_engine.tp.compare import width_exp
 from tensor_engine.tp.finite import _Ones
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import _objective
 from experiments.unit_scores_widths import float64_inputs
 from tests.models import deep_transformer
 from tests.tp_models import attention_graph
 
 TF = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
-CASES = {   # graph, base sizes, base depth, parameters followed, tensors whose change since init is followed
-    "attention": (lambda: attention_graph(scale_heads=False), TF, {}, ("W_q", "W_k", "W_v", "unembed"), ("scores",)),
-    "qk_norm": (lambda: deep_transformer(tied=True), TF, {"stream": 2}, ("q_norm", "k_norm", "ln_attn", "W_v"), ()),
-    "qk_norm_untied": (lambda: deep_transformer(), TF, {"stream": 2}, ("q_norm", "k_norm", "ln_attn", "W_v"), ()),
-}
 OPTS = {"adam": ADAM, "muon": MUON}
 
 
-def data():
+@dataclass
+class Case:
+    graph: object
+    base: dict
+    depth: dict
+    params: tuple            # parameters followed (every layer's copy)
+    tensors: tuple = ()      # tensors whose change since init is followed
+    ratios: dict = field(default_factory=dict)      # fixed ratios of other axes
+    data: tuple = (16, 2, 4)                         # vocabulary, batch, positions
+    gauge: object = None
+
+
+def replica(model: str) -> Case:
+    from tensor_engine import roles
+    from tensor_engine.geometry import PRESETS
+    from experiments.tp_frontier_check import traced
+    t = traced(model)
+    hc = [n for n in t.graph.params if n.startswith("blocks.0.csa.hc.base_")]
+    return Case(t.graph, {n: t.base_sizes[n] for n in t.graph.dims}, {s: 1 for s in roles.blocks(t.graph)},
+                (*hc, "collapse.base", "blocks.0.csa.body.wq_a.weight"), ratios={a: 2.0 for a in set(t.stacks.values())},
+                data=(256, 1, 16), gauge=PRESETS["mup"].gauge)
+
+
+CASES = {
+    "attention": lambda: Case(attention_graph(scale_heads=False), TF, {}, ("W_q", "W_k", "W_v", "unembed"), ("scores",)),
+    "qk_norm": lambda: Case(deep_transformer(tied=True), TF, {"stream": 2}, ("q_norm", "k_norm", "ln_attn", "W_v")),
+    "qk_norm_untied": lambda: Case(deep_transformer(), TF, {"stream": 2}, ("q_norm", "k_norm", "ln_attn", "W_v")),
+    "deepseek_v4": lambda: replica("deepseek_v4"),
+}
+
+
+def data(vocab, batch, positions):
     gen = torch.Generator().manual_seed(0)
-    return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
+    return (torch.randint(0, vocab, (batch, positions), generator=gen),
+            torch.randint(0, vocab, (batch, positions), generator=gen))
 
 
 def rms(x) -> float:
     return x.double().pow(2).mean().sqrt().item()
 
 
-def run(graph, d, rules, opt, base, depth, r, seed, steps, lr, eps, params, tensors):
+def run(case, d, rules, opt, r, seed, steps, lr, eps):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
+    params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(base, _Ones({"width": float(r)}), depth))
+    model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
     opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
-    tokens, targets = data()
+    tokens, targets = data(*case.data)
     out = {f"{q}:{p}": [] for p in params for q in ("g", "dg", "ratio", "u")}
     out.update({f"change:{t}": [] for t in tensors})
     first, init = {}, None
@@ -85,7 +126,9 @@ def run(graph, d, rules, opt, base, depth, r, seed, steps, lr, eps, params, tens
         if init is None:
             init = {t: [x.detach().clone() for x in rec[t]] for t in tensors}
         opt_t.zero_grad()
-        loss_fn(logits, targets).backward()
+        loss = loss_fn(logits, targets) if len(logits) == 1 else sum(
+            _objective(t, y, targets, targets.shape[0]) for t, y in zip(case.graph.loss_inputs, logits))
+        loss.backward()
         before = {key: q.detach().clone() for key, q in model.params.items()}
         opt_t.step()
         for p, ks in keys.items():
@@ -137,16 +180,15 @@ def main():
     args = ap.parse_args()
     torch.set_default_dtype(torch.float64)
     float64_inputs()
-    build, base, depth, params, tensors = CASES[args.case]
-    graph, opt = build(), OPTS[args.opt]
-    d = derive_for(graph, opt)
-    rules = parameterize(d, opt)
+    case, opt = CASES[args.case](), OPTS[args.opt]
+    d = derive_for(case.graph, opt)
+    rules = parameterize(d, opt) if case.gauge is None else parameterize(d, opt, case.gauge)
     report = damping(d, opt, args.steps)
     print(report)
-    engine = engine_columns(d, rules, report, params)
+    engine = engine_columns(d, rules, report, case.params)
     rs = np.array(args.ratios)
-    runs = {r: [run(graph, d, rules, opt, base, depth, r, args.seed0 + s, args.steps, args.lr, args.eps, params, tensors)
-                for s in range(args.seeds)] for r in rs}
+    runs = {r: [run(case, d, rules, opt, r, args.seed0 + s, args.steps, args.lr, args.eps) for s in range(args.seeds)]
+            for r in rs}
     tag = f"{args.case}_{args.opt}_lr{args.lr:g}_eps{args.eps:g}_s{args.seed0}"
     os.makedirs("results", exist_ok=True)
     with open(f"results/damping_regime_{tag}.json", "w") as f:
