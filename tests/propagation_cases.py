@@ -96,7 +96,7 @@ def frontier_graph(model: str):
     """A frontier replica's traced graph (routers, MLA's down projections, hyper-connection mixers, indexers)."""
     import torch
 
-    from experiments.models.frontier import REPLICAS
+    from tests.preregistered_frontier import REPLICAS
     from tensor_engine.frontend import trace
     rep = REPLICAS[model]
     torch.manual_seed(0)

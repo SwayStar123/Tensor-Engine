@@ -3,6 +3,20 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Corrected frontier replicas need dimensions absent from their preregistration
+
+Adding the published expert-granularity dimension to the DeepSeek and Kimi replicas adds exponents because the expert
+count and top-k grow while each routed expert narrows. Adding DeepSeek's RoPE is exponent-neutral, but changes the
+recorded inputs of downstream contractions. These are corrections to the models being derived, not calculus changes;
+the propagation preregistration therefore runs its original axes and pre-RoPE attention definition.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
