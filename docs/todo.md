@@ -408,8 +408,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
-- **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
-  2026-10-03 "Frontier architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,
+- **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
+  `delta_rule`, `hyper_residual` and `sinkhorn` are done, `docs/done.md`; findings 2026-10-03 "Frontier
+  architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,
   routed-linear coverage, and executable Lean validation of growing-stream contraction queries.
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the

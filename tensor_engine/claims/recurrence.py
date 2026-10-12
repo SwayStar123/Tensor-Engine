@@ -51,7 +51,7 @@ DELTA_RULE_UNROLL = Claim(
     name="delta_rule_unroll",
     used_by=("the delta_rule primitive's forward (the read as a contraction over the key channels and a sum over the "
              "memory's positions) and delta (each input's change replaces it in that product)"),
-    statement=("The gated delta-rule scan as executed (`primitives.delta_rule.delta_rule`): S_0 = 0, S_{t+1}[i, j] = "
+    statement=("The gated delta-rule scan as executed (`torch_ops.delta_rule`): S_0 = 0, S_{t+1}[i, j] = "
                "alpha_t[i] S_t[i, j] - e beta_t k_t[i] sum_l k_t[l] alpha_t[l] S_t[l, j] + beta_t k_t[i] v_t[j], for "
                "any decay alpha, write strength beta, erasure switch e, keys k and values v. With the transition "
                "products Phi(t, s) (Phi(t, t) = id, Phi(t + 1, s) x = alpha_t (.) x - e beta_t k_t (k_t . (alpha_t "

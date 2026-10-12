@@ -65,31 +65,6 @@ DISTINCT_STREAMS = Stated(
     "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
 
 
-def mix_streams(mixing, stream):
-    """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
-    lead = mixing.dim() - 2                 # the leading dims
-    extra = stream.dim() - lead - 1         # the feature dims *d
-    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
-
-
-def write_streams(write, branch):
-    """c_k b into every stream: write (..., n), branch (..., *d) -> (..., n, *d)."""
-    lead = write.dim() - 1
-    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
-
-
-def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
-    """X'_k = sum_j M_jk X_j + factor c_k b: stream (..., n, *d), mixing (..., n, n) [source, target], write (..., n),
-    branch (..., *d), the leading dims shared."""
-    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
-
-
-def hyper_residual(stream, mixing, write, branch):
-    """torch-level multi-stream residual update (`hyper_update` with factor 1): X'_k = sum_j mixing[j, k] X_j +
-    write[k] * branch, e.g. mHC's X' = B X + C^T F(A X) with mixing = sinkhorn(...) indexed [source, target]."""
-    return hyper_update(stream, mixing, write, branch)
-
-
 class HyperResidual(Primitive):
     kind = "hyper_residual"
     first_step_excluded = (
@@ -239,6 +214,7 @@ class HyperResidual(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        from ..torch_ops import hyper_update
         return hyper_update(*xs, factor=ctx.factor(op))
 
     def predict(self, op, xs, ctx):
@@ -252,6 +228,7 @@ class HyperResidual(Primitive):
         """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
         residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
         its backward sums over the growing features, which the tape counts)."""
+        from ..torch_ops import mix_streams, write_streams
         stream, mixing, write, branch = xs
         axes = model.act_axes(op.output.dims)
         tape = model.tape
@@ -261,6 +238,7 @@ class HyperResidual(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
+        from ..torch_ops import hyper_residual
         return (hyper_residual,)
 
     def trace(self, builder, node, args):

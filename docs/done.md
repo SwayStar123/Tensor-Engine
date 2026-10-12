@@ -3,6 +3,11 @@
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
 
+- **P0.8.1 frontier executable ops (2026-10-11).** Added generic Lean/real bridges and differential executables for
+  the delta-rule scan (decay, erasure and beta), Sinkhorn projection and hyper-residual mixing; each checks the
+  canonical shipped `torch_ops` path. Registrations, tape callbacks, experiments and tests use that path directly;
+  the hyper-residual differential covers every index of a multi-axis leading shape.
+
 - **P0.8.1 (2026-10-10/11).** Added Lean rule models for grouped, shortconv, sink_softmax, four frontier primitives
   and six activations, attribute witnesses, protocol-consumption gates and transform/stream mutation checks.
   Soundness proofs, cross-owner attribute coverage and engine links remain open (`todo.md`).

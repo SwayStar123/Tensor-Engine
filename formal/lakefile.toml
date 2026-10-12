@@ -1,6 +1,7 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
-                  "primcheck_updates", "rulecheck"]
+                  "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
+                  "rulecheck"]
 
 [[require]]
 name = "mathlib"
@@ -10,6 +11,8 @@ rev = "v4.34.1"
 # Claims (Generated/<Area>), proofs (Proofs/<Area>), axiom checks (Axioms/<Area>), executable ops.
 [[lean_lib]]
 name = "TensorEngine"
+roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
+         "TensorEngine.OpsReal.HyperResidual"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
@@ -37,6 +40,18 @@ root = "PrimCheck.Elementwise"
 [[lean_exe]]
 name = "primcheck_updates"
 root = "PrimCheck.Updates"
+
+[[lean_exe]]
+name = "primcheck_sinkhorn"
+root = "PrimCheck.Sinkhorn"
+
+[[lean_exe]]
+name = "primcheck_recurrence"
+root = "PrimCheck.Recurrence"
+
+[[lean_exe]]
+name = "primcheck_hyper_residual"
+root = "PrimCheck.HyperResidual"
 
 # Rule-level verification: the Lean model of the engine's exponent rules (TensorEngine/Rules), evaluated on
 # exponent vectors; compared with tensor_engine/rules.py by tests/test_rulecheck_differential.py.
