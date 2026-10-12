@@ -60,8 +60,8 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 - **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ;
   at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
   (proved bounds [−0.0285, −0.0039]) while a symmetric law with equal moments gives 0. So fixed-β weak-force scaling
-  needs a centred stationary response (and nonzero susceptibility J; sign-like updates have J = 0) as a stated
-  assumption. **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
+  needs a centred stationary response with nonzero susceptibility J as a stated assumption (for fixed-β Adam;
+  the sign of a Rademacher gradient has J = 0, so sign-like updates need a different limit). **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
   coupled to a second-moment ODE, full covariance, no symmetry assumption (Theorem 5; checked to SE at
   T = 4096-16384, B = 1-16).
 - **Other optimizers:** a slow normalised state with output scale u_D gives η = c h / u_D, λ = ℓ u_D (SGD/EMA u = a,
@@ -79,7 +79,8 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
   above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
-  (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their factors also need a centred stationary response with nonzero
-  susceptibility. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam alternative needing only the weak force.
+  (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their batch / duration factors need each transform's own stationary
+  averaged response and integrated covariance, not yet derived. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
+  alternative needing only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
