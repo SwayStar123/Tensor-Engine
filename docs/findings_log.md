@@ -3,6 +3,44 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Learned-gain depth coherence grows sublinearly in the measured range
+
+Measured with `python -m experiments.prenorm_depth_alpha --measurement` (float64 CPU, three seeds; entries are mean
+κ ± seed standard deviation, slope uncertainty is the regression standard error). `engine` uses every Adam rate and
+epsilon from the gained graph, `scaled` additionally multiplies only the gain rate by c = L^-alpha, and `frozen` is
+the null. The propagated channel uses the pre-step (therefore trained at step two) gains and matrices at both inputs.
+
+| steps / alpha | arm | n | L=16 | 32 | 64 | 128 | 256 | log-log slope ± SE |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 / .5 | frozen | 64 | 1.007±.203 | 1.136±.227 | 1.313±.221 | 1.078±.177 | 1.080±.292 | .013±.052 |
+| 1 / .5 | frozen | 128 | 1.171±.037 | 1.104±.135 | 1.111±.110 | 1.074±.168 | 1.121±.146 | -.017±.013 |
+| 1 / .5 | engine | 64 | 1.060±.159 | 1.171±.223 | 1.293±.205 | 1.068±.150 | 1.045±.334 | -.018±.046 |
+| 1 / .5 | engine | 128 | 1.157±.082 | 1.125±.070 | 1.067±.109 | 1.053±.191 | 1.095±.110 | -.025±.014 |
+| 1 / .5 | scaled | 64 | 1.020±.192 | 1.144±.226 | 1.313±.224 | 1.079±.174 | 1.078±.299 | .007±.051 |
+| 1 / .5 | scaled | 128 | 1.166±.062 | 1.110±.120 | 1.103±.110 | 1.073±.172 | 1.119±.142 | -.017±.013 |
+| 1 / .75 | frozen | 64 | 1.169±.210 | 1.373±.033 | 1.485±.214 | 1.142±.190 | 1.236±.240 | -.011±.058 |
+| 1 / .75 | frozen | 128 | 1.248±.018 | 1.181±.072 | 1.248±.104 | 1.162±.116 | 1.285±.176 | .006±.022 |
+| 1 / .75 | engine | 64 | 1.140±.087 | 1.453±.082 | 1.437±.263 | 1.131±.242 | 1.245±.289 | -.011±.064 |
+| 1 / .75 | engine | 128 | 1.264±.036 | 1.144±.054 | 1.218±.082 | 1.149±.103 | 1.268±.151 | .002±.026 |
+| 1 / .75 | scaled | 64 | 1.167±.199 | 1.383±.035 | 1.482±.217 | 1.142±.191 | 1.236±.241 | -.011±.059 |
+| 1 / .75 | scaled | 128 | 1.254±.010 | 1.177±.065 | 1.248±.099 | 1.162±.116 | 1.284±.176 | .005±.023 |
+| 2 / .5 | frozen | 64 | 1.305±.160 | 1.059±.073 | 1.264±.203 | .934±.287 | 1.260±.269 | -.028±.074 |
+| 2 / .5 | frozen | 128 | 1.024±.130 | 1.093±.062 | 1.243±.205 | 1.134±.088 | 1.062±.099 | .016±.038 |
+| 2 / .5 | engine | 64 | 1.145±.189 | 1.173±.132 | 1.107±.268 | 2.517±1.121 | 5.538±1.794 | .565±.179 |
+| 2 / .5 | engine | 128 | 1.110±.290 | 1.205±.062 | 1.297±.169 | 1.725±.283 | 4.348±2.005 | .446±.144 |
+| 2 / .5 | scaled | 64 | 1.312±.087 | 1.150±.136 | 1.243±.250 | .911±.313 | 1.280±.289 | -.041±.074 |
+| 2 / .5 | scaled | 128 | 1.065±.138 | 1.126±.081 | 1.297±.203 | 1.133±.100 | 1.085±.109 | .006±.041 |
+| 2 / .75 | frozen | 64 | 1.208±.173 | 1.024±.054 | .992±.127 | .958±.141 | 1.659±.464 | .082±.109 |
+| 2 / .75 | frozen | 128 | 1.003±.056 | 1.071±.126 | 1.064±.146 | 1.204±.089 | 1.547±.116 | .142±.039 |
+| 2 / .75 | engine | 64 | 1.399±.293 | 1.227±.225 | 1.208±.199 | 1.576±.335 | 4.107±1.691 | .347±.180 |
+| 2 / .75 | engine | 128 | .976±.168 | 1.306±.049 | 1.530±.271 | 2.314±.237 | 3.280±.416 | .432±.035 |
+| 2 / .75 | scaled | 64 | 1.278±.198 | 1.041±.070 | .986±.126 | .958±.148 | 1.678±.483 | .067±.117 |
+| 2 / .75 | scaled | 128 | .975±.061 | 1.083±.121 | 1.070±.137 | 1.224±.080 | 1.574±.116 | .156±.038 |
+
+At one step all arms are flat. At two steps the engine arm grows faster than both controls, while the alpha = 1/2
+c-scaled arm remains flat; however, the measured engine slopes .45–.57 are not approximately linear in L. Therefore
+this measurement does not show the claimed κ = Θ(L) effect at these sizes and does not verify the external theorem.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

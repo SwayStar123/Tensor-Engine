@@ -250,7 +250,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
+          gains of W_q, W_k, W_v, W_o. The learned-gain CPU sweep through L=256 found sublinear two-step growth
+          under the engine arm and a flat alpha=1/2 c-scaled control, not the claimed linear growth (findings
+          2026-10-12); larger-size/asymptotic resolution remains open. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
           the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
           changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
           four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
