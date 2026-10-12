@@ -757,26 +757,29 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
+    def builtin(name: str, args) -> None:
+        """A sweep the Lean model also defines; one whose scales are piecewise is left out (module doc)."""
+        try:
+            _, expected = _sweep_query(args)
+        except NotImplementedError as error:
+            failed.append(f"sweep_builtin {name}: {error}")
+            return
+        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
+
     # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
     cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
-    queries[_query("sweep_builtin", {"name": "mlp2_relu_adam", "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0", "cap": cap})] = expected
+    builtin("mlp2_relu_adam", _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
+    builtin("attn_plain_adam", _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
+    builtin("deep_adam", _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
-    _, expected = _sweep_query(_final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "attn_head_dim_adam", "strict": "0", "cap": cap})] = expected
+    builtin("attn_head_dim_adam", _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
     # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
     for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
                                                                       OPTS["muon_rank"]),
                              ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
-        _, expected = _sweep_query(_final_evaluation(GRAPHS[gname](), opt, Assumptions()))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(M.cat_norm(), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "cat_norm_adam", "strict": "0", "cap": cap})] = expected
+        builtin(name, _final_evaluation(GRAPHS[gname](), opt, Assumptions()))
+    builtin("cat_norm_adam", _final_evaluation(M.cat_norm(), ADAM, Assumptions()))
     _, expected = _sweep_query((*M.slow_stream(-5), Assumptions(), None))
     # 40 sweeps to converge: unconverged at a cap below 40
     assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
@@ -785,8 +788,7 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     # alpha = 1/2 imposed with init independent of depth (Depth-muP)
     for name, scale, iio in (("prenorm_stack_adam", None, ()),
                              ("prenorm_stack_half_adam", Mono.of(depth="-1/2"), ("depth",))):
-        _, expected = _sweep_query(_final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
+        builtin(name, _final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
     _helper_queries(queries)
     return queries, failed
 
