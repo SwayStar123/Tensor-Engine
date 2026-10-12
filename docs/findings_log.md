@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Damped first steps: review correction
+
+At fixed step, the second-moment exponent is the largest observed gradient exponent, subject to momentum
+non-cancellation. Attention/qk-norm measurements support only the checked eps-dominated configurations; tied `k_norm`
+and V4 remain unresolved. Run `python experiments/damping_regime.py --case CASE`.
+
+Chronology: tags `prereg/pr7-attention` and `prereg/pr7-mhc` precede `prereg/pr7-results`.
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
