@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Copy onset starts after the selected parameter update](findings_log.md#2026-10-12--copy-onset-starts-after-the-selected-parameter-update)
+- [Finite Sinkhorn fixes only its final-normalised sums](findings_log.md#2026-10-12--finite-sinkhorn-fixes-only-its-final-normalised-sums)
+- [Copy deviations predict init orders; mixing L^0 is conditional](findings_log.md#2026-10-11--copy-deviations-predict-init-orders-mixing-l0-is-conditional)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -54,7 +58,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
@@ -68,6 +72,7 @@ Where a log entry disagrees with this summary, the newer of the two wins. **Scal
 before they are relied on.
 
 **Established** (Lean proof, conformance tests, or 3 seeds):
+- Copy-onset step one reports the post-update gradient produced by each parameter's selected transform.
 - Growing-axis unbind and position indexing reject pending sparse backward rules.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
@@ -163,6 +168,9 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC streams' deviation from copies (2026-10-11):** later read gates and collapse scale as n^-1 and the Sinkhorn
+  gate as n^-3/2 at init, measured on the conformance graph and replicas. The first undamped sign/Adam step has the
+  predicted square-root law; later onset is undetermined because both replicas refute step-2 closure.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum keeps β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
@@ -184,9 +192,6 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
-  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
-  bound is attained for a near-identity mixing is untested (inconclusive run).
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
@@ -199,6 +204,8 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
+- mHC's mixing lr L^-½ (a lazy upper bound, 2026-10-06). The replacement L^0 prediction is conditional on a
+  depth-uniform positive lower bound on n*m and a bounded finite-Sinkhorn residual; depth transfer is unmeasured.
 
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.

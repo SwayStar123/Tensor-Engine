@@ -126,6 +126,10 @@ class Primitive:
     # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
     # infinite-width limit when both its sides grow
     applies_matrix: bool = False
+    # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
+    affine: bool = False
+    # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
+    constant_param: bool = False
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False
@@ -220,11 +224,19 @@ class Primitive:
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
 
+    def fixed_sums(self, op: Op) -> frozenset[str]:
+        """Axes whose sum is exactly input-independent in the executed output."""
+        return frozenset()
+
+    def equivariant_at(self, op: Op) -> bool:
+        """`equivariant` for this op (a variant of the kind may not be)."""
+        return self.equivariant
+
     def copy_flow(self, op: Op, copies: list[frozenset[str]]) -> frozenset[str]:
         """The dim names along which the output's slices are identical, given ``copies`` per input (the names along which
         its slices are). An equivariant op keeps an axis when every input is a copy along it or lacks it (the same for
         every slice) and no parameter is indexed by it (its slices would differ); another op keeps none."""
-        if not self.equivariant:
+        if not self.equivariant_at(op):
             return frozenset()
         out = {d.name for d in op.output.dims}
         keep = set(out)
@@ -241,6 +253,15 @@ class Primitive:
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
         ignored (`passes`), nothing else."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
+
+    def copy_backward(self, op: Op, xs: list, g, p, factor, a, sym) -> tuple[list, list]:
+        """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
+        copies' state ``sym`` (`copies.OpSymmetry`; None: a copy-constant gradient). An op whose backward annihilates the
+        copy-constant part of an input's gradient returns that centered part as the gradient. Default: `backward`, and
+        `copies.centered`: first order in the deviations of what the Jacobian reads."""
+        from .. import copies
+        grads = self.backward(op, xs, g, p, factor, a)
+        return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

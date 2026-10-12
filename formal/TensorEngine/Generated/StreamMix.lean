@@ -40,7 +40,7 @@ def weighted_sum_orthogonal_scaling : Prop :=
 
 /-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
-    Read by (generated): primitives.mix.Mix.backward, primitives.hyper_residual.HyperResidual.backward. -/
+    Read by (generated): primitives.mix.Mix.backward, primitives.mix.Mix.copy_backward, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.backward. -/
 def coefficient_gradient_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
@@ -114,7 +114,7 @@ def sinkhorn_step_derivative_scaling : Prop :=
 
 /-- A mixing P with nonnegative entries, row sums <= 1 and column sums <= 1 (a doubly-stochastic matrix, e.g. a Sinkhorn projection) is an l2 contraction over streams, applied per feature coordinate to X in R^(n x d): sum_ir (sum_j P_ij X_jr)^2 <= sum_jr X_jr^2, and so is its transpose (the backward map, and DeepSeek [source, target] orientation). Proof (Schur test): (sum_j P_ij X_jr)^2 <= (sum_j P_ij)(sum_j P_ij X_jr^2) <= sum_j P_ij X_jr^2, then sum over i with the column sums. Deterministic. Exponent reading: the output's (and the gradient's) scale is at most the input's, x (an upper bound: the stream-mean component is preserved exactly, `doubly_stochastic_mean`, the mean-zero part contracts).
     Used by: the multi-stream residual's stream terms: the stream's change through the mixing (delta) and the stream's gradient M^T g (backward).
-    Read by (generated): primitives.hyper_residual.HyperResidual.delta, primitives.hyper_residual.HyperResidual.backward. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.delta, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.backward. -/
 def doubly_stochastic_contraction_identity : Prop :=
   ∀ (n d : ℕ) (P : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ),
     (∀ i j, 0 ≤ P i j) → (∀ i, ∑ j, P i j ≤ 1) → (∀ j, ∑ i, P i j ≤ 1) →
@@ -165,29 +165,25 @@ def hyper_stream_forward_scaling : Prop :=
     (N ^ ς) ^ 2 + N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2))
       = (N ^ ((1 : ℝ) * ς)) ^ 2 + (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β)) ^ 2
 
-/-- (1) A change D of a mixing whose rows keep summing to 1 has rows summing to 0, so it annihilates equal streams: sum_j D_ij X_jr = sum_j D_ij (X_jr - m_r) for every m (exactly); the mixing's change moves the stream only through the stream's deviation from its mean over streams. (2) For streams started as copies of one vector x0 (X_0j = x0, P_0 any mixing with rows summing to 1) and doubly-stochastic P_l, the deviation of X_L = P_0 X_0 + sum_l P_l V_l from its mean over streams is sum_l (P_l - J/n) V_l (the copies cancel, every P_l preserves the mean), and with writes V_l as in `hyper_stream_forward` (L^2, mean zero, orthogonal across blocks), exactly E||X_L - mean||^2 <= sum_l E||V_l||^2: the start contributes nothing (P - J/n = P (I - J/n) is a contraction). For a start that is not a copy its deviation is at most the start (the deviation is an orthogonal projection, `hyper_stream_forward`'s bound). Exponent reading: max(start, factor + depth/2 + write + branch), the start's term absent for copies (the writes summed over depth, which the depth bound keeps at most the stream's scale).
-    Used by: the multi-stream residual's change: the change of a mixing acts only on the stream's deviation from its mean over streams, which for streams started as copies comes from the blocks' writes alone.
-    Read by (generated): primitives.hyper_residual.HyperResidual.delta. -/
-def hyper_stream_deviation_identity : Prop :=
-  (∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-      (∀ i, ∑ j, D i j = 0) → ∀ i r, ∑ j, D i j * X j r = ∑ j, D i j * (X j r - m r)) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-      (L n d : ℕ) (P0 : Fin n → Fin n → ℝ) (P : Fin L → Fin n → Fin n → ℝ) (x0 : Fin d → ℝ)
-      (V : Fin L → Fin n → Fin d → Ω → ℝ),
-      (∀ i, ∑ j, P0 i j = 1) →
-      (∀ l i j, 0 ≤ P l i j) → (∀ l i, ∑ j, P l i j = 1) → (∀ l j, ∑ i, P l i j = 1) →
-      (∀ l j r, MemLp (V l j r) 2) →
-      (∀ l j r, ∫ ω, V l j r ω = 0) →
-      (∀ l l' j k r, l ≠ l' → ∫ ω, V l j r ω * V l' k r ω = 0) →
-      ∫ ω, ∑ i, ∑ r, ((∑ j, P0 i j * x0 r + ∑ l, ∑ j, P l i j * V l j r ω)
-          - (∑ i', (∑ j, P0 i' j * x0 r + ∑ l, ∑ j, P l i' j * V l j r ω)) / n) ^ 2
-        ≤ ∑ l, ∫ ω, ∑ j, ∑ r, (V l j r ω) ^ 2
+/-- A change D of weights whose sums over the summed index stay fixed (sum_j D_jk = 0 for every k) annihilates values equal along that index: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) for every m (exactly), so the weights' change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain).
+    Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) whose weights keep their sums over the summed index (a doubly-stochastic producer) when the values are copies plus a deviation: the weights' change acts on the deviation only.
+    Read by (generated): primitives.mix.Mix.delta, primitives.hyper_residual.HyperResidual.delta. -/
+def fixed_sum_annihilation_identity : Prop :=
+  ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+    (∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r)
 
-/-- Exponent reading of `hyper_stream_deviation_identity` (coefficients generated from the engine). -/
-def hyper_stream_deviation_scaling : Prop :=
-  ∀ (N ς D φ ω β : ℝ), 0 < N →
-    (N ^ ς) ^ 2 + N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2))
-      = (N ^ ((1 : ℝ) * ς)) ^ 2 + (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β)) ^ 2
+/-- Exponent reading of `fixed_sum_annihilation_identity` (coefficients generated from the engine). -/
+def fixed_sum_annihilation_scaling : Prop :=
+  ∀ (N c v : ℝ), 0 < N →
+    (N ^ c * N ^ v) ^ 2 = (N ^ ((1 : ℝ) * c + (1 : ℝ) * v)) ^ 2
+
+/-- A doubly-stochastic P with entries >= m >= 0 contracts one centered stream deviation: for v with sum_j v_jr = 0 (every feature r), sum_ir (sum_j P_ij v_jr)^2 <= (1 - n m)^2 sum_jr v_jr^2 (P - m J has row and column sums 1 - n m >= 0 and kills v; Schur test). Deterministic. The engine's depth reading additionally assumes the evolving centered deviation obeys the corresponding per-block recurrence, with n*m bounded below uniformly in depth; that recurrence is not formalised here. No exponent reading: without a scaling-family bound on |1 - n*m|, the finite-matrix inequality is the entire formal coverage.
+    Used by: the multi-stream residual's deviation (`Channel.DEVIATION`): the streams' deviation from their mean over streams is the earlier blocks' contracted and one block's write, not a sum over depth.
+    Read by (generated): primitives.hyper_residual.HyperResidual. -/
+def hyper_stream_deviation_identity : Prop :=
+  ∀ (n d : ℕ) (P : Fin n → Fin n → ℝ) (m : ℝ) (v : Fin n → Fin d → ℝ),
+      0 ≤ m → (∀ i j, m ≤ P i j) → (∀ i, ∑ j, P i j = 1) → (∀ j, ∑ i, P i j = 1) → (∀ r, ∑ j, v j r = 0) →
+      ∑ i, ∑ r, (∑ j, P i j * v j r) ^ 2 ≤ (1 - n * m) ^ 2 * ∑ j, ∑ r, v j r ^ 2
 
 /-- With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2, the writes' share of `hyper_stream_forward`'s bound is L (c L^-alpha)^2 s0^2 = L^(1 - 2 alpha) c^2 s0^2: for alpha >= 1/2 and L >= 1 it is <= c^2 s0^2 (bounded uniformly in depth), and for alpha < 1/2 and c s0 != 0 it exceeds every bound from some depth on (and so does the stream, by the lower bound of `hyper_stream_forward` for non-cancelling writes). Real arithmetic. The reading is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes).
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).

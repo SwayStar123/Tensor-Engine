@@ -50,7 +50,7 @@ import torch.nn.functional as F
 from experiments.frontier_check import DEVICE, text
 from experiments.frontier_transfer import build, engine
 from experiments.models.deepseek import Sublayer
-from tensor_engine.claims.streammix import ATTAINS_ENTRIES, HYPER_STREAM_DEVIATION
+from tensor_engine.claims.streammix import ATTAINS_ENTRIES
 
 ARMS = ("engine", "published")
 
@@ -60,7 +60,7 @@ def rendered_predictions(rules):
     alpha_rule = next(rule for name, rule in rules.items() if name.endswith("hc.alpha_res"))
     alpha = exponent(alpha_rule.lr)
     base_res = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.base_res")))
-    depth_sum = float(HYPER_STREAM_DEVIATION.coef(1, "depth"))
+    depth_sum = 0.0
     sinkhorn = ATTAINS_ENTRIES[("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0")].split(":")[0]
     mixing_attainment = ATTAINS_ENTRIES[("hyper_residual", "delta", "mul_delta", 0, "dx1+factor+gain+gain+x2+x3")].split(":")[0]
     branch = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("body.out.wo_b.weight")))
