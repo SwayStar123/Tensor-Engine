@@ -412,8 +412,8 @@ class _Context:
     def emit(self, channel, term):
         self.emits.append((channel, term))
 
-    def exact(self, op, x):
-        return self._exact
+    def saturate(self, x, cap):
+        return x.min(cap)
 
     def factor(self, op):
         if self._factor is None:
@@ -508,13 +508,13 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
 
     def forward(op, xs, p, ctx):
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
-        # scale (solve's context: the input scale itself)
-        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+        # scale (evaluation reads the input scale itself)
+        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
             channel=ctx.channel)
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
-        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
             channel=ctx.channel)
         return real["delta"](op, xs, dxs, p, ctx)
 
@@ -534,7 +534,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         replay = solve._EvalContext(ctx.assumptions, ctx.factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
         fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
-                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(ctx.exact(op, xs[0])),
+                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "xs": _l(xs)}
         for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
             fields[key] = _l([change[t][c] for t in op.inputs])
