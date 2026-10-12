@@ -1298,9 +1298,15 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             for certificate in certificate_list[before:]:
                 if certificate.infeasible:
                     continue
-                def evaluate_sample(sample_name, point, *, weights=w):
-                    certified_solution = {v: point[i] for i, v in enumerate(variables)}
-                    evaluated = evaluate_at({v: {"t": x} for v, x in certified_solution.items()}, weights)
+                evaluated_points = {}
+
+                def evaluate_sample(sample_name, point, *, weights=w, cache=evaluated_points):
+                    point_key = tuple(point)
+                    if point_key not in cache:
+                        certified_solution = {v: point[i] for i, v in enumerate(variables)}
+                        cache[point_key] = evaluate_at(
+                            {v: {"t": x} for v, x in certified_solution.items()}, weights)
+                    evaluated = cache[point_key]
                     parameter = sample_name.removeprefix("grad[").removesuffix("]")
                     return (evaluated.params[parameter].grad.get("t")
                             if parameter in evaluated.params else Fraction(0))
