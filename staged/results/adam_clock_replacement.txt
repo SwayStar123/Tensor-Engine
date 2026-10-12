@@ -1,0 +1,701 @@
+Sent that, also got this:
+
+<pasted_content id="0bce">
+## Main result
+
+**The replacement rule is to normalize Adam’s two moment states separately—not to assign one universal duration exponent.**
+
+Let \(h=B/D=1/T\). For each parameter group, choose scales \(a_g\) and \(b_g\) for the first moment and the square root of the second moment. Then the matching rule is
+\[
+\boxed{
+\eta_g=c_g\,h\,\frac{b_g}{a_g},\qquad
+1-\beta_{j,g}\sim\kappa_{j,g}h,\qquad
+\epsilon_g=e_gb_g,\qquad
+\lambda_g=\ell_g\frac{a_g}{b_g}.
+}
+\tag{1}
+\]
+
+This is an **exact change of variables for AdamW**, including its moving second moment and bias correction. A common limit additionally requires convergence of normalized force, noise, and second-moment **profiles**. Convergence of optimal constants further requires an identifiable limiting risk minimum.
+
+It gives three distinct regimes:
+
+- Your original factors in the weak-force regime.
+- \(\eta\propto\sqrt B/D\) for coherent drift with a noise-dominated denominator.
+- \(\eta\propto B/D\) for a signal-dominated denominator.
+
+There is also a new obstruction to treating an early-drift/late-noise run as two independent regimes: **with a fixed number of momentum relaxation times per run, early gradients are not forgotten down to a \(D^{-1/2}\) noise floor.** That requires approximately \(\tfrac12\log D\) relaxation times, absent cancellation or a state reset.
+
+REPORT.md[Full write-up with proofs and qualifications](sandbox:/mnt/data/adam_clock_replacement/REPORT.md) · adam_clock_replacement.zip[Reproducible code, exact tests, and numerical results](sandbox:/mnt/data/adam_clock_replacement.zip)
+
+---
+
+## 1. The exact normalization theorem
+
+Width and depth factors are already absorbed into the coordinates. A token has a smooth loss on a finite support, with
+\[
+G_D(\theta)=\mathbb E[\nabla \ell_z(\theta)],
+\qquad
+\Sigma_D(\theta)=\operatorname{Cov}[\nabla\ell_z(\theta)].
+\]
+For a fixed task, the subscript \(D\) does not change these functions at a fixed \(\theta\). It allows explicitly stated weak-gradient families below.
+
+Write AdamW as
+\[
+m^+=\beta_1m+(1-\beta_1)\widehat G,\qquad
+v^+=\beta_2v+(1-\beta_2)\widehat G^{\odot2},
+\]
+\[
+\theta^+=(1-\eta\rho\lambda)\theta
+-\eta\rho\,
+\frac{m^+/\gamma_1}{\sqrt{v^+/\gamma_2}+\epsilon},
+\qquad
+\gamma_{j,k}=1-\beta_j^k.
+\tag{2}
+\]
+All divisions remain coordinatewise. A group scale does **not** replace Adam’s coordinatewise geometry with a group RMS. These are the moving-moment, bias-corrected updates used in adaptive-optimizer SDE analyses. [arXiv](https://arxiv.org/html/2205.10287v3)
+
+For positive per-run scales \(a_g,b_g\), define
+\[
+M_g=m_g/a_g,\qquad V_g=v_g/b_g^2,
+\]
+and
+\[
+F_{g,D}=\frac{G_{g,D}}{a_g},\qquad
+Q_{gh,D}=\frac{\Sigma_{gh,D}}{D a_ga_h},
+\]
+\[
+H_{g,D}
+=
+\frac{G_{g,D}^{\odot2}
++\operatorname{diag}\Sigma_{gg,D}/B}{b_g^2}.
+\tag{3}
+\]
+
+Here \(Q\) is the **joint** covariance across groups. Diagonal blocks alone are insufficient when groups share token noise.
+
+Substituting rule (1) into (2) gives exactly
+\[
+\Delta\theta_g
+=-c_gh\rho_g
+\left[
+\frac{M_g^+/\gamma_{1,g}}
+{\sqrt{V_g^+/\gamma_{2,g}}+e_g}
++\ell_g\theta_g
+\right].
+\tag{4}
+\]
+
+### Theorem 1: regular common limit
+
+Assume \(h\to0\), controls lie in a fixed compact set, and, uniformly on a common regular trajectory region:
+
+1. \(F_D,Q_D,H_D\) and normalized initial states converge, with the required smoothness bounds.
+2. Momentum innovations satisfy Lindeberg; second-moment innovations have vanishing quadratic variation.
+3. Trajectories are tight, nonexplosive, and uniformly integrable for the terminal loss.
+4. The limiting system is well posed; denominators are regular.
+
+Then the limit on normalized time \(s\in[0,1]\) is
+\[
+\begin{aligned}
+d\theta_g
+&=-c_g\rho_g(s)
+\left[
+\frac{M_g/\gamma_{1,g}(s)}
+{\sqrt{V_g/\gamma_{2,g}(s)}+e_g}
++\ell_g\theta_g
+\right]ds,\\
+dM_g
+&=\kappa_{1,g}(F_g(\theta)-M_g)\,ds
++\kappa_{1,g}Q^{1/2}_{g,\cdot}(\theta)\,dW_s,\\
+dV_g
+&=\kappa_{2,g}(H_g(\theta)-V_g)\,ds,
+\end{aligned}
+\tag{5}
+\]
+where \(\gamma_{j,g}(s)=1-e^{-\kappa_{j,g}s}\).
+
+This retains endogenous feature learning: all coefficient fields may change with the learned parameters.
+
+Under stronger smoothness and quantitative innovation bounds, on a regular interval starting at \(s_0>0\),
+\[
+\boxed{
+\sup_{c\in\mathcal C}
+|R_{D,B}(c)-R_\infty(c)|
+\le C_{s_0}\bigl(\sqrt h+\delta_D\bigr),
+}
+\tag{6}
+\]
+where \(\delta_D\) collects coefficient, initial-law, and schedule approximation errors. The constant is independent of \(D,T\).
+
+**Proof.** The conditional normalized momentum drift and covariance are
+\[
+\kappa_1h(F_D-M),\qquad h\,\kappa_1Q_D\kappa_1^\top.
+\]
+The conditional \(V\)-drift is \(\kappa_2h(H_D-V)\); its martingale vanishes under the stated innovation condition. Equation (4) identifies the parameter drift.
+
+For the error bound, Taylor-expand the backward test function of (5). With third-moment bounds \(O(h^{3/2})\) and second-moment innovation covariance \(O(h^2)\), the local weak error is \(O(h^{3/2}+h\delta_D)\). Summing \(1/h\) steps gives (6). The derivative estimates concern a time interval of length one, not \(T\) repeated unconstrained updates. ∎
+
+**Bias-correction qualification.** At zero initialization, \(\gamma_j(0)=0\). The smooth theorem cannot simply be evaluated at \(s=0\). The report gives an initial-layer extension for a matched warmup \(\rho(s)=O(s)\); it establishes convergence, without asserting the same algebraic rate from zero. Other startup schedules need their own initial-layer control.
+
+**Optimality qualification.** Uniform risk convergence transfers minimizers only when the limiting minimum is identified. A unique isolated minimizer gives \(c_D^*\to c_\infty^*\). Quadratic growth converts a risk error \(\varepsilon_D\) into an \(O(\sqrt{\varepsilon_D})\) parameter error; derivative convergence and a positive-definite Hessian give the stronger derivative-error rate.
+
+If the limit risk is flat, or several constants attain zero loss, smaller-order terms can keep selecting different constants.
+
+---
+
+## 2. D1 — What condition justifies the engine’s original factors?
+
+Your factors correspond to
+\[
+a_g=D^{-1/2},\qquad b_g=B^{-1/2},
+\]
+up to fixed group units. Therefore
+\[
+\boxed{
+F_{g,D}=\sqrt D\,G_{g,D},\qquad
+Q_{gh,D}=\Sigma_{gh,D},\qquad
+H_{g,D}=B G_{g,D}^{\odot2}
++\operatorname{diag}\Sigma_{gg,D}.
+}
+\tag{7}
+\]
+
+If \(\sqrt D\,G_D\) and \(\Sigma_D\) converge in a regular trajectory region, then
+\[
+BG_D^{\odot2}=h(\sqrt D\,G_D)^{\odot2}\to0,
+\]
+and Theorem 1 supplies the weak-force common SDE.
+
+Thus:
+
+> **\(\sqrt D\,G_g\to F_g\) is the right accessible sufficient condition for the engine’s regular SDE limit. It is not sufficient by itself, and it is not a universally necessary condition for every possible parameter limit.**
+
+### Why “near a noisy optimum” is not enough
+
+For a fixed strongly convex quadratic,
+\[
+\sqrt D\,\nabla G=\sqrt D\,H
+\]
+diverges. Having \(G=O(D^{-1/2})\) at selected points does not prove the dynamics remain in that thin region. An order-one stochastic parameter trajectory generally leaves it.
+
+One must additionally control normalized moment histories, local stability, and the actual AdamW trajectory—including decay. A singular near-optimum limit may exist in rescaled parameter coordinates, but that is a different theorem.
+
+The weaker regular path condition is convergence of **integrated conditional characteristics**, jointly with the state. In particular, the coherent first moment contains
+\[
+\boxed{
+\mathcal F_{g,D}(s)
+=
+\kappa_{1,g}\int_0^s
+e^{-\kappa_{1,g}(s-u)}
+\sqrt D\,G_{g,D}(\theta_u)\,du.
+}
+\tag{8}
+\]
+Rapidly cancelling forces can satisfy a filtered condition without pointwise boundedness. Corresponding filtered \(H\)-forcing, joint noise quadratic variations, initial states, tightness, and uniqueness are also needed.
+
+There is no “weakest condition” expressible through instantaneous marginal gradient norms and variances alone. Even convergence along one tuned trajectory does not establish uniform-in-\(c\) risk convergence.
+
+### A two-budget falsification protocol
+
+At matched normalized times, use independent probe gradients to estimate population means and **token-level** covariances. Compare distributions across training seeds, not merely two unrelated noisy trajectories.
+
+For \(D_2=rD_1\), the regular engine hypothesis predicts compatibility of
+\[
+\sqrt{D_1}G_1,\quad \sqrt{D_2}G_2,
+\]
+including directions and temporal filters; of the joint \(\Sigma\); and of
+\[
+\operatorname{diag}\Sigma_j+B_jG_j^{\odot2}.
+\]
+The normalized moments, epsilon, decay clock, and local stability responses must also match.
+
+For example, after coordinate/state alignment, a persistent relation
+\[
+G_2\approx G_1
+\quad\text{rather than}\quad
+G_2\approx G_1/\sqrt r
+\]
+with statistically resolved nonzero means falsifies the proposed weak-force regime **over that budget interval**. It does not prove that no later crossover exists.
+
+There is a measurement-cost limitation. Suppose each projected token gradient is bounded by \(K\), and \(L_j\) independent tokens probe budget \(D_j\). For \(J\) predetermined tests, Hoeffding plus a union bound gives force-difference uncertainty at most
+\[
+K\left[
+\sqrt{\frac{2D_1\log(4J/\delta)}{L_1}}
++
+\sqrt{\frac{2D_2\log(4J/\delta)}{L_2}}
+\right]
+\tag{9}
+\]
+with probability at least \(1-\delta\).
+
+**Resolving an \(O(D^{-1/2})\) mean generally costs \(\Omega(D)\) probe tokens.** This is not just a loose bound: finite-support Bernoulli means differing by \(O(D^{-1/2})\) have per-sample KL divergence \(O(1/D)\).
+
+Pooling training history can reduce practical cost, but then the estimator concerns a filtered mean and needs assumptions about nonstationarity.
+
+---
+
+## 3. D2 — The replacement exponents, with moving \(v\)
+
+### 3.1 Two signal-to-noise ratios, not one
+
+For a coherent, approximately separable mean-gradient scale \(A_D\) and token-noise scale \(\sigma_D\), useful candidate normalizers are
+\[
+a=\sqrt{A_D^2+\sigma_D^2/D},\qquad
+b=\sqrt{A_D^2+\sigma_D^2/B}.
+\tag{10}
+\]
+
+These are an amplitude model, **not an exact variance formula for endogenous Adam**. Sign-changing signals and inherited momentum require filtered scales instead.
+
+Define
+\[
+\boxed{
+\zeta=\frac{DA_D^2}{\sigma_D^2},
+\qquad
+\chi=\frac{BA_D^2}{\sigma_D^2}=h\zeta.
+}
+\tag{11}
+\]
+The first controls coherent first moment versus its duration-averaged noise. The second controls signal versus noise in Adam’s denominator.
+
+For \(G=A_D f(\theta)\), \(\Sigma=\sigma_D^2S(\theta)\),
+\[
+F=\sqrt{\frac{\zeta}{1+\zeta}}\,f,\qquad
+Q=\frac{S}{1+\zeta},
+\]
+\[
+H=
+\frac{\chi f^{\odot2}+\operatorname{diag}S}{1+\chi}.
+\tag{12}
+\]
+Different limits of \(\zeta,\chi\) give different dynamics. Scalar normalization does not erase that distinction.
+
+### 3.2 Regime table
+
+Suppressing fixed group units and base constants:
+
+| Regime | Learning rate \(\eta\) | Epsilon preserving its relative effect | AdamW coefficient preserving the decay clock |
+|---|---:|---:|---:|
+| Weak force: \(A\lesssim\sigma/\sqrt D\) | \(\sqrt{B/D}\) | \(\sigma/\sqrt B\) | \(\sqrt{B/D}\) |
+| Coherent drift, noise denominator: \(\sigma/\sqrt D\ll A\ll\sigma/\sqrt B\) | \(\sqrt B\,\sigma/(DA)\) | \(\sigma/\sqrt B\) | \(\sqrt B\,A/\sigma\) |
+| Signal denominator: \(A\gg\sigma/\sqrt B\) | \(B/D\) | \(A\) | \(1\) |
+
+In every row, preserving a finite number of moment relaxation times gives
+\[
+1-\beta_j\sim\kappa_j B/D.
+\]
+Using \(\beta_j=e^{-\kappa_jB/D}\) matches that clock without producing negative betas at coarse step counts.
+
+**Consequences.**
+
+At fixed \(B\), a regular fixed-task drift limit has raw LR exponent \(-1\). But the batch exponent differs: \(1/2\) for a noise denominator, \(1\) for a signal denominator.
+
+The earlier correction
+\[
+\eta\propto\sqrt B/D
+\]
+is exact for the specified frozen denominator \(p_0/\sqrt B\). For actual Adam, it is conditional on the second-moment profile being noise-dominated. It is **not exact across arbitrary batch changes**.
+
+To preserve a nonnegligible epsilon effect, match \(\epsilon/b\), not an unconditional exponent. When epsilon is negligible in both runs and the second moment has a gap, its precise power is immaterial. Making epsilon dominate and compensating the LR creates another valid limit, but suppresses Adam’s adaptivity.
+
+### 3.3 A scalar batch correction cannot generally fix moving \(v\)
+
+For a population-RMS denominator,
+\[
+d_i(B)=\sqrt{G_i^2+\Sigma_{ii}/B}.
+\]
+Consider three coordinates in one group, with constant means \(G_i=1\) and token variances
+\[
+(0,1,4).
+\]
+These have a finite-support realization.
+
+To match the normalized update at \(B=1\) using only a new scalar LR and scalar epsilon, one would need
+\[
+d_i(B)=t\,d_i(1)+u
+\]
+for all three coordinates. But
+\[
+d_i(B)
+=
+\sqrt{1-\frac1B+\frac{d_i(1)^2}{B}},
+\]
+and the function
+\[
+x\mapsto\sqrt{1-\frac1B+\frac{x^2}{B}}
+\]
+is strictly convex for \(B>1\). Three distinct points cannot lie on that affine line. ∎
+
+This is a vector-field matching obstruction, not just failure of the square-root proposal. Constant forcing makes changes to beta unable to remove the limiting discrepancy.
+
+A batch-independent reference second moment driven by estimates of
+\[
+G^{\odot2}+\operatorname{diag}\Sigma/B_{\rm ref}
+\]
+could deliberately remove this source of batch dependence. That changes the optimizer and generally needs coordinatewise statistics; it is not a universal group-scalar correction to standard Adam.
+
+### 3.4 Mixed phases: the first moment can prevent the intended crossover
+
+Suppose an early phase leaves \(m(s_*)=m_0\ne0\), and subsequent mean gradient is zero. Under the horizon-scaled EMA,
+\[
+m_{\rm old}(s)=e^{-\kappa_1(s-s_*)}m_0.
+\tag{13}
+\]
+For exogenous constant token-noise variance \(\sigma^2\), the new raw-moment noise has variance
+\[
+\frac{\kappa_1\sigma^2}{2D}
+\left(1-e^{-2\kappa_1(s-s_*)}\right).
+\tag{14}
+\]
+
+**Theorem 2: forgetting obstruction.** Reaching the \(D^{-1/2}\) noise floor requires
+\[
+\boxed{
+\kappa_1(s-s_*)
+\gtrsim
+\frac12\log D
++\log\frac{|m_0|}{\sigma}
+-\frac12\log\kappa_1+O(1).
+}
+\tag{15}
+\]
+
+**Proof.** Compare the squared inherited mean in (13) with (14), bound the parenthesis by one, and take logarithms. ∎
+
+With fixed \(\kappa_1\) and a fixed remaining fraction of training, this eventually fails. Small **current** gradients do not imply small first moments.
+
+Possible remedies include increasing the number of relaxation times, approximately \(\kappa_{1,D}=O(\log D)\), or explicitly resetting/transporting state. The logarithmic condition is a forgetting requirement, **not a complete new fast-memory limit theorem**. Changing \(\kappa\) changes the limit.
+
+Second-moment signal also requires enough relaxation times to decay below \(\Sigma/B\).
+
+Therefore, the crossover is carried by the effective LR ratio \(b/a\), **gated by both moment histories**. Epsilon alone does not erase an old direction. Decay should retain its own clock.
+
+A smooth schedule
+\[
+\eta_g(s)=c_gh\,b_g(s)/a_g(s)
+\]
+can describe both phases, but time-varying normalization adds
+\[
+-(\partial_s\log a_g)M_g,\qquad
+-2(\partial_s\log b_g)V_g
+\]
+to the normalized moment equations. Stochastic online scale estimates need an augmented-state analysis. The constant-scale theorem cannot be reused while silently dropping these terms.
+
+Finally, preserving order-one late parameter diffusion is a matching objective—not necessarily the final-loss-optimal objective near a fixed minimum.
+
+---
+
+## 4. D3 — Weight-decay retention does not determine optimal decay
+
+The exact cumulative log-retention is
+\[
+\mathcal D_T
+=
+-\sum_{k<T}\log(1-\eta_k\lambda_k).
+\]
+For small individual contractions and a fixed normalized schedule,
+\[
+\mathcal D_T
+\sim
+T\eta_{\rm peak}\lambda
+\int_0^1\rho(s)\,ds.
+\tag{16}
+\]
+
+Thus a finite fixed retention clock requires
+\[
+\boxed{\lambda\propto\frac1{T\eta_{\rm peak}}.}
+\tag{17}
+\]
+That is algebraic matching, not a theorem that the resulting retention minimizes final loss.
+
+### Interpreting Power Lines correctly
+
+Power Lines defines
+\[
+\tau=\frac{B}{\eta_{\rm peak}\lambda D},
+\]
+and reports the quoted \(-0.527\) timescale fit. Its experiments use linear warmup followed by linear decay-to-zero, not cosine. [arXiv](https://arxiv.org/html/2505.13738v2)
+
+At fixed \(N,B\), that empirical fit implies
+\[
+\boxed{
+\lambda_{\rm opt}\propto
+\eta_{\rm peak}^{-1}D^{-0.473}.
+}
+\tag{18}
+\]
+Consequently, at fixed LR it predicts \(\lambda\propto D^{-0.473}\), whereas retaining constant \(\tau\) predicts \(D^{-1}\). With your measured \(\eta\propto D^{-0.36}\), the same empirical relation would imply
+\[
+\lambda\propto D^{-0.113},
+\]
+rather than the constant-\(\tau\) prediction \(D^{-0.64}\). These are conditional algebraic consequences of that fit, not new theoretical decay laws. [arXiv](https://arxiv.org/html/2505.13738v2)
+
+**The analysis here derives neither \(-0.527\) nor a universal alternative.**
+
+### An exact long-memory counterexample
+
+Take scalar population loss \((\theta-1)^2/2\), token gradient
+\[
+\widehat G=\theta-1+\xi,\qquad \xi=\pm1,
+\]
+a frozen denominator \(1\), zero moments and \(\theta_0=0\). Use
+\[
+\beta_1=1-2/T,\qquad
+\eta_k=\frac KT(1-\beta_1^{k+1}),\qquad K=4,
+\]
+with bias correction and constant AdamW coefficient \(\lambda\).
+
+The exact recursion tends to
+\[
+\dot\theta=-Km-K\lambda(1-e^{-2s})\theta,
+\qquad
+\dot m=2(\theta-1-m).
+\tag{19}
+\]
+
+At \(\lambda=0\),
+\[
+\theta(1)=1.257421388\ldots,
+\]
+so the endpoint overshoots. As \(\lambda\to\infty\), \(\theta(1)\to0\). To justify the latter, use
+\[
+E=\theta^2/2+Km^2/4,\qquad E'\le K/4
+\]
+to bound \(m\) independently of \(\lambda\), then apply dominated convergence to the variation-of-constants formula for \(\theta\).
+
+Continuity gives a **positive zero-bias decay**. Its finite-\(T\) risk is \(O(1/T)\), while every sequence \(\lambda_T\to0\) has positive limiting bias. Thus, on a compact search interval containing that zero, optimal decay cannot converge to zero.
+
+Float64 shooting finds a root
+\[
+\lambda_0=0.234203228288576.
+\]
+Exact mean/covariance recursion gives the selected bounded optimum:
+
+| \(D=T\) | Selected \(\lambda^*\) | \(D\,R_T\) |
+|---:|---:|---:|
+| 64 | 0.25390398 | 0.57632450 |
+| 1,024 | 0.23547477 | 0.58275545 |
+| 16,384 | 0.23428286 | 0.58321213 |
+| 65,536 | 0.23422314 | 0.58323513 |
+
+The positive-root existence is proved. The displayed root’s uniqueness and global selection outside the searched interval are not certified.
+
+This example fixes \(\eta\propto1/T\); it is not a comparison holding LR fixed. It establishes why decay exponents cannot be separated from LR, memory, and endpoint dynamics.
+
+For contrast, an exact short-memory scalar model gives, over a fixed compact nonnegative decay range,
+\[
+\boxed{
+\lambda_T^*\sim\frac{\eta\sigma^2}{4B\mu^2}
+}
+\tag{20}
+\]
+when \(\eta\to0\) and \(T\eta\) is large enough to eliminate transients. Its stationary squared bias is \(\mu^2\lambda^2+o(\lambda^2)\), and the variance derivative at zero is \(-\eta\sigma^2/(2B)+O(\eta^2)\); balancing derivatives proves (20).
+
+At \(\eta=D^{-0.36}\), this predicts \(\lambda=D^{-0.36}\) and \(\tau=D^{-0.28}\)—different again. This calculation has \(\beta_1=0\); it is not being applied to horizon-scaled momentum.
+
+---
+
+## 5. D4 — What can produce an LR exponent of \(0.36\)?
+
+There is no universal exponent. Three mechanisms need separating.
+
+### 5.1 A changing signal profile can produce a finite-range exponent below \(1/2\)
+
+In the coherent-amplitude model with a noise-dominated denominator,
+\[
+\eta_{\rm match}
+\asymp
+\sqrt{\frac BD}\,\frac1{\sqrt{1+\zeta_D}},
+\qquad
+\zeta_D=\frac{DA_D^2}{\sigma_D^2}.
+\]
+If measured signal-to-noise amplitude obeys
+\[
+A_D/\sigma_D\propto D^{-\gamma},
+\]
+then its local duration exponent is
+\[
+\boxed{
+p_{\rm match}
+=
+-\frac{d\log\eta_{\rm match}}{d\log D}
+=
+\frac12+
+\frac12\frac{\zeta_D}{1+\zeta_D}(1-2\gamma).
+}
+\tag{21}
+\]
+
+For \(\zeta_D\gg1\) and \(\gamma\simeq0.64\), this gives \(p_{\rm match}\simeq0.36\).
+
+But \(\gamma>1/2\) makes \(\zeta_D\) decrease, so this particular mechanism eventually approaches exponent \(1/2\). It is a **finite-range matching explanation**, not an asymptotic fixed-task theorem or an optimality result without the limiting-risk hypotheses.
+
+A simple interpolation between fixed exponents \(1/2\) and \(1\), with unchanged signal profiles, does not explain an exponent below \(1/2\).
+
+### 5.2 Cosine decay and a measurable residual spectrum can give \(0.36\)
+
+Here is a rigorous model where the exponent follows from statistics rather than being imposed.
+
+Consider a quadratic with frozen preconditioning and short memory, residual-weighted spectral measure
+\[
+\mu([0,x])\sim Mx^\alpha,
+\]
+and a schedule with endpoint behavior
+\[
+\rho(1-u)\sim k u^r.
+\]
+Constant LR has \(r=0\); cosine-to-zero has \(r=2\).
+
+Assume the gradient-noise spectral measure \(\nu\) satisfies
+\[
+\int\lambda^{-r/(r+1)}\,d\nu(\lambda)<\infty
+\]
+and has no atom at zero.
+
+**Theorem 3: spectral/schedule exponent.** In the continuous-time linear-noise model, as \(\eta\to0\), \(\eta T\to\infty\),
+\[
+R_T(\eta)
+\sim
+C(\eta T)^{-\alpha}
++\frac KB
+\eta^{1/(r+1)}T^{-r/(r+1)}.
+\tag{22}
+\]
+If \(\alpha>r/(r+1)\),
+\[
+\boxed{
+\eta_T^*
+\asymp
+B^{1/(\alpha+1/(r+1))}
+T^{-p},
+\qquad
+p=\frac{\alpha(r+1)-r}{\alpha(r+1)+1}.
+}
+\tag{23}
+\]
+
+**Proof.** The exact bias is
+\[
+\int e^{-2\lambda\eta T\int_0^1\rho}\,d\mu(\lambda),
+\]
+whose low-eigenvalue Laplace asymptotic is \(C(\eta T)^{-\alpha}\).
+
+The exact noise contribution is
+\[
+\frac{\eta^2T}{B}
+\int\lambda\int_0^1
+\rho(s)^2
+e^{-2\lambda\eta T\int_s^1\rho(u)\,du}\,ds\,d\nu(\lambda).
+\]
+Near the endpoint, put \(u=1-s\). The inner integral is asymptotic to
+\[
+k^2\int_0^\infty
+u^{2r}
+e^{-2\lambda\eta Tk u^{r+1}/(r+1)}\,du.
+\]
+Substitution gives the second term in (22). The negative spectral moment permits integration over \(\nu\). Balancing the two terms gives (23); uniform regular variation around the minimizing scale transfers the optimizer. ∎
+
+Therefore
+\[
+\begin{array}{ll}
+\text{Constant schedule:}
+&p=\alpha/(\alpha+1),\\[2mm]
+\text{Cosine-to-zero:}
+&p=(3\alpha-2)/(3\alpha+1).
+\end{array}
+\tag{24}
+\]
+
+An exponent \(0.36\) corresponds to
+\[
+\boxed{
+\alpha=9/16\quad\text{for constant LR},
+\qquad
+\alpha=59/48\approx1.22917\quad\text{for cosine}.
+}
+\tag{25}
+\]
+
+This predicts an exponent from the **residual-weighted**, not unweighted, low-curvature tail and from the schedule endpoint.
+
+Float64 evaluation of the exact continuous-model risk gives:
+
+| \(T\) | Constant schedule, \(\alpha=9/16\) | Cosine, \(\alpha=59/48\) |
+|---:|---:|---:|
+| \(10^4\) | 0.0441150740 | 0.1614858431 |
+| \(10^6\) | 0.0084059542 | 0.0308282737 |
+| \(10^8\) | 0.0016017215 | 0.0058757442 |
+| \(10^{10}\) | 0.0003052018 | 0.0011196406 |
+
+The fitted constant-schedule exponent is \(0.36000000\). Successive cosine exponents approach \(0.36\): \(0.359593,\ 0.359943,\ 0.359992\).
+
+**The \(\alpha\) values were chosen to verify the formula, not measured from your GPTs.**
+
+There are two important scope restrictions.
+
+First, this is a frozen-denominator, short-memory theorem—not a theorem for \(\beta_j=1-\kappa_j/T\). Second, a fixed finite-dimensional spectrum cannot have an infinite low-curvature tail. The asymptotic statement is a continuum/joint-rank result. A 513-coordinate, two-outcome finite-support discrete check reproduces the cosine trend over \(T=1024,4096,16384\), but that remains a finite-duration regime.
+
+### 5.3 Endpoint phase does not automatically predict \(0.36\)
+
+The earlier one-mode, long-memory example selects its first terminal-response zero and gives raw LR \(\eta^*\asymp D^{-1}\) at fixed \(B\). It does not predict a stable \(0.36\).
+
+Two-mode interference can force the optimal corrected stiffness to increase with duration, producing drifting branches or jumps. No universal smooth exponent follows.
+
+For your runs, the first distinction is therefore whether **\(\beta\) was held fixed or \(T(1-\beta)\) was held fixed**. These are different asymptotic models. Cosine’s short-memory spectral formula should not be used for the latter without checking the full momentum response.
+
+---
+
+## 6. Checks in genuine feature-learning Adam
+
+I checked the exact normalization and both bias corrections against raw AdamW, and checked the two-factor reduction against explicit neuron updates.
+
+The feature model was
+\[
+u=\frac1n\sum_i a_iw_i,\qquad
+b=\frac1n\sum_i\beta_i,\qquad
+L=\frac12(u-1)^2+\frac{0.1}{2}(b-u)^2.
+\]
+Two neurons realize \(U_0=V_0=1,C_0=0\) exactly. Both hidden factors and the bias train.
+
+For the weak-force experiment, I **deliberately scaled the population force by \(D^{-1/2}\)** while retaining finite-support token noise. This tests the sufficient theorem; it is not evidence that a fixed task naturally enters that regime. Reported risks divide out the task’s common loss multiplier.
+
+The runs used actual coordinatewise Adam, \(\kappa_1=2,\kappa_2=3\), normalized epsilon \(0.05\), zero moments, and matched warmup. At \(T=1024\):
+
+| \(B\) | \(D\) | Mean normalized final loss | Hidden squared displacement |
+|---:|---:|---:|---:|
+| 1 | 1,024 | \(0.229237\pm0.002331\) | 0.053035 |
+| 4 | 4,096 | \(0.230117\pm0.002344\) | 0.052388 |
+| 16 | 16,384 | \(0.230613\pm0.002338\) | 0.052224 |
+| Limiting SDE, 8,192 steps | — | \(0.229808\pm0.002339\) | 0.053239 |
+
+Each estimate uses four seeds and 1,024 trajectories per seed; uncertainties are Monte Carlo standard errors. Adam seeds are \(90210+j+20T+100000B\), \(j=0,\ldots,3\); SDE seeds are \(50000+T+j\), \(j=10,\ldots,13\).
+
+A separate constant-force full-Adam experiment tests the drift normalization with moving \(v\), epsilon, and decay across \(B=1,16,256\). Its common ODE endpoint is \(-0.5938262\); the \(T=1024\) means are \(-0.587622,-0.593402,-0.594055\). The remaining finite-step bias is retained in the results.
+
+The archive includes **13 passing deterministic tests**, including finite-support enumeration of scalar decay and spectral-noise expectations. The numerical checks establish the identities and selected limiting regimes—not globally optimal transformer hyperparameters.
+
+---
+
+## What I would replace the engine’s assertion with
+
+> **Apply width/depth exponents first. Then match the normalized first-moment force, joint noise, second-moment forcing, and decay-retention clock. A duration/batch scaling rule is valid only while these profiles and the relevant moment histories match. Optimal constants transfer only when the resulting limiting risk has an identifiable minimum.**
+
+For implementation, the additional quantities are
+\[
+\boxed{
+G/a,\qquad
+\Sigma/(Da^2),\qquad
+(G^{\odot2}+\operatorname{diag}\Sigma/B)/b^2,
+}
+\]
+their temporal histories and cross-group structure, and the separate log-retention
+\[
+-\sum_k\log(1-\eta_k\lambda_k).
+\]
+
+This supports conditional automatic scaling. It does **not** justify replacing the old universal \(D^{-1/2}\) LR claim with a universal \(D^{-1}\) claim.
+
+Your observed \(D^{-0.36}\) is compatible with measurable signal-profile or spectral/schedule mechanisms. The analysis does not yet select which explains those runs, and neither the SDE clock nor the Power Lines decay fit determines that exponent by itself.
+</pasted_content id="0bce">

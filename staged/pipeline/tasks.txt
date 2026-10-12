@@ -351,3 +351,11 @@ task_e_6accc4c113888333b3bfef1c7b1eaa94 sdedur-review rv-sdedur-1659b TE-sdedur
 task_e_6accc51805bc8333ac6d3e302af6f81e pr9-fix1 fix1-pr9-1701b TE-pr9
 task_e_6accc5a7d95c8333bf36d1b542666488 sdedur-review rv-sdedur-1703b TE-sdedur
 task_e_6accc68fb24c8333a6639fcbf62a3f99 sdedur-review rv-sdedur-1707b TE-sdedur
+task_e_6accc7974bcc833399a823ea7982892a mhc-review rv-mhc-1712b TE-mhc
+task_e_6accc94425788333b7f678d0fd68c462 pr7-review rv-pr7-1719b TE-pr7
+task_e_6accc9688dec83338ed4ea9913996328 mhc-fix5 fix5-mhc-1719b TE-mhc
+task_e_6accca3010788333b1549e9a22123b15 pr7-fix3 fix3-pr7-1723b TE-pr7
+task_e_6acccec104ac8333a1e91f2d7b2a18d8 hdepth2-review rv-hdepth2-1742b TE-hdepth2
+task_e_6acccfab57ec83338c03a86d4c8dca0e hdepth2-review rv-hdepth2-1746b TE-hdepth2
+task_e_6accd0e7166c833382991f50ac011661 adamclock-review rv-adamclock-1751b TE-adamclock
+task_e_6accd25595108333a992d73d54449c7c adamclock-review rv-adamclock-1757b TE-adamclock
