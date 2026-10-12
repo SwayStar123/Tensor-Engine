@@ -106,12 +106,13 @@ filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-thir
 
 ## Third follow-up (external, 2026-10-12): the executed quintic's width rule, Muon's third cumulant, middle memory
 
-Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.txt` (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds
-⅔ min(a⁵t, 1) ≤ f(t) ≤ 5/4 min(a⁵t, 1) on a grid, and the Nesterov 0.95 constants (N_cov = 8.194 B, w0/√S2 = 0.559).
+Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.txt` (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds below on
+a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95 constants (N_cov = 8.194 B, w0/√S2 = 0.559).
 
-- **Executed map:** five Frobenius-normalised quintic steps act on singular values t_i = s_i/(‖Y‖F + ε) by
+- **Executed map:** five Frobenius-normalised quintic steps act on singular values t_i = s_i/(‖Y‖F + ε_NS) by
   f = P^∘5. With the clipped spectral count N5 = Σ min(a¹⁰ t_i², 1): ⅔√N5 ≤ ‖Φ5(Y)‖F ≤ 5/4 √N5 (spectrum, not rank,
-  decides). If stable rank ≥ C5/ε the map is within ε of a⁵ Y/‖Y‖F (nearly parallel to its input).
+  decides). If stable rank ≥ C5/η the map is within relative error η of a⁵ Y/(‖Y‖F + ε_NS), which is close to
+  a⁵ Y/‖Y‖F only when ε_NS ≪ ‖Y‖F (nearly parallel to its input).
 - **Width exponents:** for full effective rank ∝ n the saturated (polar-like) branch has Frobenius ∝ √n, operator
   Θ(1), entry RMS ∝ n^−½; the linear branch, the true fixed-K asymptote, has Frobenius → a⁵, operator ∝ n^−½, entry RMS
   ∝ n^−1. Marchenko-Pastur knee at p ≈ 2.4·10⁵ (square upper edge 9.4·10⁵); spikes ∝ √p stay saturated. Each extra
@@ -124,10 +125,10 @@ Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.t
   τ_w (α + β)/√B · E[δ‖δ‖² xᵀ‖x‖²] (α + β a precomputable shape constant), a product of two vectors under
   input/backward independence. Conditional sign symmetry (δ | x) =d (−δ | x) gives zero offset at every B; marginal
   symmetry does not (exact counterexample).
-- **Middle memory, non-Gaussian:** for the positive-ε finite quintic and bounded non-symmetric noise, lr ∝ √(h δm),
-  decay ∝ √(h/δm), 1 − μ = δm with h/δm · log(1/h) → 0 and ρ3 δm √D/B → 0 gives a diffusion limit (response, covariance
-  and functional CLT proved, not assumed). With δm = h^a and B ∝ D^b, centring needs a(1 − b) + b > ½; NS ε scales as
-  σ B^−½ h^{a/2}; Lion's two coefficients both scale.
+- **Middle memory:** bounded non-symmetric noise has a diffusion limit (response, covariance and functional CLT
+  proved by the source) when lr ∝ √(h δm), decay ∝ √(h/δm), 1 − μ = δm, h log(1/h)/δm → 0 and ρ3 δm √D/B → 0, for the
+  finite quintic with ε_NS ∝ σ B^−½ h^{a/2} (δm = h^a). With B ∝ D^b, centring needs a(1 − b) + b > ½; Lion's two
+  coefficients both scale.
 
 ## Open
 

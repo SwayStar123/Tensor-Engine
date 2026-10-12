@@ -80,8 +80,9 @@ counterexample ratio 1 + (L − 1)2/π.
   O(c) (bulk delta and old-kink jump terms), the strong gate perturbation O(√c).
 - **Finite width:** inserting the operator-norm event costs ≤ c² H4² √δ_E with δ_E exponentially small (any fixed number
   of Adam steps); the finite-width-to-limit Gram error is still uncontrolled, so no explicit L ≤ n^γ ray.
-- **Fixed unscaled positive ε, frozen readout:** for any fixed t the channel is the tangent-SGD channel times (t − a)
-  and keeps the bound 1 + c0²/(q0 + ε). Feature-learning t > 2 is not proved (multihistory smoothing missing).
+- **Fixed unscaled positive Adam ε, frozen readout:** for the channel from step a to step t (t > a, any fixed t), the
+  width limit is (t − a) times the one-step tangent-SGD channel, so it keeps the bound 1 + c0²/(q0 + ε_RMS) (ε_RMS the
+  RMS-norm epsilon). Feature-learning t > 2 is not proved (multihistory smoothing missing).
 - **Counterexample:** bounded histories and sign-conditioning do not give incoherence (c ζ |G_l| has ratio 1 + (L−1)2/π).
 - **Source reports:** n = m = L ≤ 128, two Adam steps, ε 0 or 0.1: total 0.86–0.94, increment 0.96–1.06; four steps
   1.16–1.20 (empirical only).
