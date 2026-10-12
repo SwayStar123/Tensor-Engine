@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
+- [Damped first steps: a retained gradient is damped, the built term ends it by constants, not exponents](findings_log.md#2026-10-12--damped-first-steps-a-retained-gradient-is-damped-the-built-term-ends-it-by-constants-not-exponents)
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
@@ -55,7 +57,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
@@ -73,6 +75,12 @@ before they are relied on.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+- **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
+  retained lower-order gradient shrinks the first step by its derived below-damping degree. The 12--36-step attention
+  crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
+  2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
+  claim about every Adam parameter. Momentum non-cancellation is explicit; unsupported derivative provenance and
+  second-order builds are undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
