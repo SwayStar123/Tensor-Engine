@@ -61,19 +61,25 @@ class DesiderataReport:
     def degenerate(self) -> dict[str, Mono]:
         """Tensors read through a saturating op (an op whose rule requires the input to be O(1): it has a Theta(1)
         scale of its own, below which it is linear and above which it saturates) whose init scale vanishes on some
-        scaling ray: the nonlinearity is linearised there. Entries: the init scale. Empty for a derived
-        parameterization unless nothing stable avoids it (`Assumptions.desiderata`); `degenerate_issues` reports it."""
+        scaling ray: the nonlinearity is linearised at init. Entries: the init scale. Empty for a derived
+        parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
         self._structure()
         return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
 
     def degenerate_issues(self) -> list[str]:
-        """`degenerate`, each entry with a ray on which the read vanishes (an axis where one does), as issues."""
+        """The reads whose trained scale (`trained`: init scale or change per step, whichever is larger) vanishes on
+        some ray, each with such a ray: the op stays in its linear regime throughout training there. (An init scale
+        that vanishes while the change is Theta(1), e.g. muP attention scores, is `degenerate` at init only.)"""
+        self._structure()
         issues = []
-        for t, scale in self.degenerate().items():
+        for t in self.reads:
+            scale = self.trained(t)
+            if ONE.le(scale):
+                continue
             axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
             where = f"along {axis}" if axis is not None else f"on the ray {ray_label(witness(ONE, scale))}"
-            issues.append(f"degenerate: {t} vanishes at init {where} (scale {scale}), but the op reading it has a "
-                          "Theta(1) input scale of its own: read in its linear regime")
+            issues.append(f"degenerate: {t} vanishes in training {where} (init scale or change {scale}), but the op "
+                          "reading it has a Theta(1) input scale of its own: it stays in its linear regime")
         return issues
 
     def _structure(self) -> None:

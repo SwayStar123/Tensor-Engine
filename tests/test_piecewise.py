@@ -9,9 +9,9 @@ scaling ray, the LP's reading of negative dependencies (`solve._LPContext.sound`
   (init width^-1) moves by depth^-1 changes by min(1, width / depth); a trained norm gain keeps a Theta(1) change;
 * the LP: a forward scale read negatively takes the previous solve's exact scale (never the free upper bound), and a
   change read negatively is an error;
-* degenerate reads: an op with a Theta(1) input scale of its own (`rules._bounded`) reading a tensor that vanishes on
-  some ray is reported in `Derivation.issues`, also when it vanishes only inside the cone; Theta(1) inputs and
-  scale-free ops are not.
+* degenerate reads: an op with a Theta(1) input scale of its own (`rules._bounded`) reading a tensor whose trained
+  scale vanishes on some ray is reported in `Derivation.issues`, also when it vanishes only inside the cone; Theta(1)
+  inputs, inputs that grow to Theta(1) in training and scale-free ops are not.
 """
 from __future__ import annotations
 
@@ -166,13 +166,13 @@ def _routed_block(score_scale: Mono) -> Graph:
 
 
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
-    """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale, the derivation settles,
-    and the router, which the route's change keeps small, is reported as read in the sigmoid's linear regime."""
+    """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
+    The router's input is small at init (`degenerate`) but moves by Theta(1) per step: not linearised in training."""
     d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
-    assert d.issues == [f"degenerate: W_router vanishes at init along width (scale {N * Fraction(-1, 2)}), but the op "
-                        "reading it has a Theta(1) input scale of its own: read in its linear regime"]
+    assert d.degenerate() == {"W_router": N * Fraction(-1, 2)} and d.trained("W_router") == ONE
+    assert d.issues == []
 
 
 # ----- degenerate reads ----------------------------------------------------------------------------------------------
@@ -194,8 +194,8 @@ def test_a_linearised_gelu_is_reported():
     """A fixed width^-1 scale before a GELU (unfused, so no weight can absorb it): the GELU is read in its linear
     regime on every width ray."""
     d = derive_for(_act_on("gelu", -N), ADAM)
-    assert _degenerate(d) == ["degenerate: small vanishes at init along width (scale n^-1), but the op reading it has "
-                              "a Theta(1) input scale of its own: read in its linear regime"]
+    assert _degenerate(d) == ["degenerate: small vanishes in training along width (init scale or change n^-1), but the "
+                              "op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
 
 
 def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
@@ -203,8 +203,8 @@ def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
     g = _act_on("gelu", None, interior=True)
     scales = {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)}
     assert _degenerate(evaluate(g, scales)) == [
-        "degenerate: small vanishes at init on the ray depth=1, width=1 (scale max(n^-1, L^-1)), but the op reading it "
-        "has a Theta(1) input scale of its own: read in its linear regime"]
+        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(n^-1, L^-1)), "
+        "but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
 
 
 @pytest.mark.parametrize("fn, scale", [("gelu", None), ("gelu", ONE), ("relu", -N)])
