@@ -277,7 +277,9 @@ three. By area:
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums, entries in [0, 1],
   cross-ratio bounds, one step's derivative. Doubly-stochastic matrices: l2 contraction (Schur test), closure under
-  products, mean preservation. The hyper-stream forward bound and the deviation identity; the depth bound.
+  products, mean preservation. The hyper-stream forward bound; the streams' deviation from copies contracts by
+  1 - n m (entries >= m) with geometric memory (`hyper_stream_deviation`, 2026-10-11); a fixed-sum change annihilates
+  copies (`fixed_sum_annihilation`).
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key

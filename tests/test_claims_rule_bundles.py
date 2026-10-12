@@ -489,4 +489,7 @@ def test_engine_depth_readings_match_lean_ods():
     assert Assumptions().prop_depth_alignment is None
     assert rules.prop_depth_alignment(Assumptions()) == "independent"
     # (derived from the graph by `solve.resolve_assumptions`: independent unless a stream's block is depth-tied)
-    assert "rules.Channel.SHARED: a.depth_alignment" in src and "rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment" in src
+    assert "rules.depth_coherence(ctx.channel, a" in src
+    assert "rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment" in src
+    a = Assumptions(depth_alignment="aligned", local_depth_alignment="independent")
+    assert rules.depth_coherence(rules.Channel.SHARED, a) == rules.depth_coherence(rules.Channel.DEVIATION, a) == "aligned"

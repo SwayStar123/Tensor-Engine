@@ -1,4 +1,17 @@
 # Done
+- **P0.5 hyper-residual depth conditions (2026-10-12).** Eps-zero Sinkhorn with uniformly bounded logits now exposes
+  Dobrushin contraction modulo copy constants; hyper-residual consumes it before assigning L^0 deviation. The
+  column-stochastic forward theorem supplies only an upper coefficient; a matching lower theorem for nonnegative
+  writes remains open. Positive epsilon and unbounded logits remain undetermined.
+
+- **P0.5 finite Sinkhorn correction (2026-10-12).** Fixed-sum rules expose only exact executed sums. Hyper-residual
+  propagation instead uses the finite kernel's nonnegativity and final-axis sum bound. Every depth product has
+  `||P||_1 <= 1`, `||P||_inf <= k`, and hence `||P||_2 <= sqrt(k)`, without an iteration-count assumption. At positive
+  epsilon this is upper-only: no depth-uniform lower bound follows from the executed kernel.
+
+- **P0.5 copy deviations (2026-10-11).** Added graph-derived deviation and centered-gradient propagation; remaining
+  validation and formal gaps are in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
