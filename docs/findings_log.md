@@ -7,8 +7,8 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factors fix the noise, EMA and decay clocks
 but leave a rescaled force √D·G. Counterexamples show fixed-task duration transfer of base constants can fail; a
-further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Transfer also needs the rescaled force
-and covariance to converge, possibly per group. `ISO_HORIZON` narrowed; shipped-path validation remains open.
+further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Transfer also needs the rescaled force √D·G and
+the per-token gradient covariance Σ (minibatch covariance Σ/B) to converge, possibly per group. `ISO_HORIZON` narrowed; shipped-path validation remains open.
 
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
