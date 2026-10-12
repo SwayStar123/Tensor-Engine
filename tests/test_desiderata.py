@@ -1,5 +1,5 @@
 """The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(a tensor an op reads through a saturating function has init scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
+(a tensor an op reads through a saturating function has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
@@ -8,13 +8,14 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tests.tp_models import attention_graph, unit
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -72,12 +73,54 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit of a hand-written parameterization: pre-activations that vanish with width are reported."""
+    """The audit of a hand-written parameterization: pre-activations that vanish with width in training (at init and in
+    their change per step) are reported; ones that vanish only at init are not (the update brings them to Theta(1))."""
     g = mlp(depth=2, biases=False, act="tanh")
-    scales = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=Mono()) for name, p in g.params.items()}
-    d = evaluate(g, scales)
+    small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
+             for name, p in g.params.items()}
+    d = evaluate(g, small)
     assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
+    d = evaluate(g, late)
+    assert {"W_in", "W_h1"} <= set(d.vanishing()) and d.degenerate() == {} and not d.issues
     assert derive_for(g, ADAM).degenerate() == {}
+
+
+def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch):
+    """A relaxed D bound may be unit scale while every change term it bounds vanishes; the exact post-solve audit
+    rejects that candidate and reports the saturating read as nondegenerate-unmet."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    x = g.input("x", hidden)
+    left = g.linear(x, hidden, "left")
+    right = g.linear(x, hidden, "right")
+    merged = g.add(left, right, "merged")
+    h = g.act(merged, "tanh")
+    g.loss(g.linear(h, g.dim("out"), "readout"))
+
+    real = solve._solve_axis
+    relaxed_alternatives = []
+
+    def vanishing_candidate(*args, **kwargs):
+        result = real(*args, **kwargs)
+        desiderata = args[5] if len(args) > 5 else kwargs.get("desiderata", ())
+        if desiderata:
+            relaxed_alternatives.extend(desiderata)
+        for variable in result:
+            if variable.kind == "mu":
+                result[variable] -= 2
+        return result
+
+    monkeypatch.setattr(solve, "_solve_axis", vanishing_candidate)
+    assumptions = Assumptions(desiderata=("nondegenerate",))
+    small_init = {"left": Mono.of(width=-2), "right": Mono.of(width=-2)}
+    d = derive_for(g, ADAM, assumptions, init=small_init)
+
+    assert any(variable.kind.startswith("D") for item in relaxed_alternatives
+               for alternative in item.alternatives for variable, _ in alternative.coeffs)
+    assert d.delta["left"] == d.delta["right"] == d.delta["merged"] == Mono.of(width=-2)
+    assert d.enforced == ()
+    assert d.unmet() == {"nondegenerate": {"merged": Mono.of(width=-2)}}
 
 
 def test_a_forced_laziness_is_derived_and_reported():
@@ -91,12 +134,29 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert d.unmet()["non_lazy"] == d.lazy()
 
 
-def test_a_forced_degeneracy_is_reported_not_hidden():
-    """muP's attention logits vanish at init (the multiplier is 1/d): the nondegenerate desideratum cannot hold with
-    non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
-    d = derive_for(transformer(), ADAM)
-    assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
-        "scores0", "scores1"}
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_attention_logits_are_symbolically_nondegenerate_given_aligned_changes(optimizer):
+    """Under the aligned-change assumption, muP's vanishing initial logits have a symbolic Theta(1) change.
+
+    The finite-step experiment supports this result for SGD and Muon; Adam remains unresolved.
+    """
+    d = derive_for(transformer(), optimizer)
+    assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
+    assert d.delta["scores0"] == Mono() and d.unmet() == {} and d.enforced == ()
+    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
+    """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores
+    required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
+    lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
+    `experiments/attention_desiderata.py`, condition B."""
+    d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
+    half = Mono.of(width=F(-1, 2))
+    assert d.forward["scores"] == Mono() and d.factors["scores"] == half
+    assert d.unmet() == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():

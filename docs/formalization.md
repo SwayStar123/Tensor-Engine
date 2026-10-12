@@ -319,8 +319,9 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (11 derivations, 51 solves, `decide +kernel`; the new one is
-  `PrenormTanhHalfSgd`, an enforced solve with imposed alpha = 1/2 under SGD); `envelope_certificate_identity_holds` restated over
+  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
+  enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
   `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
   What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
