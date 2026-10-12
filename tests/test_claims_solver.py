@@ -40,7 +40,7 @@ def test_every_certified_derivation_is_proved_in_lean():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
                      for theorem in ("lex_max", "envelopes_exact", "unique"))
-    expected += ("Solver.TransformerAdam.search_checks", "Solver.PrenormTanhHalfSgd.search_checks")
+    expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
@@ -58,7 +58,7 @@ def test_retained_runtime_searches_are_kernel_checked():
     all_searches = [certificate for _, corpus, _, _ in CERTS.values() for certificate in corpus.certificates
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
-    union_text = lean_file("TransformerAdam")
+    union_text = lean_file("AttentionUnitScoresAdam")
     assert len(searches) == 2
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)

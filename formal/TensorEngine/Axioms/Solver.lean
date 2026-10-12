@@ -42,7 +42,10 @@ namespace TensorEngine
 #print axioms Solver.PrenormTanhHalfSgd.lex_max
 #print axioms Solver.PrenormTanhHalfSgd.envelopes_exact
 #print axioms Solver.PrenormTanhHalfSgd.unique
-#print axioms Solver.TransformerAdam.search_checks
+#print axioms Solver.AttentionUnitScoresAdam.lex_max
+#print axioms Solver.AttentionUnitScoresAdam.envelopes_exact
+#print axioms Solver.AttentionUnitScoresAdam.unique
 #print axioms Solver.PrenormTanhHalfSgd.search_checks
+#print axioms Solver.AttentionUnitScoresAdam.search_checks
 
 end TensorEngine

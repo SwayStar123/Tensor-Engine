@@ -18,12 +18,13 @@ init RMS of W_v's output, Theta(1) by construction (slope 0); its seed spread ca
   B':  change of the scores +1/2 (the stream's update aligns q with k through W_q's init: backward alignment).
   SP:  change of the scores +1/2 (TP5's LLN argument).
 
-    python -m experiments.attention_desiderata [--opts sgd adam muon] [--ratios 1 4 16 64] [--seeds 3] [--steps 4]
+    python -m experiments.attention_desiderata [--opts sgd adam muon] [--ratios 1 4 16 64] [--seeds 3] [--steps 4] [--lr]
 """
 from __future__ import annotations
 
 import argparse
 import copy
+import re
 
 import numpy as np
 import torch
@@ -31,6 +32,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace, rms
+from experiments.unit_scores_widths import float64_inputs
 from tests.tp_models import attention_graph, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
@@ -65,8 +67,12 @@ def data():
 def stats(values, steps):
     """Init RMS of the scores; RMS of their change since init per step; relative change of q and of the embedding's
     output at each step."""
-    v = lambda t, name: values[t][(name, 0)]
-    rel = lambda t, name: rms(v(t, name) - v(0, name)) / rms(v(0, name))
+    def v(t, name):
+        return values[t][(name, 0)]
+
+    def rel(t, name):
+        return rms(v(t, name) - v(0, name)) / rms(v(0, name))
+
     return {"null": rms(v(0, "W_v")), "init": rms(v(0, "scores")),
             **{f"change{t}": rms(v(t, "scores") - v(0, "scores")) for t in range(1, steps + 1)},
             **{f"q{t}": rel(t, "W_q") for t in range(1, steps + 1)},
@@ -83,28 +89,27 @@ def main():
     ap.add_argument("--ratios", type=float, nargs="+", default=[1, 4, 16, 64])
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--steps", type=int, default=4)
+    ap.add_argument("--lr", type=float, help="base lr for every optimizer (default: LR)")
     args = ap.parse_args()
     torch.set_default_dtype(torch.float64)
-    from experiments.unit_scores_widths import float64_inputs
     float64_inputs()
     tokens, targets = data()
     rs = np.array(args.ratios)
     for opt in args.opts:
         for name, (g, d, rules) in conditions(opt).items():
             runs = {r: [stats(finite_trace(g, d, rules, OPTS[opt], BASE, {"width": float(r)}, tokens, targets,
-                                           args.steps, base_lr=LR[opt], base_eps=BASE_EPS, seed=s)["values"], args.steps)
+                                           args.steps, base_lr=args.lr or LR[opt], base_eps=BASE_EPS, seed=s)["values"], args.steps)
                         for s in range(args.seeds)] for r in rs}
             print(f"\n== {opt} {name}   (mean over {args.seeds} seeds; slope: mean +- sd over seeds, all widths | last two)")
             for key in runs[rs[0]][0]:
                 ys = np.array([[run[key] for run in runs[r]] for r in rs])       # widths x seeds
                 per_seed = [slope(rs, ys[:, s]) for s in range(args.seeds)]
                 tail = [slope(rs[-2:], ys[-2:, s]) for s in range(args.seeds)]
-                base = key.rstrip("0123456789")
-                want = PREDICTED[name].get(base) if key in ("null", "init") or not key[-1].isdigit() or int(key[-1]) >= 2 \
-                    else None
+                base, step = re.fullmatch(r"([a-z]+)(\d*)", key).groups()
+                want = PREDICTED[name].get(base) if not step or int(step) >= 2 else None
                 print(f"  {key:8s} " + " ".join(f"{y:10.4g}" for y in ys.mean(1)) +
                       f"   slope {np.mean(per_seed):+.2f} +- {np.std(per_seed):.2f} | {np.mean(tail):+.2f} +- {np.std(tail):.2f}"
-                      + ("" if want is None else f"   predicted {want:+.1f}"))
+                      + ("" if want is None else f"   predicted {want:+.1f}"), flush=True)
 
 
 if __name__ == "__main__":

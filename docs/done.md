@@ -1,4 +1,7 @@
 # Done
+- **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init; the
+  conflict and the measurements: findings 2026-10-12.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

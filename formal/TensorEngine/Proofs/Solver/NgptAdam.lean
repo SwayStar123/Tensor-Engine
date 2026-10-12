@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.NgptAdam
 
 open TensorEngine.Solver
 
-/-- Axis depth: 173 rows, 85 variables, 14 steps. -/
+/-- Axis depth: 171 rows, 85 variables, 14 steps. -/
 def lp0 : Certificate where
   names := ["Dlocal[W_down]", "Dlocal[W_o]", "Dlocal[res_attn_norm]", "Dlocal[res_mlp_norm]", "Dprop[W_down]", "Dprop[W_k]", "Dprop[W_o]", "Dprop[W_q]", "Dprop[W_up]", "Dprop[W_v]", "Dprop[act]", "Dprop[attn]", "Dprop[k_norm]", "Dprop[merge]", "Dprop[probs]", "Dprop[q_norm]", "Dprop[res_attn_norm]", "Dprop[res_mlp_norm]", "Dprop[scores]", "Dprop[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[embed_norm]", "Dshared[k_norm]", "Dshared[merge]", "Dshared[probs]", "Dshared[q_norm]", "Dshared[res_attn_norm]", "Dshared[res_mlp_norm]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[embed_norm]", "F[k_norm]", "F[merge]", "F[probs]", "F[q_norm]", "F[res_attn]", "F[res_attn_norm]", "F[res_mlp]", "F[res_mlp_norm]", "F[scores]", "F[stream]", "F[unembed]", "S[stream]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[k_norm]", "mu[q_norm]", "mu[step_attn]", "mu[step_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[k_norm]", "sigma[q_norm]", "sigma[step_attn]", "sigma[step_mlp]", "sigma[unembed]"]
   rows := [
@@ -177,13 +177,11 @@ def lp0 : Certificate where
     ⟨[(64, (-1)), (76, 1)], 0⟩,  -- 163: W_q's own change is not below its init scale
     ⟨[(62, (-1)), (74, 1)], 0⟩,  -- 164: W_k's own change is not below its init scale
     ⟨[(66, (-1)), (78, 1)], 0⟩,  -- 165: W_v's own change is not below its init scale
-    ⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩,  -- 166: scores is Theta(1) at init (read by probs)
-    ⟨[(36, (-1))], 0⟩,  -- 167: probs's own change is not below its init scale
-    ⟨[(27, (-1)), (78, 1)], 0⟩,  -- 168: merge's own change is not below its init scale
-    ⟨[(65, (-1)), (77, 1)], 0⟩,  -- 169: W_up's own change is not below its init scale
-    ⟨[(77, (-1))], 0⟩,  -- 170: W_up is Theta(1) at init (read by act)
-    ⟨[(24, (-1)), (77, 1)], 0⟩,  -- 171: act's own change is not below its init scale
-    ⟨[(72, (-1)), (84, 1)], 0⟩  -- 172: unembed's own change is not below its init scale
+    ⟨[(36, (-1))], 0⟩,  -- 166: probs's own change is not below its init scale
+    ⟨[(27, (-1)), (78, 1)], 0⟩,  -- 167: merge's own change is not below its init scale
+    ⟨[(65, (-1)), (77, 1)], 0⟩,  -- 168: W_up's own change is not below its init scale
+    ⟨[(24, (-1)), (77, 1)], 0⟩,  -- 169: act's own change is not below its init scale
+    ⟨[(72, (-1)), (84, 1)], 0⟩  -- 170: unembed's own change is not below its init scale
   ]
   pins := [79, 76, 74, 78, 81, 80, 75, 77, 73, 84, 60]
   frozen := [6, 7, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46, 95, 96, 97, 98, 99, 100, 139, 140, 141, 142, 143, 144]
@@ -197,7 +195,7 @@ def lp0 : Certificate where
     ⟨69, [(36, 1), (37, 1)]⟩,  -- max mu[q_norm] = 0
     ⟨68, [(43, 1), (44, 1)]⟩,  -- max mu[k_norm] = 0
     ⟨63, [(6, 1), (10, 1), (30, 1), (59, 1), (74, 1), (81, 1), (91, 1), (92, 1), (162, 1)]⟩,  -- max mu[W_o] = 0
-    ⟨82, [(11, 1), (79, 1), (86, 1), (95, 1), (103, 1), (168, 1)]⟩,  -- max sigma[step_attn] = -1
+    ⟨82, [(11, 1), (79, 1), (86, 1), (95, 1), (103, 1), (167, 1)]⟩,  -- max sigma[step_attn] = -1
     ⟨70, [(11, 1), (93, 1), (105, 1)]⟩,  -- max mu[step_attn] = -1
     ⟨65, [(101, 1), (112, 1), (113, 1)]⟩,  -- max mu[W_up] = 0
     ⟨61, [(4, 1), (8, 1), (104, 1), (114, 1), (125, 1), (135, 1), (136, 1)]⟩,  -- max mu[W_down] = 0
@@ -206,7 +204,7 @@ def lp0 : Certificate where
     ⟨72, [(4, 1), (8, 1), (104, 1), (159, 1), (160, 1)]⟩  -- max mu[unembed] = 0
   ]
 
-/-- Axis width: 173 rows, 85 variables, 25 steps. -/
+/-- Axis width: 171 rows, 85 variables, 25 steps. -/
 def lp1 : Certificate where
   names := ["Dlocal[W_down]", "Dlocal[W_o]", "Dlocal[res_attn_norm]", "Dlocal[res_mlp_norm]", "Dprop[W_down]", "Dprop[W_k]", "Dprop[W_o]", "Dprop[W_q]", "Dprop[W_up]", "Dprop[W_v]", "Dprop[act]", "Dprop[attn]", "Dprop[k_norm]", "Dprop[merge]", "Dprop[probs]", "Dprop[q_norm]", "Dprop[res_attn_norm]", "Dprop[res_mlp_norm]", "Dprop[scores]", "Dprop[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[embed_norm]", "Dshared[k_norm]", "Dshared[merge]", "Dshared[probs]", "Dshared[q_norm]", "Dshared[res_attn_norm]", "Dshared[res_mlp_norm]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[embed_norm]", "F[k_norm]", "F[merge]", "F[probs]", "F[q_norm]", "F[res_attn]", "F[res_attn_norm]", "F[res_mlp]", "F[res_mlp_norm]", "F[scores]", "F[stream]", "F[unembed]", "S[stream]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[k_norm]", "mu[q_norm]", "mu[step_attn]", "mu[step_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[k_norm]", "sigma[q_norm]", "sigma[step_attn]", "sigma[step_mlp]", "sigma[unembed]"]
   rows := [
@@ -376,13 +374,11 @@ def lp1 : Certificate where
     ⟨[(64, (-1)), (76, 1)], (1/2)⟩,  -- 163: W_q's own change is not below its init scale
     ⟨[(62, (-1)), (74, 1)], (1/2)⟩,  -- 164: W_k's own change is not below its init scale
     ⟨[(66, (-1)), (78, 1)], (1/2)⟩,  -- 165: W_v's own change is not below its init scale
-    ⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩,  -- 166: scores is Theta(1) at init (read by probs)
-    ⟨[(36, (-1))], 0⟩,  -- 167: probs's own change is not below its init scale
-    ⟨[(27, (-1)), (78, 1)], (-1/2)⟩,  -- 168: merge's own change is not below its init scale
-    ⟨[(65, (-1)), (77, 1)], (1/2)⟩,  -- 169: W_up's own change is not below its init scale
-    ⟨[(77, (-1))], (1/2)⟩,  -- 170: W_up is Theta(1) at init (read by act)
-    ⟨[(24, (-1)), (77, 1)], (-1/2)⟩,  -- 171: act's own change is not below its init scale
-    ⟨[(72, (-1)), (84, 1)], (1/2)⟩  -- 172: unembed's own change is not below its init scale
+    ⟨[(36, (-1))], 0⟩,  -- 166: probs's own change is not below its init scale
+    ⟨[(27, (-1)), (78, 1)], (-1/2)⟩,  -- 167: merge's own change is not below its init scale
+    ⟨[(65, (-1)), (77, 1)], (1/2)⟩,  -- 168: W_up's own change is not below its init scale
+    ⟨[(24, (-1)), (77, 1)], (-1/2)⟩,  -- 169: act's own change is not below its init scale
+    ⟨[(72, (-1)), (84, 1)], (1/2)⟩  -- 170: unembed's own change is not below its init scale
   ]
   pins := []
   frozen := [6, 7, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46, 95, 96, 97, 98, 99, 100, 139, 140, 141, 142, 143, 144]
@@ -391,15 +387,15 @@ def lp1 : Certificate where
   steps := [
     ⟨79, [(0, 1), (1, 1)]⟩,  -- max sigma[embed] = 0
     ⟨67, [(2, 1), (3, 1)]⟩,  -- max mu[embed] = 0
-    ⟨76, [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1), (163, 1)]⟩,  -- max sigma[W_q] = -1/2
+    ⟨76, [(4, 1), (8, 1), (12, 1), (13, 1)]⟩,  -- max sigma[W_q] = -1/2
     ⟨64, [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1)]⟩,  -- max mu[W_q] = -1
-    ⟨74, [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1), (164, 1)]⟩,  -- max sigma[W_k] = -1/2
+    ⟨74, [(4, 1), (8, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W_k] = -1/2
     ⟨62, [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1)]⟩,  -- max mu[W_k] = -1
-    ⟨78, [(72, 1), (168, 1)]⟩,  -- max sigma[W_v] = -1/2
+    ⟨78, [(72, 1), (167, 1)]⟩,  -- max sigma[W_v] = -1/2
     ⟨66, [(6, 1), (10, 1), (31, 1), (32, 1), (162, 1)]⟩,  -- max mu[W_v] = -1
     ⟨81, [(6, 1), (10, 1), (17, 1), (38, 1), (39, 1), (162, 1)]⟩,  -- max sigma[q_norm] = 0
     ⟨69, [(36, 1), (37, 1)]⟩,  -- max mu[q_norm] = 0
-    ⟨80, [(4, 1), (8, 1), (21, 1), (42, 1), (44, 1)]⟩,  -- max sigma[k_norm] = 0
+    ⟨80, [(6, 1), (10, 1), (24, 1), (45, 1), (46, 1), (162, 1)]⟩,  -- max sigma[k_norm] = 0
     ⟨68, [(43, 1), (44, 1)]⟩,  -- max mu[k_norm] = 0
     ⟨60, [(58, 1)]⟩,  -- max alpha[scores] = 0
     ⟨75, [(4, 1), (8, 1), (26, 1), (59, 1), (67, 1), (77, 1), (83, 1), (84, 1)]⟩,  -- max sigma[W_o] = -1/2
@@ -416,7 +412,7 @@ def lp1 : Certificate where
     ⟨72, [(4, 1), (8, 1), (104, 1), (159, 1), (160, 1)]⟩  -- max mu[unembed] = -1
   ]
 
-/-- Axis depth: 1, width: 1: 173 rows, 85 variables, 12 steps. -/
+/-- Axis depth: 1, width: 1: 171 rows, 85 variables, 12 steps. -/
 def lp2 : Certificate where
   names := ["Dlocal[W_down]", "Dlocal[W_o]", "Dlocal[res_attn_norm]", "Dlocal[res_mlp_norm]", "Dprop[W_down]", "Dprop[W_k]", "Dprop[W_o]", "Dprop[W_q]", "Dprop[W_up]", "Dprop[W_v]", "Dprop[act]", "Dprop[attn]", "Dprop[k_norm]", "Dprop[merge]", "Dprop[probs]", "Dprop[q_norm]", "Dprop[res_attn_norm]", "Dprop[res_mlp_norm]", "Dprop[scores]", "Dprop[unembed]", "Dshared[W_down]", "Dshared[W_k]", "Dshared[W_o]", "Dshared[W_q]", "Dshared[W_up]", "Dshared[W_v]", "Dshared[act]", "Dshared[attn]", "Dshared[embed]", "Dshared[embed_norm]", "Dshared[k_norm]", "Dshared[merge]", "Dshared[probs]", "Dshared[q_norm]", "Dshared[res_attn_norm]", "Dshared[res_mlp_norm]", "Dshared[scores]", "Dshared[unembed]", "F[W_down]", "F[W_k]", "F[W_o]", "F[W_q]", "F[W_up]", "F[W_v]", "F[act]", "F[attn]", "F[embed]", "F[embed_norm]", "F[k_norm]", "F[merge]", "F[probs]", "F[q_norm]", "F[res_attn]", "F[res_attn_norm]", "F[res_mlp]", "F[res_mlp_norm]", "F[scores]", "F[stream]", "F[unembed]", "S[stream]", "alpha[scores]", "mu[W_down]", "mu[W_k]", "mu[W_o]", "mu[W_q]", "mu[W_up]", "mu[W_v]", "mu[embed]", "mu[k_norm]", "mu[q_norm]", "mu[step_attn]", "mu[step_mlp]", "mu[unembed]", "sigma[W_down]", "sigma[W_k]", "sigma[W_o]", "sigma[W_q]", "sigma[W_up]", "sigma[W_v]", "sigma[embed]", "sigma[k_norm]", "sigma[q_norm]", "sigma[step_attn]", "sigma[step_mlp]", "sigma[unembed]"]
   rows := [
@@ -586,13 +582,11 @@ def lp2 : Certificate where
     ⟨[(64, (-1)), (76, 1)], (1/2)⟩,  -- 163: W_q's own change is not below its init scale
     ⟨[(62, (-1)), (74, 1)], (1/2)⟩,  -- 164: W_k's own change is not below its init scale
     ⟨[(66, (-1)), (78, 1)], (1/2)⟩,  -- 165: W_v's own change is not below its init scale
-    ⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩,  -- 166: scores is Theta(1) at init (read by probs)
-    ⟨[(36, (-1))], 0⟩,  -- 167: probs's own change is not below its init scale
-    ⟨[(27, (-1)), (78, 1)], (-1/2)⟩,  -- 168: merge's own change is not below its init scale
-    ⟨[(65, (-1)), (77, 1)], (1/2)⟩,  -- 169: W_up's own change is not below its init scale
-    ⟨[(77, (-1))], (1/2)⟩,  -- 170: W_up is Theta(1) at init (read by act)
-    ⟨[(24, (-1)), (77, 1)], (-1/2)⟩,  -- 171: act's own change is not below its init scale
-    ⟨[(72, (-1)), (84, 1)], (1/2)⟩  -- 172: unembed's own change is not below its init scale
+    ⟨[(36, (-1))], 0⟩,  -- 166: probs's own change is not below its init scale
+    ⟨[(27, (-1)), (78, 1)], (-1/2)⟩,  -- 167: merge's own change is not below its init scale
+    ⟨[(65, (-1)), (77, 1)], (1/2)⟩,  -- 168: W_up's own change is not below its init scale
+    ⟨[(24, (-1)), (77, 1)], (-1/2)⟩,  -- 169: act's own change is not below its init scale
+    ⟨[(72, (-1)), (84, 1)], (1/2)⟩  -- 170: unembed's own change is not below its init scale
   ]
   pins := [79, 76, 74, 78, 81, 80, 60, 75, 82, 77, 73, 83, 84]
   frozen := [6, 7, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46, 95, 96, 97, 98, 99, 100, 139, 140, 141, 142, 143, 144]
@@ -625,11 +619,13 @@ def u0_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], 0⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], 0⟩],  -- 3: attn's own change is not below its init scale
-  [⟨[(63, (-1)), (75, 1)], 0⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], 0⟩],  -- 4: W_o's own change is not below its init scale
-  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
-  [⟨[(61, (-1)), (73, 1)], 0⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], 0⟩],  -- 6: W_down's own change is not below its init scale
-  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 7: res_mlp_norm's own change is not below its init scale
+  [⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩, ⟨[(33, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(30, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(30, (-1)), (33, (-1)), (60, (-1))], 0⟩, ⟨[(15, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(12, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(12, (-1)), (15, (-1)), (60, (-1))], 0⟩],  -- 3: scores is Theta(1) in training (read by probs)
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], 0⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], 0⟩],  -- 4: attn's own change is not below its init scale
+  [⟨[(63, (-1)), (75, 1)], 0⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], 0⟩],  -- 5: W_o's own change is not below its init scale
+  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 6: res_attn_norm's own change is not below its init scale
+  [⟨[(77, (-1))], 0⟩, ⟨[(65, (-1))], 0⟩, ⟨[(59, (-1)), (77, (-1))], 0⟩, ⟨[(59, (-1)), (65, (-1))], 0⟩],  -- 7: W_up is Theta(1) in training (read by act)
+  [⟨[(61, (-1)), (73, 1)], 0⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], 0⟩],  -- 8: W_down's own change is not below its init scale
+  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 9: res_mlp_norm's own change is not below its init scale
 ]
 
 /-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/
@@ -654,7 +650,7 @@ def u0_l5 : Bnd := ⟨[(68, 1)], [67, 64, 62, 66, 69], Proof.leaf [(43, 1), (44,
 def u0_l6 : Bnd := ⟨[(63, 1)], [67, 64, 62, 66, 69, 68], Proof.leaf [(6, 1), (10, 1), (30, 1), (59, 1), (74, 1), (81, 1), (91, 1), (92, 1), (162, 1)]⟩
 
 /-- max sigma[step_attn] given the earlier objectives: at most -1 (leaf). -/
-def u0_l7 : Bnd := ⟨[(82, 1)], [67, 64, 62, 66, 69, 68, 63], Proof.leaf [(11, 1), (79, 1), (86, 1), (95, 1), (103, 1), (168, 1)]⟩
+def u0_l7 : Bnd := ⟨[(82, 1)], [67, 64, 62, 66, 69, 68, 63], Proof.leaf [(11, 1), (79, 1), (86, 1), (95, 1), (103, 1), (167, 1)]⟩
 
 /-- max mu[step_attn] given the earlier objectives: at most -1 (leaf). -/
 def u0_l8 : Bnd := ⟨[(70, 1)], [67, 64, 62, 66, 69, 68, 63, 82], Proof.leaf [(11, 1), (93, 1), (105, 1)]⟩
@@ -696,7 +692,7 @@ def u0_b5 : Bnd := ⟨[(68, 1)], [], Proof.leaf [(43, 1), (44, 1)]⟩
 def u0_b6 : Bnd := ⟨[(63, 1)], [], Proof.leaf [(6, 1), (10, 1), (30, 1), (59, 1), (74, 1), (81, 1), (91, 1), (92, 1), (162, 1)]⟩
 
 /-- sigma[step_attn] given []: at most -1 (leaf). -/
-def u0_b7 : Bnd := ⟨[(82, 1)], [], Proof.leaf [(11, 1), (79, 1), (88, 1), (97, 1), (106, 1), (168, 1)]⟩
+def u0_b7 : Bnd := ⟨[(82, 1)], [], Proof.leaf [(11, 1), (79, 1), (88, 1), (97, 1), (106, 1), (167, 1)]⟩
 
 /-- mu[step_attn] given []: at most -1 (leaf). -/
 def u0_b8 : Bnd := ⟨[(70, 1)], [], Proof.leaf [(11, 1), (93, 1), (105, 1)]⟩
@@ -708,7 +704,7 @@ def u0_b9 : Bnd := ⟨[(65, 1)], [], Proof.leaf [(101, 1), (112, 1), (113, 1)]�
 def u0_b10 : Bnd := ⟨[(61, 1)], [], Proof.leaf [(6, 1), (10, 1), (114, 1), (125, 1), (135, 1), (136, 1), (162, 1)]⟩
 
 /-- sigma[step_mlp] given []: at most -1 (leaf). -/
-def u0_b11 : Bnd := ⟨[(83, 1)], [], Proof.leaf [(11, 1), (123, 1), (132, 1), (141, 1), (150, 1), (171, 1)]⟩
+def u0_b11 : Bnd := ⟨[(83, 1)], [], Proof.leaf [(11, 1), (123, 1), (132, 1), (141, 1), (150, 1), (169, 1)]⟩
 
 /-- mu[step_mlp] given []: at most -1 (leaf). -/
 def u0_b12 : Bnd := ⟨[(71, 1)], [], Proof.leaf [(11, 1), (137, 1), (149, 1)]⟩
@@ -813,11 +809,13 @@ def u1_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
-  [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 4: W_o's own change is not below its init scale
-  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
-  [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 6: W_down's own change is not below its init scale
-  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 7: res_mlp_norm's own change is not below its init scale
+  [⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩, ⟨[(33, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(30, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(30, (-1)), (33, (-1)), (60, (-1))], 0⟩, ⟨[(15, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(12, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(12, (-1)), (15, (-1)), (60, (-1))], 0⟩],  -- 3: scores is Theta(1) in training (read by probs)
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 4: attn's own change is not below its init scale
+  [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 5: W_o's own change is not below its init scale
+  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 6: res_attn_norm's own change is not below its init scale
+  [⟨[(77, (-1))], (1/2)⟩, ⟨[(65, (-1))], 1⟩, ⟨[(59, (-1)), (77, (-1))], (1/2)⟩, ⟨[(59, (-1)), (65, (-1))], 1⟩],  -- 7: W_up is Theta(1) in training (read by act)
+  [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 8: W_down's own change is not below its init scale
+  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 9: res_mlp_norm's own change is not below its init scale
 ]
 
 /-- max sigma[embed] given the earlier objectives: at most 0 (leaf). -/
@@ -827,19 +825,19 @@ def u1_l0 : Bnd := ⟨[(79, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 def u1_l1 : Bnd := ⟨[(67, 1)], [79], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W_q] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l2 : Bnd := ⟨[(76, 1)], [79, 67], Proof.leaf [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1), (163, 1)]⟩
+def u1_l2 : Bnd := ⟨[(76, 1)], [79, 67], Proof.leaf [(4, 1), (8, 1), (12, 1), (13, 1)]⟩
 
 /-- max mu[W_q] given the earlier objectives: at most -1 (leaf). -/
 def u1_l3 : Bnd := ⟨[(64, 1)], [79, 67, 76], Proof.leaf [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1)]⟩
 
 /-- max sigma[W_k] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l4 : Bnd := ⟨[(74, 1)], [79, 67, 76, 64], Proof.leaf [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1), (164, 1)]⟩
+def u1_l4 : Bnd := ⟨[(74, 1)], [79, 67, 76, 64], Proof.leaf [(4, 1), (8, 1), (19, 1), (20, 1)]⟩
 
 /-- max mu[W_k] given the earlier objectives: at most -1 (leaf). -/
 def u1_l5 : Bnd := ⟨[(62, 1)], [79, 67, 76, 64, 74], Proof.leaf [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1)]⟩
 
 /-- max sigma[W_v] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l6 : Bnd := ⟨[(78, 1)], [79, 67, 76, 64, 74, 62], Proof.leaf [(72, 1), (168, 1)]⟩
+def u1_l6 : Bnd := ⟨[(78, 1)], [79, 67, 76, 64, 74, 62], Proof.leaf [(72, 1), (167, 1)]⟩
 
 /-- max mu[W_v] given the earlier objectives: at most -1 (leaf). -/
 def u1_l7 : Bnd := ⟨[(66, 1)], [79, 67, 76, 64, 74, 62, 78], Proof.leaf [(6, 1), (10, 1), (31, 1), (32, 1), (162, 1)]⟩
@@ -851,7 +849,7 @@ def u1_l8 : Bnd := ⟨[(81, 1)], [79, 67, 76, 64, 74, 62, 78, 66], Proof.leaf [(
 def u1_l9 : Bnd := ⟨[(69, 1)], [79, 67, 76, 64, 74, 62, 78, 66, 81], Proof.leaf [(36, 1), (37, 1)]⟩
 
 /-- max sigma[k_norm] given the earlier objectives: at most 0 (leaf). -/
-def u1_l10 : Bnd := ⟨[(80, 1)], [79, 67, 76, 64, 74, 62, 78, 66, 81, 69], Proof.leaf [(4, 1), (8, 1), (21, 1), (42, 1), (44, 1)]⟩
+def u1_l10 : Bnd := ⟨[(80, 1)], [79, 67, 76, 64, 74, 62, 78, 66, 81, 69], Proof.leaf [(6, 1), (10, 1), (24, 1), (45, 1), (46, 1), (162, 1)]⟩
 
 /-- max mu[k_norm] given the earlier objectives: at most 0 (leaf). -/
 def u1_l11 : Bnd := ⟨[(68, 1)], [79, 67, 76, 64, 74, 62, 78, 66, 81, 69, 80], Proof.leaf [(43, 1), (44, 1)]⟩
@@ -902,19 +900,19 @@ def u1_b0 : Bnd := ⟨[(79, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 def u1_b1 : Bnd := ⟨[(67, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W_q] given []: at most -1/2 (leaf). -/
-def u1_b2 : Bnd := ⟨[(76, 1)], [], Proof.leaf [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1), (163, 1)]⟩
+def u1_b2 : Bnd := ⟨[(76, 1)], [], Proof.leaf [(4, 1), (8, 1), (12, 1), (13, 1)]⟩
 
 /-- mu[W_q] given []: at most -1 (leaf). -/
-def u1_b3 : Bnd := ⟨[(64, 1)], [], Proof.leaf [(4, 1), (8, 1), (14, 1), (15, 1)]⟩
+def u1_b3 : Bnd := ⟨[(64, 1)], [], Proof.leaf [(6, 1), (10, 1), (17, 1), (18, 1), (162, 1)]⟩
 
 /-- sigma[W_k] given []: at most -1/2 (leaf). -/
-def u1_b4 : Bnd := ⟨[(74, 1)], [], Proof.leaf [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1), (164, 1)]⟩
+def u1_b4 : Bnd := ⟨[(74, 1)], [], Proof.leaf [(4, 1), (8, 1), (19, 1), (20, 1)]⟩
 
 /-- mu[W_k] given []: at most -1 (leaf). -/
-def u1_b5 : Bnd := ⟨[(62, 1)], [], Proof.leaf [(4, 1), (8, 1), (21, 1), (22, 1)]⟩
+def u1_b5 : Bnd := ⟨[(62, 1)], [], Proof.leaf [(6, 1), (10, 1), (24, 1), (25, 1), (162, 1)]⟩
 
 /-- sigma[W_v] given []: at most -1/2 (leaf). -/
-def u1_b6 : Bnd := ⟨[(78, 1)], [], Proof.leaf [(72, 1), (168, 1)]⟩
+def u1_b6 : Bnd := ⟨[(78, 1)], [], Proof.leaf [(72, 1), (167, 1)]⟩
 
 /-- mu[W_v] given []: at most -1 (leaf). -/
 def u1_b7 : Bnd := ⟨[(66, 1)], [], Proof.leaf [(6, 1), (10, 1), (31, 1), (32, 1), (162, 1)]⟩
@@ -923,13 +921,13 @@ def u1_b7 : Bnd := ⟨[(66, 1)], [], Proof.leaf [(6, 1), (10, 1), (31, 1), (32, 
 def u1_b8 : Bnd := ⟨[(81, 1)], [], Proof.leaf [(33, 1), (34, 1)]⟩
 
 /-- mu[q_norm] given []: at most 0 (leaf). -/
-def u1_b9 : Bnd := ⟨[(69, 1)], [], Proof.leaf [(33, 1), (34, 1), (36, 1), (40, 1), (49, 1), (52, 1), (166, 1)]⟩
+def u1_b9 : Bnd := ⟨[(69, 1)], [], Proof.leaf [(36, 1), (37, 1)]⟩
 
 /-- sigma[k_norm] given []: at most 0 (leaf). -/
 def u1_b10 : Bnd := ⟨[(80, 1)], [], Proof.leaf [(40, 1), (41, 1)]⟩
 
 /-- mu[k_norm] given []: at most 0 (leaf). -/
-def u1_b11 : Bnd := ⟨[(68, 1)], [], Proof.leaf [(33, 1), (40, 1), (41, 1), (43, 1), (50, 1), (52, 1), (166, 1)]⟩
+def u1_b11 : Bnd := ⟨[(68, 1)], [], Proof.leaf [(43, 1), (44, 1)]⟩
 
 /-- alpha[scores] given ['sigma[W_v]', 'sigma[q_norm]', 'sigma[k_norm]']: at most 0 (leaf). -/
 def u1_b12 : Bnd := ⟨[(60, 1)], [78, 81, 80], Proof.leaf [(58, 1)]⟩
@@ -941,7 +939,7 @@ def u1_b13 : Bnd := ⟨[(75, 1)], [78, 81, 80], Proof.leaf [(4, 1), (8, 1), (26,
 def u1_b14 : Bnd := ⟨[(63, 1)], [78, 81, 80], Proof.leaf [(6, 1), (10, 1), (30, 1), (59, 1), (74, 1), (81, 1), (91, 1), (92, 1), (162, 1)]⟩
 
 /-- sigma[step_attn] given []: at most 0 (split). -/
-def u1_b15 : Bnd := ⟨[(82, 1)], [], Proof.split 5 [Proof.leaf [(11, 1), (95, 1), (103, 1), (173, 1)], Proof.leaf [(11, 1), (97, 1), (106, 1), (173, 1)]]⟩
+def u1_b15 : Bnd := ⟨[(82, 1)], [], Proof.split 6 [Proof.leaf [(11, 1), (95, 1), (103, 1), (171, 1)], Proof.leaf [(11, 1), (97, 1), (106, 1), (171, 1)]]⟩
 
 /-- mu[step_attn] given []: at most 0 (leaf). -/
 def u1_b16 : Bnd := ⟨[(70, 1)], [], Proof.leaf [(11, 1), (93, 1), (105, 1)]⟩
@@ -950,16 +948,16 @@ def u1_b16 : Bnd := ⟨[(70, 1)], [], Proof.leaf [(11, 1), (93, 1), (105, 1)]⟩
 def u1_b17 : Bnd := ⟨[(77, 1)], [], Proof.leaf [(118, 1)]⟩
 
 /-- mu[W_up] given []: at most -1 (leaf). -/
-def u1_b18 : Bnd := ⟨[(65, 1)], [], Proof.leaf [(101, 1), (112, 1), (113, 1)]⟩
+def u1_b18 : Bnd := ⟨[(65, 1)], [], Proof.leaf [(6, 1), (10, 1), (115, 1), (116, 1), (162, 1)]⟩
 
-/-- sigma[W_down] given []: at most -1/2 (leaf). -/
-def u1_b19 : Bnd := ⟨[(73, 1)], [], Proof.leaf [(101, 1), (110, 1), (119, 1), (127, 1), (128, 1), (170, 1)]⟩
+/-- sigma[W_down] given []: at most -1/2 (split). -/
+def u1_b19 : Bnd := ⟨[(73, 1)], [], Proof.split 7 [Proof.leaf [(101, 1), (110, 1), (119, 1), (127, 1), (128, 1), (171, 1)], Proof.leaf [(101, 1), (112, 1), (123, 1), (132, 1), (133, 1), (171, 1)], Proof.leaf [(11, 1), (101, 1), (110, 1), (119, 1), (127, 1), (128, 1), (171, 1)], Proof.leaf [(11, 1), (101, 1), (112, 1), (123, 1), (132, 1), (133, 1), (171, 1)]]⟩
 
-/-- mu[W_down] given []: at most -1 (leaf). -/
-def u1_b20 : Bnd := ⟨[(61, 1)], [], Proof.leaf [(6, 1), (10, 1), (115, 1), (125, 1), (135, 1), (136, 1), (162, 1), (169, 1), (170, 1)]⟩
+/-- mu[W_down] given []: at most -1 (split). -/
+def u1_b20 : Bnd := ⟨[(61, 1)], [], Proof.split 7 [Proof.leaf [(6, 1), (10, 1), (114, 1), (125, 1), (135, 1), (136, 1), (162, 1), (171, 1)], Proof.leaf [(6, 1), (10, 1), (115, 1), (125, 1), (135, 1), (136, 1), (162, 1), (171, 1)], Proof.leaf [(114, 1), (125, 1), (135, 1), (136, 1), (171, 1)], Proof.leaf [(115, 1), (125, 1), (135, 1), (136, 1), (171, 1)]]⟩
 
 /-- sigma[step_mlp] given []: at most 0 (split). -/
-def u1_b21 : Bnd := ⟨[(83, 1)], [], Proof.split 7 [Proof.leaf [(11, 1), (139, 1), (147, 1), (173, 1)], Proof.leaf [(11, 1), (141, 1), (150, 1), (173, 1)]]⟩
+def u1_b21 : Bnd := ⟨[(83, 1)], [], Proof.split 9 [Proof.leaf [(11, 1), (139, 1), (147, 1), (171, 1)], Proof.leaf [(11, 1), (141, 1), (150, 1), (171, 1)]]⟩
 
 /-- mu[step_mlp] given []: at most 0 (leaf). -/
 def u1_b22 : Bnd := ⟨[(71, 1)], [], Proof.leaf [(11, 1), (137, 1), (149, 1)]⟩
@@ -1102,11 +1100,13 @@ def u2_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
-  [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 4: W_o's own change is not below its init scale
-  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
-  [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 6: W_down's own change is not below its init scale
-  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 7: res_mlp_norm's own change is not below its init scale
+  [⟨[(60, (-1)), (80, (-1)), (81, (-1))], 0⟩, ⟨[(33, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(30, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(30, (-1)), (33, (-1)), (60, (-1))], 0⟩, ⟨[(15, (-1)), (60, (-1)), (80, (-1))], 0⟩, ⟨[(12, (-1)), (60, (-1)), (81, (-1))], 0⟩, ⟨[(12, (-1)), (15, (-1)), (60, (-1))], 0⟩],  -- 3: scores is Theta(1) in training (read by probs)
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 4: attn's own change is not below its init scale
+  [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 5: W_o's own change is not below its init scale
+  [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 6: res_attn_norm's own change is not below its init scale
+  [⟨[(77, (-1))], (1/2)⟩, ⟨[(65, (-1))], 1⟩, ⟨[(59, (-1)), (77, (-1))], (1/2)⟩, ⟨[(59, (-1)), (65, (-1))], 1⟩],  -- 7: W_up is Theta(1) in training (read by act)
+  [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 8: W_down's own change is not below its init scale
+  [⟨[(20, (-1))], 0⟩, ⟨[(0, (-1))], 0⟩]  -- 9: res_mlp_norm's own change is not below its init scale
 ]
 
 /-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/

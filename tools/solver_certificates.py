@@ -32,7 +32,8 @@ from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify,
 from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd")
+             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
+             "AttentionUnitScoresAdam")
 
 
 def derivations():
@@ -41,6 +42,7 @@ def derivations():
     from fractions import Fraction
     from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
     from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
+    from tests.tp_models import attention_graph, unit
 
     return {
         "MlpSgd": ("derive_for(mlp(), SGD)", lambda: derive_for(mlp(), SGD)),
@@ -63,6 +65,11 @@ def derivations():
         "PrenormTanhHalfSgd": ("derive_for(prenorm_tanh_stack(1/2), SGD) (the imposed alpha = 1/2 is lazy under the pure "
                                "order: non-laziness enforced on depth)",
                                lambda: derive_for(prenorm_tanh_stack(Fraction(1, 2)), SGD)),
+        # the desiderata cannot all hold (the scores' unit init makes the stream lazy): the enforced search fails
+        # and the order's point is kept, so its tree has infeasible leaves
+        "AttentionUnitScoresAdam": ('derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), ADAM)',
+                                    lambda: derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(),
+                                                       ADAM)),
     }
 
 

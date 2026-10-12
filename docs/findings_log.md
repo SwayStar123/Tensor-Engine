@@ -3,6 +3,53 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness
+
+**Question** (todo, desiderata priority). With head_dim growing the order gives muP's 1/d attention (init logits n^-1/2)
+and reported `nondegenerate` unmet; joint enforcement with non-laziness failed. Which desideratum wins?
+
+**Theory** (head_dim d ∝ n, heads fixed, logit multiplier n^-γ, q and k Theta(1) at init). Init: s ~ n^(1/2-γ) (CLT).
+SGD, Adam and Muon all move W_q along g_q = m Σ_j (∂L/∂s_j) k_j, so under the stated alignment Δq·k ~ d |Δq| (LLN) and
+Δs ~ n^(1-γ) |Δq|. Theta(1) learning in q, k forces γ = 1 and vanishing init logits (TP5, `docs/papers/tp5.md:46`).
+Unit init logits (γ = ½) need |Δq| ≤ n^-½ and, heuristically, more: g_q ~ n^-½ then dominates the stream gradient
+through W_q^T (n^-½ against n^-1), the stream moves along it and W_q W_q^T g_q ≈ g_q realigns Δq with the keys. The
+engine's lexicographic maximum with unit init scores derives this under all three optimizers: embed, ln_attn, W_q, W_k
+lazy (mu n^-½), certified as `Solver.AttentionUnitScoresAdam`; Bordelon et al. state the backward divergence
+(`docs/papers/multihead_limits.md:107`). So the conflict is real for nondegeneracy *at init*, and its price is the
+stream's laziness, not only q / k's (moving non-laziness to the attention output would not remove it). Nondegeneracy
+protects a nonlinearity from being linearised *in training*; init-vanishing logits that move Theta(1) per step are
+linearised only before their onset. Corrected: the trained scale (init or change per step) is Theta(1). The engine's
+muP attention then meets every desideratum and no priority rule is needed. Heads growing at fixed head_dim: no CLT /
+LLN gap, constant multiplier, no conflict.
+
+**Measured** (`experiments/attention_desiderata.py`, predictions committed first; one pre-norm attention + MLP layer,
+2 heads; A = engine, B = unit init scores, B' = B with A's embedding / norm rules, SP = A with B's multiplier; slope of
+log RMS at step 4 against log width, mean ± seed sd). Pre-registered grid r = 1..64, 3 seeds; null (W_v's init RMS)
++0.01 ± 0.01:
+
+| | predicted | SGD | Adam | Muon |
+|---|---|---|---|---|
+| A init logits | -½ | -0.48 | -0.48 | -0.48 |
+| A logit change | 0 | -0.22 (r 16-64: +0.05) | -0.54 | -0.03 |
+| B embedding change | -½ | -0.99 | -1.02 | -0.49 |
+| B' logit change | +½ | +0.05 (r 16-64: +0.37) | -0.14 (+0.39) | +0.07 (+0.17) |
+| SP logit change | +½ | +0.51 | +0.34 | +0.44 |
+
+Added after review, r = 8..128, 6 seeds (null +0.00 ± 0.01): B' +0.50 ± 0.15 (SGD), +0.31 ± 0.16 (Adam); SGD A
+-0.03 ± 0.11; Adam A -0.43 ± 0.18. So: SP's blow-up, B's lazy stream and (SGD) B''s blow-up hold; Muon A is flat from
+step 1. **Not shown:** Adam A's logit change is still falling with width: every step adds the same change, the damped
+first-step regime (findings 2026-10-09 / 10); 10 steps at lr 0.1 reach only -0.42. Muon B' was not rerun wider.
+B's embedding falls faster than -½ under SGD / Adam (the n^-½ gradient its rules assume has not built up in 4 steps).
+
+**Engine.** Derivation golden: 0 lines (the rules were already muP's; only `unmet` changes). Solver certificates
+regenerated (optima unchanged); TransformerAdam no longer has a failing search, so `AttentionUnitScoresAdam` (a
+failing one) is certified instead; `lake build TensorEngine.Proofs.Solver TensorEngine.Axioms.Solver` passes.
+`tests/references.py` `ATTENTION_LOGIT_SCALE`: TP5, u-muP and Bordelon et al. agree with 1/d.
+
+**Open.** Growing head_dim collapses the heads in the muP limit (Bordelon et al. Result 1), a degeneracy no
+desideratum states; it argues for growing heads. No derivation where the trained-scale desideratum binds was found,
+and its change alternatives that read bound variables are a weak relaxation (the exact check decides).
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

@@ -392,7 +392,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
-  certified gauge for the 11 certified derivations):
+  certified gauge for the 12 certified derivations):
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
@@ -406,7 +406,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
+    fallback (PR #4 review, 2026-10-06). The attention conflict that motivated it was a mis-stated nondegeneracy (now on
+    the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority. Open: growing head_dim
+    collapses the heads in the muP limit (Bordelon et al. Result 1), a degeneracy no desideratum states.
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
   2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
   `hyper_residual`, `route`, `sinkhorn`, the routed-linear
