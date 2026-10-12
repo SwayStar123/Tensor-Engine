@@ -37,7 +37,10 @@ block backward gain > 1, observed, not proved): reported, and those rays give no
 
 Derivation golden: 3 lines change, no coefficient: `deep_modern_tied_pos` / adam, hyperp, ngpt read `grad tokens` as
 max(n^-1/2, positions^-1/2), not 1. Both LoRA presets now derive (master: case-split limit), with non-laziness of the
-frozen base's bias outputs along depth certified unattainable.
+frozen base's bias outputs along depth certified unattainable. Pre-registered propagation predictions
+(tests/golden/propagation_preregistered.json): only the routers' lrs move, under Muon (DeepSeek-V4, V4.1, Kimi K3,
+K3-residual, moe_granularity), n^-1 -> min(n^-1/2, experts^1/2 n^-1); listed in the test's CHANGED tables. Execution
+golden: unchanged (byte-identical to master's dump on this machine; both differ from the Windows golden in table hashes).
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
