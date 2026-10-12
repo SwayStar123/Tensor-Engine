@@ -134,7 +134,7 @@ def lp0 : Certificate where
     ⟨[(16, (-1)), (26, 1), (89, 1)], 0⟩,  -- 120: term of Dprop[W_o]
     ⟨[(16, (-1)), (26, 1), (77, 1)], 0⟩,  -- 121: term of Dprop[W_o]
     ⟨[(16, 1)], 0⟩,  -- 122: W_o changes by O(1) per step
-    ⟨[(51, 1), (68, (-1)), (71, 1)], (-1/2)⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
+    ⟨[(51, 1), (71, 1)], (-1/2)⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(71, 1), (89, 1), (92, 1), (93, (-1)), (95, 1)], (-1/2)⟩,  -- 124: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(65, (-1)), (68, 1)], 0⟩,  -- 125: term of F[res_attn]
     ⟨[(65, 1)], 0⟩,  -- 126: res_attn is O(1) at init
@@ -184,7 +184,7 @@ def lp0 : Certificate where
     ⟨[(14, (-1)), (20, 1), (87, 1)], 0⟩,  -- 170: term of Dprop[W_down]
     ⟨[(14, (-1)), (20, 1), (75, 1)], 0⟩,  -- 171: term of Dprop[W_down]
     ⟨[(14, 1)], 0⟩,  -- 172: W_down changes by O(1) per step
-    ⟨[(49, 1), (65, (-1)), (72, 1)], (-1/2)⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
+    ⟨[(49, 1), (72, 1)], (-1/2)⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(72, 1), (87, 1), (91, 1), (93, (-1)), (97, 1)], (-1/2)⟩,  -- 174: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(65, 1), (66, (-1))], 0⟩,  -- 175: term of F[res_mlp]
     ⟨[(66, 1)], 0⟩,  -- 176: res_mlp is O(1) at init
@@ -217,7 +217,7 @@ def lp0 : Certificate where
     ⟨[(84, (-1)), (96, 1)], 0⟩  -- 203: ln_f's own change is not below its init scale
   ]
   pins := [93, 95, 90, 88, 92, 98, 94, 89, 97, 91, 87, 96, 73, 74]
-  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 134, 135, 136, 137, 184, 185, 186, 187]
+  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 123, 134, 135, 136, 137, 173, 184, 185, 186, 187]
   loss := [13, 30, 48, 69]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
@@ -364,7 +364,7 @@ def lp1 : Certificate where
     ⟨[(16, (-1)), (26, 1), (89, 1)], (-1/2)⟩,  -- 120: term of Dprop[W_o]
     ⟨[(16, (-1)), (26, 1), (77, 1)], (-1)⟩,  -- 121: term of Dprop[W_o]
     ⟨[(16, 1)], 0⟩,  -- 122: W_o changes by O(1) per step
-    ⟨[(51, 1), (68, (-1)), (71, 1)], 0⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
+    ⟨[(51, 1), (71, 1)], 0⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(71, 1), (89, 1), (92, 1), (93, (-1)), (95, 1)], (-1)⟩,  -- 124: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(65, (-1)), (68, 1)], 0⟩,  -- 125: term of F[res_attn]
     ⟨[(65, 1)], 0⟩,  -- 126: res_attn is O(1) at init
@@ -414,7 +414,7 @@ def lp1 : Certificate where
     ⟨[(14, (-1)), (20, 1), (87, 1)], (-1/2)⟩,  -- 170: term of Dprop[W_down]
     ⟨[(14, (-1)), (20, 1), (75, 1)], (-1)⟩,  -- 171: term of Dprop[W_down]
     ⟨[(14, 1)], 0⟩,  -- 172: W_down changes by O(1) per step
-    ⟨[(49, 1), (65, (-1)), (72, 1)], 0⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
+    ⟨[(49, 1), (72, 1)], 0⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(72, 1), (87, 1), (91, 1), (93, (-1)), (97, 1)], (-1)⟩,  -- 174: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(65, 1), (66, (-1))], 0⟩,  -- 175: term of F[res_mlp]
     ⟨[(66, 1)], 0⟩,  -- 176: res_mlp is O(1) at init
@@ -447,7 +447,7 @@ def lp1 : Certificate where
     ⟨[(84, (-1)), (96, 1)], 0⟩  -- 203: ln_f's own change is not below its init scale
   ]
   pins := []
-  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 134, 135, 136, 137, 184, 185, 186, 187]
+  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 123, 134, 135, 136, 137, 173, 184, 185, 186, 187]
   loss := [13, 30, 48, 69]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), (-1), (-1), (-1), (-1), (-1), 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, 0, 0]
   steps := [
@@ -608,7 +608,7 @@ def lp2 : Certificate where
     ⟨[(16, (-1)), (26, 1), (89, 1)], (-1/2)⟩,  -- 120: term of Dprop[W_o]
     ⟨[(16, (-1)), (26, 1), (77, 1)], (-1)⟩,  -- 121: term of Dprop[W_o]
     ⟨[(16, 1)], 0⟩,  -- 122: W_o changes by O(1) per step
-    ⟨[(51, 1), (68, (-1)), (71, 1)], (-1/2)⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
+    ⟨[(51, 1), (71, 1)], (-1/2)⟩,  -- 123: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(71, 1), (89, 1), (92, 1), (93, (-1)), (95, 1)], (-3/2)⟩,  -- 124: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(65, (-1)), (68, 1)], 0⟩,  -- 125: term of F[res_attn]
     ⟨[(65, 1)], 0⟩,  -- 126: res_attn is O(1) at init
@@ -658,7 +658,7 @@ def lp2 : Certificate where
     ⟨[(14, (-1)), (20, 1), (87, 1)], (-1/2)⟩,  -- 170: term of Dprop[W_down]
     ⟨[(14, (-1)), (20, 1), (75, 1)], (-1)⟩,  -- 171: term of Dprop[W_down]
     ⟨[(14, 1)], 0⟩,  -- 172: W_down changes by O(1) per step
-    ⟨[(49, 1), (65, (-1)), (72, 1)], (-1/2)⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
+    ⟨[(49, 1), (72, 1)], (-1/2)⟩,  -- 173: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(72, 1), (87, 1), (91, 1), (93, (-1)), (97, 1)], (-3/2)⟩,  -- 174: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(65, 1), (66, (-1))], 0⟩,  -- 175: term of F[res_mlp]
     ⟨[(66, 1)], 0⟩,  -- 176: res_mlp is O(1) at init
@@ -691,7 +691,7 @@ def lp2 : Certificate where
     ⟨[(84, (-1)), (96, 1)], 0⟩  -- 203: ln_f's own change is not below its init scale
   ]
   pins := [93, 95, 90, 88, 92, 98, 94, 73, 89, 97, 91, 87, 96, 74]
-  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 134, 135, 136, 137, 184, 185, 186, 187]
+  frozen := [10, 11, 12, 13, 46, 47, 48, 49, 50, 51, 52, 55, 56, 57, 58, 59, 60, 61, 123, 134, 135, 136, 137, 173, 184, 185, 186, 187]
   loss := [13, 30, 48, 69]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1), (-1), (-1), (-1), (-1), (-1), (-1), 0, 0, 0, 0, 0, 0, (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), (-1/2), 0, 0, 0, 0, 0, 0]
   steps := [
@@ -727,13 +727,12 @@ def u0_disj : List (List Row) := [
   [⟨[(32, (-1))], 0⟩, ⟨[(82, (-1)), (94, 1)], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 4: k_norm's own change is not below its init scale
   [⟨[(46, (-1)), (98, 1)], 0⟩, ⟨[(40, (-1)), (94, 1)], 0⟩, ⟨[(40, (-1)), (46, (-1)), (94, 1), (98, 1)], 0⟩, ⟨[(11, (-1)), (98, 1)], 0⟩, ⟨[(8, (-1)), (94, 1)], 0⟩, ⟨[(8, (-1)), (11, (-1)), (94, 1), (98, 1)], 0⟩],  -- 5: scores's own change is not below its init scale
   [⟨[(47, (-1))], 0⟩, ⟨[(12, (-1))], 0⟩],  -- 6: probs's own change is not below its init scale
-  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(36, (-1)), (45, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(5, (-1)), (10, (-1)), (92, 1), (95, 1)], 0⟩],  -- 7: attn's own change is not below its init scale
+  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], 0⟩],  -- 7: attn's own change is not below its init scale
   [⟨[(38, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(7, (-1)), (92, 1), (95, 1)], 0⟩],  -- 8: merge's own change is not below its init scale
   [⟨[(77, (-1)), (89, 1)], 0⟩, ⟨[(44, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(9, (-1)), (92, 1), (95, 1)], 0⟩, ⟨[(9, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(44, (-1)), (92, 1), (95, 1)], 0⟩],  -- 9: W_o's own change is not below its init scale
   [⟨[(79, (-1)), (91, 1)], 0⟩, ⟨[(43, (-1)), (79, (-1)), (91, 1), (97, 1)], 0⟩, ⟨[(43, (-1)), (97, 1)], 0⟩],  -- 10: W_up's own change is not below its init scale
   [⟨[(35, (-1)), (91, 1), (97, 1)], 0⟩, ⟨[(4, (-1)), (91, 1), (97, 1)], 0⟩],  -- 11: act's own change is not below its init scale
-  [⟨[(75, (-1)), (87, 1)], 0⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], 0⟩],  -- 12: W_down's own change is not below its init scale
-  [⟨[(81, (-1)), (93, 1)], 0⟩, ⟨[(42, (-1)), (81, (-1)), (93, 1), (96, 1)], 0⟩, ⟨[(42, (-1)), (96, 1)], 0⟩]  -- 13: unembed's own change is not below its init scale
+  [⟨[(75, (-1)), (87, 1)], 0⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], 0⟩]  -- 12: W_down's own change is not below its init scale
 ]
 
 /-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/
@@ -927,13 +926,12 @@ def u1_disj : List (List Row) := [
   [⟨[(32, (-1))], 0⟩, ⟨[(82, (-1)), (94, 1)], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 4: k_norm's own change is not below its init scale
   [⟨[(46, (-1)), (98, 1)], 0⟩, ⟨[(40, (-1)), (94, 1)], 0⟩, ⟨[(40, (-1)), (46, (-1)), (94, 1), (98, 1)], 0⟩, ⟨[(11, (-1)), (98, 1)], 0⟩, ⟨[(8, (-1)), (94, 1)], 0⟩, ⟨[(8, (-1)), (11, (-1)), (94, 1), (98, 1)], 0⟩],  -- 5: scores's own change is not below its init scale
   [⟨[(47, (-1))], 0⟩, ⟨[(12, (-1))], 0⟩],  -- 6: probs's own change is not below its init scale
-  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(36, (-1)), (45, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(5, (-1)), (10, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 7: attn's own change is not below its init scale
+  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 7: attn's own change is not below its init scale
   [⟨[(38, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(7, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 8: merge's own change is not below its init scale
   [⟨[(77, (-1)), (89, 1)], (1/2)⟩, ⟨[(44, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(9, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(9, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(44, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 9: W_o's own change is not below its init scale
   [⟨[(79, (-1)), (91, 1)], (1/2)⟩, ⟨[(43, (-1)), (79, (-1)), (91, 1), (97, 1)], (1/2)⟩, ⟨[(43, (-1)), (97, 1)], 0⟩],  -- 10: W_up's own change is not below its init scale
   [⟨[(35, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(4, (-1)), (91, 1), (97, 1)], (-1/2)⟩],  -- 11: act's own change is not below its init scale
-  [⟨[(75, (-1)), (87, 1)], (1/2)⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], (-1/2)⟩],  -- 12: W_down's own change is not below its init scale
-  [⟨[(81, (-1)), (93, 1)], 0⟩, ⟨[(42, (-1)), (81, (-1)), (93, 1), (96, 1)], 0⟩, ⟨[(42, (-1)), (96, 1)], 0⟩]  -- 13: unembed's own change is not below its init scale
+  [⟨[(75, (-1)), (87, 1)], (1/2)⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], (-1/2)⟩]  -- 12: W_down's own change is not below its init scale
 ]
 
 /-- max sigma[embed] given the earlier objectives: at most 0 (leaf). -/
@@ -1276,13 +1274,12 @@ def u2_disj : List (List Row) := [
   [⟨[(32, (-1))], 0⟩, ⟨[(82, (-1)), (94, 1)], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 4: k_norm's own change is not below its init scale
   [⟨[(46, (-1)), (98, 1)], 0⟩, ⟨[(40, (-1)), (94, 1)], 0⟩, ⟨[(40, (-1)), (46, (-1)), (94, 1), (98, 1)], 0⟩, ⟨[(11, (-1)), (98, 1)], 0⟩, ⟨[(8, (-1)), (94, 1)], 0⟩, ⟨[(8, (-1)), (11, (-1)), (94, 1), (98, 1)], 0⟩],  -- 5: scores's own change is not below its init scale
   [⟨[(47, (-1))], 0⟩, ⟨[(12, (-1))], 0⟩],  -- 6: probs's own change is not below its init scale
-  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(36, (-1)), (45, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(5, (-1)), (10, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 7: attn's own change is not below its init scale
+  [⟨[(45, (-1))], 0⟩, ⟨[(36, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(10, (-1))], 0⟩, ⟨[(5, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 7: attn's own change is not below its init scale
   [⟨[(38, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(7, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 8: merge's own change is not below its init scale
   [⟨[(77, (-1)), (89, 1)], (1/2)⟩, ⟨[(44, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(9, (-1)), (92, 1), (95, 1)], (-1/2)⟩, ⟨[(9, (-1)), (77, (-1)), (89, 1), (92, 1), (95, 1)], 0⟩, ⟨[(44, (-1)), (92, 1), (95, 1)], (-1/2)⟩],  -- 9: W_o's own change is not below its init scale
   [⟨[(79, (-1)), (91, 1)], (1/2)⟩, ⟨[(43, (-1)), (79, (-1)), (91, 1), (97, 1)], (1/2)⟩, ⟨[(43, (-1)), (97, 1)], 0⟩],  -- 10: W_up's own change is not below its init scale
   [⟨[(35, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(4, (-1)), (91, 1), (97, 1)], (-1/2)⟩],  -- 11: act's own change is not below its init scale
-  [⟨[(75, (-1)), (87, 1)], (1/2)⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], (-1/2)⟩],  -- 12: W_down's own change is not below its init scale
-  [⟨[(81, (-1)), (93, 1)], 0⟩, ⟨[(42, (-1)), (81, (-1)), (93, 1), (96, 1)], 0⟩, ⟨[(42, (-1)), (96, 1)], 0⟩]  -- 13: unembed's own change is not below its init scale
+  [⟨[(75, (-1)), (87, 1)], (1/2)⟩, ⟨[(37, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(6, (-1)), (91, 1), (97, 1)], (-1/2)⟩, ⟨[(6, (-1)), (75, (-1)), (87, 1), (91, 1), (97, 1)], 0⟩, ⟨[(37, (-1)), (91, 1), (97, 1)], (-1/2)⟩]  -- 12: W_down's own change is not below its init scale
 ]
 
 /-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/

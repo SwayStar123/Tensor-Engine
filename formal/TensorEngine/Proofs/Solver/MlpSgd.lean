@@ -91,14 +91,11 @@ theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by d
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
   [⟨[(6, (-1)), (14, 1)], 0⟩, ⟨[(14, 1), (25, (-1))], 0⟩],  -- 0: b_in's own change is not below its init scale
-  [⟨[(6, (-1)), (25, 1)], 0⟩, ⟨[], 0⟩],  -- 1: b_in's own change is not below its init scale
-  [⟨[(21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1), (21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1)], 0⟩],  -- 2: W_h1's own change is not below its init scale
-  [⟨[(5, (-1)), (13, 1)], 0⟩, ⟨[(13, 1), (24, (-1))], 0⟩, ⟨[(0, (-1)), (13, 1)], 0⟩],  -- 3: b_h1's own change is not below its init scale
-  [⟨[(5, (-1)), (24, 1)], 0⟩, ⟨[], 0⟩, ⟨[(0, (-1)), (24, 1)], 0⟩],  -- 4: b_h1's own change is not below its init scale
-  [⟨[(8, (-1)), (16, 1)], 0⟩, ⟨[(2, (-1)), (16, 1)], 0⟩],  -- 5: h1's own change is not below its init scale
-  [⟨[(23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1)], (1/2)⟩],  -- 6: W_out's own change is not below its init scale
-  [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩],  -- 7: b_out's own change is not below its init scale
-  [⟨[(7, (-1)), (26, 1)], 0⟩, ⟨[], 0⟩, ⟨[(1, (-1)), (26, 1)], 0⟩]  -- 8: b_out's own change is not below its init scale
+  [⟨[(21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1), (21, (-1)), (27, 1)], (1/2)⟩, ⟨[(11, (-1)), (19, 1)], 0⟩],  -- 1: W_h1's own change is not below its init scale
+  [⟨[(5, (-1)), (13, 1)], 0⟩, ⟨[(13, 1), (24, (-1))], 0⟩, ⟨[(0, (-1)), (13, 1)], 0⟩],  -- 2: b_h1's own change is not below its init scale
+  [⟨[(8, (-1)), (16, 1)], 0⟩, ⟨[(2, (-1)), (16, 1)], 0⟩],  -- 3: h1's own change is not below its init scale
+  [⟨[(23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1)], (1/2)⟩],  -- 4: W_out's own change is not below its init scale
+  [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩]  -- 5: b_out's own change is not below its init scale
 ]
 
 /-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/

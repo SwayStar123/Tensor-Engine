@@ -625,7 +625,7 @@ def u0_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], 0⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], 0⟩],  -- 3: attn's own change is not below its init scale
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], 0⟩],  -- 3: attn's own change is not below its init scale
   [⟨[(63, (-1)), (75, 1)], 0⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], 0⟩],  -- 4: W_o's own change is not below its init scale
   [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
   [⟨[(61, (-1)), (73, 1)], 0⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], 0⟩],  -- 6: W_down's own change is not below its init scale
@@ -813,7 +813,7 @@ def u1_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
   [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 4: W_o's own change is not below its init scale
   [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
   [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 6: W_down's own change is not below its init scale
@@ -1102,7 +1102,7 @@ def u2_disj : List (List Row) := [
   [⟨[(23, (-1))], 0⟩, ⟨[(69, (-1)), (81, 1)], 0⟩],  -- 0: q_norm's own change is not below its init scale
   [⟨[(21, (-1))], 0⟩, ⟨[(68, (-1)), (80, 1)], 0⟩],  -- 1: k_norm's own change is not below its init scale
   [⟨[(33, (-1)), (81, 1)], 0⟩, ⟨[(30, (-1)), (80, 1)], 0⟩, ⟨[(30, (-1)), (33, (-1)), (80, 1), (81, 1)], 0⟩],  -- 2: scores's own change is not below its init scale
-  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩, ⟨[(25, (-1)), (32, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
+  [⟨[(32, (-1))], 0⟩, ⟨[(25, (-1)), (78, 1)], (-1/2)⟩],  -- 3: attn's own change is not below its init scale
   [⟨[(63, (-1)), (75, 1)], (1/2)⟩, ⟨[(31, (-1)), (63, (-1)), (75, 1), (78, 1)], 0⟩, ⟨[(31, (-1)), (78, 1)], (-1/2)⟩],  -- 4: W_o's own change is not below its init scale
   [⟨[(22, (-1))], 0⟩, ⟨[(1, (-1))], 0⟩],  -- 5: res_attn_norm's own change is not below its init scale
   [⟨[(61, (-1)), (73, 1)], (1/2)⟩, ⟨[(26, (-1)), (61, (-1)), (73, 1), (77, 1)], 0⟩, ⟨[(26, (-1)), (77, 1)], (-1/2)⟩],  -- 6: W_down's own change is not below its init scale
