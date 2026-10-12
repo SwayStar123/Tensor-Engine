@@ -741,6 +741,10 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
+def _unsupported_norm(kind: str) -> str:
+    return {"layer": "LayerNorm", "l2": "L2 normalisation"}.get(kind, f"norm kind {kind!r}")
+
+
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
     stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
@@ -800,8 +804,9 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
                            "gelu of any centred Gaussian)")
     if k == "norm":
         x = xs[0]
-        if op.attrs.get("norm_kind", "rms") != "rms":
-            return Unavailable(f"{op.output.name}: l2 norm (no reading)")
+        norm_kind = op.attrs.get("norm_kind", "rms")
+        if norm_kind != "rms":
+            return Unavailable(f"{op.output.name}: {_unsupported_norm(norm_kind)} (no reading)")
         if not any(d.size.axes for d in op.attrs["over"]):
             return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
@@ -1041,8 +1046,9 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
     and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
     x = fwd[op.inputs[0].name]
-    if op.attrs.get("norm_kind", "rms") != "rms":
-        return Unavailable(f"backward through {op.output.name}: l2 norm (no reading)")
+    norm_kind = op.attrs.get("norm_kind", "rms")
+    if norm_kind != "rms":
+        return Unavailable(f"backward through {op.output.name}: {_unsupported_norm(norm_kind)} (no reading)")
     if not all(d.size.axes for d in op.attrs["over"]):
         return Unavailable(f"backward through {op.output.name}: norm over fixed dims (the radial term is not negligible)")
     if isinstance(x, Unavailable):
