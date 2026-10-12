@@ -3,6 +3,78 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Hyper-residual forward coefficients require structural survival
+
+This corrects the engine-report sentence in the entry below. A depth-uniform upper bound on finite-Sinkhorn products
+does not establish the two-sided scale consumed by coefficient solving. Hyper-residual now publishes the forward
+coefficient only when graph structure supplies a surviving leading component: a copy-constant starting stream, or a
+write whose primitive declares noncancellation. Otherwise the coefficient is undetermined with that reason; in
+particular, a non-copy start plus a zero-sum write cannot inherit the upper order as a scale.
+
+## 2026-10-12 — Column-stochastic stream mixing has only a proved upper forward order
+
+The executed hyper-residual action uses the transpose of a finite Sinkhorn matrix. Exact column sums preserve copied
+streams, but do not conserve the stream total used by the earlier doubly-stochastic lower proof. Nonnegative
+column-stochastic products still give the depth-uniform upper norm bound. Until a transpose-oriented minorisation
+theorem covers factored nonnegative writes, the engine reports the forward coefficient as upper-only rather than
+silently assigning the same lower order.
+
+## 2026-10-12 — Bounded eps-zero Sinkhorn logits give geometric copy-deviation memory
+
+For the exact-column-sum kernel, logits with range at most `log kappa` give every entry at least
+`delta = 1 / (k kappa^2)`. Dobrushin contraction then shrinks the quotient by copy-constant streams at rate at most
+`1 - k delta = 1 - kappa^-2`, so earlier centered writes have geometric rather than depth-long memory. The L^0
+deviation coefficient is conditional on this uniform bound. Positive epsilon or unbounded logits remain undetermined;
+the two-sided forward rule additionally requires a structurally non-cancelling write.
+
+## 2026-10-12 — Finite Sinkhorn products are uniformly bounded without iteration scaling
+
+This corrects the row-residual reading below. Each executed nonnegative mixing has final-axis sums at most one, so any
+depth product `P` has `||P||_1 <= 1`; its total mass is at most `k`, hence `||P||_inf <= k` and
+`||P||_2 <= sqrt(k)`. No `O(1/L)` residual or `log L` iteration count is needed for this upper bound. At zero epsilon
+the preserved all-ones covector supplies non-shrinkage; at positive epsilon the sub-stochastic product may decay, so
+the kernel alone gives no matching depth-uniform lower bound.
+
+## 2026-10-12 — Positive-epsilon mHC mixing acts on the full stream
+
+The executed positive-epsilon Sinkhorn kernel has no exact fixed sum, so a mixing change does not annihilate the
+copy-constant stream. The default traced mHC replicas therefore put `L^-1` initialization on the learned residual
+mixing gate; the earlier `L^0` result applies only under an exact fixed-sum projection.
+
+## 2026-10-12 — Finite Sinkhorn mixing carries its row-sum residual
+
+Finite Sinkhorn's exact final column sums do not make its stream action a contraction. For its nonnegative executed
+kernel, Schur's bound gives `||M||_2 <= sqrt(max row_sum)` because the maximum column sum is at most one. A depth-`L`
+product is therefore bounded only when the per-layer row-sum excess is `O(1/L)`; geometric convergence requires the
+executed iteration count to grow as `log L`. The engine states this condition with the executed `iters` and `eps`
+instead of assigning the doubly-stochastic contraction or a fixed depth coefficient.
+
+## 2026-10-12 — Copy onset starts after the selected parameter update
+
+The first copy-onset entry is the gradient after applying each named parameter's selected transform to its centered
+gradient deficit. The previous report accidentally returned the symmetric initialization reading, before the computed
+update, so its advertised optimizer dependence was not executed.
+
+## 2026-10-12 — Finite Sinkhorn fixes only its final-normalised sums
+
+A finite alternating Sinkhorn execution is not doubly stochastic, even with zero denominator epsilon: only the sums
+made by its final normalisation are exact. With positive epsilon neither axis has an input-independent sum. The engine
+now applies fixed-sum annihilation only to exact executed sums; all other residuals and their derivatives remain in the
+ordinary deviation rules. Hyper-residual mixing consequently requires an exact source-axis sum and uses zero epsilon.
+
+## 2026-10-11 — Copy deviations predict init orders; mixing L^0 is conditional
+
+**Predictions.** Later read gates and collapse have width orders n^-1 and the Sinkhorn gate n^-3/2; the first block is
+null. A first undamped sign/Adam step takes the square root of a small gradient-deviation deficit. The proposed mixing
+L^0 depth rule additionally assumes a depth-uniform positive lower bound on n*m, the evolving deviation recurrence,
+and a finite-Sinkhorn residual below the copy deviation; it is neither Lean-established nor a depth-transfer result.
+
+**Measurements.** The conformance graph and DeepSeek-V4/V4.1 reproduce the init orders. V4.1 reproduces the first-step
+-1/4 deficit, but both replicas contradict the predicted step-2 closure; later onset is therefore undetermined.
+Depth transfer for mixing was not measured. Reproduce the depth measurements with
+`python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl` and the CPU derivation
+checks with `python -m pytest tests/test_copies.py -q`.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
