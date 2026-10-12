@@ -725,11 +725,9 @@ def _helper_queries(queries: dict) -> None:
     hows = ["aligned", "independent", "1/2", "1/3", "0", "2"]
     for size in sizes:
         for how in hows:
-            # the Lean model's sum takes a dilution, read only by a 'diluted' coherence the engine no longer has
-            queries[_query("sum_gains", {"size": _m(size), "how": how, "diluted": _m(Mono())})] = \
-                _expect(rules.sum_gains, size, how)
+            queries[_query("sum_gains", {"size": _m(size), "how": how})] = _expect(rules.sum_gains, size, how)
             queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
-            queries[_query("effective_count", {"size": _m(size), "how": how, "diluted": _m(Mono())})] = \
+            queries[_query("effective_count", {"size": _m(size), "how": how})] = \
                 _expect(rules._effective_count, size, how)
     for fi in sizes:
         for fo in sizes:

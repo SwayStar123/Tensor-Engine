@@ -117,23 +117,24 @@ def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
         rules("-1/2", "aligned")
 
 
-def test_depth_coherence_agrees_with_every_paper_that_states_it_and_alpha_is_the_desideratum(monkeypatch):
+def test_depth_coherence_agrees_with_every_paper_that_states_it_and_alpha_is_the_desideratum():
     """Each paper's depth claims (`tests/references.py`) against the engine: the derived coherences match every paper
     that states one; the branch multiplier differs from Depth-muP's / Bordelon's / Yao et al.'s L^-1/2 only through
-    the non-laziness desideratum (a listed disagreement): without it L^-1/2 is a stable, undetermined alternative."""
+    the non-laziness desideratum (listed disagreements): without it L^-1/2 is the order's undetermined alternative, with
+    it L^-1/2 leaves the blocks lazy."""
     from tensor_engine import Assumptions, rules
     from .references import DEPTH_COHERENCE_CLAIMS, KNOWN_DISAGREEMENTS
     engine = {"own": rules.depth_coherence(rules.Channel.SHARED), "prop": rules.depth_coherence(rules.Channel.PROP)}
     d = derive(deep_transformer(), init_independent_of=("depth",))
-    alpha = d.factors["res_attn"]
-    assert alpha == d.factors["res_mlp"] == Mono.of(depth=-1)
+    engine["multiplier"] = d.factors["res_attn"]
+    assert engine["multiplier"] == d.factors["res_mlp"] == Mono.of(depth=-1)
     for (paper, quantity), claim in DEPTH_COHERENCE_CLAIMS.items():
-        if claim is None:
-            continue
-        got = alpha if quantity == "multiplier" else engine[quantity]
-        assert got == claim or ("DEPTH_COHERENCE_CLAIMS", quantity) in KNOWN_DISAGREEMENTS, (paper, quantity)
+        if claim is not None and ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
+            assert engine[quantity] == claim, (paper, quantity)
+    disagreeing = {paper for _, paper, _ in (k for k in KNOWN_DISAGREEMENTS if k[0] == "DEPTH_COHERENCE_CLAIMS")}
+    assert all(DEPTH_COHERENCE_CLAIMS[(p, "multiplier")] == Mono.of(depth="-1/2") for p in disagreeing)
     lazy = derive(deep_transformer(), Assumptions(desiderata=()), init_independent_of=("depth",))
-    assert lazy.factors["res_attn"] == Mono.of(depth=-1) and lazy.undetermined()        # the order's pick, reported
-    half = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), Assumptions(desiderata=()),
-                  init_independent_of=("depth",))
-    assert half.issues == [] and half.unmet() == {}
+    choices = {(t.partner.owner, t.gain) for t in lazy.undetermined() if t.axis == "depth"}
+    assert {("res_attn", Fraction(-1, 2)), ("res_mlp", Fraction(-1, 2))} <= choices
+    half = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
+    assert half.issues == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")

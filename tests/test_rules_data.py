@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import Beta, Coherence, GradientScale
+from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, GradientScale
 from tensor_engine.calculus import POST_FILTER_NORMALISATION_FIXED_BETA
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -420,7 +420,7 @@ def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
 
 def test_depth_coherence_is_a_stated_item_of_the_export():
     """The blocks' depth sums are derived per channel (`rules.depth_coherence`), not a knob: the export lists what they
-    rest on among the derivation's stated items, and no ablation toggles them."""
+    rest on among the derivation's stated items."""
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
@@ -429,8 +429,7 @@ def test_depth_coherence_is_a_stated_item_of_the_export():
     rules = parameterize(derivation, ADAM)
     assert rules["block"].eps == Mono.of(depth=-1)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4}, include_provenance=True)
-    assert "depth coherence" in {item["name"] for item in data["derivation_rests_on"]}
-    assert not any("depth_alignment" in label for label, _ in _ablations(derivation))
+    assert DEPTH_COHERENCE.name in {item["name"] for item in data["derivation_rests_on"]}
 
 
 BETAS = (Beta(0), Beta(1))

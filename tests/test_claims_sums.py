@@ -19,7 +19,7 @@ from tests.patching import patch_claim
 F = Fraction
 ONE = Mono()
 SIZES = (Mono.of(width=1), Mono.of(depth=1), Mono.of(seq=1), Mono.of(width=1, depth=F(1, 2)))
-DILUTIONS = (ONE, Mono.of(seq=1), Mono.of(width=F(1, 2)))
+EFFECTIVE = (ONE, Mono.of(seq=1), Mono.of(width=F(1, 2)))
 HOWS = ("aligned", "independent", "1/2", "3/4", "0", "1")
 
 
@@ -48,7 +48,7 @@ def test_equicorrelated_terms_are_the_coherence_reading():
     assert EQUICORRELATED_SUM.coef(1, "size") == SUM_OF_MEAN_PLUS_NOISE.coef(1, "size") == F(1, 2)
     assert EQUICORRELATED_SUM.value("aligned_fraction") == 0
     assert EQUICORRELATED_SUM.value("independent_fraction") == 1
-    for size, eff in itertools.product(SIZES, DILUTIONS + SIZES):
+    for size, eff in itertools.product(SIZES, EFFECTIVE + SIZES):
         assert (EQUICORRELATED_SUM.exponent(size=size, effective=eff)
                 == SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-eff / 2, noise=ONE))
 

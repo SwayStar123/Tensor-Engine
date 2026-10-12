@@ -263,9 +263,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           recursion at each L only;
         - engine: the depth coherences are derived (`rules.depth_coherence`, findings 2026-10-12: own updates coherent,
           propagated changes independent, so α = 1 under non-laziness). Open: (i) per-term coherence: an update's CLT
-          fluctuation over the block's private features and a rotated change's CLT part add as √L but are read
-          coherently (upper bound); this needs a coherent / private split of the change channels in `rules.py` and the
-          Lean rule model, and moves rules only on rays where P_eff outgrows fan-in with depth; (ii) the descent pairing
+          fluctuation over the block's private features, a rotated change beyond its part built through the matrix's
+          transpose, and the init part of a repeated read's gradient add as √L but are read coherently (safe for
+          stability, possibly not maximal); this needs a coherent / private split of the change channels in `rules.py`
+          and the Lean rule model, and moves rules only on rays where P_eff outgrows fan-in with depth; (v) depth ties
+          are read only by `residual`: `hyper_residual` / `depth_push` streams that `roles.depth_tied_residuals` marks
+          tied still read their prop channel as independent (pre-existing, also in the Lean model; not conservative); (ii) the descent pairing
           beyond step one (momentum, decay) and a Θ(1) stream gradient along training, stated; (iii) the Lean rule
           model still carries `depthAlignment` / `localDepthAlignment` / `propDepthAlignment`, the "diluted" sum and
           `dilution` attributes, now always fed the derived values: prune them on the Lean machine; (iv)

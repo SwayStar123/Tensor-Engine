@@ -33,6 +33,7 @@ from unittest import mock
 
 from . import primitives, rules, solve
 from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
+from .assumptions import DEPTH_COHERENCE
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
@@ -263,7 +264,7 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         kinds = {v.kind for v in _vars(term)}
         if not kinds & {"mu", "Dshared", "Dlocal"}:
             return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
-        return "stream", "S", m.group(1), "depth coherence"   # blocks' own updates add coherently over depth
+        return "stream", "S", m.group(1), DEPTH_COHERENCE.name   # blocks' own updates add coherently over depth
     m = _STABLE.match(why)
     if m:
         return "stability", None, m.group(1) or m.group(2), None

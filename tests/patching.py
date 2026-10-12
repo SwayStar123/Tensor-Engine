@@ -13,6 +13,8 @@ changes, and each use re-checks that the cached holders still hold the original 
 it)."""
 import sys
 
+from tensor_engine.rules import depth_coherence as _derived_depth_coherence     # the engine's own, before any patch
+
 ENGINE_PACKAGES = ("tensor_engine", "tools")
 
 # (name, id(original)) -> (number of loaded modules at the scan, the original, the holders found)
@@ -54,7 +56,9 @@ def patch_claim(monkeypatch, module, name, value):
 
 def patch_depth_coherence(monkeypatch, **channels):
     """Read the named channels' depth sums (`rules.depth_coherence`, e.g. ``prop="aligned"``) with the given coherence
-    instead of the derived one: the counterfactuals the derivation rules out, to show what each reading would force."""
+    instead of the derived one, whether the block is tied or not: the counterfactuals the derivation rules out, to show
+    what each reading would force. A later call replaces an earlier one."""
     from tensor_engine import rules
-    derived = rules.depth_coherence
-    monkeypatch.setattr(rules, "depth_coherence", lambda channel, tied=False: channels.get(channel, derived(channel, tied)))
+    monkeypatch.setattr(rules, "depth_coherence",
+                        lambda channel, tied=False: channels.get(channel, _derived_depth_coherence(channel, tied)))
+

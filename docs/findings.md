@@ -118,7 +118,8 @@ before they are relied on.
   - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
     proved only for weight-independent histories.
   - The depth coherences are derived (2026-10-12): own updates add coherently (shared stream gradient, descent
-    pairing), propagated changes independently (independent mean-zero init Jacobians). With non-laziness that gives
+    pairing), propagated changes independently (independent mean-zero init Jacobians); rotated own changes are
+    coherent only in their part built through the matrix's transpose and are read coherently whole (upper bound). With non-laziness that gives
     α = 1; every paper that analyses it agrees on the coherence, so CompleteP vs Depth-μP / Complete(d)P is the
     desideratum, not the coherence.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified

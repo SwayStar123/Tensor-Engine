@@ -5562,7 +5562,7 @@ which keeps CompleteP/Complete(d)P's rules. With "independent", alpha = 1/2 need
 L^-1/2 LR correction only on stream-writing weights (W_o, W_down, their biases), and no
 block is lazy.
 
-**Test of that prediction** (`experiments/alpha_half_interior.py`, L = 2-32, 10 steps):
+**Test of that prediction** (`experiments/alpha_half_interior.py`, removed 2026-10-12 with the knob it toggled; restore with `git show 04994a1^:experiments/alpha_half_interior.py`; L = 2-32, 10 steps):
 inconclusive. Both rule sets are stable; the engine's variant grows slightly faster
 (stream slope +0.06 vs +0.02 iid; +0.07 vs -0.05 with repeated tokens, where B is more
 coherent), and the interior-feature measure cannot separate the two because the stream's

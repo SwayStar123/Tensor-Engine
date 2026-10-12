@@ -41,8 +41,8 @@ from .graph import Op
 class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
-    LOCAL = "local"     # update-driven, then rotated by a random init matrix: a random sum over blocks
-    PROP = "prop"       # inherited from the residual stream: a random sum over blocks
+    LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
+    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -59,13 +59,14 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     does, so the noise channels use the change rules, read with the noise's own coherence; no primitive needs a rule
     of its own for it.
 
-    A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight
-    (CLT, nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the
-    noises of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask (``NOISE``) is also independent of every grown
-    part and every other activation, so every update structure and activation contraction is read as independent:
-    even a sum aligned with the signal adds the noise incoherently (claims.DROPOUT_NOISE_SUM). A per-example mask
-    (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
-    does (the assumptions' own update structures and activation alignment)."""
+    A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight (CLT,
+    nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
+    of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask
+    (``NOISE``) is also independent of every grown part and every other activation, so every update structure and
+    activation contraction is read as independent: even a sum aligned with the signal adds the noise incoherently
+    (claims.DROPOUT_NOISE_SUM). A per-example mask (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so
+    within a block it sums exactly as the signal does (the assumptions' own update structures and activation
+    alignment)."""
     independent = dict(propagation=Propagation(default=None))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
@@ -146,9 +147,10 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
 
 def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
-    blocks' own updates, direct ("shared") or rotated by a block matrix ("local"), share the stream gradient's
-    direction (aligned); a change propagated from the stream ("prop") passes each block's independent mean-zero init
-    Jacobian (independent) unless the blocks share their weights (``tied``); a noise drawn per block is independent."""
+    blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
+    coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
+    propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
+    blocks share their weights (``tied``); a noise drawn per block is independent."""
     if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
@@ -306,13 +308,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
-    Channels differ in how they add up over the L blocks of a residual stack:
-    * "shared": set directly by a parameter update (dW @ x, a bias or gain update). Its
-      direction comes from the backward signal, which all blocks share, so blocks add
-      coherently.
-    * "local": update-driven change that has since passed through a random init matrix
-      (W @ dx). Each block's W is independent, so this adds like a random sum.
-    * "prop": change inherited from the residual stream itself; also a random sum.
+    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`):
+    * "shared": set directly by a parameter update (dW @ x, a bias or gain update); coherent.
+    * "local": update-driven change that has since passed through a random init matrix (W @ dx); read coherently.
+    * "prop": change inherited from the residual stream itself; a random sum over untied blocks.
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
     another channel with ``ctx.emit``.

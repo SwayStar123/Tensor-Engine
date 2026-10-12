@@ -1820,11 +1820,11 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]
     (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
     once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
     multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else coherent: every block's backward signal
-    carries the stream's gradient, as for the blocks' updates (`rules.depth_coherence`, claims.EQUICORRELATED_SUM). Any other stream tensor is left out: a stream op's output stands for the stream at one
-    typical layer, read once per layer."""
+    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
+    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
+    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
     from .roles import blocks
-    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else rules.depth_coherence(Channel.SHARED)
+    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
     out: dict[tuple[int, int], list] = {}
     for block in blocks(graph).values():
         start = block.stream.producer

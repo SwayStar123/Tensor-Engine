@@ -26,7 +26,7 @@ import argparse
 import numpy as np
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize, roles, rules
+from tensor_engine import ADAM, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _inputs, _ratios
@@ -37,14 +37,14 @@ DEPTHS = (2, 4, 8, 16, 32)
 
 
 def derived(alpha: str, tied: bool):
-    """The prop depth coherence the engine derives for the graph, and whether a stable parameterization exists with it."""
+    """The residuals the engine derives as depth-tied (their prop channel coherent), and whether a stable
+    parameterization exists."""
     graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
-    coherence = rules.depth_coherence(rules.Channel.PROP, tied=bool(roles.depth_tied_streams(graph)))
     try:
-        derive_for(graph, ADAM, init_independent_of=("depth",))
-        return coherence, "stable parameterization exists"
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        return d.assumptions.depth_tied, "stable parameterization exists"
     except DerivationError as e:
-        return coherence, f"none: {str(e).split(': ')[-1]}"
+        return tuple(roles.depth_tied_residuals(graph)), f"none: {str(e).split(': ')[-1]}"
 
 
 def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):

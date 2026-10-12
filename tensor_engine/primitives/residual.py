@@ -74,7 +74,8 @@ class Residual(Primitive):
         if _tied(op, ctx.assumptions):
             # the layers share their weights and read near-identical inputs: the L branch outputs are the same vector, a
             # coherent sum (L), not the random one (sqrt L) the claim reads
-            gaps = [ctx.factor(op) + gain + branch - stream for gain in rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED)]
+            gaps = [ctx.factor(op) + gain + branch - stream
+                    for gain in rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED)]
         else:
             gaps = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
                                                  branch=branch)

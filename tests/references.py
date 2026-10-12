@@ -160,31 +160,39 @@ MSSP_ROUTER_REGIME_III = {
 }
 
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
-# branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own update,
-# "prop" = a stream change propagated through a block's init weights. None: the paper does not address it.
+# branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
+# update, "prop" = a stream change propagated through a block's init weights. None: the paper does not address it.
 DEPTH_COHERENCE_CLAIMS = {
     # backward variables correlated across layers by the chain rule, so the update sum over L layers is Theta(L)
     # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`completep.md:136-140`)
-    ("COMPLETEP", "own"): "aligned", ("COMPLETEP", "prop"): None, ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
-    # init contributions independent, update contributions "highly correlated" (`docs/papers/tp6.md:98`); alpha = 1/2
+    ("COMPLETEP", "own"): "aligned", ("COMPLETEP", "prop"): None,
+    ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
+    # update contributions "highly correlated" (`docs/papers/tp6.md:98`), the hat W_0 x terms independent across layers
+    # (`tp6.md:160`); alpha = 1/2
     # from maximal feature diversity (Claim 7.5, `tp6.md:150`), with layerwise linearisation for alpha in [1/2, 1)
     # (Claim 7.6, `tp6.md:151`)
-    ("DEPTH_MUP", "own"): "aligned", ("DEPTH_MUP", "prop"): "independent", ("DEPTH_MUP", "multiplier"): Mono.of(depth="-1/2"),
+    ("DEPTH_MUP", "own"): "aligned", ("DEPTH_MUP", "prop"): "independent",
+    ("DEPTH_MUP", "multiplier"): Mono.of(depth="-1/2"),
     # feature-learning drift coherent across layers (g correlated), init term a Brownian motion
     # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`depthwise.md:10`)
-    ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent", ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
+    ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
+    ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
     # own drift coherent, the propagated innovation through W^(0) independent across layers, the W^T coupling O(L^-2)
     # per layer (`docs/papers/infinite_depth_dynamics.md:153`); alpha = 1/2 (`infinite_depth_dynamics.md:10`)
-    ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent", ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
+    ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent",
+    ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
     # no depth derivation: CompleteP's general-alpha table (LR m_L^(alpha - 1), which presupposes the coherent own sum),
     # alpha in {1/2, 1} both transfer empirically (`docs/papers/complete_d_p.md:67,112`)
-    ("COMPLETE_D_P", "own"): None, ("COMPLETE_D_P", "prop"): None, ("COMPLETE_D_P", "multiplier"): None,
+    ("COMPLETE_D_P", "own"): None, ("COMPLETE_D_P", "prop"): None,
+    ("COMPLETE_D_P", "multiplier"): None,
 }
 
-KNOWN_DISAGREEMENTS[("DEPTH_COHERENCE_CLAIMS", "multiplier")] = (
+_DEPTH_DESIDERATUM = (
     "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
     "independent, as the engine derives (`rules.depth_coherence`). The multiplier follows from the desideratum: the "
     "engine's non-laziness (CompleteP's D3) forces L^-1 given coherent own updates; Depth-muP / Bordelon / Yao et al. "
     "do not ask the blocks to be non-lazy (Depth-muP's alpha = 1/2 is layerwise linearised, Claim 7.6) and pick "
     "L^-1/2 for feature diversity. Without the desideratum the engine's multiplier is undetermined in [L^-1, L^-1/2]."
 )
+for _paper in ("DEPTH_MUP", "BORDELON", "YAO_NFD"):
+    KNOWN_DISAGREEMENTS[("DEPTH_COHERENCE_CLAIMS", _paper, "multiplier")] = _DEPTH_DESIDERATUM

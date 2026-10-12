@@ -157,17 +157,13 @@ SIMPLE_GIA_CHECK = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence",
-    "The L blocks' per-step changes are summed over depth by channel (`rules.depth_coherence`). Own updates "
-    "('shared') and update-driven changes rotated by a block matrix ('local') add coherently (L): every block writes "
-    "into the stream whose gradient they all receive, and a descent step pairs positively with it, so each block's "
-    "term in the stream's first-order loss change has the same sign. Changes propagated from the stream ('prop') add "
-    "as a random sum (sqrt L): each block's init Jacobian is independent of the others and mean zero; the coherent "
-    "remainders (the part built through the block's own transpose, at most its branch's share of the stream gradient, "
-    "and the grown part acting on the change) are dominated at alpha >= 1/2 and by the own-update sum. Depth-tied "
-    "blocks: coherent. Read coherently although the theory makes them independent (an upper bound, exact on the "
-    "depth axis alone): an update's fluctuation over the block's private features (a sign update whose positions "
-    "outgrow its fan-in) and the CLT part of a rotated change. Not derived: the pairing after the first step "
-    "(momentum, decay) and a Theta(1) stream gradient along training (docs/findings_log.md 2026-10-12).",
+    "Blocks' per-step changes sum over depth by channel (`rules.depth_coherence`, derivation in findings 2026-10-12): "
+    "own updates coherently (L: shared stream gradient, same-sign descent pairing), propagated changes as a random sum "
+    "(sqrt L: independent mean-zero init Jacobians; their coherent remainders at most the same order for alpha >= 1/2), "
+    "tied residuals coherently. Read coherently though partly independent: an update's fluctuation over the block's "
+    "private features, a rotated own change beyond its part built through the matrix's transpose, and a tensor read by "
+    "every block (its gradient's init part): safe for stability, possibly not maximal where these dominate. Not "
+    "derived: the descent pairing after step one (momentum, decay) and a Theta(1) stream gradient along training.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -347,8 +343,8 @@ class Assumptions:
         (R grows like each use's independent positions per step, the linear rule's ``positions``).
     depth_tied: output names of the residual ops whose block has the SAME weights at every layer
         (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
-        coincide and their inputs are near-identical, so the L branch outputs, the propagated and rotated changes, and the
-        tied weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
+        coincide and their inputs are near-identical, so the L branch outputs, the propagated changes and the tied
+        weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
         derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
