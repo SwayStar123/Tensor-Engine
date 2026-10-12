@@ -6,6 +6,7 @@
      t ≥ 6          |1 − erf t| ≤ 1/(24·10^15)     (`erfPos_large`: e^{−t²}/(√π t) ≤ e^{−36}/6, e^{36} ≥ 4·10^15)
    and `realErf_sub_erf`: |realErf x − erf x| ≤ 1/(2·10^16) for every real x (erf odd). -/
 import TensorEngine.Proofs.ErfBridge.Series
+import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.ErfBridge.Erfc
 import TensorEngine.Proofs.ErfBridge.Numeric
 

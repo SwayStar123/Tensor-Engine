@@ -8,6 +8,7 @@
    (|avg f(c_R g') − avg f(c_R g)| ≤ K_R (1/n) Σ ‖g_i − g'_i‖ ≤ K_R √Δ); the rest is bounded by the empirical
    tails (`tail_bound`). -/
 import TensorEngine.Proofs.StableDegree.Clip
+import Mathlib.Algebra.Order.Chebyshev
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

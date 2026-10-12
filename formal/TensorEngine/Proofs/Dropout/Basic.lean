@@ -1,6 +1,8 @@
 /- Dropout: the centred mask `m / q - 1` of a {0, 1}-mask of mean `q`: its moments, and the factorisation of
    `E[g(masks) h(data)]` through independence of the mask vector and the data. -/
 import TensorEngine.MathSubset
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Probability.Independence.Integration
 
 set_option linter.unusedSectionVars false
 

@@ -43,6 +43,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Recurrence"
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Integration", "Mathlib.Analysis.Calculus.Deriv.Basic",)
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
 _STEP = "α t i * S t i j - e * β t * k t i * ∑ l, k t l * (α t l * S t l j) + β t * k t i * v t j"

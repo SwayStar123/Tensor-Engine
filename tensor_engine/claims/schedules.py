@@ -22,6 +22,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Schedules"
+LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Analysis.InnerProductSpace.PiL2", "Mathlib.Probability.Independence.Integration",)
 
 # ------------------------------------------------------------------------------------------------ sde.py
 

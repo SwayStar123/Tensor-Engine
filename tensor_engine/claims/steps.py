@@ -7,6 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Steps"
+LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Probability.Independence.Integration", "Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Basic.Real.Sign")
 
 # ----- one SGD step on a two-layer net: the exact change of the output -------------------------------------
 

@@ -3,6 +3,9 @@
    claim has an exponent reading) per claim. Everything is elementary: finite sums (Cauchy-Schwarz over a support,
    the expansion of a square), one second moment of uncorrelated terms, and the calculus of softplus. -/
 import TensorEngine.Generated.Routing
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory

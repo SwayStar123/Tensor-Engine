@@ -3,6 +3,8 @@
    `mlp_step_limit` and of the gradient theorems is discharged (`tanh_logistic_hyps`), and the EXECUTED network's
    output after one μP SGD step converges in probability to its limit (`tanh_logistic_out_after_limit`). -/
 import TensorEngine.Proofs.Programs.General.X.MlpNet
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Analysis.SpecialFunctions.Artanh
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

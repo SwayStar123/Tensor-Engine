@@ -9,6 +9,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Sums"
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Integration",)
 
 SUM_OF_MEAN_PLUS_NOISE = Claim(
     name="sum_of_mean_plus_noise",

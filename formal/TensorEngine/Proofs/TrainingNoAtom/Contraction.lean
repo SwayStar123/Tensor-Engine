@@ -5,6 +5,7 @@
    measure of dimension k is Lebesgue measure on ℝ^k). Together with `NS.comp_family`-style unions this handles the
    Adam steps, whose pieces are no longer linear. -/
 import TensorEngine.Proofs.TrainingNoAtom.Measure
+import Mathlib.MeasureTheory.Measure.Hausdorff
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped NNReal

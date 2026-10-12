@@ -1,6 +1,8 @@
 /- Expected first-order gains for Gaussian backward signals (`step_gain_gaussian`), the norm mean (`step_norm_mean`) and the
    function-space sign step (`step_function_space_sign`). -/
 import TensorEngine.Generated.StepConstants
+import Mathlib.Analysis.Convex.SpecificFunctions.Pow
+import Mathlib.Analysis.Convex.Integral
 import TensorEngine.Proofs.AdamPositions.General
 import TensorEngine.Proofs.AdamPositions.Structure
 import TensorEngine.Proofs.Updates

@@ -4,6 +4,7 @@
    Gaussian fourth moment: E[q_i²] ≤ n/N, E[S²] ≤ κ² D n²/N², E[ms(logits)] ≤ n/N². -/
 import TensorEngine.Proofs.TrainedAttention.GaussBounds
 
+set_option synthInstance.maxSize 1024  -- narrow imports: DecidableEq on nested sums has size 232
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

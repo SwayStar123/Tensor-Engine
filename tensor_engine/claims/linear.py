@@ -7,6 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Linear"
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Integration", "Mathlib.Analysis.Calculus.Deriv.Basic")
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",

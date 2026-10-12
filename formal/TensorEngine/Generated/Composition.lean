@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Composition.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.OpsReal.Elementwise
 
 open MeasureTheory ProbabilityTheory

@@ -11,6 +11,7 @@
      norm d sb(x)² given x, E[S²] = factor² d E_x[sa(x)² sb(x)²], for every pair (q, k), the self score included.
 -/
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.Common
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -11,6 +11,7 @@ import TensorEngine.MathSubset
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
+import Mathlib.Analysis.Normed.Lp.MeasurableSpace
 import Mathlib.Probability.Moments.Variance
 
 open MeasureTheory ProbabilityTheory Real

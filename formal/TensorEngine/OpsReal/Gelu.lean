@@ -4,6 +4,7 @@
    `geluVjp dy x = dy (Φ(x) + x φ(x))` with φ = `normPdf` = Mathlib's `gaussianPDFReal 0 1`. -/
 import TensorEngine.MathSubset
 import Mathlib.Probability.CDF
+import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Real.Pi.Bounds
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Gelu

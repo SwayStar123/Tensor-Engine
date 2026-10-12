@@ -5,6 +5,9 @@
 
    Width n: every hidden layer has n units; the input `x : Fin d0 → ℝ` is fixed (d0 fixed as n → ∞). -/
 import TensorEngine.MathSubset
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Basic
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import Mathlib.MeasureTheory.Constructions.Pi
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory

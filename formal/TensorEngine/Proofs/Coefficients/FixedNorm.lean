@@ -6,6 +6,7 @@
      Proof: ms/(ms + ε) >= 1 - δ once ms > t = ε (1 - δ) / δ; ms <= t forces x_0^2 <= d t, a Gaussian interval of length
      2 sqrt(d t) and density at most 1 / sqrt(2 π v). -/
 import TensorEngine.MathSubset
+import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory Set

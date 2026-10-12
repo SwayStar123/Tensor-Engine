@@ -8,6 +8,7 @@
    * `rope_trace`: the sum of the coordinates' second moments (the key row's hypothesis, Σ_c E b_c² = d sb²) is the
      same after RoPE (RoPE preserves the sum of squares pointwise: `rope_rotation`). -/
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.Common
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

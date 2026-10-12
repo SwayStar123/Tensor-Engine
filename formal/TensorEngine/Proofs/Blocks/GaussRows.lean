@@ -5,6 +5,7 @@
    * `gram_chol`: the Gram matrix of any vectors is L Lᵀ with L the Cholesky / Gram-Schmidt coefficients `cholRec`
      (no nondegeneracy needed: a zero pivot kills its column). -/
 import TensorEngine.Proofs.Programs.GS
+import Mathlib.MeasureTheory.Measure.LevyConvergence
 import TensorEngine.Proofs.Programs.Chol
 import TensorEngine.Proofs.Programs.Gauss
 import Mathlib.Probability.Distributions.Gaussian.Multivariate

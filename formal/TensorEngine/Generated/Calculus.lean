@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Calculus.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.OpsReal.Updates
 
 open MeasureTheory ProbabilityTheory

@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Norm.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.OpsReal.Norm
 
 open MeasureTheory ProbabilityTheory

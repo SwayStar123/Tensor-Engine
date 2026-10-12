@@ -2,6 +2,11 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Pairing.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Analysis.Calculus.Deriv.Basic
+import Mathlib.Basic.Real.Sign
+import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
+import Mathlib.Analysis.Matrix.PosDef
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.OpsReal.Updates
 
 open MeasureTheory ProbabilityTheory

@@ -10,6 +10,9 @@
      probability at least 1 - 1/t - P(E^c) on the unconditioned space (P(E^c) -> 0 exponentially for the Gaussian
      operator-norm event, `measure_gaussEv_compl`). -/
 import TensorEngine.MathSubset
+import Mathlib.MeasureTheory.Integral.Bochner.Set
+import Mathlib.Probability.ConditionalProbability
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
 
 set_option linter.unusedSectionVars false
 

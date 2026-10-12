@@ -4,6 +4,11 @@
    P^⊥ = I - X (Xᵀ X)⁻¹ Xᵀ of the column span of X. No proofs here; they are in
    `Proofs/Gaussian/Basic.lean` and `Proofs/Gaussian.lean`. -/
 import TensorEngine.MathSubset
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Basic
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import Mathlib.MeasureTheory.Constructions.Pi
+import Mathlib.LinearAlgebra.Matrix.NonsingularInverse
+import Mathlib.Analysis.Matrix.MeasurableSpace
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory Matrix

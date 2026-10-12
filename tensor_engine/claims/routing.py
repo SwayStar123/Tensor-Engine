@@ -20,6 +20,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Routing"
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Integration", "Mathlib.Analysis.Calculus.Deriv.Basic",)
 
 ROUTE_NORMALIZER = Claim(
     name="route_normalizer",

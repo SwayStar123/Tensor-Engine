@@ -8,6 +8,8 @@
    with c > 0. An input with a positive coefficient needs an upper bound, one with a negative coefficient a lower
    bound (e.g. the input RMS a norm divides by). -/
 import TensorEngine.Proofs.RuleCheck.Exp
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Tactic.Ring
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

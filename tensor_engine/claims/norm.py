@@ -13,7 +13,7 @@ from .core import F, Claim
 AREA = "Norm"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
 # executable ops over ℝ (formal/TensorEngine/OpsReal/Norm.lean)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Norm",)
+LEAN_IMPORTS = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Independence.Basic", "TensorEngine.OpsReal.Norm",)
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",

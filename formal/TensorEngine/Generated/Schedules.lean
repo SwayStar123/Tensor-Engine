@@ -2,6 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Schedules.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Probability.Independence.Integration
 
 open MeasureTheory ProbabilityTheory
 

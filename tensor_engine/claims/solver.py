@@ -16,7 +16,7 @@ from .core import Claim
 
 AREA = "Solver"
 # Lean modules the generated statements import: the certificate data types and the executable checker
-LEAN_IMPORTS = ("TensorEngine.Proofs.Solver.Check",)
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.Solver.Check",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",

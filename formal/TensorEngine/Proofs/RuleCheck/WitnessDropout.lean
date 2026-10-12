@@ -9,6 +9,8 @@
    hypotheses are satisfiable (and the theorems' conclusions are then instances); it does not claim that a trained
    network's activations are independent of its masks. -/
 import TensorEngine.Proofs.RuleCheck.LinkDropout
+import Mathlib.Probability.Distributions.Bernoulli
+import Mathlib.Probability.ProbabilityMassFunction.Integrals
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -5,6 +5,7 @@
    has bound 1.21² (NewtonSchulz.lean). Everything here holds for every input and every matrix, with no
    independence or distributional assumption. -/
 import TensorEngine.MathSubset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

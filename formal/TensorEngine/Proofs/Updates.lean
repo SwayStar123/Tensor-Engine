@@ -3,6 +3,10 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Updates.lean` checks they use no
    `sorry`. -/
 import TensorEngine.Generated.Updates
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Basic
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import Mathlib.MeasureTheory.Integral.Gamma
+import Mathlib.Analysis.Real.Pi.Bounds
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 

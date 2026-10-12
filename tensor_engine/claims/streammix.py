@@ -24,6 +24,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "StreamMix"
+LEAN_IMPORTS = ("Mathlib.Probability.Independence.Integration", "Mathlib.Analysis.Calculus.Deriv.Basic",)
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------
 

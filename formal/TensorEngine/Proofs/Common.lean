@@ -3,6 +3,10 @@
    Shared file: edited by the integrator only. An area that needs a new general lemma proves it in its
    own Proofs file (and it may be moved here later). -/
 import TensorEngine.MathSubset
+import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Probability.Independence.Integration
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Inv
 import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory

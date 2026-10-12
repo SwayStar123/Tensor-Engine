@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Dropout.lean. -/
 import TensorEngine.MathSubset
 import TensorEngine.OpsReal
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Probability.Independence.Integration
 
 open MeasureTheory ProbabilityTheory
 

@@ -3,6 +3,8 @@
    covariance of the inputs across positions being the Gram matrix S = A Aᵀ (any positive semidefinite matrix has such an
    A); the row's backward signals g_k sum into the gradient entry G = Sum_k g_k x_k = <Aᵀ g, Z>. -/
 import TensorEngine.MathSubset
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Basic
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 
 open MeasureTheory ProbabilityTheory
 

@@ -8,6 +8,7 @@
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
+set_option synthInstance.maxSize 1024  -- narrow imports: DecidableEq on nested sums has size 232
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

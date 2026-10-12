@@ -18,6 +18,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY
 
 AREA = "Dropout"
+LEAN_IMPORTS = ("Mathlib.Probability.Moments.Variance", "Mathlib.Probability.Independence.Integration",)
 
 # the hypotheses every statement below shares: masks are {0, 1}-valued with mean q (so E[m_i^2] = q too)
 _MASKS = """

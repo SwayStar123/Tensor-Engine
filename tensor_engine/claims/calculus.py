@@ -20,7 +20,7 @@ from .core import F, Claim, PROBABILITY  # noqa: F401
 AREA = "Calculus"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
 # `Ops.orthogonalise` over ℝ (for the Newton-Schulz band of `spectral_entry_scale`)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+LEAN_IMPORTS = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Probability.Independence.Basic", "TensorEngine.OpsReal.Updates",)
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs

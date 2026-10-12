@@ -3,6 +3,7 @@
    |act(z)| + |act(−z)| = |z| (s(z) + s(−z)) = |z|, and the law is symmetric. (The mean |·| an Adam-step coefficient
    bound needs of a silu / gelu layer's output.) -/
 import TensorEngine.Proofs.Gelu.Gaussian
+import Mathlib.MeasureTheory.Order.Group.Lattice
 
 open MeasureTheory ProbabilityTheory
 
