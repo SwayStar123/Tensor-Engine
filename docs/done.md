@@ -1,4 +1,8 @@
 # Done
+- **P0.11.6 batch regression (2026-10-12).** For the six-input ReLU/GELU/SiLU example, an independent-replicate,
+  calibrated `EngineOptimizer` regression estimates `Theta(width^-1)` tested-feature mean-square residual and rejects
+  that bound for a non-cancelling control. The population every-step invariant remains open (`todo.md`).
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
