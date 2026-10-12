@@ -126,6 +126,11 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
     dims = tuple(range(x.dim() - n_over, x.dim()))
+    if batch_positions and kind == "layer" and feature_axis is not None:
+        axis = feature_axis % x.dim()
+        canonical = x.movedim(axis, 1)
+        out = F.batch_norm(canonical, None, None, gain, None, True, 0.0, eps)
+        return out.movedim(1, axis)
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
