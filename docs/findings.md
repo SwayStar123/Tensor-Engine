@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
@@ -55,7 +56,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
@@ -113,11 +114,12 @@ before they are relied on.
   - **Infinite-width limits** are proved for MLP, batch, Adam / Muon, relu (any β1), norm, residual, pre-norm, several
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
-  - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
-  - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
-    α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+  - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
+    block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
+  - The engine's whole-channel readings remain conservative approximations pending a coherent/private provenance split
+    and a prospective replacement null. Coherence beyond current-gradient pairing is explicitly assumed for momentum,
+    decoupled decay, and stale state.
+
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
 - **The optimizer calculus.**
@@ -211,8 +213,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 **Open** (with the work addressing each):
 - **Depth transfer without depth scaling:** hybrid Transformer-SSMs share one LR optimum across depths 4-32, but only
   on a coarse grid over 2k steps (`docs/papers/hybrid_ssm_transfer.md` 9b).
-- **Alignment beyond the derived propagation reading:** own-update depth alignment and untied propagated depth
-  coherence remain stated inputs; the propagation-share constants are not predicted (T9).
+- **Alignment beyond the structural tied/untied selector:** own-update depth alignment and untied propagated depth
+  coherence are a stated policy; the propagation-share constants are not predicted (T9).
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).

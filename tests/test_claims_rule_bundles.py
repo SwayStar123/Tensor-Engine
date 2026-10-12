@@ -34,7 +34,6 @@ from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS,
                                   ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_CLAIMS_REAL,
                                   RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL)
-from tensor_engine.exponents import ONE
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -475,18 +474,15 @@ def test_engine_depth_readings_match_lean_ods():
     depth = Mono.of(depth=1)
     coherent = rules.sum_gains(depth, Coherence.ALIGNED)
     independent = rules.sum_gains(depth, Coherence.INDEPENDENT)
-    diluted_one = rules.sum_gains(depth, Coherence.DILUTED, ONE)
     assert coherent == [depth]                                      # second moment L^2: `upperSum_coherent`
     assert independent == [Mono.of(depth=Fraction(1, 2))]            # second moment L: `upperSum_orth`
-    assert diluted_one == [depth]                                   # the dump's shared / local reading
     lean = (ROOT / "formal/TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean").read_text(encoding="utf8")
     block = re.search(r"def Deep\.ods.*?\n\n", lean, re.S).group(0)
     assert block.count("Deep.depth 1]") == 2 and "Deep.depth (1/2)]" in block
-    # the residual rule picks the channel's coherence exactly so
-    src = (ROOT / "tensor_engine/primitives/residual.py").read_text(encoding="utf8")
-    assert "rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)" in src
-    from tensor_engine import Assumptions
-    assert Assumptions().prop_depth_alignment is None
-    assert rules.prop_depth_alignment(Assumptions()) == "independent"
-    # (derived from the graph by `solve.resolve_assumptions`: independent unless a stream's block is depth-tied)
-    assert "rules.Channel.SHARED: a.depth_alignment" in src and "rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment" in src
+    # the channels' derived coherences (`rules.depth_coherence`): own updates coherent, propagated changes independent
+    # unless the block is depth-tied, per-block noise independent
+    C = rules.Channel
+    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.PROP, C.NOISE)] == [
+        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
+    assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
+    assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT

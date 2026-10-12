@@ -20,7 +20,7 @@ def depth (q : Rat) : Exp := [("depth", q)]
 def assumptions (pda : String) : Assumptions :=
   { updateAlignment := "sign",
     structures := [("W_e", "sign"), ("W_a", "sign"), ("W_b", "sign"), ("W_out", "sign")],
-    propDepthAlignment := pda, initCoherent := some [] }
+    depthTied := if pda == "aligned" then ["res"] else [], initCoherent := some [] }
 
 /-- A linear op `name` (fan in `fi`, fan out `fo`) reading tensor `i`: init scale `sigma`, step and grown part `mu`,
     multiplier 1, exact input scale 1. -/
@@ -50,7 +50,7 @@ def opsWith (pda : String) (k : Rat) (mu : Exp) : List GOp :=
              outputName := "act" },
      inputs := [4], p := none, ctx := { assumptions := assumptions pda, exact := some Exp.one } },
    linear pda "W_b" 5 (width 1) (width 1) (width (-1/2)) mu,
-   { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1), dilution := some Exp.one,
+   { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1),
              inputSizes := [width 1, width 1], outputSize := width 1, outputName := "res" },
      inputs := [2, 6], p := none,
      ctx := { assumptions := assumptions pda, factor := some (depth k), exact := some Exp.one },
