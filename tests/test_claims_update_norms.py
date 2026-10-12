@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono
+from tensor_engine.exponents import mono_min
 from tensor_engine.calculus import Orthogonal
 from tensor_engine.claims import update_norms as area
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
@@ -69,7 +70,8 @@ def test_balanced_entry_reads_its_claim(monkeypatch):
 
 
 def test_clip_factor_reads_its_claim(monkeypatch):
-    assert clip_factor(Mono.of(width=F(1, 2), depth=-1)) == Mono.of(width=F(-1, 2))
+    # the score n^1/2 L^-1 vanishes where depth outgrows width^1/2: the clip binds only where it grows
+    assert clip_factor(Mono.of(width=F(1, 2), depth=-1)) == mono_min([Mono(), Mono.of(width=F(-1, 2), depth=1)])
     assert clip_factor(Mono.of(width=-1)) == Mono()
     patch_claim(monkeypatch, area, "QK_CLIP", dataclasses.replace(QK_CLIP, terms=((("score", F(0)),),)))
     assert clip_factor(Mono.of(width=F(1, 2))) == Mono()

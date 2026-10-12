@@ -251,7 +251,7 @@ class Balanced(Transform):
 
 def clip_factor(score: Mono) -> Mono:
     """The exponent of QK-Clip's factor eta = min(1, tau / S_max) on a score whose largest value scales as ``score``:
-    -max(0, score) per axis (claims.QK_CLIP, (3)). ONE where the score is O(1): the clip binds by a constant at most."""
+    -max(0, score) on every ray (claims.QK_CLIP, (3)). ONE where the score is O(1): the clip binds by a constant at most."""
     return -mono_max(QK_CLIP.exponent(score=score))
 
 

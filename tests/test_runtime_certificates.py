@@ -5,6 +5,7 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -95,8 +96,8 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
         envelopes, notes = original(*args, **kwargs)
         key = next(iter(envelopes))
         envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
+        envelopes[key] = (mono_min if envelope.kind == "min" else mono_max)(
+            [term + solver.Mono.of(width=1) for term in envelope.terms])
         return envelopes, notes
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
@@ -111,8 +112,8 @@ def test_corrupted_gradient_envelope_is_rejected(monkeypatch):
         envelopes, notes = original(*args, **kwargs)
         key = next(key for key in envelopes if key[0] == "grad")
         envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
+        envelopes[key] = (mono_min if envelope.kind == "min" else mono_max)(
+            [term + solver.Mono.of(width=1) for term in envelope.terms])
         return envelopes, notes
 
     monkeypatch.setattr(solver, "_couplings", corrupt)

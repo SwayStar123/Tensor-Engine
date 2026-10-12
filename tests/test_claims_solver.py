@@ -16,7 +16,7 @@ from tensor_engine import Mono
 from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.exponents import Affine, Envelope, Var
+from tensor_engine.exponents import Affine, Envelope, Var, mono_max, mono_min
 from tools.solver_certificates import CERTIFIED, certificates, lean_file
 
 F = Fraction
@@ -117,7 +117,7 @@ def test_envelope_rules_reproduce_the_certified_solves():
         assert len(env.samples) == len(calls)       # every solve, single axes and rays
         assert sc.verify_envelope(env, certs) == []
         first, *rest = env.rule.terms
-        moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
+        moved = (mono_min if env.rule.kind == "min" else mono_max)([first + Mono.of(positions=F(1, 8)), *rest])
         assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
     with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
                       for name in CERTIFIED}
