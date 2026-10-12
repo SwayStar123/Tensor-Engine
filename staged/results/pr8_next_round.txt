@@ -1,0 +1,7 @@
+For PR #8's next fix round (binding addition): docs/research/hdepth_one_step.md (master, after w-hdepth2 merges) now
+records an external, unverified width-first one-step proof that the engine's FULL propagated channel dB_l,P
+(grown weights included) has depth-uniform kappa for untied blocks, with a learning-rate-dependent constant, while the
+grown-B piece alone can be Theta(L)-coherent. Consequences for PR #8: (1) the untied whole-PROP independent reading
+may cite this as external support at one step, width first (still a stated policy: multistep and joint ray open);
+(2) the "coherent/private provenance split" is not needed for the exponent at one step: grown pieces are O(c^2) and
+change only the constant; record that and drop the split from todo unless a multistep result needs it.
