@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Depth coherence derived from structure: own updates coherent, propagated changes independent; α is the desideratum](findings_log.md#2026-10-12--depth-coherence-derived-from-structure-own-updates-coherent-propagated-changes-independent-α-is-the-desideratum)
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
@@ -55,7 +56,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
@@ -116,8 +117,11 @@ before they are relied on.
   - α = 1 holds for any training history.
   - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
     proved only for weight-independent histories.
-  - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
-    α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+  - The depth coherences are derived (2026-10-12): own updates add coherently (shared stream gradient, descent
+    pairing), propagated changes independently (independent mean-zero init Jacobians); rotated own changes are
+    coherent only in their part built through the matrix's transpose and are read coherently whole (upper bound). With non-laziness that gives
+    α = 1; every paper that analyses it agrees on the coherence, so CompleteP vs Depth-μP / Complete(d)P is the
+    desideratum, not the coherence.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
 - **The optimizer calculus.**

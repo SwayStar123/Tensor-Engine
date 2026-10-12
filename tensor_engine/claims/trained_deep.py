@@ -12,8 +12,8 @@ engine's rules for it (`Rules/PreNormStack.lean`, equal to `solve.derive_for`'s 
 `sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) are the kernel-computed lists `PreNorm.vals` (alpha = 1,
 derived) and `PreNorm.valsHalf` (alpha = 1/2, imposed: Depth-muP / Complete(d)P).
 
-The depth coherence of the residual's PROPAGATED change is the engine knob `Assumptions.prop_depth_alignment`
-(`propDepthAlignment` in the Lean model). `prenorm_prop_alpha` is the kernel-checked statement of what it does: reading
+The depth coherence of the residual's PROPAGATED change is `rules.depth_coherence` ("independent" for untied blocks;
+`propDepthAlignment` in the Lean model). `prenorm_prop_alpha` is the kernel-checked statement of what it does: reading
 the propagated change coherently over depth ("aligned", the worst case, true for ANY trained stack) leaves the alpha = 1
 rules unchanged and makes the alpha = 1/2 stream change depth^1/2, above the stream's own scale 1. The trained theorems
 prove the matching dichotomy for the executed Adam trajectories: alpha = 1 needs no hypothesis on the trained network;
@@ -144,7 +144,7 @@ _STREAM = '[("stream", some {e})]'
 
 PRENORM_PROP_ALPHA = Claim(
     name="prenorm_prop_alpha",
-    used_by=("the engine knob `Assumptions.prop_depth_alignment` (the depth coherence of a residual's propagated "
+    used_by=("the engine's `rules.depth_coherence` for the 'prop' channel (the depth coherence of a residual's propagated "
              "change, `rules._residual_delta` / `solve`'s stream loop): which depth exponent it forces for the pre-norm "
              "stack, and the dichotomy the trained theorems `prenorm_adam_trained_alpha_one` / "
              "`prenorm_adam_trained_alpha_half` prove for executed Adam trajectories"),

@@ -95,6 +95,7 @@ ASSUMPTION_DISPOSITIONS = {
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "depth coherence": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; fluctuation terms are read coherently (an upper bound)",
     "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",

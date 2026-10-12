@@ -459,7 +459,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 5, the residual's prop-channel reading as an explicit assumption: `Assumptions.prop_depth_alignment` (default
   "independent", the previous hard-coded reading; Lean `propDepthAlignment`, protocol key "pda"; dump unchanged). With
   "aligned" (the worst case, true for any trained stack by `residual_depth_sums` (2)) the dump's deep transformer gets
-  exactly the same rules at α = 1 and has NO stable parameterization at α = ½ (`test_prop_depth_alignment_separates_alpha_one_from_alpha_half`):
+  exactly the same rules at α = 1 and has NO stable parameterization at α = ½ (`test_prop_coherence_separates_alpha_one_from_alpha_half`):
   Complete(d)P's α = ½ rests on the orthogonality of different blocks' propagated changes, CompleteP's α = 1 does not
   (engine finding 14)
 - [x] Round 5, column lookups with a growing one-hot dim (`linear_lookup`, area Linear; engine finding 15): for a one-hot
@@ -1143,8 +1143,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
 
 ## Engine findings (round 5)
 14. UNSTATED ASSUMPTION, made explicit: the residual's "prop" channel (a stream change carried through each block's
-   Jacobian) was hard-coded as a random sum over the L blocks. It is now `Assumptions.prop_depth_alignment` (default
-   "independent", so every derivation and the dump are unchanged). Under the worst case "aligned" (true for any trained
+   Jacobian) was hard-coded as a random sum over the L blocks. It became `Assumptions.prop_depth_alignment` (default
+   "independent", so every derivation and the dump are unchanged); since 2026-10-12 it is derived (`rules.depth_coherence`). Under the worst case "aligned" (true for any trained
    stack) the rules are unchanged at α = 1 and there is no stable parameterization at α = ½ (the stream's change would have
    to satisfy S ≥ √L S): α = ½ needs the blocks' propagated changes to be orthogonal (independently initialised blocks; not
    provable for a trained stack without an assumption; tied blocks violate it), α = 1 does not.

@@ -3,6 +3,64 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Depth coherence derived from structure: own updates coherent, propagated changes independent; α is the desideratum
+
+Stream h_{l+1} = h_l + L^-α f_l(h_l; θ_l); one step changes the final stream by Σ_l J_{>l} L^-α (own_l + prop_l), own_l the
+block's change from its own update at its old input, prop_l = J_{f_l} Δh_l.
+
+- **Own updates add coherently.** A residual passes the stream gradient to every block unchanged (identity backward), so
+  δ_l = J_{>l}ᵀ δ_L and ⟨δ_L, Σ_l J_{>l} own_l⟩ = Σ_l ⟨δ_l, own_l⟩ = −η Σ_l ⟨g_l, U(g_l)⟩ to first order: every term has
+  the same sign for any descent transform (SGD |g|², sign |g|₁, Muon |g|_*; linear or scale-invariant changes only the
+  size). Hence |Σ_l J_{>l} own_l| ≥ Σ_l ρ_l |own_l| |δ_l| / |δ_L|, ρ_l the cosine of own_l with δ_l: coherent (L) when
+  ρ_l = Θ(1) and |δ_l| ≍ |δ_L| (at α ≥ ½ the later blocks' backward terms are independent mean-zero innovations,
+  L^{1/2−α} in total, so ⟨δ_l, δ_L⟩ ≥ c |δ_L|²). ρ_l = Θ(1) is the update's coherent (LLN) action on its own inputs
+  (`rules.update_gains`). Its CLT fluctuation over the block's private features (built from the block's own init
+  weights) has conditional mean zero given the stream and the gradients, so it is independent across blocks (√L).
+  An own change rotated by a block matrix ("local", W_in's update through W_out) is built through W_outᵀ:
+  W_out W_outᵀ δ ≈ c δ, again along the shared gradient: coherent in that part, its CLT rest private.
+- **Propagated changes add independently** (untied blocks). Each block's init Jacobian is independent of the others and
+  mean zero, so E⟨prop_l, prop_m⟩ = 0. The coherent remainders are at most the same order: the part of Δh_l built
+  through block l's own transpose is at most its branch's share of the stream gradient (L^-α), giving
+  L·L^-α·L^-α = L^{1−2α} ≤ L^{1/2−α} for α ≥ ½ (which init forces); the grown part of J_l acting on Δh_l lies along δ
+  (coherent) but is bounded by the own sum. Tied blocks:
+  coherent (T9). Consistent with Yao et al.'s O(L^-2) per-layer Wᵀ coupling at α = ½.
+- **What decides it:** blocks writing into one stream with an identity backward (shared stream input and loss signal); a
+  descent transform; independent init per block (a tie makes everything coherent). Normalisation before each block and
+  the ε regime only change ρ_l's constant (an ε-dominated Adam step is SGD's). **Not derived (stated):** the pairing after
+  step one (a momentum EMA or decay against the current gradient) and a Θ(1) stream gradient along training; the update's
+  fluctuation (sign updates whose P_eff outgrows fan-in) is read coherently, an upper bound.
+- **Earlier measurements** (2026-09-30: "rest" coherence 1.02-1.19, W_down's rotated change ≈ 1.04) lumped local
+  with prop and the grown part; they do not separate the channels. The probe below does.
+- **Consequence:** under non-laziness α = 1. CompleteP, Depth-μP, Bordelon et al. and Yao et al. all state coherent own
+  updates (Depth-μP and Bordelon also independent init / propagated parts); Depth-μP / Bordelon pick α = ½ without asking
+  blocks to be non-lazy (Depth-μP's Claim 7.6: layerwise linearised). The disagreement is the desideratum, not coherence
+  (`tests/references.py` `DEPTH_COHERENCE_CLAIMS`).
+
+**Engine.** `rules.depth_coherence(channel, tied)` replaces `Assumptions.depth_alignment` / `local_depth_alignment` /
+`prop_depth_alignment`, `Graph(depth_dilution=)` and the builders' `dilution`; the reading is stated (`DEPTH_COHERENCE`).
+Derivation golden: exponents unchanged except `deep_modern_tied_pos` (its declared dilution = positions gave
+α = min(L^-1/2, √P/L), now L^-1: the declared dilution is the 2026-09-30 retracted model; the per-term theory gives that
+envelope only if P_eff really outgrows fan-in, measured not to) and the removed `aligned_depth_indep_update` set.
+
+**Validation** (`experiments/depth_coherence.py`, CPU float64, shipped `EngineOptimizer`, MLP stack and pre-norm
+transformer, SGD / Adam / Muon, arm A = derived α = 1, arm B = L^-1/2 with `desiderata=()`, L = 2..32, 3 seeds, k = 1, 5
+steps; predictions registered in its docstring before the runs; outputs `results/depth_coherence/`):
+
+| | prediction | result |
+|---|---|---|
+| P1 own coherent | c2 flat, slope of log C ≥ 0.3, above the sign-flip null | c2 slope −0.01..+0.13, C slope +0.44..+0.52 in 24/24 cells (MLP Adam k=1: c2 0.84 → 0.97, transformer 0.39 → 0.50); above an entry-wise sign null 24/24; **fails the registered block sign-flip null at N = 4** (that null contains the observed signs: unexceedable for N ≲ 7, a design error) |
+| P2 rotated own (local) coherent | as P1 | c2 0.40-0.60, C slope +0.35..+0.48; same null caveat |
+| P3 prop incoherent; tied coherent | C slope ≤ 0.15 | 21/24; **fails** arm A k = 5 (MLP Adam / SGD, transformer Adam, slopes +0.30..+0.35). Split: prop0 (through the init Jacobians) C ≈ 1.0-1.1 at L = 32, slope 0.00..+0.12 in every cell; cross (the stream change through the block's own update, the grown part) coherent, c2 0.2-0.6. All pass at lr/4 (second order). Tied control: prop0 c2 0.23-0.75 |
+| P4 stream / sums | A: stream, Σown flat, Σprop slope −0.7..−0.3; B: all flat | **11/24 cells out of band**: Σown flat 24/24; stream flat 20/24 (transformer A Adam / Muon ≈ L^-0.2); Σprop off where the cross term enters (k = 5) and +0.15..+0.25 in arm B |
+| P5 non-laziness r | A flat, B slope −½ | 24/24 (A −0.05..+0.11, B −0.51..−0.42) |
+| P6 lr transfer, arm A, L = 2..16, 50 steps | argmin moves ≤ 1 step | 6/6 (spread 0-1 of 2^k) |
+
+Reading: the derived split holds where the theory makes it (own and rotated own coherent; the init-Jacobian part of the
+propagated change incoherent; tied coherent). The grown part acting on a propagated change is coherent, as derived, and
+of the own sum's order (it is, at k = 5); the engine sums it with the prop channel as √L, which leaves the exponents
+unchanged because the own sum already bounds it. The Σprop slope prediction ignored that term. Open: the transformer's
+L^-0.2 stream decay under Adam / Muon (seen before, 2026-09-30, as L^-0.44) and a valid small-N null.
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
@@ -5573,7 +5631,7 @@ which keeps CompleteP/Complete(d)P's rules. With "independent", alpha = 1/2 need
 L^-1/2 LR correction only on stream-writing weights (W_o, W_down, their biases), and no
 block is lazy.
 
-**Test of that prediction** (`experiments/alpha_half_interior.py`, L = 2-32, 10 steps):
+**Test of that prediction** (`experiments/alpha_half_interior.py`, removed 2026-10-12 with the knob it toggled; restore with `git show 04994a1^:experiments/alpha_half_interior.py`; L = 2-32, 10 steps):
 inconclusive. Both rule sets are stable; the engine's variant grows slightly faster
 (stream slope +0.06 vs +0.02 iid; +0.07 vs -0.05 with repeated tokens, where B is more
 coherent), and the interior-feature measure cannot separate the two because the stream's

@@ -243,5 +243,5 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
 
     shared = terms(rules.Channel.SHARED)
     assert len(shared) == 3          # the primitive's term and the grown step's two (one per depth-sum term)
-    assert d.assumptions.depth_alignment != d.assumptions.prop_depth_alignment    # the channels do differ here
+    assert rules.depth_coherence(rules.Channel.SHARED) != rules.depth_coherence(rules.Channel.PROP)   # channels differ
     assert terms(rules.Channel.LOCAL) == shared and terms(rules.Channel.PROP) == shared

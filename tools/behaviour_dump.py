@@ -59,8 +59,7 @@ def derivation() -> str:
         "transformer_heads_qk_glu": lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
         "deep": lambda: M.deep_transformer(),
         "deep_alpha_half": lambda: M.deep_transformer(branch_scale=Mono.of(depth="-1/2")),
-        "deep_modern_tied_pos": lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
-                                                           depth_dilution=Mono.of(positions=1)),
+        "deep_modern_tied_pos": lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
         "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
         "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False,
                                                            scale_heads=False),
@@ -79,7 +78,6 @@ def derivation() -> str:
         "default": Assumptions(),
         "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
         "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
-        "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
     }
     full = {"deep", "transformer", "attn_plain", "mlp2_relu"}     # graphs also run with every assumption set
 
@@ -136,8 +134,8 @@ def derivation() -> str:
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
-    for how in ("aligned", "independent", "diluted", "1/2", "1/3"):
-        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how, P)}")
+    for how in ("aligned", "independent", "1/2", "1/3"):
+        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how)}")
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
@@ -309,7 +307,7 @@ def graph_lines(graph) -> list[str]:
     import torch
 
     from tensor_engine.torch_bridge import stream_sides
-    out = [f"  axes seq={graph.seq} positions={graph.positions} depth_dilution={graph.depth_dilution}"]
+    out = [f"  axes seq={graph.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
