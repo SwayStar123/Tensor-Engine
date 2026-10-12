@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.TrainedAttention.GaussClt
 import TensorEngine.Proofs.TrainedAttention.Final
 import TensorEngine.Proofs.TrainedRules.Natural
+import Mathlib.MeasureTheory.Order.Group.Lattice
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
