@@ -149,7 +149,7 @@ POSITIONS_EFFECTIVE = Claim(
     name="positions_effective",
     used_by=("`Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; "
              "`SIGN_UPDATE_COHERENCE`'s exponent reading max(fan_in − P_eff/2, fan_in/2)"),
-    statement=("P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the "
+    statement=("For fixed backward signals, P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the "
                "backward signals g, for the model's `gram`, `posGamma`, `posVar`. (a) Cauchy-Schwarz: γ² ≤ S_qq w for "
                "every A, g, q: 1/P_eff = γ²/(S_qq w) ≤ 1, so P_eff ≥ 1 (equality iff the summed gradient is "
                "perfectly correlated with x_q) and the coherent fraction is at most 2/π. There is no upper bound "
@@ -165,7 +165,11 @@ POSITIONS_EFFECTIVE = Claim(
                "certificate: for n ≥ 2, S ≥ 0 and c = γ²/w ≥ 0 (c = S/P_eff), (1/π)(n S + n² c) ≤ n (n − 1)(2/π) c + n S ≤ "
                "n S + n² c: the exact gain² of (1) is within the factor π of the engine's diluted gain S (n + n²/P_eff) "
                "for every n, P_eff, so its exponent reading is the engine's max(f − p/2, f/2) (n = N^f, P_eff = "
-               "N^p). Not a statement about which P_eff a trained network has (a data / training property, a structural "
+               "N^p). For random head-local backward signals the second moment instead contains "
+               "E[γ²/(S_qq w)] conditionally on the Gram invariants, so its scalar effective count is the reciprocal "
+               "of that expectation, not E[S_qq w/γ²] or a ratio of unconditional moments. This conditional reading "
+               "requires HL: downstream computation reads the inputs only through isotropic Gaussian projections and "
+               "their Gram matrix. Not a statement about which P_eff a trained network has (a data / training property, a structural "
                "input of the theory; the model gives it for Gaussian inputs with a given covariance)."),
     terms=(),
     lean_identity=_l("""

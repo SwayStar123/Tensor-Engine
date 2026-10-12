@@ -226,7 +226,18 @@ def test_effective_positions_of_one_use_follows_its_definition():
     uses = [torch.tensor([1.0, 0.0]), torch.tensor([1.0, 1.0])]
     assert effective_positions(uses, query=0) == pytest.approx(5 / 4)
     assert effective_positions(uses, query=1) == pytest.approx(10 / 9)
-    assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
+    assert effective_positions(uses) == pytest.approx(20 / 17)
+
+
+def test_linear_effective_positions_keeps_centred_conditional_coherence():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.eye(2, dtype=torch.float64)
+    signals = torch.tensor([[1.0], [-1.0]], dtype=torch.float64)
+    covariance = values @ values.T / values.shape[1]
+    conditional_gamma = covariance @ signals
+    assert conditional_gamma.mean() == 0
+    assert linear_effective_positions(values, signals) == pytest.approx(2.0)
 
 
 def test_linear_effective_positions_swaps_action_roles():

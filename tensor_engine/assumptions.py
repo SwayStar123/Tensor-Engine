@@ -169,7 +169,9 @@ TESTED_USE_NONCANCELLATION = Stated(
     "action is at least a fixed positive fraction of the rule's diluted prediction: rms(U) rms(x) "
     "sqrt(n + n^2/P_eff), including the independent fluctuation term. This is a joint-law assumption "
     "on activations, backward signals and any data-dependent mixing weights; P_eff and a nonzero aggregate gradient "
-    "alone do not imply it.",
+    "alone do not imply it. The attention-at-initialization argument additionally needs HL: downstream computation "
+    "may read the tested inputs only through isotropic Gaussian projections and their Gram matrix; coordinatewise "
+    "access to those inputs invalidates the conditional rotation argument.",
 )
 
 
