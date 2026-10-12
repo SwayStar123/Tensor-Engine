@@ -3,6 +3,75 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Zero-init behind a fixed-rank bottleneck: the onset is a step-indexed order, derived from the graph
+
+**Theory** (A ∈ R^{r×n} at entry scale n^-s reading x with Θ(1) coordinates, B = 0, rank r and P examples fixed, A's
+update acting by n^(1-a); the engine's stack rule is s = a = 1):
+- *Exact at finite n:* u0 = A0 x is Gaussian given x (A Gaussian), covariance σ_A² (x_p·x_q) ⊗ I_r, order n^(1/2-s),
+  and does not concentrate: the limit is conditional on Z = u0 / n^(1/2-s), shared by every coordinate. Its
+  non-Gaussian functions are the coefficients: sign(Z) (Adam's directions), Σ_k |Z_k| (step-1 output), |Z|² (χ²_{rP},
+  SGD's step-1 output).
+- *Onset:* B's gradient Σ_p g_p u0_p^T is nonzero at step 1 but n^(1/2-s) below its training scale (u trained:
+  n^(1-a)); A's gradient is exactly 0 at step 1 (B = 0) and nonzero at step 2. Generally: a parameter's gradient at its
+  structural onset step k is read at the state θ_{k-1}, whose activations hold only their init parts and the changes of
+  parameters already moved; a fixed-rank bottleneck matters because it forces s > 1/2 in a stack (findings 2026-10-03),
+  putting the init part below the trained one.
+- *Normalised steps* (Adam with eps below the gradient, sign, Lion, Muon): B's step is Θ(lr) whatever the scale of u0;
+  B_1^T g = -lr sign(Z_k) Σ_i |g_i| is an LLN sum (B_1 was built from g), so A's step 2 has its order and A x moves by
+  n^(1-a) along sign(Z). Every order is the steady one from step 2, except: step 1's output changes are n^(1/2-s)
+  short; A's outputs change at step 1 by a CLT n^-1/2 × the stream's change (B = 0 passed no gradient through A^T, so
+  no part of that change is built through it), not the coherent gain; B's gradient is short until step 3. The init
+  term is a transient of relative size n^(1/2-s) / (k lr_A n^(1-a)).
+- *Steps that grow with the gradient* (SGD; Adam / Muon whose damping is at the training gradient's scale, as the
+  engine's eps rule puts it, once the deficit exceeds eps's constant): the deficit δ = n^(1/2-s) carries itself. Near
+  the saddle B_k^T g and ΔA x obey a linear recurrence with growth λ = 1 + O(1) > 1 per step, so every adapter quantity
+  is δ c λ^k at fixed k (outputs δ²): steady orders at no fixed step, reached after k* ≈ ln(1/δ) / ln λ steps
+  (= ½ ln n / ln λ at s = 1; T5's "about 13 at n = 1024" used ln n). λ is an O(1) constant, not derived.
+- On a sphere (HyperP) A's step is rescaled to its radius: A has its order at step 2 whatever its gradient, and B from
+  step 3, with any damping.
+Exact: the onset steps and the per-step exponents at fixed k as n → ∞ under the engine's readings. Approximate / read:
+a deficient gradient path's propagation share is its steady one (only exact zeros gate it); damping dominance is
+asymptotic (with eps ≪ gradients the crossover width is unreachable); the log n onset uses the linearisation.
+
+**Engine.** `onset.orders(derivation, optimizer, damping)` derives these per step from the graph, with no LoRA rule:
+each state θ_j (accumulated update orders = the largest step so far) is evaluated by the engine's own rules at the
+derivation's init scales (`solve.state`), gradients at θ_0 at the init scale, an update's order from its gradient's by
+the calculus (degree 0 / 1 in the gradient, damping, sphere rescaling), uses whose output had no gradient yet build no
+part of their input's change, exact zeros from `onset`; iterated to the fixed point. `first_steps(graph, steps,
+orders)` reports from which step each quantity has the derivation's order; `tp.compare` annotates shortfalls with the
+engine's prediction instead of reading the step off the limit. Over 17 test graphs × 5 optimizers only the LoRA stack
+has quantities that never reach their order at a fixed step (SGD, or damping at the training scale).
+
+**Limit** (`tests/test_tp_lora.py`, `lora_stack`, 2 blocks, rank 2): every parameter and non-stream tensor row equals
+the engine's step-k order, Adam with eps → 0 over 4 steps and SGD (lr 0.5) over 6 (B update n^-1/2, A n^-3/2,
+logits n^-1 at every step; B's coefficient grows every step: 0.035, 0.067, 0.097, 0.13, 0.19, 0.28). The excluded
+tokens rows agree. The excluded stream records the frozen layer-0 embedding rather than a typical block: its changes
+are exactly zero, while onset predicts the nonzero typical-layer change; tests pin both facts. Damping at the training scale: the first-step k_norm deficit under Adam
+(`tests/test_tp_limit.py`) is now predicted, not just recorded.
+
+**Finite width, pre-registered** (`experiments/lora_onset.py`, commit 230dd55 on origin branch
+`claude/zealous-goldberg-a2kd7c`, before its run; shipped path, widths 64-1024,
+seeds 0-2; criterion |slope - predicted| ≤ max(3 SE, 0.1)):
+- Step 1 (Adam, Muon) and every update row at every step: pass, including A's outputs n^-1 at step 1 and the exact
+  zeros. SGD: 58/72 judged rows (steps 1-4) pass; every deficient row rejects the steady order (68/68).
+- **Failed as stated:** Adam / Muon changes at steps 2-4 (slopes -0.34 / -0.26 / -0.21 on the adapters, stream and
+  logits instead of 0; Muon -0.44 / -0.37 / -0.32); SGD ln / W_up ≈ -1.15 vs -1 and W_down_A's update -1.63 vs -1.5.
+- **Null miscalibrated by my pre-registration, not the estimator:** I listed the init logits as n^0; with a frozen
+  n^-1 readout they are the CLT n^-1/2, measured -0.46 / -0.50. The other init nulls (A x at -1/2, base outputs at 0)
+  are recovered within 0.03.
+Post hoc (not pre-registered; widths to 2048, 12 steps):
+- Adam: a two-term fit RMS²(n) = a² + b² n0/n of each change has a² consistent with 0 at step 1 (all of adapter
+  outputs and logits, within 1 SE) and a² > 0 from step 2 (2.5-11 SE), growing with k; the leading part is 66-78% of
+  RMS² at width 2048 at step 2 and ≥ 84% from step 3. So the step-2 failures are the n^-1/2 transient beside an
+  onset at step 2, not a later onset. Muon's Θ(1) part becomes significant only at steps 3-4 (smaller coefficient).
+- SGD: with 2048 added the SGD rows at steps 1-4 pass 70/72. RMS / n^predicted is width independent through step 5
+  and grows geometrically (logits ×1.8 per step, λ ≈ 1.33); the deficit then closes at the small widths first: the
+  logits' coefficient peaks at step ~7 at width 64 and still grows at step 12 at 2048, about one step later per
+  doubling, as ½ ln 2 / ln λ ≈ 1.2 says (λ read off the same run).
+Open: λ from theory; a Lean statement (not attempted: the rule is a dataflow over the engine's own rules, and the
+candidate two-step limit claim has no engine consumer beyond the exponents this checks); the traced LoRA presets still
+hit `CaseSplitLimitError` (case-split pruning is separate work), so this rests on the minimal graph.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

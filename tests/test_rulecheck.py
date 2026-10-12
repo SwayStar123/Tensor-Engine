@@ -9,6 +9,7 @@ BRANCH of the modelled rules is run by some query of the differential test
 test, not a silent gap between the engine and the verified model."""
 import re
 
+import pytest
 
 from tests import gen_rulecheck_claims as gen
 
