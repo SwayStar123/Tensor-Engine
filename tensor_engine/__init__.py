@@ -18,9 +18,10 @@ from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
 from .sde import TrainingScale
 from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
+from .damping import Damping, damping
 
 __all__ = [
-    "derive", "derive_for", "parameterize", "format_table",
+    "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale",

@@ -90,6 +90,7 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "built gradient first order": "conditional modelling assumption: a symmetry can cancel the first-order built term (a doubly-stochastic mixing's second-order gate gradient)",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",

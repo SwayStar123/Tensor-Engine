@@ -1,4 +1,10 @@
 # Done
+- **Damped first steps (2026-10-12).** `damping`: per parameter and step, the retained (init-reading) and built
+  (training-reading) gradient terms, the update's deficit under any update linear below its damping
+  (`Transform.linear_below_damping`), per-step tensor changes. `onset_of` no longer reads a pretrained zero-init
+  weight as zero. Pre-registered checks on attention, qk-norm and
+  DeepSeek-V4 (PR #5's head); findings 2026-10-12.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.

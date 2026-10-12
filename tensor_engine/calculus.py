@@ -90,6 +90,10 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def linear_below_damping(self, param, geometry: ParamGeometry) -> bool:
+        """Whether this parameter's step is linear in a gradient below the scale its rules were sized for (`damping`)."""
+        return self.transform_for(param, geometry).linear_below_damping
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -190,6 +194,15 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    @property
+    def linear_below_damping(self) -> bool:
+        """Whether the step is linear in a gradient below the scale its rules were sized for (`damping`): one that grows
+        with the gradient (SGD) or a normaliser below a damping that scales with it (Adam's sqrt(v) + eps, Muon's
+        ||G|| + eps); not an undamped normaliser (sign, Lion)."""
+        probe = Mono.of(gradient=1)
+        damping = self.eps(probe, ONE, ONE)
+        return self.entry(probe, ONE, ONE).get("gradient") > 0 or (damping is not None and damping.get("gradient") > 0)
 
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
@@ -906,6 +919,10 @@ class Grafted(Transform):
         return out
 
     @property
+    def linear_below_damping(self):
+        return self.norm.linear_below_damping           # the step's size is the norm's
+
+    @property
     def spectral(self):
         return self.direction.spectral
 
@@ -1121,6 +1138,11 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def linear_below_damping(self, param, geometry):
+        """A normalised sphere step is rescaled to lr * radius whatever the gradient's size."""
+        optimizer, manifold = self._update(param, geometry)
+        return (manifold is None or manifold.step == "raw") and optimizer.linear_below_damping(param, geometry)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
