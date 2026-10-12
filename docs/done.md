@@ -1,4 +1,8 @@
 # Done
+- **Frozen / pretrained SGD onset (2026-10-11).** A three-seed CPU check at widths 64--1024 finds that onset grows
+  with width; an exact independent-within-seed permutation test and threshold sensitivity controls accompany the
+  shipped-path measurement. Its scaling form and representation in the calculus remain open.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

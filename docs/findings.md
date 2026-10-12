@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Corrections to the 2026-10-11 SGD and SDE measurements](findings_log.md#2026-10-11--corrections-to-the-2026-10-11-sgd-and-sde-measurements)
+- [The finite-width SGD adapter onset grows with width](findings_log.md#2026-10-11--the-finite-width-sgd-adapter-onset-grows-with-width)
+- [Fixed beta has a real short-horizon batch-transfer error](findings_log.md#2026-10-11--fixed-beta-has-a-real-short-horizon-batch-transfer-error)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -145,6 +148,9 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
+  - With SGD at lr 0.5, onset grows across widths 64--1024 (6--12 steps across three seeds). Per-width early-growth
+    medians range from x1.54 to x1.72 and decrease after width 128, so they do not show TP-limit convergence or
+    determine the delay's scaling form (2026-10-11).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
@@ -165,9 +171,10 @@ before they are relied on.
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised momentum keeps β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
-  no diffusive limit; fixed β retains the normalising-transform learning-rate and decay factors.
-  Validation open: a held-out fixed-β batch check exceeded the finite-horizon regression's tolerance.
+- **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
+  no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
+  for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
+  open.
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
