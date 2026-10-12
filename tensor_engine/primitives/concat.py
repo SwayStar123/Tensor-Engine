@@ -14,9 +14,9 @@ from .base import Primitive, visible_keys
 class Concat(Primitive):
     kind = "concat"
     first_step_excluded = (
-        "executed only along positions: each part's parameters are then used at a fixed fraction of the "
-        "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "
-        "position count is not carried by `Stat`)")
+        "concatenating distinct parts needs their cross-part forward covariance (within and across sequences); "
+        "the per-tensor Stat laws do not determine it"
+    )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
 
