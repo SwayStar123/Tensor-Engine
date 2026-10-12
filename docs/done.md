@@ -1,4 +1,13 @@
 # Done
+- **Rank-r onset (2026-10-12).** The exact structural-zero onset and `onset.orders`' per-step gradient / update / change
+  predictions are computed from the graph; the latter state their steady-state propagation-share approximation.
+  Nonconvergent transient growth is rejected after the finite max-plus path bound, and logarithmic onset is stated
+  only for a persistent width deficit.
+  `first_steps(..., orders)` and `tp.compare` use the predictions. They match
+  the LoRA limit for every parameter and non-stream tensor row (Adam eps → 0, SGD); the excluded frozen layer-0
+  stream discrepancy is pinned by a test. The finite-width pre-registration partly failed
+  (findings 2026-10-12). Lean statement still open.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
