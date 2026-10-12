@@ -16,6 +16,10 @@
 
 - **P0.10.1 (2026-10-12).** Coefficient-certificate diagnostics distinguish LayerNorm from L2 normalisation.
 
+- **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init. Under the
+  aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
+  `todo.md` (findings 2026-10-12).
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

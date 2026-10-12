@@ -394,10 +394,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
-  certified gauge for the 11 certified derivations):
-  - desiderata priority / minimum-violation enforcement: needs (a) a decision on which desideratum wins when non-laziness
-    and score nondegeneracy conflict (a lexicographic default flips the Transformer-Adam solution to n^-1 scores) and
-    (b) exact post-checked violation levels with per-stage certificates (a 2026-10-11 attempt minimised LP relaxations only);
+  certified gauge for the 12 certified derivations):
+  - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
+    nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
+    If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
+    (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
+    (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
+    every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
+    threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true

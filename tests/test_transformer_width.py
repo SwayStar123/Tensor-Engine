@@ -30,6 +30,14 @@ def test_attention_scale_when_heads_grow_is_constant():
     assert set(derive(transformer(scale_heads=True)).factors.values()) == {Mono()}
 
 
+def test_attention_scale_against_papers():
+    """The logit multiplier when head_dim grows (`transformer()`) and when heads grow, against each paper's claim."""
+    got = {"": derive(transformer()).factors["scores0"], "_HEADS": derive(transformer(scale_heads=True)).factors["scores0"]}
+    for suffix, table in (("", ref.ATTENTION_LOGIT_SCALE), ("_HEADS", ref.ATTENTION_LOGIT_SCALE_HEADS)):
+        for paper, claimed in table.items():
+            assert got[suffix] == claimed, f"{paper}: engine {got[suffix]}, paper {claimed}"
+
+
 def test_attention_scale_without_alignment_is_1_over_sqrt_d():
     """Assume q, k stay independent and standard 1/sqrt(d) attention comes out instead."""
     d = derive(transformer(), Assumptions(activation_alignment="independent"))
