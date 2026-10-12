@@ -647,9 +647,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 19. **Tracking test for the vector constants** (`docs/research/per_group_constants.md`). At a matched checkpoint of the
     small GPT, freeze every other group and re-sweep the vector (gain / bias) and readout lr over a fixed further
-    horizon, measuring their conditional error, gradient noise and curvature. Tracking of moving conditional optima
+    horizon, measuring their conditional error, gradient noise, curvature, and the drift of their conditional optimum
+    with its covariance with own noise (marginal q/r alone does not set the gain). Tracking of moving conditional optima
     predicts the optimum drops by about an order of magnitude; if it does not, tracking is not the explanation.
-    Then: per-group geometry estimation (curvature normalisation, exposure, tracking demand) under one shared schedule.
+    Then: per-group geometry estimation (curvature normalisation, exposure) plus transport of that drift under one
+    shared schedule.
 
 ## P2 — connect to reality
 
