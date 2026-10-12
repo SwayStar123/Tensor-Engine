@@ -81,7 +81,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 Unverified; raw text `external/2026-10-12:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
 filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
 
-- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1}; Lion's
+- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1} for lags j ≥ 1; Lion's
   w0 = 1 − u, wj = u(1 − v)v^{j−1}), the √(B/D) lr needs the stationary update offset b_B = O(√h) (o(√h) for the
   centred limit), plus susceptibility J and integrated covariance Λ (lag sum kept). Gaussian constants are closed
   form for sign / Lion and Gaussian integrals of the finite quintic for Muon (with 2-sided bounds on Λ).
