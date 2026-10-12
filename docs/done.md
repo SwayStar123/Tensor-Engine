@@ -1,4 +1,8 @@
 # Done
+- **P0.11.6 batch regression (2026-10-12).** For the six-input ReLU/GELU/SiLU example, a three-seed, three-step
+  `EngineOptimizer` regression observes a width-scaled tested-feature residual of order one while parameters and a
+  non-orthogonal feature move by order one. The every-step width-limit invariant remains open (`todo.md`).
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
