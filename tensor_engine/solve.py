@@ -61,7 +61,8 @@ import highspy
 import numpy as np
 
 from . import primitives, rules
-from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, shift as _desideratum_shift,
+                         split as _split, violates as _violates)
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
@@ -160,7 +161,6 @@ class Derivation(DesiderataReport):
     reads: tuple[str, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
-    coupled_unmet: dict[str, str] = field(default_factory=dict)  # sampled ray -> reason joint enforcement failed
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -344,7 +344,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.frozen = ctx.used_known
         claims.close()
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not any(c.unattained for c in used)
+        attained = not any(reason for _claim, _terms_used, reason in used)
         if not attained:
             exempt.append(out.name)
         for t in dict.fromkeys(ctx.reads if attained else ()):
@@ -354,7 +354,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             init = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if with_desiderata and "nondegenerate" in a.desiderata and init:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in init),
-                                              f"{t.name} is Theta(1) at init (read by {out.name})"))
+                                              f"{t.name} is Theta(1) at init (read by {out.name})",
+                                              a.desiderata.index("nondegenerate")))
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             scratch = _LPContext(a, known)
             at_exact = terms if None in exact_inputs else _delta_terms(
@@ -363,7 +364,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own),
-                                              f"{out.name}'s own change is not below its init scale"))
+                                              f"{out.name}'s own change is not below its init scale",
+                                              a.desiderata.index("non_lazy")))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -512,11 +514,13 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
         certificates = _solve_certificates.get()
         before = len(certificates) if certificates is not None else 0
         if desiderata:
+            levels = []
+            stages = []
             if certificates is None:
-                result = _enforce(rows, variables, order, axis, pinned, desiderata)
+                result = _enforce(rows, variables, order, axis, pinned, desiderata, levels)
             else:
                 try:
-                    result = _enforce(rows, variables, order, axis, pinned, desiderata)
+                    result = _enforce(rows, variables, order, axis, pinned, desiderata, levels, stages)
                 except (CaseSplitLimitError, Infeasible, Unbounded):
                     del certificates[before:]
                     requests = _branch_requests.get()
@@ -527,7 +531,8 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
                     del certificates[before:]
                     requests = _branch_requests.get()
                     if requests is not None:
-                        requests.append((rows, variables, order, axis, pinned, desiderata, dict(result)))
+                        final = (*stages[-1][:-1], dict(result))
+                        requests.extend([final, *stages[:-1]])
         else:
             result = _lexicographic_max(rows, variables, order, axis, pinned)
         _require_result_coordinates(result, order, pinned, axis)
@@ -1161,12 +1166,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     def violated(d: Derivation, weights: dict[str, Fraction]) -> bool:
         return _violates(d, reads, exempt, assumptions, weights)
 
-    # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
-    # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
-    # (a relaxation's maximum need not): so a derivation the order already makes nondegenerate and non-lazy is the
-    # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
-    # which desideratum it violates.
-    mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
+    # A violating ordinary solution triggers lexicographic minimum-violation enforcement.
+    mode = {axis: "order" for axis in axes}      # "order" -> minimum-violation
     wanted: list = []
 
     def desiderata() -> tuple[Desideratum, ...]:
@@ -1182,8 +1183,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         except (CaseSplitLimitError, Infeasible, Unbounded):
             if mode[axis] != "enforced":
                 raise
-            mode[axis] = "rejected"
-            return _solve_axis(rows, variables, order, axis, pins(axis))
+            raise DerivationError(f"[{axis}] could not minimise desiderata violations") from None
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
@@ -1194,8 +1194,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         derivation = evaluate_at(values)
         lowered = False
         for axis in axes:
-            if assumptions.desiderata and mode[axis] != "rejected" and violated(derivation, {axis: Fraction(1)}):
-                mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
+            if assumptions.desiderata and mode[axis] == "order" and violated(derivation, {axis: Fraction(1)}):
+                mode[axis] = "enforced"
                 lowered = True
         for v in [v for v in order if v.kind == "S"]:
             change = derivation.delta.get(v.owner)
@@ -1219,8 +1219,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     for name, r in derivation.params.items():
         values[Var("grad", name)] = dict(r.grad.powers)
     envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
-                                    desiderata if assumptions.desiderata else None, violated,
-                                    unmet=derivation.coupled_unmet)
+                                    desiderata if assumptions.desiderata else None, violated)
     # Report envelope rules where the per-axis monomial is only a conservative product. Stability
     # was checked with the product; the envelope is at least as large on every combination of axes,
     # and each of its sampled directions was solved (hence feasible) as a whole.
@@ -1248,7 +1247,7 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
     return sorted(rays)
 
 
-def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None, unmet=None):
+def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None):
     """Learning-rate, multiplier and gradient rules that are not a single power law.
 
     The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
@@ -1277,21 +1276,16 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
         solution = _solve_axis(rows, variables, order, w, pins(w))
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
-            fallback = None
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
-                if not violated(e, {"t": Fraction(1)}):
-                    solution, d = enforced, e
-                else:
-                    fallback = "enforced solution still violates the requested desiderata"
+                solution, d = enforced, e
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
-                fallback = getattr(error, "reason", str(error))
-            if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
-                unmet[ray] = f"order solution kept: {fallback}"
+                raise DerivationError(f"[{ray}] could not minimise desiderata violations: "
+                                      f"{getattr(error, 'reason', str(error))}") from error
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
         if certificate_list is not None:

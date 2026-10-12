@@ -393,6 +393,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
   certified gauge for the 11 certified derivations):
+  - make minimum-violation enforcement exact rather than an LP-bound relaxation: expand or soundly cut every `F` / `D*`
+    maximum, and reject every axis and coupled ray whose evaluated shortfalls differ from its certified levels;
+  - add a negative certificate test that substitutes a feasible but suboptimal priority level;
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
@@ -401,12 +404,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - audit claim attainment with reproducible configurations and measured bounds, then refine attainment from
-    per-claim to per-term granularity (`SINKHORN_STEP_DERIVATIVE` is currently marked wholly unattained);
+  - finish the reproducible, null-calibrated attainment audit for every remaining claim term; Sinkhorn derivative terms
+    have the per-term schema and a measured witness, but the wider claim catalogue is unaudited;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas and first validation are done, `docs/done.md`; findings
   2026-10-03 "Frontier architectures"). P0.8.1 still needs complete rule-model coverage for `delta_rule`,
   `hyper_residual`, `route`, `sinkhorn`, the routed-linear
@@ -474,7 +475,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
-       Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate

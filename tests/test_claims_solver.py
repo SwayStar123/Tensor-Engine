@@ -51,20 +51,18 @@ def test_every_certified_derivation_is_proved_in_lean():
 
 @pytest.mark.slow
 def test_retained_runtime_searches_are_kernel_checked():
-    """The enforced union case retains both runtime searches and renders their complete trees, including empty leaves."""
+    """The enforced union retains final and priority-stage searches with complete trees, including empty leaves."""
     _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
     all_searches = [certificate for _, corpus, _, _ in CERTS.values() for certificate in corpus.certificates
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
-    union_text = lean_file("TransformerAdam")
-    assert len(searches) == 2
+    assert len(searches) == 6
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)
     assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
     assert "SearchTree.leaf" in text
-    assert "SearchTree.split" in union_text and "infeasible :=" in union_text
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

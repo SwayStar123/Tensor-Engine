@@ -1,4 +1,12 @@
 # Done
+- **P0.7.5 Sinkhorn attainment (2026-10-11).** Validated per-term witness metadata, an eligibility gate, and a seeded,
+  null-calibrated CPU audit cover the Sinkhorn derivative rate while retaining its copied-stream null exemption.
+
+- **P0.7.5 priority certificates (2026-10-11).** Runtime and generated certificates retain each slack-maximisation
+  stage with only earlier priority optima pinned, before certifying the final ordinary objectives.
+
+- **P0.10.1 norm diagnostics (2026-10-11).** Coefficient certificates distinguish LayerNorm from L2 normalisation.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

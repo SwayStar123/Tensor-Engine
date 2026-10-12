@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Minimum-violation enforcement is not yet an exact theorem](findings_log.md#2026-10-11--minimum-violation-enforcement-is-not-yet-an-exact-theorem)
+- [Desiderata have declared minimum-violation semantics](findings_log.md#2026-10-11--desiderata-have-declared-minimum-violation-semantics)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -158,9 +161,10 @@ before they are relied on.
     shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) where a saturating op reads them" and "blocks are not lazy" are constraints
-    (`Assumptions.desiderata`), not an order. For the 11 certified derivations every solve is order independent up to a
-    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
-    measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
+    (`Assumptions.desiderata`), with declared priority when they conflict: the solver currently minimises an LP relaxation
+    at each priority level before its ordinary objective order and reports any remainder. For the certified derivations
+    each retained sequence is certified. alpha = 1 follows from non-laziness given that blocks' own updates add coherently
+    (the default, measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 

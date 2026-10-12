@@ -3,6 +3,25 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Minimum-violation enforcement is not yet an exact theorem
+
+The preceding entry overclaimed exactness. Enforcement minimises lower bounds expressed through auxiliary `F` / `D*`
+variables; until their attained maxima are imposed, an enforced point's evaluated shortfalls can differ from those LP
+levels. Priority-stage searches are now retained in regenerated Python/Lean certificates and claim-term witnesses gate
+eligibility, but exact post-checking remains open in P0.7.5. Consequently the 1,368-line derivation
+dump difference is not accepted as theory: in the Transformer examples non-laziness has priority over score
+nondegeneracy, but under the stated independent-init contraction, O(1) q/k with the n^-1/2 score factor gives O(1)
+scores. Scores n^-1/2 or n^-1 are a sacrificed nondegeneracy desideratum, not a new attention law, and no golden is
+updated until exact minimum-violation semantics certifies each such sacrifice.
+
+## 2026-10-11 — Desiderata have declared minimum-violation semantics
+
+When stated desiderata conflict, the exact-rational solver now minimises their violations lexicographically in the
+priority declared by `Assumptions.desiderata`, pins each optimum, and only then applies its ordinary objective order.
+This replaces the all-or-nothing fallback: `Derivation.violations()` reports every remaining exact exponent shortfall.
+The default non-laziness-before-nondegeneracy priority changes the certified Transformer-Adam solution where both
+cannot be met simultaneously; the regenerated certificate proves the relaxed sequence rather than a fallback point.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

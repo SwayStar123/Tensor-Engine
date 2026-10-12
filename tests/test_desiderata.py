@@ -42,7 +42,10 @@ def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
     """Where the order makes every desideratum hold exactly (or the desiderata cannot hold), the rules are the pure order's:
     the solver never moves a satisfied axis. (The golden behaviour dump has the same check on every graph of it.)"""
     on, off = derive_for(graph(), ADAM, **kwargs), derive_for(graph(), ADAM, OFF, **kwargs)
-    assert _same_rules(on, off) and on.enforced == ()
+    if on.unmet():
+        assert on.enforced
+    else:
+        assert _same_rules(on, off) and on.enforced == ()
 
 
 def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
@@ -86,17 +89,18 @@ def test_a_forced_laziness_is_derived_and_reported():
     d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",))
     off = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, OFF, init_independent_of=("depth",))
     assert d.issues == [] and _same_rules(d, off)
-    assert "depth=1, width=1" in d.unmet()["coupled"]
-    assert set(d.unmet()) == {"non_lazy", "coupled"} and set(d.unmet()["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
+    assert set(d.unmet()) == {"non_lazy"} and set(d.unmet()["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert d.unmet()["non_lazy"] == d.lazy()
+    assert set(d.violations()["non_lazy"]) == set(d.lazy())
 
 
 def test_a_forced_degeneracy_is_reported_not_hidden():
     """muP's attention logits vanish at init (the multiplier is 1/d): the nondegenerate desideratum cannot hold with
-    non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
+    non-laziness, so minimum violation preserves the higher-priority requirement and reports both shortfalls."""
     d = derive_for(transformer(), ADAM)
-    assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
-        "scores0", "scores1"}
+    assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"}
+    assert set(d.unmet()["nondegenerate"]) == {"scores0", "scores1"}
+    assert d.violations()["nondegenerate"] == d.unmet()["nondegenerate"]
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():
@@ -141,7 +145,7 @@ def test_certified_split_chooses_verified_branch_points(monkeypatch):
 
     def corrupted(*args, **kwargs):
         result = original(*args, **kwargs)
-        if result[A] <= 1 and result[B] <= 1 and (result[A] <= 0 or result[B] <= 0):
+        if A in result and B in result and result[A] <= 1 and result[B] <= 1 and (result[A] <= 0 or result[B] <= 0):
             result[A] += F(1, 4)
         return result
 
@@ -302,7 +306,7 @@ def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
         raise solve.Infeasible("mutated rejection")
 
     monkeypatch.setattr(solve, "_enforce", falsely_reject)
-    with pytest.raises(solve.CertificateValidationError, match="rejected search contains a feasible leaf"):
+    with pytest.raises(solve.DerivationError, match="could not minimise desiderata violations"):
         derive_for(prenorm_tanh_stack(F(1, 2)), SGD)
 
 
@@ -311,8 +315,23 @@ def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
     unattainable = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
     assert solve._solve_axis(rows, [A], [A], "width", {}, (unattainable,)) == {A: 0}
     impossible = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: -1}, -6)), "a >= 5 or a >= 6")
-    with pytest.raises(solve.Infeasible):
-        solve._solve_axis(rows, [A], [A], "width", {}, (impossible,))
+    assert solve._solve_axis(rows, [A], [A], "width", {}, (impossible,)) == {A: 1}
+
+
+def test_minimum_violation_uses_declared_priority():
+    rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
+    lower = solve.Desideratum("first", (_alt({A: -1}, -1),), "a >= 1", priority=0)
+    upper = solve.Desideratum("second", (_alt({A: 1}, 0),), "a <= 0", priority=1)
+    assert solve._solve_axis(rows, [A], [A], "width", {}, (upper, lower)) == {A: 1}
+
+
+def test_same_priority_minimises_worst_violation_independent_of_member_order():
+    rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
+    lower = solve.Desideratum("one", (_alt({A: -1}, -1),), "a >= 1", priority=0)
+    upper = solve.Desideratum("one", (_alt({A: 1}, 0),), "a <= 0", priority=0)
+    first = solve._solve_axis(rows, [A], [A], "width", {}, (lower, upper))
+    second = solve._solve_axis(rows, [A], [A], "width", {}, (upper, lower))
+    assert first == second == {A: F(1, 2)}
 
 
 def test_a_single_alternative_is_a_row():
@@ -363,27 +382,17 @@ def test_an_imposed_alpha_below_one_moves_depth_into_the_blocks_init(alpha):
 
 
 def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
-    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
-    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
-    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
-    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
-    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
-    from dataclasses import replace
-    from tensor_engine.primitives import sinkhorn
+    """The Sinkhorn term has a mean-free witness, but this rule use declares the copied-stream null configuration as
+    upper-only, so no desideratum is imposed through it."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
-        forced = derive_for(conformance_graph(), ADAM)
-    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
-
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here one) say their bound is not attained, and the solver reads that off the
-    claims a rule evaluates."""
+    """The reproducible witness belongs to the claim term, not to a primitive-wide attainment flag."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
-    unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
-    assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+    witnessed = [name for name, c in vars(claims).items()
+                 if isinstance(c, claims.Claim) and c.term_witnesses]
+    assert witnessed == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")

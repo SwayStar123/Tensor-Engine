@@ -4,8 +4,8 @@ Stability is "scale <= 1" (upper bounds), which leaves rescaling gauges and the 
 learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (a tensor an op reads
 through a saturating function has init scale Theta(1)) and non-lazy tensors (no computed tensor's own change is below its
 init scale). A lower bound on a max of terms is a disjunction over the terms (`Desideratum`), so the feasible set is a
-union of polyhedra; `enforce` takes the lexicographic maximum over it by case split, and `solve._solve` keeps the result only
-where the exact check (`violates`) passes. `DesiderataReport` is what a `solve.Derivation` reports about them
+union of polyhedra; `enforce` lexicographically minimises their violations by case split before the ordinary objectives.
+`DesiderataReport` is what a `solve.Derivation` reports about them
 (`degenerate`, `unmet`, `undetermined`, `gauge`, `uniqueness`)."""
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ class Desideratum:
     family: str                 # an entry of `assumptions.DESIDERATA`
     alternatives: tuple[Affine, ...]
     why: str
+    priority: int = 0
 
 
 class DesiderataReport:
@@ -77,15 +78,27 @@ class DesiderataReport:
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
-        ``"coupled"`` records sampled rays where joint enforcement failed, with the fallback reason; these can be
-        unmet even when each individual axis satisfies the requirements."""
+        ``violations`` gives the corresponding exact exponent shortfalls."""
         self._structure()
         found = {"nondegenerate": self.degenerate(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
-        if self.coupled_unmet:
-            result["coupled"] = dict(self.coupled_unmet)
         return result
+
+    def violations(self) -> dict[str, dict[str, Mono]]:
+        """Exact exponent shortfall of each violated desideratum (negative means missed by that magnitude)."""
+        self._structure()
+        nondegenerate = {name: scale for name, scale in self.degenerate().items()}
+        non_lazy = {}
+        lazy = self.lazy()
+        for name, change in lazy.items():
+            if name in self.exempt or change is None:
+                continue
+            natural = self.forward[name].min(ONE)
+            non_lazy[name] = change - natural
+        found = {"nondegenerate": nondegenerate, "non_lazy": non_lazy}
+        return {name: values for name, values in found.items()
+                if name in self.assumptions.desiderata and values}
 
 
 
@@ -103,9 +116,17 @@ def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) ->
     return False
 
 
+def shift(axis: str | dict[str, Fraction], level: Fraction) -> Mono:
+    """A constant whose value along ``axis`` is ``level``."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    name, weight = next((name, weight) for name, weight in weights.items() if weight)
+    return Mono.from_dict({name: level / weight})
+
+
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-            pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...]) -> dict[Var, Fraction]:
-    """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds).
+            pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...],
+            levels: list[Fraction] | None = None, stages: list | None = None) -> dict[Var, Fraction]:
+    """Minimise desiderata violations in declared priority order, then maximise the ordinary objectives.
 
     The feasible set is a union of polyhedra, one per choice of alternatives, and the lexicographic maximum over a
     union is the lexicographically largest of the maxima over the pieces. So: solve over the rows with the
@@ -115,7 +136,33 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     The alternatives read the LP's bound variables where no exact expression exists, so the set is a relaxation of the
     exact requirement: its maximum is the exact one only if it satisfies the exact check (`violates`), which the
     caller makes."""
-    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+    priorities = sorted({requirement.priority for requirement in desiderata})
+    found = [Fraction(0)] * len(desiderata)
+    held: list[Desideratum] = []
+    for priority in priorities:
+        members = [(k, requirement) for k, requirement in enumerate(desiderata)
+                   if requirement.priority == priority]
+        slack = Var("desideratum", str(priority))
+        current = [Desideratum(requirement.family,
+                               tuple(alt + Affine.var(slack) for alt in requirement.alternatives),
+                               requirement.why, priority) for _, requirement in members]
+        solution = split(rows + [(Affine.var(slack), f"violation cap for priority {priority}")],
+                         variables + [slack], [slack], axis, pinned, held + current, [MAX_CASES])
+        if stages is not None:
+            stages.append((rows + [(Affine.var(slack), f"violation cap for priority {priority}")],
+                           variables + [slack], [slack], axis, dict(pinned), tuple(held + current), dict(solution)))
+        level = solution[slack]
+        for k, requirement in members:
+            found[k] = level
+            held.append(Desideratum(requirement.family,
+                                    tuple(alt + shift(axis, level) for alt in requirement.alternatives),
+                                    requirement.why, priority))
+    if levels is not None:
+        levels[:] = found
+    solution = split(rows, variables, order, axis, pinned, held, [MAX_CASES])
+    if stages is not None:
+        stages.append((rows, variables, order, axis, dict(pinned), tuple(held), dict(solution)))
+    return solution
 
 
 def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
