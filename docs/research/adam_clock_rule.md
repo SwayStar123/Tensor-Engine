@@ -1,7 +1,8 @@
 # Adam's batch / duration rule as a two-moment normalisation (external, 2026-10-12)
 
-Unverified transcription of a gpt-6-astra-pro result (proofs not in the repo). Follows the finding that the engine's
-SDE factors fix noise and memory clocks but not the rescaled force (findings 2026-10-12).
+Unverified transcription of a gpt-6-astra-pro result (proofs not in the repo); raw source texts:
+`external/2026-10-12:staged/results/` (git tag on github.com/SwayStar123/Tensor-Engine). Follows the finding that the
+engine's SDE factors fix noise and memory clocks but not the rescaled force (findings 2026-10-12).
 
 ## Source claims
 
@@ -43,7 +44,7 @@ SDE factors fix noise and memory clocks but not the rescaled force (findings 202
 
 ## Follow-up (external, 2026-10-12): regime identification, memory classes, other optimizers
 
-Unverified; raw source on origin branch `w-staged` (`staged/results/adam_clock_followup_c1c4.txt`). Arithmetic of
+Unverified; raw source `external/2026-10-12:staged/results/adam_clock_followup_c1c4.txt`. Arithmetic of
 Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; proofs not.
 
 - **The regime is a task / trajectory statistic.** An exact two-neuron family has identical architecture, init and
@@ -77,7 +78,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 
 ## Second follow-up (external, 2026-10-12): fixed-momentum Muon, Lion, sign; hybrid Adam beyond weak force
 
-Unverified; raw text at `origin/w-staged:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
+Unverified; raw text `external/2026-10-12:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
 filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
 
 - **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1}; Lion's
@@ -93,7 +94,8 @@ filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-thir
   by Gaussian integrals of the transform; δ_D = h^a, ½ < a < 1, removes the skewness offset at fixed B (Lion's direct
   weight must shrink too). A different memory class, not a justification for fixed 0.95.
 - **Hybrid Adam beyond weak force:** fixed β1, 1 − β2 ∝ B/D and the same (a, b) normalisation give a limit in all three
-  regimes and across crossovers; constants transfer only with an isolated limiting minimum. Lost relative to slow β1:
+  regimes and across crossovers, under the same convergence, tightness, well-posedness, moment and startup hypotheses as
+  above; constants transfer only with an isolated limiting minimum. Lost relative to slow β1:
   inertia (first- vs second-order tracking of a moving optimum); neither dominates.
 - **Regime certificate:** block-coupled, Hoeffding-calibrated test returning conditional / falsified / unresolved, with
   explicit false-alarm and power bounds; it cannot resolve all near-boundary cases in one run. Half-batch differences
