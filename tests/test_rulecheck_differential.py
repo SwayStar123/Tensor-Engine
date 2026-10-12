@@ -35,6 +35,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -51,6 +52,7 @@ from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.rulecheck_collection import collected
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
@@ -796,15 +798,6 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
-@functools.cache
-def collected():
-    """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
-    the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
-    queries' expected answers were computed."""
-    queries, failed, arms, _ = _attribute_corpus()
-    return queries, failed, arms
-
-
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
@@ -1501,7 +1494,7 @@ def _attribute_corpus():
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
     assert _attribute_corpus() is _attribute_corpus()
-    assert collected()[0] is queries
+    assert collected()[0] == queries
     assumptions = [args[-2] for args, _ in calls]
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
@@ -1633,11 +1626,18 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
+@functools.cache
+def _isolated_attribute_corpora():
+    module = importlib.import_module(__name__)
+    return tuple((name, pickle.dumps(getattr(module, name)(), protocol=pickle.HIGHEST_PROTOCOL))
+                 for name in ("_attribute_corpus", "_attribute_supplemental_calls"))
+
+
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name in ("_attribute_corpus", "_attribute_supplemental_calls"):
-        corpus = copy.deepcopy(getattr(module, name)())
+    for name, serialized in _isolated_attribute_corpora():
+        corpus = pickle.loads(serialized)
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -1646,10 +1646,15 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     shared = _attribute_corpus()
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        assert isolated is not shared
-        args, reads = isolated[3][0]
+        first = _attribute_corpus()
+        assert first is not shared
+        args, reads = first[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    with pytest.MonkeyPatch.context() as patch:
+        isolated_attribute_corpora.__wrapped__(patch)
+        second = _attribute_corpus()
+        assert second is not first
+        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
     assert _attribute_corpus() is shared
     assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
 

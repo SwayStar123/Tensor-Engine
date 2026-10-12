@@ -87,8 +87,13 @@ class SampledMap:
             batch = flat.reshape(count, 2, rows, cols)
             a, z = batch[:, 0], batch[:, 1]
             ua = unit(self.batched(a))
-            results.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
-                                    .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
+            correlations = []
+            for grid in np.array_split(self.grid, math.ceil(len(self.grid) / 4)):
+                rho = torch.as_tensor(grid, device=self.device, dtype=a.dtype)
+                paired = rho[:, None, None, None] * a + torch.sqrt(1 - rho * rho)[:, None, None, None] * z
+                transformed = unit(self.batched(paired.flatten(0, 1))).reshape(len(grid), count, rows, cols)
+                correlations.append((ua[None] * transformed).sum(dim=(2, 3)).T.cpu().numpy())
+            results.append(np.concatenate(correlations, axis=1))
         values = np.concatenate(results)
         return list(np.split(values, len(chunk_indices)))
 
