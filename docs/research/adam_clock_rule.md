@@ -132,22 +132,25 @@ a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95
 ## Fourth follow-up (external, 2026-10-12): Muon's spectral contract
 
 Unverified; raw text `external/2026-10-12c:staged/results/muon_spectral_contract.txt` (commit 5f8a0494). Checked
-here: N_cov = 8.194 B and S4 = 1.127·10⁻⁴ for Nesterov 0.95, and the γ = 0 row of the threshold table (p = L).
+here: the Nesterov 0.95 filter constants S2 = Σw² = 0.03039, S4 = Σw⁴ = 1.127·10⁻⁴, N_cov/B = S2²/S4 = 8.194 (weights
+as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter), and the γ = 0 threshold row (p = L).
 
-- **Three separate quantities:** the clipped count N5 = Σ min(L r_i, 1) (L = a¹⁰ ≈ 2.35·10⁵, r_i the normalised
-  squared singular values) sets the raw update size; H_U = tr(U C_in Uᵀ) with C_in = E[x xᵀ] the layer-input second
-  moment sets the local maximal-output lr, η ∝ √m /(s_shape √H_U); N_cov and a dependence model set whether the
-  token sum is Gaussian. A failed saturated entry-RMS rule does not imply lr ∝ √n.
-- **Same spectrum, different lr:** a steep covariance on the backward side gives η = Θ(√n), the same covariance on the
-  input side η = Θ(1), with identical update singular values. With both covariance tails summable (rank-ordered
-  exponents α_δ, α_x > 1) the gradient's squared singular values decay as k^−(α_δ + α_x − 1), entry RMS is Θ(1/n),
-  and η stays Θ(1).
-- **Non-identifiability:** marginal covariances of x and δ do not determine N5 (an exact token-type counterexample
-  with isotropic marginals gives rank one); a joint (e.g. independent-factor) model is required.
-- **At B = 10⁵-10⁶, width 10³-10⁴** the independent-factor model is well sampled (N_cov/p ≥ 82) and white noise stays
-  ≳ 87 % saturated; steep spectra (γ ≥ 2) leave the saturated branch below width 10³. Batch does not whiten
-  anisotropy; a coherent mean adds spikes (χ_F = B‖S‖F² /(S2 trC_δ trC_x)).
-- **Depth for a saturated fraction φ:** K ≥ ⌈−log r_⌈φp⌉ /(2 log 3.4445)⌉; per-head blocks keep their own budget.
+- **Output action, not update size, sets the lr.** Write the step ΔW = −η s_shape U, U = Φ5(Y) the executed quintic
+  output (m output rows), s_shape every storage / shape multiplier. For inputs with second moment C_in,
+  E‖ΔW x‖²/m = η² s_shape² H_U/m with H_U = tr(U C_in Uᵀ), so unit output change needs η = √m /(s_shape √H_U)
+  (local, one layer, one step). N5 sets ‖U‖F; H_U = Θ(N5) only when C_in is well conditioned on U's right subspace.
+  Square width n, C_in normalised to trace n, N5 ∝ n^ν, H_U/N5 ∝ n^ω: exp_n η = (1 − ν − ω)/2 − exp_n s_shape.
+  A failed saturated entry-RMS rule (ν < 1) therefore does not imply lr ∝ √n.
+- **Same spectrum, different lr** (independent Gaussian-factor model, covariance diag(i^−α), α > 1, normalised as
+  above): steep backward covariance gives η = Θ(√n), the same covariance on the input side η = Θ(1), with identical
+  update singular values. Both sides summable (α_δ, α_x > 1, fixed aspect): squared singular values decay as
+  k^−(α_δ + α_x − 1), entry RMS Θ(1/n), η = Θ(1).
+- **Non-identifiability:** marginal covariances of x and δ do not determine N5 (an exact counterexample with
+  isotropic marginals has rank one); a joint model is required. N_cov = 8.194 B/L_rep when each token gradient is
+  repeated L_rep times, so N_cov is a dependence statement, not nominal B.
+- **Sizes (source's numbers, independent-factor model):** at B = 10⁵, p = 10⁴, N_cov/p ≈ 82 (well sampled); the
+  source's MP quadrature for white noise gives a saturated fraction 0.87 at square p = 10⁴; steep spectra leave the
+  saturated branch much earlier.
 
 ## Open
 
