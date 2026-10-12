@@ -250,7 +250,6 @@ def test_effective_positions_reports_an_incoherent_use():
 
 
 def test_linear_effective_positions_averages_squared_conditional_coherence():
-    from tensor_engine import linear_effective_positions
 
     values = torch.eye(4, dtype=torch.float64)
     signals = torch.tensor([[1.0], [-1.0], [2.0], [-2.0]], dtype=torch.float64)
@@ -274,7 +273,6 @@ def test_linear_effective_positions_averages_squared_conditional_coherence():
 
 
 def test_linear_effective_positions_has_an_explicit_conditional_state_axis():
-    from tensor_engine import linear_effective_positions
 
     state_1 = (torch.eye(2), torch.tensor([[1.0], [0.0]]))
     state_2 = (torch.ones(2, 2), torch.ones(2, 1))
@@ -345,7 +343,6 @@ def test_optimizer_response_detects_nonlinear_rademacher_incoherence(width):
 
 
 def test_linear_effective_positions_swaps_action_roles():
-    from tensor_engine import linear_effective_positions
 
     values = torch.ones(8, 3)
     signals = torch.eye(8)
@@ -360,7 +357,6 @@ def test_linear_effective_positions_swaps_action_roles():
     (torch.tensor([[1.0, 0.0], [0.0, 0.0]]), torch.eye(2), (4.0, 4.0)),
 ])
 def test_linear_effective_positions_averages_zero_coherence_entries(swap, values, signals, expected):
-    from tensor_engine import linear_effective_positions
 
     if swap:
         values, signals = signals, values
@@ -369,7 +365,6 @@ def test_linear_effective_positions_averages_zero_coherence_entries(swap, values
 
 @pytest.mark.parametrize("swap", [False, True])
 def test_linear_effective_positions_matches_full_covariance(swap):
-    from tensor_engine import linear_effective_positions
 
     values = torch.tensor([[1.0, 2.0], [-2.0, 3.0], [4.0, 1.0]], dtype=torch.float64)
     signals = torch.tensor([[2.0, -1.0, 3.0], [1.0, 4.0, -2.0], [3.0, 2.0, 1.0]], dtype=torch.float64)
@@ -384,7 +379,6 @@ def test_linear_effective_positions_matches_full_covariance(swap):
 
 @pytest.mark.parametrize("signals", [torch.zeros(2, 2), torch.tensor([[1.0, 0.0], [-1.0, 0.0]])])
 def test_linear_effective_positions_rejects_zero_aggregate(signals):
-    from tensor_engine import linear_effective_positions
 
     with pytest.raises(ValueError, match="linear probe has zero input-gradient covariance"):
         linear_effective_positions([(torch.ones(2, 2), signals)])
