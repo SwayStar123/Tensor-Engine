@@ -265,6 +265,8 @@ def _normal(groups: list[list[Mono]]) -> Scale:
                 g = rest
         reduced.append(tuple(g))
     kept = list(dict.fromkeys(reduced))
+    singles = [g[0] for g in kept if len(g) == 1]          # cheap first: a group with a member below a monomial
+    kept = [g for g in kept if not any(m.le(h) and g != (h,) for m in g for h in singles)]
     for g in list(kept):
         rest = tuple(h for h in kept if h != g)
         if rest and _violation((g,), rest) is None:
