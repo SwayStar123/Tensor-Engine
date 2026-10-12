@@ -508,7 +508,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
        `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
        noise σ scale and the axis range over which that holds. The three regimes in the note
-       are examples, not a switch. Replaces the current noise / signal split for normalising optimizers. Report the
+       are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
+       fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
+       stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
+       susceptibility). Today: Adam is slow; post-filter normalisers (Muon, Lion, sign) are fixed, with these laws
+       underived (report so). Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets).
