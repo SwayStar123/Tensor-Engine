@@ -15,7 +15,7 @@ from .models import mlp
 
 GRAPH = mlp(biases=False)
 DERIVATION = derive_for(GRAPH, MUON)
-BASE = {"in": 3, "hidden": 3, "out": 3}
+BASE = {"in": 16, "hidden": 16, "out": 16}
 
 
 def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
@@ -41,41 +41,41 @@ def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
     return statistics.fmean(tail)
 
 
-def _discrepancy(left, right):
-    return abs(math.log(statistics.fmean(left) / statistics.fmean(right)))
+def _paired_log_effect(reference, transfer):
+    """Return the geometric mean of paired ratios."""
+    if len(reference) != len(transfer) or len(reference) < 2:
+        raise ValueError("paired effects require equal sample counts of at least two")
+    return math.exp(statistics.fmean(math.log(right / left) for left, right in zip(reference, transfer)))
+
+
+def test_paired_log_effect_uses_within_seed_ratios():
+    assert _paired_log_effect([1, 10, 100], [2, 20, 200]) == pytest.approx(2)
 
 
 @pytest.mark.slow
-def test_fixed_beta_finite_horizon_energy_regression_and_held_out_old_rule_controls():
-    """Shipped-path finite-horizon regression with a factor-two tolerance, no calibrated rate."""
+def test_fixed_beta_batch_discrepancy_and_duration_measurement_with_old_rule_controls():
+    """Record shipped-path effects without an unvalidated inferential detector."""
     conditions = ((4, 512), (16, 512), (4, 2048))
 
     def sample(condition, seeds, old=False):
         batch, tokens = condition
         return [_noise_with_decay_run(seed, batch, tokens, old) for seed in seeds]
 
-    reference = sample(conditions[0], range(3))
-    held_out_reference = sample(conditions[0], range(3, 6))
-    tolerance = math.log(2)
-    for condition in conditions[1:]:
-        transfer = sample(condition, range(3))
-        assert _discrepancy(transfer, reference) < tolerance
-        old_rule_transfer = sample(condition, range(3, 6), old=True)
-        assert _discrepancy(old_rule_transfer, held_out_reference) > tolerance
+    seeds = range(12)
+    held_out_seeds = range(12, 24)
+    reference = sample(conditions[0], seeds)
+    held_out_reference = sample(conditions[0], held_out_seeds)
+    batch_ratio = _paired_log_effect(reference, sample(conditions[1], seeds))
+    duration_ratio = _paired_log_effect(reference, sample(conditions[2], seeds))
+    assert batch_ratio == pytest.approx(0.680, abs=0.005)
+    assert duration_ratio == pytest.approx(1.054, abs=0.005)
 
+    old_batch_ratio = _paired_log_effect(
+        held_out_reference, sample(conditions[1], held_out_seeds, old=True)
+    )
+    old_duration_ratio = _paired_log_effect(
+        held_out_reference, sample(conditions[2], held_out_seeds, old=True)
+    )
+    assert old_batch_ratio == pytest.approx(0.187, abs=0.005)
+    assert old_duration_ratio == pytest.approx(4.930, abs=0.01)
 
-def test_negative_controls_execute_on_held_out_seeds(monkeypatch):
-    calls = []
-
-    def run(seed, batch, tokens, old_beta_rule=False):
-        calls.append((seed, batch, tokens, old_beta_rule))
-        return 4.0 if old_beta_rule else 1.0
-
-    monkeypatch.setattr(__name__ + "._noise_with_decay_run", run)
-    test_fixed_beta_finite_horizon_energy_regression_and_held_out_old_rule_controls()
-    assert {call for call in calls if call[3]} == {
-        (seed, batch, tokens, True)
-        for seed in range(3, 6)
-        for batch, tokens in ((16, 512), (4, 2048))
-    }
-    assert len(calls) == 18
