@@ -284,8 +284,7 @@ class _LPContext(_Channels):
         x <= cap (their difference is a nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on
         every ray, the forward scales it reads negatively taken at the previous solve's), else cap. (A desideratum
         reads the same choice: a relaxation, as all of them are, checked exactly on the solution.)"""
-        gap = self._known_reads(Affine(ONE) + x - cap)
-        return x if all(c > 0 and _bound(v) for v, c in gap.coeffs) and gap.const.le(ONE) else cap
+        return x if _nonpositive(self._known_reads(Affine(ONE) + x - cap)) else cap
 
     def issue(self, message: str) -> None:
         # Structural diagnostics belong to the concrete derivation, not each intermediate LP build.
@@ -310,6 +309,35 @@ def _substitute(expr: Affine, values: dict) -> Affine:
 def _bound(v: Var) -> bool:
     """Whether an LP variable is an upper-bound variable (each <= 1 by its own row), not a parameter's exponent."""
     return v.kind not in ("sigma", "mu", "alpha")
+
+
+def _nonpositive(expr: Affine) -> bool:
+    """Whether ``expr`` <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound variables (each
+    <= 1) plus a constant <= 1."""
+    return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
+
+
+def _pruned(desiderata: list[Desideratum]) -> tuple[Desideratum, ...]:
+    """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
+    maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
+    b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
+    one implies (each of the other's alternatives implies one of its own)."""
+    def implies(a: Affine, b: Affine) -> bool:
+        return _nonpositive(b - a)
+
+    reduced = []
+    for d in desiderata:
+        alternatives = list(dict.fromkeys(d.alternatives))
+        for a in list(alternatives):
+            if any(b != a and implies(a, b) for b in alternatives):
+                alternatives.remove(a)
+        if not any(_nonpositive(a) for a in alternatives):
+            reduced.append(replace(d, alternatives=tuple(alternatives)))
+    kept = list(reduced)
+    for d in reduced:
+        if any(e is not d and all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives) for e in kept):
+            kept.remove(d)
+    return tuple(kept)
 
 
 def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
@@ -440,7 +468,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = N
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
-    return ctx.rows, tuple(desiderata), tuple(reads), tuple(exempt)
+    return ctx.rows, _pruned(desiderata), tuple(reads), tuple(exempt)
 
 
 def _noise_channels(graph: Graph) -> tuple:
