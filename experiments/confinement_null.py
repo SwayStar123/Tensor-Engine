@@ -31,7 +31,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}   # experiments.geometry_presets
 BASE_DEPTH = {"stream": 2}

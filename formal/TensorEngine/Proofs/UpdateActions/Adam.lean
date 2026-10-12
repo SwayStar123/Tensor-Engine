@@ -19,7 +19,7 @@ variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- The executed first-moment EMA after t updates (zero-initialised): m_{t+1} = b m_t + (1 - b) g_t
-    (`torch_precond._adam`: `m.mul_(b1).add_(g, alpha=1 - b1)`). -/
+    (`calculus.Elementwise.execute`: `m.mul_(b1).add_(g, alpha=1 - b1)`). -/
 def mom1 (b : ℝ) (g : ℕ → ℝ) : ℕ → ℝ
   | 0 => 0
   | t + 1 => b * mom1 b g t + (1 - b) * g t
@@ -66,7 +66,7 @@ theorem abs_adamDir_le {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2
     exact hs.trans (h2 b1 b2 hb1 hb2p hb2 hb n)
 
 /-- Lion's executed step at step count s ≥ 1 for one entry's gradient sequence (0-based g): the sign of
-    b1 m + (1 - b1) g with m the momentum before the step (`torch_precond._lion`). -/
+    b1 m + (1 - b1) g with m the momentum before the step (`calculus.Elementwise.execute`). -/
 noncomputable def lionDir (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ) : ℝ :=
   Real.sign (b1 * mom1 b2 g (s - 1) + (1 - b1) * g (s - 1))
 

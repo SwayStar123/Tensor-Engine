@@ -1,0 +1,163 @@
+# Adam's batch / duration rule as a two-moment normalisation (external, 2026-10-12)
+
+Unverified transcription of a gpt-6-astra-pro result (proofs not in the repo); raw source texts:
+`external/2026-10-12:staged/results/` (git tag on github.com/SwayStar123/Tensor-Engine, commit ecedb9f6). Follows the finding that the
+engine's SDE factors fix noise and memory clocks but not the rescaled force (findings 2026-10-12).
+
+## Source claims
+
+- **Exact change of variables for AdamW.** Raw recurrence: m⁺ = β1 m + (1 − β1) Ĝ, v⁺ = β2 v + (1 − β2) Ĝ²,
+  θ⁺ = (1 − η ρ λ) θ − η ρ (m⁺/γ1)/(√(v⁺/γ2) + ε), with schedule multiplier ρ, bias corrections γj = 1 − βj^k and
+  lr-coupled decay λ (the engine's `weight_decay`; the per-step `weight_decay_decoupled` = η ρ λ is then c ℓ h ρ).
+  For per-group scales a_g (first moment) and b_g (root second moment), h = B/D: η_g = c_g h b_g / a_g, 1 − β_j ~ κ_j h (or β_j = e^{−κ_j h}), ε_g = e_g b_g, λ_g = ℓ_g a_g / b_g.
+  The update is then exactly −c h ρ [(M/γ1)/(√(V/γ2) + e) + ℓ θ] in M = m/a, V = v/b², coordinatewise. A common limit
+  (an SDE in normalised time) additionally needs convergence of the normalised force G/a, the joint (cross-group) noise
+  Σ/(D a²), and the second-moment forcing (G² + diag Σ/B)/b², plus tightness and well-posedness; optimal constants
+  transfer only with an identified limiting minimum. The engine's factors are a = D^−½, b = B^−½.
+- **Regimes** (fixed task; mean-gradient scale A, token-noise scale σ; ζ = D A²/σ², χ = B A²/σ²):
+
+  | Regime | η | ε | `weight_decay` λ |
+  |---|---|---|---|
+  | Weak force, A ≲ σ/√D (engine today) | √(B/D) | σ/√B | √(B/D) |
+  | Coherent drift, noise denominator, σ/√D ≪ A ≪ σ/√B | √B σ/(D A) | σ/√B | √B A/σ |
+  | Signal denominator, A ≫ σ/√B | B/D | A | 1 |
+
+  In every row 1 − β_j ~ κ_j B/D. The rows are asymptotic examples of the general rule (η, ε, λ from a, b): a group
+  can cross ζ ≈ 1 or χ ≈ 1 within a requested axis range, and a drifting A/σ gives non-row exponents (below).
+- **Batch with moving v has no scalar fix** (one-step vector field): with population-RMS denominators
+  d_i(B) = √(G_i² + Σ_ii/B), take G_i = 1 and Σ_ii = (0, 1, 4). Matching B > 1 to B = 1 by one group lr and ε needs
+  d_i(B) = t d_i(1) + u for all i, but d(B) = √(1 − 1/B + d(1)²/B) is strictly convex in d(1), so three distinct
+  points cannot lie on a line.
+- **Forgetting obstruction:** an early-phase first moment m0 decays to the D^−½ noise floor only once the number of
+  post-transition relaxation times κ1 Δs ≳ ½ log D + log(|m0|/σ); with κ1 Δs fixed, a drift-then-noise run cannot be
+  treated as two independent regimes (nor without a state reset).
+- **Weight decay:** a fixed retention clock T η_peak λ ∫ρ gives λ ∝ 1/(T η_peak) (algebraic matching, not
+  optimality). Compare [Power Lines](../papers/power_lines.md): its one-epoch LLM fit τ_opt ∝ TPP^−0.527 implies
+  λ_opt ∝ η^−1 D^−0.473 at fixed N, B (derived here, not printed).
+- **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
+  μ([0, x]) ~ M x^q and schedule endpoint ρ(1 − u) ~ k u^r, η*_T ∝ T^−p with p = (q(r + 1) − r)/(q(r + 1) + 1):
+  constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The measured 0.36 corresponds to q = 9/16
+  (constant) or q ≈ 1.23 (cosine). A changing signal profile A/σ ∝ D^−ω gives a finite-range exponent
+  ½ + ½ ζ/(1 + ζ)(1 − 2ω) < ½ for ω > ½.
+- **Reported, not reproduced:** algebra checks against raw AdamW and two small simulations (a two-neuron weak-force
+  model at B = 1, 4, 16; a constant-force full-Adam check at B = 1, 16, 256).
+
+## Follow-up (external, 2026-10-12): regime identification, memory classes, other optimizers
+
+Unverified; raw source `external/2026-10-12:staged/results/adam_clock_followup_c1c4.txt`. Arithmetic of
+Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; proofs not.
+
+- **The regime is a task / trajectory statistic.** An exact two-neuron family has identical architecture, init and
+  entire initial sample-gradient law for every curvature H, yet different gradients after one Adam step; gradient
+  units cancel in A²/σ². Given A/σ ∝ D^−γ and B ∝ D^b: exp_D ζ = 1 − 2γ, exp_D χ = b − 2γ (sign decides). One D-token
+  run cannot consistently tell zero mean from an O(D^−½) mean (bounded KL). A history-window mean estimator has error
+  (Lh(m + 1)/2) + σ̄√(2ℓ/(Bm)), optimum ~ (σ̄² L ℓ / D)^⅓ (minimax under Lipschitz paths); half-batch differences
+  estimate σ² unbiasedly. Intervals crossing a regime boundary should be reported unresolved.
+- **Online scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
+  (½ M d[A] − Γ d[W, A], 2V d[C]) that change the limit (exact finite-support check: 0.48185 vs 0.76902 without them).
+  κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
+  diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
+  threshold does not give whole-trajectory matching.
+- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ;
+  at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
+  (proved bounds [−0.0285, −0.0039]) while a symmetric law with equal moments gives 0. So fixed-β weak-force scaling
+  needs a centred stationary response with nonzero susceptibility J as a stated assumption (for fixed-β Adam;
+  the sign of a Rademacher gradient has J = 0, so sign-like updates need a different limit). **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
+  coupled to a second-moment ODE, full covariance, no symmetry assumption (Theorem 5; checked to SE at
+  T = 4096-16384, B = 1-16).
+- **Other optimizers:** a slow normalised state with output scale u_D gives η = c h / u_D, λ = ℓ u_D (SGD/EMA u = a,
+  Adam a/b, slow polar / sign u = 1 so η ∝ h); fast states need averaged response and integrated covariance. Muon's
+  normalisation ε scales with a, not b; Frobenius SNR does not control small singular directions. Lion's two betas
+  play different roles (direct-gradient weight survives only at O(√h)). Rotating frames (SOAP) add transport terms. On
+  a sphere, radial decay is exactly a step-size change and retraction curvature supplies an Itô drift.
+- **0.36 discriminator:** measure the preconditioned, gradient-weighted spectral measure μ(I) = ½ g̃ᵀK†E_K(I)g̃ (K = P^½HP^½,
+  g̃ = P^½G) with an
+  unbiased two-independent-probe estimator (same-probe estimates are biased upward); the spectral mechanism predicts
+  q = 59/48 and γ = 0.551 / 0.422 / 0.36 for constant / linear-endpoint / cosine schedules (change the endpoint to
+  test it). The decaying-SNR mechanism predicts A/σ ∝ D^−0.64 and eventual drift of the exponent to ½.
+
+## Second follow-up (external, 2026-10-12): fixed-momentum Muon, Lion, sign; hybrid Adam beyond weak force
+
+Unverified; raw text `external/2026-10-12:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
+filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
+
+- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1} for lags j ≥ 1; Lion's
+  w0 = 1 − u, wj = u(1 − v)v^{j−1}), the √(B/D) lr needs the stationary update offset b_B = O(√h) (o(√h) for the
+  centred limit), plus susceptibility J and integrated covariance Λ (lag sum kept). Gaussian constants are closed
+  form for sign / Lion and Gaussian integrals of the finite quintic for Muon (with 2-sided bounds on Λ).
+- **Skewness survives batching as √D/B.** For sign / Lion (Edgeworth hypothesis) b_B ≈ −γ3 τ_w /(3√(2πB)) with
+  τ_w = S3/S2^{3/2}; under lr ∝ √h the extra drift is ∝ γ3 √D/B, so B = D^q with q > ½ removes it, q = ½ leaves a
+  finite drift, q < ½ breaks the centred limit. A distribution-free sufficient condition: 2ρ3 τ_w √D/B ≤ ε_bias
+  (ρ3 the absolute third moment). Zero third moment is not enough; exact symmetry is. Muon needs the joint
+  third-cumulant tensor: an exact rational 2×2 counterexample has zero marginal skewness but E[Ψ(X)11] ≈ −0.218.
+- **Middle-memory alternative:** 1 − μ = δ_D → 0 with h/δ_D → 0 gives lr ∝ √(hδ_D), decay ∝ √(h/δ_D) and a limit set
+  by Gaussian integrals of the transform; δ_D = h^a, ½ < a < 1, removes the skewness offset at fixed B (Lion's direct
+  weight must shrink too). A different memory class, not a justification for fixed 0.95.
+- **Hybrid Adam beyond weak force:** fixed β1, 1 − β2 ∝ B/D and the same (a, b) normalisation give a limit in all three
+  regimes and across crossovers, under the same convergence, tightness, well-posedness, moment and startup hypotheses as
+  above; constants transfer only with an isolated limiting minimum. Lost relative to slow β1:
+  inertia (first- vs second-order tracking of a moving optimum); neither dominates.
+- **Regime certificate:** block-coupled, Hoeffding-calibrated test returning conditional / falsified / unresolved, with
+  explicit false-alarm and power bounds; it cannot resolve all near-boundary cases in one run. Half-batch differences
+  are symmetric, so they carry no third-moment information.
+- **Finite quintic depth:** for fixed K Newton-Schulz steps, p^{∘K}(x) = a^K x + O(x³) (a⁵ ≈ 484.9), so once stable
+  rank grows (‖Y‖op/‖Y‖F → 0) the executed map is ≈ a^K Y/‖Y‖F, not the polar factor: width asymptotics of a fixed-K
+  quintic differ from exact polar.
+
+## Third follow-up (external, 2026-10-12): the executed quintic's width rule, Muon's third cumulant, middle memory
+
+Unverified; raw text `external/2026-10-12b:staged/results/quintic_width_memory.txt` (commit aec2d407). Checked here: a⁵ = 484.876, C5 = 29998.1, the scalar bounds below on
+a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95 constants (N_cov = 8.194 B, w0/√S2 = 0.559).
+
+- **Executed map:** five Frobenius-normalised quintic steps act on singular values t_i = s_i/(‖Y‖F + ε_NS) by
+  f = P^∘5. With the clipped spectral count N5 = Σ min(a¹⁰ t_i², 1): ⅔√N5 ≤ ‖Φ5(Y)‖F ≤ 5/4 √N5 (spectrum, not rank,
+  decides). If stable rank ≥ C5/η the map is within relative error η of a⁵ Y/(‖Y‖F + ε_NS), which is close to
+  a⁵ Y/‖Y‖F only when ε_NS ≪ ‖Y‖F (nearly parallel to its input).
+- **Width exponents:** for full effective rank ∝ n the saturated (polar-like) branch has Frobenius ∝ √n, operator
+  Θ(1), entry RMS ∝ n^−½; the linear branch, the true fixed-K asymptote, has Frobenius → a⁵, operator ∝ n^−½, entry RMS
+  ∝ n^−1. Marchenko-Pastur knee at p ≈ 2.4·10⁵ (square upper edge 9.4·10⁵); spikes ∝ √p stay saturated. Each extra
+  step moves the knee by a² ≈ 11.9; bounded block sizes stay saturated. The reference code's multiplier is
+  √max(1, rows/cols), not √max(rows, cols).
+- **Token exposure (an earlier crossover):** a gradient of B tokens per step under a fixed momentum filter has a
+  singular spectrum given by the filter weights when width ≫ N_cov = B S2²/S4 (8.19 B for Nesterov 0.95), not
+  Marchenko-Pastur; isotropic entries do not imply an MP spectrum.
+- **Muon's third cumulant:** under spatial isotropy and centred rank-one tokens the offset is
+  τ_w (α + β)/√B · E[δ‖δ‖² xᵀ‖x‖²] (α + β a precomputable shape constant), a product of two vectors under
+  input/backward independence. Conditional sign symmetry (δ | x) =d (−δ | x) gives zero offset at every B; marginal
+  symmetry does not (exact counterexample).
+- **Middle memory:** bounded non-symmetric noise has a diffusion limit when lr ∝ √(hδm), decay ∝ √(h/δm),
+  1 − μ = δm, h log(1/h)/δm → 0 and ρ3 δm √D/B → 0. For the finite quintic, ε_NS ∝ σ B^−½ h^{a/2} when δm = h^a; with
+  B ∝ D^b, centring requires a(1 − b) + b > ½.
+
+## Fourth follow-up (external, 2026-10-12): Muon's spectral contract
+
+Unverified; raw text `external/2026-10-12c:staged/results/muon_spectral_contract.txt` (commit 5f8a0494). Checked
+here: the Nesterov 0.95 filter constants S2 = Σw² = 0.03039, S4 = Σw⁴ = 1.127·10⁻⁴, N_cov/B = S2²/S4 = 8.194 (weights
+as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter), and the γ = 0 threshold row (p = L).
+
+- **Output action, not update size, sets the lr.** Write the step ΔW = −η s_shape U, U = Φ5(Y) the executed quintic
+  output (m output rows), s_shape every storage / shape multiplier. For inputs with second moment C_in,
+  E‖ΔW x‖²/m = η² s_shape² H_U/m with H_U = tr(U C_in Uᵀ), so unit output change needs η = √m /(s_shape √H_U)
+  (local, one layer, one step). N5 sets ‖U‖F; H_U = Θ(N5) only when C_in is well conditioned on U's right subspace.
+  Square width n, C_in normalised to trace n, N5 ∝ n^ν, H_U/N5 ∝ n^ω: exp_n η = (1 − ν − ω)/2 − exp_n s_shape.
+  A failed saturated entry-RMS rule (ν < 1) therefore does not imply lr ∝ √n.
+- **Same spectrum, different lr** (independent Gaussian-factor model, covariance diag(i^−α), α > 1, normalised as
+  above): steep backward covariance gives η = Θ(√n), the same covariance on the input side η = Θ(1), with identical
+  update singular values. Both sides summable (α_δ, α_x > 1, fixed aspect): squared singular values decay as
+  k^−(α_δ + α_x − 1), entry RMS Θ(1/n), η = Θ(1).
+- **Non-identifiability:** marginal covariances of x and δ do not determine N5 (an exact counterexample with
+  isotropic marginals has rank one); a joint model is required. N_cov = 8.194 B/L_rep when each token gradient is
+  repeated L_rep times, so N_cov is a dependence statement, not nominal B.
+- **Sizes (source's numbers, independent-factor model):** at B = 10⁵, p = 10⁴, N_cov/p ≈ 82 (well sampled); the
+  source's MP quadrature for white noise gives a saturated fraction 0.87 at square p = 10⁴; steep spectra leave the
+  saturated branch much earlier.
+
+## Open
+
+- The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
+  above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
+  (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their batch / duration factors need each transform's own stationary
+  averaged response and integrated covariance, not yet derived. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
+  alternative needing only the weak force.
+- Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
+  residual-weighted spectrum exponent q; check whether β was held fixed).

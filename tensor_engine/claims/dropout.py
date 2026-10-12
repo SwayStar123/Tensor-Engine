@@ -15,7 +15,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Dropout.lean`, pr
 op in the Lean model)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Dropout"
 
@@ -173,4 +173,4 @@ CLAIMS = (DROPOUT_FORWARD, DROPOUT_NOISE, DROPOUT_NOISE_SUM, DROPOUT_FRESH_PAIR)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

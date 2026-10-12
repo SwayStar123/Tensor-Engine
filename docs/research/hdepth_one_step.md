@@ -1,0 +1,94 @@
+# HDEPTH after one and two gradient steps (external unverified arguments, 2026-10-12)
+
+Unverified transcription of a gpt-6-astra-pro result (its proofs are not in the repo); numbers are the source's.
+
+## Model and correspondence
+
+A pre-norm residual MLP stack like `PNNet`: RMS norm without gain (eps ≥ 0 inside), untied Gaussian blocks
+x_{l+1} = x_l + c B_l φ(A_l N(x_l)), c = c0 L^−½, m/n → ρ, fixed nonzero input, Gaussian embedding (coordinate
+variance q0 > 0), readout V/n with fixed output dimension, loss gradient bounded, continuous at 0, ∇ℓ(0) ≠ 0;
+tanh or ReLU; one SGD step (μP rates) or one first-step Adam step (ε_n = c e/n, e ≥ 0, sign included). It differs
+from `prenorm_adam_trained_alpha_half` (ReLU, Adam histories, channel decomposition at a hybrid base point) in being
+a width-first limit of one executed step, and in the quantity bounded: only the initial-weight part of the
+propagated change, P_l = c B_l^0 [φ(A_l^0 N(x_l^1)) − φ(A_l^0 N(x_l^0))]; the follow-up below covers an executed-network
+analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_l,P remains open.
+
+## Result
+
+- **Initial-weight part.** The width-limit Gram Γ^L of the P_l satisfies, for every j ≤ L,
+  Σ_{i,k<j} Γ_ik ≤ (1 + (j − 1)c²/(q0 + ε)) Σ_{i<j} Γ_ii, so the ratio is at most 1 + c0²/(q0 + ε) uniformly in L;
+  cross-depth correlations are O(1/L), not zero.
+- **How.** Each Gaussian block is conditioned on the adaptive forward/backward transcript; each P_l splits into a
+  fresh term (independent across untied blocks) and a drift along the initial backward process, whose relative
+  correlation is O(1/L). Gradient dependence on later blocks is kept, not assumed away.
+- **Trained HORTH is false** (both arguments after the step; explicit SGD and sign-Adam examples); the source bounds
+  it by O(1/L) in the stream energy. The engine's HORTH is an initialisation hypothesis and is not affected.
+- **Checks (source):** κ ≈ 1.20 at L = 16, n = 512 (48 seeds; quadrature 1.195); joint ray n = m = L ≤ 128:
+  1.14–1.23; three steps at n = L = 64: 0.98 (SGD), 0.95 (Adam), empirical only.
+
+## Follow-up: the full trained-weight channel (same source, unverified)
+
+- **Source claims (full channel):** for the executed-network analogue of the engine's propagated channel,
+  c B_l^1 [φ(A_l^1 u_l^1) − φ(A_l^1 u_l^0)] (grown-A and grown-B parts included; not reconciled with the hybrid
+  base point and event truncation of `prenorm_adam_trained_alpha_half`), same model plus a positive embedding learning
+  rate, width first, one SGD or first-step Adam step (sign included), tanh or ReLU: the width-limit Gram ratio is at
+  most 1 + c0² R*² uniformly in L, with an explicit R* that depends on the learning-rate multipliers and does not blow
+  up as ε → 0. The source attributes it to a fresh / drift decomposition; proof not checked.
+- **Source claims (grown pieces):** an untied genuine-SGD witness (tanh, small c0) where the grown-B piece alone has
+  κ = Θ(L); its amplitude is O(c²), so the full channel still has a depth-uniform
+  Gram-ratio bound in the claimed width-first limit. Source reports full κ ≈ 1.01–1.09 and
+  grown-only 12–53 (n = L ≤ 128), and full κ ≈ 8.8 at base SGD rate 5, L = 64.
+- **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
+  infinitesimal-SGD limit with the rate-free bound.
+
+## Second follow-up: two SGD steps (same source, unverified; raw text `external/2026-10-12:staged/results/hdepth_two_step.txt`)
+
+- **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
+  a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output
+  (linear, logistic, positive-ε normalised probe), both the total (0 → 2) and incremental (1 → 2) full-channel Gram
+  ratios are bounded uniformly in depth, for fixed finite nonnegative rate multipliers; no small-rate assumption.
+- **Mechanism (source):** fresh noise in the second backward sweep stops the second embedding update cancelling, which
+  gives fresh forward noise and a per-layer variance floor, so the O(c) drift bound becomes relative.
+- **Not covered:** second-step loss gradients vanishing with depth, Adam's full channel, three or more steps.
+- **Source claims (finite width):** an exact transfer κ_n ≤ (K2 + e)/(1 − d) from relative Gram errors (d diagonal,
+  e total), event-truncated; the depth-uniform error rate it needs is not established. Parameter-snapshot hybrids
+  c B^s [φ(A^r U^2) − φ(A^r U^a)] are covered; a separately recomputed hybrid input adds a channel needing its own
+  bound, and changing the base point has no universal domination (scalar counterexample).
+- **Source claims (joint-ray rate H3 is false as posed):** for two losses with ℓ'(0) = −1 and Lipschitz gradients,
+  ℓ'±(y) = −(1 ± λ min(|y|, 1)), the full-channel Gram contrast is Θ(n^−½), so a 1/n weak-Gram rate fails for
+  at least one; with merely continuous gradients there is no polynomial rate. A correct finite-width statement needs a
+  loss-modulus term E ω(|y_n|). This refutes the route, not joint-ray HDEPTH.
+- **Source claims (Adam):** for real bias-corrected moments and arbitrary histories, |m̂_t|/(√v̂_t + ε) ≤
+  A_t = (Σ_s a_ts²/b_ts)^½, so the grown-B part keeps its extra residual factor c after any fixed number of Adam steps;
+  the full channel through B^0 is not controlled (Adam breaks the Gaussian closure).
+- **Source reports:** two-step κ at L = 16, n = 512 (32 seeds): 0.90 total, 1.25 increment, matching its Gaussian
+  recursion (0.89, 1.26); n = L ≤ 128: SGD 0.86–1.40, Adam 0.93–1.17; four steps empirical only; base rate 5 grows
+  (9.5 → 16.5, no plateau at the tested depths).
+
+## Third follow-up: two actual-Adam steps on a ReLU stack (same source, unverified)
+
+Raw text `external/2026-10-12b:staged/results/hdepth_adam_relu_two_step.txt` (commit aec2d407). Checked here: the indicator-variance identity E Var(1{G1>0} | G0) = arccos(r²)/(2π) and the
+counterexample ratio 1 + (L − 1)2/π.
+
+- **Source claims (two Adam steps, ReLU, width first):** untied pre-norm ReLU stack, loss −y, actual bias-corrected
+  Adam moments (0 ≤ β1 < 1, 0 < β2 < 1), raw epsilons zero or matched positive (mixed allowed), positive embedding
+  rate, no weight decay or learned gains: the total and incremental full trained-weight channels have a depth-uniform
+  Gram-ratio bound with explicit (very conservative) constants, for every fixed finite rate choice.
+- **Mechanism:** no Gaussian closure. The second adjoint is a Gaussian linear part plus bounded univariate BV functions
+  of the initial Gaussian history plus fresh Gaussian noise of uniformly positive variance; the two-step Adam ratio
+  has total variation ≤ 6A2 along any line, so the fresh noise smooths it. ReLU's kink: the weak mean correction is
+  O(c) (bulk delta and old-kink jump terms), the strong gate perturbation O(√c).
+- **Finite width:** inserting the operator-norm event costs ≤ c² H4² √δ_E with δ_E exponentially small (any fixed number
+  of Adam steps); the finite-width-to-limit Gram error is still uncontrolled, so no explicit L ≤ n^γ ray.
+- **Fixed unscaled positive Adam ε, frozen readout:** for the channel from step a to step t (t > a, any fixed t), the
+  width limit is (t − a) times the one-step tangent-SGD channel, so it keeps the bound 1 + c0²/(q0 + ε_RMS) (ε_RMS the
+  RMS-norm epsilon). Feature-learning t > 2 is not proved (multihistory smoothing missing).
+- **Counterexample:** bounded histories and sign-conditioning do not give incoherence (c ζ |G_l| has ratio 1 + (L−1)2/π).
+- **Source reports:** n = m = L ≤ 128, two Adam steps, ε 0 or 0.1: total 0.86–0.94, increment 0.96–1.06; four steps
+  1.16–1.20 (empirical only).
+
+## Open
+- Three or more feature-learning steps (multihistory smoothing); learned norm gains, weight decay, other losses for Adam.
+- The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
+- Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
+- Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.

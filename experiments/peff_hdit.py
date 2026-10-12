@@ -14,7 +14,7 @@ import math
 import numpy as np
 import torch
 
-from tests.hdit import HDiT
+from tensor_engine.model_zoo.hdit import HDiT
 from experiments.lr_transfer import hdit_task
 
 LAYERS = ["down.0.attn.qkv_proj", "down.0.ff.up_proj", "mid.0.attn.qkv_proj", "merge.proj", "split.proj"]

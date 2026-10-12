@@ -22,7 +22,7 @@ import numpy as np
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
 from tensor_engine.validate import measure
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 READINGS = {"derived (init n^-1)": 0, "K/V init n^-1/2 (GQA-muP), other rules as derived": 1}
 WATCH = (("delta", "W_k"), ("delta", "W_v"), ("delta", "k_rep"), ("delta", "scores"), ("delta", "attn"),

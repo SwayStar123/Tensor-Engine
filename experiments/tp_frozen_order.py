@@ -43,7 +43,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.tp.compare import convention, engine_orders, tp_orders, verdicts
 from tensor_engine.tp.program import LimitModel
-from tests.models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 n = Mono.of
 OPTS = {"adam": ADAM, "sgd": SGD}

@@ -13,7 +13,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 ANYTIME = dict(lr_free=True, anytime=True, window=10, check_every=5, average_power=(8.0, 2.0))
 
@@ -391,3 +391,20 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
     opt.load_state_dict(saved)
     opt.step()
     assert opt.param_groups[1]["weight_decay"] == 0.3 * anytime(opt.duration_rules, 4, 3)["weight_decay"]
+
+
+def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
+    from tensor_engine import ManifoldPer, ManifoldStep
+
+    parameter = torch.nn.Parameter(torch.ones(3, 4))
+    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "direction": "adam", "sphere": True,
+                                  "per": ManifoldPer.ROW, "step": ManifoldStep.NORMALIZED}])
+    group = optimizer.param_groups[0]
+    assert type(group["per"]) is str and type(group["step"]) is str
+
+    buffer = io.BytesIO()
+    torch.save(optimizer.state_dict(), buffer)
+    restored = torch.load(io.BytesIO(buffer.getvalue()), weights_only=True)
+    saved_group = restored["param_groups"][0]
+    assert type(saved_group["per"]) is str and type(saved_group["step"]) is str
+    assert (saved_group["per"], saved_group["step"]) == ("row", "normalized")

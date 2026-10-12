@@ -16,7 +16,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
 from tensor_engine.validate import conformance, expected_quantities, measured
 
-from .models import lookup_mlp
+from tensor_engine.model_zoo.models import lookup_mlp
 
 n, ONE = Mono.of(width=1), Mono()
 BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
