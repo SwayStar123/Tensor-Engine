@@ -1,4 +1,6 @@
 # Done
+- **P0.9 affected-test selection (2026-10-12).** Records cached imports and suite-wide dependencies only from clean trees to accelerate fix rounds; it is not a merge gate.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
