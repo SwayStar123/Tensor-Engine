@@ -237,10 +237,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         backward bound D, and its constant exp(128 κ0 c0² A² 4γ²/ε) is numerically void at ε = 1e-12. κ measures 1.0-1.5 at
         the depths tested (no growth to L = 32), so both exponents transfer there; nothing in the engine's rules determines κ.
       - Open from T1:
-        - **HDEPTH for gradient-based histories**: prove depth-uniform κ for gradient-based histories or construct a
-          diverging witness. Parked 2026-10-10 after three astra rounds (the shared-block audit merged; the proof round
-          reached only scalar radial Adam parity). Missing: a gradient-trained `PNNet` instance satisfying `BSym` /
-          `PNBase0` (the sign symmetry must survive one weight-dependent step at the network level).
+        - **HDEPTH for gradient-based histories**: one SGD or first-step Adam step is proved width first with
+          κ ≤ 1 + c0²/(q0 + ε) (external, unverified, `docs/research/hdepth_one_step.md`). Open: the joint ray L ≍ n,
+          two or more steps, and a Lean version (needs the Gaussian-conditioning width limit).
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
