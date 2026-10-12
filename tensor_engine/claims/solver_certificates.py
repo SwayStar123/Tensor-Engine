@@ -117,7 +117,7 @@ def _weights(call: LexSolve) -> dict:
 def _row_of(expr: Affine, index: dict[Var, int], weights: dict, shift: Fraction = Fraction(0)) -> Row:
     """``expr <= 0`` along ``weights`` as form . x <= bound (``shift``: the relaxation, expr + shift <= 0)."""
     form = {index[v]: Fraction(c) for v, c in expr.coeffs}
-    return form, -sum(w * expr.const.get(a) for a, w in weights.items()) - shift
+    return form, -expr.const.at(weights) - shift
 
 
 def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
@@ -596,8 +596,7 @@ class EnvelopeRule:
     samples: list[tuple[int, int, list[Fraction]]]   # (certificate index, variable index, rate per axis)
 
     def value(self, weights: list[Fraction]) -> Fraction:
-        values = [sum(w * t.get(a) for a, w in zip(self.axes, weights)) for t in self.rule.terms]
-        return min(values) if self.rule.kind == "min" else max(values)
+        return self.rule.at(dict(zip(self.axes, weights)))
 
 
 def envelope_rules(derivation, calls: list[LexSolve]) -> list[EnvelopeRule]:

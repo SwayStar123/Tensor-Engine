@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .exponents import ONE, Affine, Mono, Var
+from .exponents import ONE, Affine, Mono, Var, ray_label, witness
 from .errors import CaseSplitLimitError
 
 
@@ -59,11 +59,22 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def degenerate(self) -> dict[str, Mono]:
-        """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose init scale
-        is below Theta(1) on some axis: the nonlinearity is linearised there. Entries: the init scale. Empty for a
-        derived parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        """Tensors read through a saturating op (an op whose rule requires the input to be O(1): it has a Theta(1)
+        scale of its own, below which it is linear and above which it saturates) whose init scale vanishes on some
+        scaling ray: the nonlinearity is linearised there. Entries: the init scale. Empty for a derived
+        parameterization unless nothing stable avoids it (`Assumptions.desiderata`); `degenerate_issues` reports it."""
         self._structure()
         return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+
+    def degenerate_issues(self) -> list[str]:
+        """`degenerate`, each entry with a ray on which the read vanishes (an axis where one does), as issues."""
+        issues = []
+        for t, scale in self.degenerate().items():
+            axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
+            where = f"along {axis}" if axis is not None else f"on the ray {ray_label(witness(ONE, scale))}"
+            issues.append(f"degenerate: {t} vanishes at init {where} (scale {scale}), but the op reading it has a "
+                          "Theta(1) input scale of its own: read in its linear regime")
+        return issues
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
@@ -97,7 +108,7 @@ def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) ->
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     for alt in desideratum.alternatives:
-        const = float(sum(w * alt.const.get(a) for a, w in weights.items()))
+        const = float(alt.const.at(weights))
         if const + sum(float(c) * point[index[v]] for v, c in alt.coeffs) <= 1e-9:
             return True
     return False
@@ -163,7 +174,7 @@ def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dic
     from .solve import _in_stream
 
     def at(m: Mono) -> Fraction:
-        return sum((w * m.get(axis) for axis, w in weights.items()), Fraction(0))
+        return m.at(weights)
 
     if "nondegenerate" in a.desiderata and any(at(d.forward[t]) < 0 for t in reads):
         return True

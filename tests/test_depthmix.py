@@ -37,8 +37,8 @@ class _Ctx:
     def factor(self, op):
         return Mono()
 
-    def exact(self, op, x):
-        return x
+    def saturate(self, x, cap):
+        return x.min(cap)
 
     def require_le(self, expr, bound, why):
         self.required.append((expr, why))

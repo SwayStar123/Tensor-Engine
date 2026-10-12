@@ -84,7 +84,7 @@ class Context(Protocol):
 
     def issue(self, message: str) -> None: ...
 
-    def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
+    def saturate(self, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
 
     def factor(self, op: Op) -> Any: ...
 

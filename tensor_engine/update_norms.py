@@ -25,7 +25,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import POSITIONS_RANK, Stated, Structure
-from .calculus import Elementwise, Orthogonal, Transform, _difference, _linear_map
+from .calculus import Elementwise, Orthogonal, Transform, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
@@ -95,7 +95,7 @@ class UnitRMS(Transform):
 
     def entry(self, g, fi, fo):
         inner = self.inner.entry(g, fi, fo)
-        ratio = ONE if self.by == "actual" else _difference(inner, self.inner.full_rank().entry(g, fi, fo))
+        ratio = ONE if self.by == "actual" else inner - self.inner.full_rank().entry(g, fi, fo)
         (out,) = UNIT_RMS_RESCALE.exponent(gamma=ONE, ratio=ratio)     # gamma: a constant
         return out
 

@@ -24,7 +24,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..exponents import Envelope, Mono
 from ..primitives import of
 from .program import LimitModel, Trace
 from .series import Series
@@ -55,14 +54,7 @@ class Row:
 
 
 def width_exp(m) -> Fraction | None:
-    if m is None:
-        return None
-    if isinstance(m, Mono):
-        return m.get("width")
-    if isinstance(m, Envelope):
-        exps = [t.get("width") for t in m.terms]
-        return min(exps) if m.kind == "min" else max(exps)
-    raise TypeError(m)
+    return None if m is None else m.get("width")
 
 
 UNPHYSICAL = 1e3        # an update coefficient beyond this is no step an Adam-like rule can take (`verdicts`)
