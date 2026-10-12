@@ -3,14 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-12 — Adam's batch / duration rule depends on its memory class; today's fixed-β rule needs an extra assumption
+## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response assumption
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
 stationary update law, not set by the gradient mean and covariance: a zero-mean asymmetric token law gives a strictly
-negative mean Adam update at (0.9, 0.95) where a symmetric law with equal moments gives zero. So the engine's Adam
-factors (√(B/D), betas fixed) rest on an unstated centred-response assumption. Fixed β1 with 1 − β2 ∝ B/D (hybrid)
-gives the same lr / ε / decay factors from the weak force alone. The force regime itself is a task / trajectory
-statistic, not predictable from structure or the initial gradient law. Todo P0.10.6.
+negative mean Adam update at (0.9, 0.95) where a symmetric law with equal moments gives zero. The engine keeps β fixed
+for transforms normalised after their momentum filter (Muon, Lion, sign), so their batch / duration factors rest on an
+unstated centred-response assumption; Adam's horizon-scaled betas are the slow class. Fixed β1 with 1 − β2 ∝ B/D
+(hybrid) gives Adam's weak-force factors from the gradient mean and covariance alone. The force regime is a task /
+trajectory statistic, not predictable from structure or the initial gradient law. Todo P0.10.6.
 
 ## 2026-10-12 — Adam's batch / duration rule is a two-moment normalisation with three regimes
 

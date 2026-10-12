@@ -510,7 +510,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        noise σ scale and the axis range over which that holds. The three regimes in the note
        are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
        fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs a centred stationary
-       response with nonzero susceptibility). Today's Adam output (fixed β, √(B/D)) is the fixed-β case. Replaces the current noise / signal split for normalising optimizers. Report the
+       response with nonzero susceptibility). Today: Adam is slow; post-filter normalisers (Muon, Lion, sign) are
+       fixed and need that response assumption stated. Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets).

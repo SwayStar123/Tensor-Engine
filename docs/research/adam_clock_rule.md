@@ -77,7 +77,9 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 
 ## Open
 
-- The engine's current Adam rule (betas fixed, √(B/D) factors) is in the fixed-β class: it needs a centred-response
-  assumption, or the hybrid memory class (1 − β2 ∝ B/D, β1 fixed), which needs only the weak force.
+- The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
+  above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
+  (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their factors also need a centred stationary response with nonzero
+  susceptibility. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam alternative needing only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).

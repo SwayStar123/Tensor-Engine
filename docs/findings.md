@@ -9,7 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Adam's batch / duration rule depends on its memory class; today's fixed-β rule needs an extra assumption](findings_log.md#2026-10-12--adams-batch--duration-rule-depends-on-its-memory-class-todays-fixed-β-rule-needs-an-extra-assumption)
+- [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response assumption](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-assumption)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
