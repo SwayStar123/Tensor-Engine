@@ -9,7 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Batch Adam cancellation is a width-limit prediction; the finite-width residual decays](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-the-finite-width-residual-decays)
+- [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
 - [Batch Adam feature positivity needs geometric isolation](findings_log.md#2026-10-12--batch-adam-feature-positivity-needs-geometric-isolation)
 
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
@@ -59,8 +59,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-12)
 
-The six-input batch construction predicts an exact width-limit Adam cancellation; the finite-width residual decays
-faster than `width^-1/2` over four widths (not a calibrated rate; [log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-the-finite-width-residual-decays)).
+The six-input batch construction predicts an exact width-limit Adam cancellation; at finite width the residual is
+nonzero and its width rate is not established ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.

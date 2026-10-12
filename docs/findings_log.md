@@ -3,13 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-12 — Batch Adam cancellation is a width-limit prediction; the finite-width residual decays
+## 2026-10-12 — Batch Adam cancellation is a width-limit prediction, not a finite-width property
 
 Correction to the entry below: orthogonality is a property of the population width-limit recursion, not of an executed
-finite-width update. On independent seeds over widths 512, 2,048, 8,192 and 32,768, the `EngineOptimizer`
-tested-feature residual decays faster than `width^-1/2` (fitted slopes -1.132 ReLU, -1.146 GELU, -1.151 SiLU) while
-the control does not (0.0031, 0.0030, 0.0026) and parameters move by order one. Four widths fix no asymptotic rate and
-the regression is not null-calibrated. The every-step width-limit invariant is unchecked; the generic sufficient batch
+finite-width update; the `EngineOptimizer` tested-feature residual is nonzero and parameters move by order one. Over
+widths 512, 2,048, 8,192 and 32,768 on independent seeds, the log-log fitted slopes of the tested-feature residual were
+-1.132 (ReLU), -1.146 (GELU), -1.151 (SiLU) and of the control 0.0031, 0.0030, 0.0026; the fit is not null-calibrated,
+so no rate comparison is established. The every-step width-limit invariant is unchecked; the generic sufficient batch
 criterion is an unverified external result, not an engine theorem.
 
 ## 2026-10-12 — Batch Adam feature positivity needs geometric isolation
