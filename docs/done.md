@@ -1,4 +1,11 @@
 # Done
+- **P0.5 copy-deviation foundations (2026-10-11).** Added graph-derived copy flows, primitive deviation rules,
+  centered-gradient propagation, first-block nulls, and the first/second-order init predictions for `mix` and
+  `sinkhorn`; `DISTINCT_STREAMS` is no longer needed. The Lean rule model covers its deviation channel and `mix`
+  dimensions. Fixed-sum use now states the finite Sinkhorn eps/iteration residual, zero-init per-copy matrix gradients
+  reject as undetermined, and onset stops after the validated first undamped step. The depth-uniform Lean bound assumes
+  n*m >= delta > 0; the resulting mixing L^0 rule remains conditional pending depth-transfer measurement.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

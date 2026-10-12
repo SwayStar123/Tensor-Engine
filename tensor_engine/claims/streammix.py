@@ -305,42 +305,61 @@ HYPER_STREAM_FORWARD = Claim(
 """,
 )
 
-HYPER_STREAM_DEVIATION = Claim(
-    name="hyper_stream_deviation",
-    used_by=("the multi-stream residual's change: the change of a mixing acts only on the stream's deviation from "
-             "its mean over streams, which for streams started as copies comes from the blocks' writes alone"),
-    statement=("(1) A change D of a mixing whose rows keep summing to 1 has rows summing to 0, so it annihilates "
-               "equal streams: sum_j D_ij X_jr = sum_j D_ij (X_jr - m_r) for every m (exactly); the mixing's change "
-               "moves the stream only through the stream's deviation from its mean over streams. (2) For streams "
-               "started as copies of one vector x0 (X_0j = x0, P_0 any mixing with rows summing to 1) and "
-               "doubly-stochastic P_l, the deviation of X_L = P_0 X_0 + sum_l P_l V_l from its mean over streams is "
-               "sum_l (P_l - J/n) V_l (the copies cancel, every P_l preserves the mean), and with writes V_l as in "
-               "`hyper_stream_forward` (L^2, mean zero, orthogonal across blocks), exactly E||X_L - mean||^2 <= "
-               "sum_l E||V_l||^2: the start contributes nothing (P - J/n = P (I - J/n) is a contraction). For a "
-               "start that is not a copy its deviation is at most the start (the deviation is an orthogonal "
-               "projection, `hyper_stream_forward`'s bound). Exponent reading: max(start, factor + depth/2 + write + "
-               "branch), the start's term absent for copies (the writes summed over depth, which the depth bound "
-               "keeps at most the stream's scale)."),
-    terms=((("start", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("write", F(1)), ("branch", F(1)))),
+FIXED_SUM_ANNIHILATION = Claim(
+    name="fixed_sum_annihilation",
+    used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) whose weights keep their sums "
+             "over the summed index (a doubly-stochastic producer) when the values are copies plus a deviation: the "
+             "weights' change acts on the deviation only"),
+    statement=("A change D of weights whose sums over the summed index stay fixed (sum_j D_jk = 0 for every k) "
+               "annihilates values equal along that index: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) for every m "
+               "(exactly), so the weights' change moves the output only through the values' deviation from their "
+               "mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: "
+               "change + deviation (the sum over the index is the rule's gain)."),
+    terms=((("change", F(1)), ("deviation", F(1))),),
     lean_identity="""
-(∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-    (∀ i, ∑ j, D i j = 0) → ∀ i r, ∑ j, D i j * X j r = ∑ j, D i j * (X j r - m r)) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (L n d : ℕ) (P0 : Fin n → Fin n → ℝ) (P : Fin L → Fin n → Fin n → ℝ) (x0 : Fin d → ℝ)
-    (V : Fin L → Fin n → Fin d → Ω → ℝ),
-    (∀ i, ∑ j, P0 i j = 1) →
-    (∀ l i j, 0 ≤ P l i j) → (∀ l i, ∑ j, P l i j = 1) → (∀ l j, ∑ i, P l i j = 1) →
-    (∀ l j r, MemLp (V l j r) 2) →
-    (∀ l j r, ∫ ω, V l j r ω = 0) →
-    (∀ l l' j k r, l ≠ l' → ∫ ω, V l j r ω * V l' k r ω = 0) →
-    ∫ ω, ∑ i, ∑ r, ((∑ j, P0 i j * x0 r + ∑ l, ∑ j, P l i j * V l j r ω)
-        - (∑ i', (∑ j, P0 i' j * x0 r + ∑ l, ∑ j, P l i' j * V l j r ω)) / n) ^ 2
-      ≤ ∑ l, ∫ ω, ∑ j, ∑ r, (V l j r ω) ^ 2
+∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+  (∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r)
 """,
     lean_scaling="""
-∀ (N ς D φ ω β : ℝ), 0 < N →
-  (N ^ ς) ^ 2 + N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2))
-    = (N ^ ({c0_start} * ς)) ^ 2 + (N ^ ({c1_factor} * φ + {c1_depth} * D + {c1_write} * ω + {c1_branch} * β)) ^ 2
+∀ (N c v : ℝ), 0 < N →
+  (N ^ c * N ^ v) ^ 2 = (N ^ ({c0_change} * c + {c0_deviation} * v)) ^ 2
+""",
+)
+
+HYPER_STREAM_DEVIATION = Claim(
+    name="hyper_stream_deviation",
+    used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`): the streams' deviation from their mean over "
+             "streams is the earlier blocks' contracted and one block's write, not a sum over depth"),
+    statement=("(1) A doubly-stochastic P with entries >= m >= 0 contracts the streams' deviation: for v with "
+               "sum_j v_jr = 0 (every feature r), sum_ir (sum_j P_ij v_jr)^2 <= (1 - n m)^2 sum_jr v_jr^2 (P - m J has "
+               "row and column sums 1 - n m >= 0 and kills v; Schur test). (2) A deviation that a factor rho in [0, 1) "
+               "contracts per block and each block's write adds at most w to obeys d_(l+1) <= rho d_l + w, hence d_L <= "
+               "rho^L d_0 + w / (1 - rho) for every L. (3) For a depth-indexed family whose common n*m is at "
+               "least delta > 0, every block contracts by at most 1-delta and the recurrence is bounded by "
+               "d_0 + w/delta, independently of depth. Deterministic. Exponent reading, conditional on n m "
+               "being bounded below uniformly in depth (`sinkhorn_entries`' lower half, bounded logits), with the write's deviation "
+               "N^(factor + write): max(start, factor + write): the earlier deviation (contracted) and one block's "
+               "write, no depth term."),
+    terms=((("start", F(1)),), (("factor", F(1)), ("write", F(1)))),
+    lean_identity="""
+(∀ (n d : ℕ) (P : Fin n → Fin n → ℝ) (m : ℝ) (v : Fin n → Fin d → ℝ),
+    0 ≤ m → (∀ i j, m ≤ P i j) → (∀ i, ∑ j, P i j = 1) → (∀ j, ∑ i, P i j = 1) → (∀ r, ∑ j, v j r = 0) →
+    ∑ i, ∑ r, (∑ j, P i j * v j r) ^ 2 ≤ (1 - n * m) ^ 2 * ∑ j, ∑ r, v j r ^ 2) ∧
+  (∀ (ρ w : ℝ) (d : ℕ → ℝ), 0 ≤ ρ → ρ < 1 → 0 ≤ w → (∀ l, d (l + 1) ≤ ρ * d l + w) →
+    ∀ L, d L ≤ ρ ^ L * d 0 + w / (1 - ρ)) ∧
+  ∀ (L n d : ℕ) (P : Fin L → Fin n → Fin n → ℝ) (m δ w : ℝ)
+      (v : Fin n → Fin d → ℝ) (a : ℕ → ℝ),
+    0 < δ → δ ≤ n * m → n * m ≤ 1 →
+    (∀ l i j, m ≤ P l i j) → (∀ l i, ∑ j, P l i j = 1) →
+    (∀ l j, ∑ i, P l i j = 1) → (∀ r, ∑ j, v j r = 0) →
+    0 ≤ w → 0 ≤ a 0 → (∀ l, a (l + 1) ≤ (1 - δ) * a l + w) →
+    (∀ l, ∑ i, ∑ r, (∑ j, P l i j * v j r) ^ 2 ≤ (1 - δ) ^ 2 * ∑ j, ∑ r, v j r ^ 2) ∧
+      ∀ k, a k ≤ a 0 + w / δ
+""",
+    lean_scaling="""
+∀ (N ς φ ω : ℝ), 0 < N →
+  (N ^ ς) ^ 2 + (N ^ φ * N ^ ω) ^ 2
+    = (N ^ ({c0_start} * ς)) ^ 2 + (N ^ ({c1_factor} * φ + {c1_write} * ω)) ^ 2
 """,
 )
 
@@ -372,7 +391,7 @@ HYPER_DEPTH_BOUND = Claim(
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE,
           DOUBLY_STOCHASTIC_CONTRACTION, DOUBLY_STOCHASTIC_PRODUCT, DOUBLY_STOCHASTIC_MEAN,
-          HYPER_STREAM_FORWARD, HYPER_STREAM_DEVIATION, HYPER_DEPTH_BOUND)
+          HYPER_STREAM_FORWARD, FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, HYPER_DEPTH_BOUND)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -387,9 +406,10 @@ _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogo
 _SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
              "no lower bound is proved")
 _HYPER_DELTA = {
-    "dx0+dx1+gain+gain": "second-order term (the mixing's change on the stream's change); ",
-    "dx1+factor+gain+gain+x2+x3": ("the mixing's change on the streams' deviation, which hyper_stream_deviation bounds "
-                                   "from above (the writes' spread over streams can be smaller); "),
+    "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, of which it sees only the deviation "
+                          "(fixed_sum_annihilation): bounded by the change; "),
+    "dx1+gain+gain+x0": ("the mixing's change on the stream, of which it sees only the deviation "
+                         "(fixed_sum_annihilation): bounded by the stream; "),
     "dx2+dx3+factor+gain": "second-order term (the write's change on the branch's change); ",
     "dx2+factor+gain+x3": "the write vector's change on the branch; ",
     "dx3+factor+gain+x2": "the branch's change through the write vector; ",
@@ -406,7 +426,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
         "upper_only: the mean term needs g aligned with the values (training alignment)",
     ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
-    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+x0"): "exact",
+    # the values' gradient s sum_k w_ik g_k: exact per target, summed over the targets (one term without targets)
+    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+gain+x0"): "exact",
+    ("mix", "backward", "equicorrelated_sum", 0, "in1: factor+g+gain+x0"): _ALIGNED,
+    ("mix", "backward", "equicorrelated_sum", 1, "in1: factor+g+gain+x0"): "exact",
     # ----- sinkhorn -----
     # entries in [1/(n kappa^2), kappa^2/n]: the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_entries", 0, "1"): "lower: sinkhorn_entries",
@@ -420,10 +443,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
          "shrinks) and ties with the blocks' changes can cancel"),
     **{("hyper_residual", "delta", "equicorrelated_sum", 0, role): _DEPTH_COHERENT for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "equicorrelated_sum", 1, role): _DEPTH_CLT for role in _HYPER_DELTA},
-    ("hyper_residual", "delta", "mul_delta", 0, "dx1+factor+gain+gain+x2+x3"):
-        "upper_only: " + _HYPER_DELTA["dx1+factor+gain+gain+x2+x3"] + _TIES,
-    ("hyper_residual", "delta", "mul_delta", 2, "dx0+dx1+gain+gain"):
-        "upper_only: " + _HYPER_DELTA["dx0+dx1+gain+gain"] + _TIES,
+    **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     ("hyper_residual", "backward", "doubly_stochastic_contraction", 0, "in0: g"):
         ("upper_only: M g keeps the gradient's mean over streams and contracts the rest: the whole gradient's "
          "scale only when the streams' gradients are alike"),

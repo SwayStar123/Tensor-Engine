@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-11 — Copy deviations predict init orders; mixing L^0 is conditional
+
+**Predictions.** Later read gates and collapse have width orders n^-1 and the Sinkhorn gate n^-3/2; the first block is
+null. A first undamped sign/Adam step takes the square root of a small gradient-deviation deficit. The proposed mixing
+L^0 depth rule additionally assumes a depth-uniform positive lower bound on n*m and an explicit finite-Sinkhorn
+residual bound; it is not yet a depth-transfer result.
+
+**Measurements.** The conformance graph and DeepSeek-V4/V4.1 reproduce the init orders. V4.1 reproduces the first-step
+-1/4 deficit, but both replicas contradict the predicted step-2 closure; later onset is therefore undetermined.
+Depth transfer for mixing was not measured. Reproduce the depth measurements with
+`python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl` and the CPU derivation
+checks with `python -m pytest tests/test_copies.py -q`.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

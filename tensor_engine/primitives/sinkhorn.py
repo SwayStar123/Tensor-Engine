@@ -15,6 +15,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
@@ -27,8 +28,9 @@ BOUNDED_LOGITS = Stated(
 
 NEGLIGIBLE_EPS = Stated(
     "negligible sinkhorn eps",
-    "the executed iteration adds eps (1e-6) to the first softmax and to every normaliser; the identities are exact "
-    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
+    "a finite epsilon-regularized Sinkhorn projection is treated as having fixed row and column sums when that structural "
+    "promise is used; its nonzero residual depends on the op's eps and iteration count and is assumed below every copy "
+    "deviation it multiplies (`claims.FIXED_SUM_ANNIHILATION`)")
 
 
 def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
@@ -53,8 +55,7 @@ class Sinkhorn(Primitive):
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
-    assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
-    doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    assumes = (BOUNDED_LOGITS,)
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 
@@ -91,6 +92,30 @@ class Sinkhorn(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         # the adjoint of the change map: the same bound
         return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
+
+    def fixed_sums(self, op):
+        op.attrs["fixed_sums_used"] = True
+        return op.attrs["rows"].name, op.attrs["cols"].name
+
+    def stated(self, op, assumptions=None):
+        stated = list(self.assumes)
+        if op.attrs.get("fixed_sums_used"):
+            stated.append(Stated(NEGLIGIBLE_EPS.name,
+                                 f"{NEGLIGIBLE_EPS.statement}; {op.output.name} uses eps={op.attrs['eps']} and "
+                                 f"iters={op.attrs['iters']}"))
+        return tuple(stated)
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """Adding a constant along the rows or along the columns to the logits leaves the projection unchanged (exactly
+        at convergence), so its backward annihilates the gradient's parts constant along either: with rows and columns
+        one copy axis only the gradient's centered part reaches the logits (zero for a copy-constant gradient)."""
+        axis = op.attrs["rows"].name
+        if op.attrs["cols"].name != axis or axis not in sym.out_axes:
+            return super().copy_backward(op, xs, g, p, factor, a, sym)
+        grads, cen = super().copy_backward(op, xs, g, p, factor, a, sym)
+        part = sym.centered[axis]
+        grads[0] = cen[0][axis] = None if part is None else mono_max(self.backward(op, xs, part, p, factor, a))
+        return grads, cen
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
