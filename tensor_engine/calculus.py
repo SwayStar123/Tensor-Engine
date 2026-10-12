@@ -90,6 +90,16 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the update denominator is a running root second moment."""
+        return False
+
+    def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
+        return self.transform_for(param, geometry).memory_class
+
+    def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
+        return self.transform_for(param, geometry).output_homogeneity
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -141,6 +151,13 @@ class DecayRadius(Choice):
     INIT = "init"
 
 
+class MemoryClass(Choice):
+    """How a transform's momentum memories scale with the training horizon."""
+    SLOW = "slow"
+    HYBRID = "hybrid"
+    FIXED = "fixed"
+
+
 # ----- transforms ------------------------------------------------------------------------------------------
 
 def _ema_filter(betas) -> tuple[float, float, float]:
@@ -167,6 +184,10 @@ class Transform:
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter
+    second_moment_normalised = False # denominator is a running root second moment
+    memory_class = MemoryClass.SLOW
+    # Exponents (first moment, root second moment) of the transform output scale.
+    output_homogeneity = (1, 0)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -284,6 +305,15 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
+    memory_class: MemoryClass = MemoryClass.SLOW
+
+    def __post_init__(self):
+        try:
+            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
+        except ValueError:
+            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
+        if self.memory_class is MemoryClass.HYBRID:
+            raise ValueError(f"transform {self.name} cannot use hybrid memory: it has no running second moment")
 
     @property
     def name(self):
@@ -344,9 +374,29 @@ class Elementwise(Transform):
     on v). Adafactor (power 2) is not executed."""
     power: int = 1
     damped: bool = True
+    memory_class: MemoryClass | None = None
     structure = Structure.SIGN
     entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
+
+    def __post_init__(self):
+        memory = MemoryClass.SLOW if self.memory_class is None and self.damped else self.memory_class
+        try:
+            memory = MemoryClass.FIXED if memory is None else MemoryClass(memory)
+        except ValueError:
+            raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
+        object.__setattr__(self, "memory_class", memory)
+        if not self.damped and memory is not MemoryClass.FIXED:
+            raise ValueError(f"transform {self.name} cannot use {memory.value} memory; "
+                             "post-filter normalisers require fixed")
+
+    @property
+    def output_homogeneity(self):
+        return (1, -1) if self.damped else (0, 0)
+
+    @property
+    def second_moment_normalised(self):
+        return self.damped
 
     @property
     def normalises_after_filter(self):
@@ -470,8 +520,9 @@ FLAT_GRADIENT_SPECTRUM = Stated(
 POST_FILTER_NORMALISATION_FIXED_BETA = Stated(
     "post-filter normalisation requires fixed beta",
     "For updates normalised after their momentum filter, beta stays at its base value on the batch and duration "
-    "axes; the momentum timescale is not held fixed in SDE time because jointly scaling lr and beta has no "
-    "assumed diffusion limit.")
+    "axes. Their batch/duration factors require the transform's own centred stationary averaged response and "
+    "integrated covariance, which are not derived here; Adam's centred-response condition does not transfer, "
+    "and a sign update has zero susceptibility for Rademacher noise.")
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
@@ -501,6 +552,8 @@ class Orthogonal(Transform):
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
+    memory_class = MemoryClass.FIXED
+    output_homogeneity = (0, 0)
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -667,6 +720,14 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
 
     spectral = True
+    second_moment_normalised = True
+
+    @property
+    def output_homogeneity(self):
+        # L and R are second moments, so their inverse powers act on the root-second-moment scale with twice
+        # their matrix powers: L^-e_l G R^-e_r has degree 1 - 2(e_l + e_r) when both moments scale together.
+        powers = Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+        return 1, -2 * powers
 
     @property
     def name(self):
@@ -792,6 +853,8 @@ class Rotated(Transform):
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     stat_beta: float = 0.99  # executed: EMA of the statistics L, R
     every: int = 10          # executed: steps between eigenbasis refreshes
+    second_moment_normalised = True
+    output_homogeneity = (1, -1)
 
     def __post_init__(self):
         if self.decay is not None and self.spread != 0:
@@ -932,6 +995,14 @@ class Grafted(Transform):
         return self.norm.normalises_after_filter
 
     @property
+    def second_moment_normalised(self):
+        return self.norm.second_moment_normalised
+
+    @property
+    def output_homogeneity(self):
+        return self.norm.output_homogeneity
+
+    @property
     def name(self):
         return f"{self.norm.name}#{self.direction.name}"
 
@@ -1067,6 +1138,17 @@ class Chain(Optimizer):
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).normalises_after_filter
 
+    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
+        return self._for(param, geometry).second_moment_normalised
+
+    def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
+        transform = self._for(param, geometry)
+        return MemoryClass.FIXED if transform.normalises_after_filter else transform.memory_class
+
+    def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
+        transform = self._for(param, geometry)
+        return (0, 0) if transform.normalises_after_filter else transform.output_homogeneity
+
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
         """(gradient entry, fan-in, fan-out) the transform sees: a lookup-only matrix's gradient is the selected
@@ -1194,6 +1276,22 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def second_moment_normalised(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return manifold is None and optimizer.second_moment_normalised(param, geometry)
+
+    def memory_class_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        if manifold is not None and manifold.normalises_after_filter(False):
+            return MemoryClass.FIXED
+        return optimizer.memory_class_for(param, geometry)
+
+    def output_homogeneity_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        if manifold is not None and manifold.normalises_after_filter(False):
+            return (0, 0)
+        return optimizer.output_homogeneity_for(param, geometry)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled

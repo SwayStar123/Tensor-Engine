@@ -128,6 +128,29 @@ def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
     assert all(torch.equal(p, b) for p, b in zip(opt.params, before))
 
 
+def test_anytime_betas_use_each_groups_resolved_memory_class():
+    """A normalised sphere has fixed memory while the same raw Adam transform follows the duration clock."""
+    from tensor_engine.calculus import transform_named
+
+    sphere = torch.nn.Parameter(torch.eye(2))
+    raw = torch.nn.Parameter(torch.ones(2))
+    groups = [
+        {"params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
+         "sphere": True, "step": "normalized"},
+        {"params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
+    ]
+    opt = EngineOptimizer(groups, betas=(0.8, 0.6), lr_free=True, anytime=True,
+                          window=2, check_every=1)
+    assert [group["memory_class"] for group in opt.param_groups] == ["fixed", "slow"]
+    opt.t = opt.t0 = 1
+    opt.eta0 = 0.01
+    sphere.grad = torch.ones_like(sphere)
+    raw.grad = torch.ones_like(raw)
+    opt.step()
+    assert opt.param_groups[0]["betas"] == (0.8, 0.6)
+    assert opt.param_groups[1]["betas"] == pytest.approx((0.9, 0.8))
+
+
 def test_anytime_does_not_fire_on_a_random_walk():
     """Pure-noise gradients: a random walk on the sphere is not confinement (the curvature-corrected
     null). Before the audit's fix the detector fired on this."""
