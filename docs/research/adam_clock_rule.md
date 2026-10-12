@@ -152,6 +152,32 @@ as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter),
   source's MP quadrature for white noise gives a saturated fraction 0.87 at square p = 10⁴; steep spectra leave the
   saturated branch much earlier.
 
+## Fifth follow-up (external, 2026-10-13): Muon's local lr assumption, composition, measurement
+
+Unverified; raw text `external/2026-10-13:staged/results/muon_local_depth.txt` (commit c2f48db9; condensed
+transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame example, and the generic sketch radii.
+
+- **The minimal local assumption:** the aligned-polar lr η0 = √m /(s_n √tr C) moves the layer output by √κ_in,
+  κ_in = H_U / tr C, so the current exponent is right iff κ_in = Θ(1) (≤ 25/16 automatically). This is weaker than
+  N5/p = Θ(1): a fixed-rank update qualifies if it captures a constant fraction of input energy (finite input frame,
+  mean direction); a saturated update fails if its row space misses the inputs. κ_in ∝ n^−z corrects the lr exponent
+  by +z/2. C is the evaluated input law (own batch, probe batch or fresh inputs): the unit-output lr of one fixed-rank update is
+  Θ(1) on its own input frame but Θ(√n) on fresh isotropic inputs.
+- **Joint witness:** H_U ≥ ⟨G, U⟩F² / E‖δ‖² (Cauchy-Schwarz, any x / δ dependence, exact on the batch), so
+  |⟨G, U⟩| ≥ c √(E‖δ‖² tr C) certifies κ_in ≥ c².
+- **Compensation can break composition:** at unit local RMS ‖ΔW‖op² = m ‖U‖op² / H_U, which is m / stable rank on
+  isotropic inputs; a √n lr for a fixed-rank update breaks bounded operator increments.
+- **Network movement:** local Θ(1) needs transport along the injected directions (a readout or norm can erase them),
+  bounded aggregate coherence S·C of the transported pieces, and a finite-step remainder. Depth: η_L ∝
+  L^(α−(1+ω)/2)/k_L when the transported coherence grows as L^ω. First-step single-example Muon is exactly coherent
+  (all layers' contributions share a sign).
+- **Persistence:** κ_in survives a fixed number of steps with width-independent margins (Loewner and Frobenius
+  perturbation bounds); in centred linear models training cannot create the missing capture (H_U ≤ ‖C‖op ‖U‖F²),
+  nonlinear means can supply it.
+- **Measurement:** reductions E_U, q_x, q_δ, ⟨G, U⟩ give (16/25)E_U ≤ N5 ≤ (9/4)E_U and ⟨G, U⟩²/q_δ ≤ H_U ≤ (25/16)q_x;
+  a streaming Gaussian input sketch (O(Ndk + mdk)) estimates H_U unbiasedly with an explicit Chernoff interval; the
+  input-mean term can be computed exactly. Result per layer: certified on the batch, falsified, or unresolved.
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
