@@ -240,9 +240,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
           included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
-          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) (`docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
+          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (zero or matched ε; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more steps, Adam's full channel, the joint ray
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains / weight decay, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
@@ -523,8 +523,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
        Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
-       n × n noise: n ≫ 10⁶); check whether `Orthogonal`'s width exponents assume convergence, and state the width range they hold on (or derive
-       the fixed-K exponents) instead of assigning exact-polar asymptotics.
+       n × n noise: n ≫ 10⁶). `Orthogonal`'s width exponents are the saturated (polar-like) branch: state that as an
+       assumption with its validity range (spectrum certificate N5, MP knee p ≈ a¹⁰, token-exposure N_cov = B S2²/S4), or derive the
+       fixed-K exponents (external result in the note).
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
