@@ -1,0 +1,35 @@
+The local Windows full suite on this branch HEAD: 31 failed, 5690 passed. Every test below must pass; the new frontend tests are this branch's own claims, and tests/test_hdit.py::test_hdit_attention_remaining_slice_diagnostic_names_op and tests/test_community_model_corpus.py::test_community_model_corpus[torchvision_resnet] pass on master, so they are regressions. If a handler cannot materialise a layout, it must reject with FrontendError (the test's contract), never crash with a torch shape error. Run tests/test_frontend.py tests/test_hdit.py tests/test_community_model_corpus.py in full and paste the real summary line. Also report whether tests/test_behaviour_dump.py execution would change and why (do not regenerate it). Failure details (test :: first error lines):
+__________ test_handlers_materialize_metadata_layout_or_reject[conv] __________ :: E       RuntimeError: Given groups=1, weight of size [3, 3, 1, 1], expected input[1, 2, 4, 3] to have 3 channels, but got 2 channels instead
+_______ test_handlers_materialize_metadata_layout_or_reject[batchnorm] ________ :: E       RuntimeError: The size of tensor a (4) must match the size of tensor b (3) at non-singleton dimension 1
+_________ test_handlers_materialize_metadata_layout_or_reject[offset] _________ :: E                                                  Failed: DID NOT RAISE FrontendError
+_________ test_handlers_materialize_metadata_layout_or_reject[detach] _________ :: E                                                  Failed: DID NOT RAISE FrontendError
+________ test_handlers_materialize_metadata_layout_or_reject[dropout] _________ :: E                                                  Failed: DID NOT RAISE FrontendError
+_________ test_handlers_materialize_metadata_layout_or_reject[concat] _________ :: E           Failed: DID NOT RAISE FrontendError
+_________ test_handlers_materialize_metadata_layout_or_reject[repeat] _________ :: E           Failed: DID NOT RAISE FrontendError
+_______ test_handlers_materialize_metadata_layout_or_reject[normalize] ________ :: E                                                  AssertionError: Regex pattern did not match.
+_______ test_handlers_materialize_metadata_layout_or_reject[normalize] ________ :: E                                                    Expected regex: 'non-token physical layout|position axis|position permutation|feature axis|nonstandard position axes|query/key position layout|canonical token layout'
+_______ test_handlers_materialize_metadata_layout_or_reject[normalize] ________ :: E                                                    Actual message: 'normalize: F.normalize only over the last (feature) axis'
+_____ test_handlers_materialize_metadata_layout_or_reject[feature_slice] ______ :: E                                                  Failed: DID NOT RAISE FrontendError
+_____ test_handlers_materialize_metadata_layout_or_reject[feature_slice] ______ :: E       RuntimeError: The size of tensor a (2) must match the size of tensor b (4) at non-singleton dimension 1
+_____ test_handlers_materialize_metadata_layout_or_reject[feature_slice] ______ :: E           tensor_engine.frontend.FrontendError: graph check output differs (max abs difference inf; module shape (2, 4), graph shape (2,))
+_____ test_handlers_materialize_metadata_layout_or_reject[feature_slice] ______ :: E           tensor_engine.frontend.FrontendError: getitem: position selection requires a canonical token layout
+_________ test_parameter_bias_preserves_materialized_transpose_layout _________ :: E                   tensor_engine.frontend.FrontendError: output: output permutation has no physical execution
+______ test_cat_multiple_position_axes_rejects_before_execution[False-1] ______ :: E       Failed: DID NOT RAISE FrontendError
+______ test_cat_multiple_position_axes_rejects_before_execution[False-2] ______ :: E       Failed: DID NOT RAISE FrontendError
+_____ test_cat_multiple_position_axes_rejects_before_execution[False--2] ______ :: E       Failed: DID NOT RAISE FrontendError
+______ test_cat_multiple_position_axes_rejects_before_execution[True-1] _______ :: E       AssertionError: Regex pattern did not match.
+______ test_cat_multiple_position_axes_rejects_before_execution[True-1] _______ :: E         Expected regex: 'cat: concatenation requires a single physical position axis'
+______ test_cat_multiple_position_axes_rejects_before_execution[True-1] _______ :: E         Actual message: 'graph check output differs (max abs difference 11)'
+______ test_cat_multiple_position_axes_rejects_before_execution[True-2] _______ :: E       Failed: DID NOT RAISE FrontendError
+______ test_cat_multiple_position_axes_rejects_before_execution[True--2] ______ :: E       Failed: DID NOT RAISE FrontendError
+_____ test_batch_position_transpose_values_shapes_input_gradients[False] ______ :: E                   tensor_engine.frontend.FrontendError: output: output permutation has no physical execution
+______ test_batch_position_transpose_values_shapes_input_gradients[True] ______ :: E                   tensor_engine.frontend.FrontendError: output: output permutation has no physical execution
+___________ test_hdit_attention_remaining_slice_diagnostic_names_op ___________ :: E       AssertionError: Regex pattern did not match.
+___________ test_hdit_attention_remaining_slice_diagnostic_names_op ___________ :: E         Expected regex: 'slice getitem_5 changes the number of features \\(192 -> 32\\): not executed'
+___________ test_hdit_attention_remaining_slice_diagnostic_names_op ___________ :: E         Actual message: "graph check could not run an engine op: shape '[2, 2, 1, 32]' is invalid for input of size 384"
+__________________ test_behaviour_matches_golden[execution] ___________________ :: E           Failed: execution dump differs from execution.txt (236 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+__________________ test_behaviour_matches_golden[execution] ___________________ :: E           --- golden
+__________________ test_behaviour_matches_golden[execution] ___________________ :: E           +++ now
+__________________ test_behaviour_matches_golden[execution] ___________________ :: E           @@ -373,2 +373,3 @@
+_______________ test_community_model_corpus[torchvision_resnet] _______________ :: E       assert "graph check parameter gradient differs for 'conv1.weight' (max abs difference 1.2e-06)" == None
+_______________ test_community_model_corpus[torchvision_resnet] _______________ :: E        +  where None = CorpusCase(name='torchvision_resnet', package='torchvision', build=<function _torchvision_resnet at 0x00000205A9FB28D0...<function <lambda> at 0x00000205A9FB2610>, layouts={'x': 'BCHW'}, expected_category='traced', expecte

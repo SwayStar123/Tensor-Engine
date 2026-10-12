@@ -1,0 +1,7 @@
+ADJUDICATION (Claude, binding):
+- MUST-FIX 1 (mutable @cache in tests/test_copy_sum.py): accepted. Remove it; speed the engine path or cache an immutable serialized form and deserialize per caller.
+- MUST-FIX 2 (test_walk): this change came from the parent testspeed branch, which merges separately. Fix it here anyway: add back an END-TO-END call-order regression using the real Muon null_correlation_map / _NULL_MAPS / refine / walk.noise_walk on the original shapes (16, 24), (24, 16), (20, 20), comparing at least the forward and reversed orders against a fresh-cache baseline (bitwise). Make it cheaper by making the sampler itself faster, not by shrinking shapes. Keep the cheap seeded-chunk unit test as an addition.
+- MUST-FIX 3 (Adam positions reduction): bitwise identity of a float64 Monte Carlo reduction is not required, since the test's statistical assertion is far coarser than 1e-15. Add an explicit equivalence test of the batched `acts` and `ss_terms` against the former per-trial loop for the actual shapes/dtype of run_actions (assert_allclose rtol=1e-12, atol=0), and say in the done line that results agree to float64 rounding.
+- SHOULD-FIX (timings): accepted. Either record the exact commands and environment with before/after measurements of this commit, or remove the numbers.
+- NIT (branch-gate tests moved into the differential module): accepted. Put the shared cached collection in a small helper with an immutable result and keep the gate tests in tests/test_rulecheck.py.
+- Paste the real pytest summary for the touched test files.

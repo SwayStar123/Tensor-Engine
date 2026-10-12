@@ -1,0 +1,1 @@
+LEAD NOTES: apply every item. For the SHOULD-FIX, an independent transform-output check is preferred; if it does not fit, keep calculus-transform agreement explicitly open in docs/todo.md and do not call the gate an agreement check. Rebuild rulecheck with lake and run tests/test_rulecheck.py and tests/test_rulecheck_differential.py with it; paste both summary lines.

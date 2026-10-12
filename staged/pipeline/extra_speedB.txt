@@ -1,0 +1,7 @@
+ADJUDICATION (Claude, binding):
+- MUST-FIX 1 (Mono sorted-powers invariant): accepted. Canonicalize in __post_init__ (Fraction conversion, zero removal, duplicates combined, sorted) without losing the speedup (canonical inputs should take a cheap path); add direct-constructor regressions.
+- MUST-FIX 2 (cached mutable Derivation in evaluate_at; it came from the parent testspeed change): accepted, fix it here. Cache an immutable snapshot (e.g. tuple of (parameter, Fraction gradient)) and look up from it; add the isolation regression.
+- MUST-FIX 3 and 4 (tests/test_copy_sum.py cache, tests/test_walk.py): handled by a separate fix round on another branch. Do NOT touch those two files.
+- MUST-FIX 5 (timing claim): put the exact command, configuration and repeated clean-process measurements in one short sentence of the done line, or drop the numbers.
+- SHOULD-FIX (dictionary-oracle property test for Mono arithmetic incl. le both directions): accepted.
+- Paste the real pytest summary for tests/test_exponents.py, tests/test_behaviour_dump.py -k derivation, tests/test_propagation_prereg.py and the certificate tests.

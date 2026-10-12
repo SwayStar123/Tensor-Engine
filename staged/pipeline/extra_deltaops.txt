@@ -1,0 +1,1 @@
+Fix both SHOULD-FIX items of the review below: delete the forwarding shims and point every caller and registration at tensor_engine.torch_ops directly; extend the hyper_residual differential to multiple leading dims enumerating all leading-index tuples. Build the touched Lean modules and primcheck exe with lake and paste the result.

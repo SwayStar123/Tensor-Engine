@@ -1,0 +1,5 @@
+ADJUDICATION (Claude, binding): all items accepted.
+- MUST-FIX 1: replace the message-text match with a dedicated sentinel/exception raised only where "no witness" is decided; every other AssertionError propagates; add the probe the review describes.
+- MUST-FIX 2: a done line for a speed change must carry its evidence: put the exact targeted pytest command and before/after wall times (repeated, same machine) in the done line in one short sentence; if you cannot measure, drop the done entry and leave the item in todo.
+- SHOULD-FIX and NIT: accepted (delete the dead fixture, ordinary helper; delete the restating docstring).
+- Paste the real pytest summary for tests/test_rulecheck_differential.py and tests/test_rulecheck.py.

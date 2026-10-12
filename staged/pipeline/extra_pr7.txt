@@ -1,0 +1,4 @@
+ADJUDICATION (binding):
+- MF1, MF2 accepted as written (built-term order: real per-primitive derivative order, composed and used, default unsupported -> undetermined, synthetic order-2 test; registered checks: run the paired configurations, evaluate every predicate, nonzero exit on unexpected outcomes, a targeted test).
+- MF3 REJECTED: the pre-registration commits 7b64ef9c, e241a799, 5cd3ee03 exist on origin branch `claude/compassionate-dirac-f41djg` (verified locally; the review sandbox only fetched one branch). Keep "pre-registered", but cite that branch name next to the hashes wherever they appear so they are auditable. Do not invent other artifacts.
+- SF1, SF2, SF3, NIT1, NIT2 accepted as written.

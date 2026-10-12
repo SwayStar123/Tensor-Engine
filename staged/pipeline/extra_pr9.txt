@@ -1,0 +1,5 @@
+ADJUDICATION (binding): all MUST-FIX, SHOULD-FIX and NIT accepted as written.
+- MF1: solve.state raises DerivationError on any issue that invalidates the state (at least non-convergence); a deliberately non-converging transient-state test.
+- MF2: claims state the exact checked subset; excluded stream/tokens rows get assertions pinning their expected discrepancy and its reason (or fix the comparison and test all rows).
+- SF1: the below-damping degree is an explicit per-Transform rule that every damped transform implements (no optimizer-level default); Chain delegates; conformance tests for every current damped transform. Note: a separate open change (PR #7) also gives transforms a below-damping homogeneity degree; name yours `below_damping_degree` on Transform so the two can be unified at merge.
+- Keep the pre-registration reference (commit 230dd55 on origin branch claude/zealous-goldberg-a2kd7c) and cite the branch next to the hash.

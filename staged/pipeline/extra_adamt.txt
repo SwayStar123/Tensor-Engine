@@ -1,0 +1,5 @@
+ADJUDICATION (binding): the formalization is PARKED after two rounds without progress on the positivity theorem. This round only cleans up:
+- MF1/MF2: delete the dead-row claim, its generated/axiom/proof files and registrations entirely (nothing consumes it; no dead code). Remove the done.md entry. In docs/todo.md keep P0.11.6's formalization open, marked "Parked 2026-10-12 after two rounds", with exactly what is missing (positive-measure moving event against rsA/trajA for t >= 1 under executable Adam hyperparameters 0 <= b1 < 1, 0 < b2 < 1, eps > 0; Gaussian witness; ReLU/GELU/SiLU corollaries) and the proof route (large-preactivation tail, z|z| cusp via the four-point contrast).
+- SF1: shorten docs/research/adam_multistep_positivity.md to results, their hypotheses and what is open (both the original B = 1 result and the follow-up: generic batches, depth B = 1, other optimizers, uniform bounds, the batch counterexample), labelled unverified external results; drop proof steps and unused explicit constants.
+- SF2 accepted: three independent seeds, a justified scaled statistic or confidence bound, keep the positive controls.
+- NIT moot (claim deleted).

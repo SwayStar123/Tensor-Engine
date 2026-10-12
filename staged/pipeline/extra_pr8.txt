@@ -1,0 +1,4 @@
+ADJUDICATION (binding): all three MUST-FIX accepted as written.
+- MF1: build genuinely tied and untied graphs (Graph.tie_depth / the structural role derivation) for depth_push and hyper_residual, run derive_for, assert Derivation.assumptions.depth_tied and a solver-visible consequence (aligned vs independent PROP); no manually injected Assumptions.
+- MF2: rename to a recorded-reference consistency test; do not present it as paper validation.
+- MF3: call the untied-PROP reading a stated coherence policy everywhere (assumptions.py, formalization.md, claims, findings); reserve "structurally derived" for the tied/untied selector; narrow the Lean claim to executable parity of that conditional policy. You may cite docs/research/hdepth_one_step.md (master) as external, unverified support for the initial-weight part of untied PROP at one step, and nothing more.

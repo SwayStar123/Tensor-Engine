@@ -1,0 +1,31 @@
+Fix every MUST-FIX/SHOULD-FIX/NIT below (revert the walk-determinism cache and the shared-mutable corpus; isolation regressions must be able to fail). Then work from REAL local profile data (Windows, pytest -n 4, slowest durations of the full suite):
+1327.93s call     tests/test_behaviour_dump.py::test_behaviour_matches_golden[derivation]
+814.26s setup    tests/test_rulecheck_differential.py::test_init_only_helper_attribute_read_fails_encoding_coverage
+624.38s call     tests/test_walk.py::test_sampled_walk_is_bitwise_independent_of_shape_call_order
+325.04s call     tests/test_rules_data.py::test_coupled_envelope_round_trip
+299.72s call     tests/test_rulecheck.py::test_every_branch_of_a_modelled_rule_is_exercised
+291.08s call     tests/test_rulecheck_differential.py::test_attribute_discovery_query_paths_cover_corpus_assumptions
+261.47s call     tests/test_rulecheck_differential.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage
+221.44s call     tests/test_propagation_prereg.py::test_derived_predictions_are_frozen[kimi_k3/muon]
+162.42s call     tests/test_rulecheck_differential.py::test_helper_only_attribute_read_fails_encoding_coverage[contains]
+146.99s call     tests/test_rulecheck_differential.py::test_every_modelled_rule_attribute_has_a_protocol_encoding
+138.69s call     tests/test_rulecheck_differential.py::test_helper_only_attribute_read_fails_encoding_coverage[subscript]
+137.50s call     tests/test_routing.py::test_normalised_routing_shrinks_the_routed_output_with_k
+133.56s call     tests/test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly
+125.62s setup    tests/test_hdit.py::test_shared_conditioning_couples_stack_depths
+120.02s call     tests/test_claims_adam_positions.py::test_equicorrelated_peff_saturates
+118.51s call     tests/test_rulecheck_differential.py::test_helper_only_attribute_read_fails_encoding_coverage[get]
+114.38s call     tests/test_rulecheck_differential.py::test_init_only_helper_attribute_read_fails_encoding_coverage
+113.53s call     tests/test_compression.py::test_the_compressed_block_derives_without_issues[muon]
+110.90s call     tests/test_rulecheck_differential.py::test_attribute_witness_search_restores_owner_attributes
+107.25s call     tests/test_rulecheck_differential.py::test_other_owner_helper_attribute_read_fails_encoding_coverage
+106.72s call     tests/test_weight_decay.py::test_init_reading_is_gauge_invariant
+106.39s call     tests/test_claims_blocks.py::test_gqa_shared_keys[2]
+96.24s call     tests/test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement
+83.12s setup    tests/test_rulecheck_differential.py::test_helper_only_attribute_read_fails_encoding_coverage[contains]
+75.97s call     tests/test_propagation_prereg.py::test_derived_predictions_are_frozen[kimi_k3/adam]
+Targets, in order:
+1. tests/test_behaviour_dump.py::test_behaviour_matches_golden[derivation] (1328 s; tools/behaviour_dump.py derivation is also run on every branch): profile it with cProfile and speed up the ENGINE hot paths it exposes (exact-rational LP, derivation, certificate building) with bit-identical output (the golden must still match byte for byte). Report the profile's top 20 cumulative entries before and after.
+2. The rulecheck differential corpus (setup 814 s plus ~10 tests at 100-300 s each): build the query corpus once per session as an IMMUTABLE serialized form and give each test a fresh deserialized copy; keep every isolation regression able to fail. Same for any other repeated pure computation in that file.
+3. tests/test_walk.py (624 s), tests/test_rules_data.py::test_coupled_envelope_round_trip (325 s), tests/test_rulecheck.py branch coverage (300 s): profile and remove redundant work without changing what is asserted.
+Report before/after wall time for each targeted test measured the same way (single process, same machine), plus the full-suite summary line.

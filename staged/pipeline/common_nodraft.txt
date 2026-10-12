@@ -1,0 +1,10 @@
+
+GROUND RULES (read CLAUDE.md first; they are binding):
+- Generality rule: nothing specific to an architecture, layer role or optimizer. No name-based special cases; no model-specific branches. Failures surface as explicit errors naming the op/parameter, never silent fallbacks or skips.
+- Lean, readable code in the style of the surrounding module; no dead code, no compatibility shims, no `;`-chained lines. Reuse existing helpers (validate.measure, torch_model.GraphModel, codegen, frontend.Traced) instead of second implementations.
+- Do not regenerate tests/golden/*. Change formal/ and tensor_engine/claims/ only when the task is about them (then: generated files via their generators, targeted lake builds, no sorry, standard axioms only).
+- Add tests (pytest, CPU only, fast; mark anything > ~10 s with @pytest.mark.slow).
+- Run `python -m pytest -m "not lean" -n 3 --dist loadfile -q` at the end and paste the REAL final summary line (and any failures) into your report. Do not claim tests pass without that line.
+- Update docs/todo.md: shrink the item you did to what is still open (keep item numbers stable); move what is done into docs/done.md in its style. If the work changes what the engine predicts, add a findings entry (docs/findings_log.md entry + index line in docs/findings.md).
+- The project has zero users: never add backwards compatibility (aliases, shims, deprecated paths, compatibility promises); breaking changes are fine, update the repo's callers instead.
+- docs/findings_log.md is a log: add new entries at the top (and an index line at the top of the index in docs/findings.md); never rewrite or delete existing entries; update docs/findings.md's current-beliefs summary instead.

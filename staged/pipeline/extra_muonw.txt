@@ -1,0 +1,1 @@
+ADJUDICATION (binding): no MUST-FIX. Apply SF1 (replace orthogonalise_single_pos by a short corollary of the new general theorem, delete the duplicated spectral proof, keep every consumer building), SF2 (state positive dimensions, done entry 'every positive matrix shape'), and the NIT. The nonzero Muon witness stays open in docs/todo.md as written.

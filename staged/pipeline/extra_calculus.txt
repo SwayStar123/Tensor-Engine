@@ -1,0 +1,1 @@
+Fix every MUST-FIX, SHOULD-FIX and NIT below. ScoreClip must not name primitives: decide row retention from a per-primitive rule/hook declared by each primitive (one small rule per primitive, default reject), and test through ScoreClip.apply with nonuniform factors for accepted and rejected routes.
