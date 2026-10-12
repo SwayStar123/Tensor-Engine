@@ -45,25 +45,86 @@ def check(sc, ms, names, tol):
             assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
 
 
-# ----- the coverage gate ------------------------------------------------------------------------------------------------
+def test_concat_exclusion_states_each_axis_missing_law():
+    reason = PRIMITIVES["concat"].first_step_excluded
+    assert "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics" in reason
+    assert "position axis: needs the joint cross-part-use law and the changed position count" in reason
+    with pytest.raises(NotImplementedError, match="concat.*feature axis.*position axis"):
+        PRIMITIVES["concat"].first_step(None, [], None, None)
 
-def test_every_primitive_has_a_first_step_rule_or_says_why_not():
-    """A primitive either writes `first_step` or states in ``first_step_excluded`` why it does not; the rule's absence is never
-    silent (the default raises with that reason) and never both."""
-    from tensor_engine.primitives.base import Primitive
-    for kind, p in PRIMITIVES.items():
-        written = type(p).first_step is not Primitive.first_step
-        stated = p.first_step_excluded is not None
-        assert written != stated, (kind, "a rule and an exclusion" if written else "neither a rule nor a stated exclusion")
+
+def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions():
+    """Score blocks also need a joint law; they must not silently double the common query-use count."""
+    g = Graph()
+    source, head, classes = g.dim("source"), g.dim("head"), g.dim("classes")
+    x = g.input("x", source, encoding="dense")
+    q = g.linear(x, head, "W_q")
+    k1, k2 = g.linear(x, head, "W_k1"), g.linear(x, head, "W_k2")
+    v1, v2 = g.linear(x, head, "W_v1"), g.linear(x, head, "W_v2")
+    s1 = g.contract(q, k1, over=head, name="scores1")
+    s2 = g.contract(q, k2, over=head, name="scores2")
+    scores = g.concat([s1, s2], (), "scores", along="positions")
+    values = g.concat([v1, v2], (head,), "values", along="positions")
+    attended = g.attend(g.softmax(scores, "probs", mask="none"), values, "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
+    logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
+    assert logits[0].shape == (2, 3, 3)
+    with pytest.raises(NotImplementedError, match="concat.*joint cross-part-use law.*changed position count"):
+        predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
+
+
+@pytest.mark.parametrize("mode", ["window", "topk"])
+def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
+    g = Graph()
+    positions = g.dim("positions")
+    width = g.dim("width", width=1)
+    head_dim = g.dim("head_dim")
+    classes = g.dim("classes")
+    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    query = g.linear(h, head_dim, "W_q")
+    key = g.linear(h, head_dim, "W_k")
+    score = g.contract(query, key, over=head_dim, name="score")
+    selector = g.contract(h, h, over=width, name="selector") if mode == "topk" else None
+    masked = g.keymask(score, "masked", mode, count=2, selector=selector)
+    probs = g.softmax(masked, "probs", mask="none")
+    attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+
+    with pytest.raises(NotImplementedError, match=r"keymask.*joint per-key attention-mass moments"):
+        predict(g, ADAM,
+                {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
+                {"width": 1}, 2, 4)
+
+
+def test_sink_attention_rejects_missing_joint_attention_mass_law():
+    assert "joint per-key attention-mass moments" in PRIMITIVES["sink_softmax"].first_step_excluded
+    with pytest.raises(NotImplementedError, match=r"sink_softmax.*joint per-key attention-mass moments"):
+        PRIMITIVES["sink_softmax"].first_step(None, [], None, None)
+
+
+def test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_moments():
+    primitive = PRIMITIVES["pool"]
+    reason = primitive.first_step_excluded
+    assert "T / ratio positions" in reason
+    assert "batch * seq_len" in reason
+    assert "logits and positional bias laws" in reason
+    assert "boundary block" in reason
+    with pytest.raises(NotImplementedError, match="pool"):
+        primitive.first_step(None, [], None, None)
 
 
 def test_an_excluded_primitive_raises_with_its_reason():
-    from tensor_engine.primitives.base import Primitive
-    excluded = [p for p in PRIMITIVES.values() if type(p).first_step is Primitive.first_step]
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
+    excluded = [p for p in PRIMITIVES.values() if p.first_step_excluded is not None]
     assert excluded
     for p in excluded:
-        with pytest.raises(NotImplementedError, match=p.kind):
-            p.first_step(None, [], None, None)
+        op = type("Op", (), {"kind": p.kind, "attrs": {}})()
+        with pytest.raises(UnsupportedFirstStepError) as error:
+            p.first_step(op, [], None, None)
+        assert p.kind in str(error.value)
+        assert p.first_step_excluded in str(error.value)
 
 
 def _law(uses=8, rows=16, cols=16):

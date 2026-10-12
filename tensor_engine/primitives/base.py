@@ -58,6 +58,14 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
+class UnsupportedFirstStepError(NotImplementedError):
+    """A builder-reachable op variant whose first-step law is explicitly not implemented."""
+
+    def __init__(self, kind: str, op, reason: str | None):
+        attrs = "" if op is None else f" with attributes {op.attrs!r}"
+        super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
+
+
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
 SCALE = "scale"            # a rescaling by a nonzero factor per position: a normalisation's input
@@ -317,7 +325,7 @@ class Primitive:
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
         states why in ``first_step_excluded``."""
-        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}: {self.first_step_excluded}")
+        raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
