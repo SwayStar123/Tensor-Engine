@@ -239,10 +239,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         backward bound D, and its constant exp(128 κ0 c0² A² 4γ²/ε) is numerically void at ε = 1e-12. κ measures 1.0-1.5 at
         the depths tested (no growth to L = 32), so both exponents transfer there; nothing in the engine's rules determines κ.
       - Open from T1:
-        - **HDEPTH for gradient-based histories**: an external, unverified argument bounds the initial-weight part of
-          the propagated change after one SGD or first-step Adam step, width first, by 1 + c0²/(q0 + ε)
-          (`docs/research/hdepth_one_step.md`). Open: the grown-weight part (so the engine's HDEPTH), the joint ray
-          L ≍ n, two or more steps, verification, and a Lean version.
+        - **HDEPTH for gradient-based histories**: an external, unverified argument proves the engine's HDEPTH (full
+          propagated channel, grown weights included) after one SGD or first-step Adam step, width first, with a
+          depth-uniform, learning-rate-dependent κ (`docs/research/hdepth_one_step.md`). Open: two or more steps, the
+          joint ray L ≍ n, verification, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
