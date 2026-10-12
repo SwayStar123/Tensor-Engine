@@ -586,7 +586,7 @@ class ParamReport:
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:
     """`onset` for a derivation's graph with its zero-initialised parameters."""
-    zero = [name for name, r in derivation.params.items() if r.sigma is None]
+    zero = [name for name, r in derivation.params.items() if r.sigma is None and not r.param.pretrained]
     return onset(derivation.graph, zero, strict=strict)
 
 

@@ -32,6 +32,7 @@ from .softmax import MASKS, softmax_keys
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    built_gradient_order = 1
     first_step_excluded = (
         "its sink slot enters the softmax and attend energies (`keymask.Visibility.sink`), which the "
         "first-step energies do not take (causal / unmasked rows, no sink), and the sink logit's own gradient "

@@ -8,6 +8,7 @@ from .base import Primitive
 
 class Rope(Primitive):
     kind = "rope"
+    built_gradient_order = 1
 
     claims = ("ROPE_ROTATION",)
 

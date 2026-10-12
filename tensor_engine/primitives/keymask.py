@@ -47,6 +47,7 @@ SELECTION_FIXED = Stated(
 
 class Keymask(Primitive):
     kind = "keymask"
+    built_gradient_order = 1
     first_step_excluded = (
         "a restricted key set (`keymask.Visibility`) reaches the softmax and attend rules, whose first-step "
         "energies (`softmax_forward_energy`, `softmax_backward_energy`, `attend_*`) are written for "

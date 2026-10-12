@@ -93,6 +93,7 @@ def _has_contraction_gap(tensor: Tensor) -> bool:
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    built_gradient_order = 1
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "

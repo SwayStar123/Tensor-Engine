@@ -11,6 +11,7 @@ from .base import POSITION, Primitive, passes
 
 class Reshape(Primitive):
     kind = "reshape"
+    built_gradient_order = 1
 
     claims = ("RESHAPE_FORWARD",)
 

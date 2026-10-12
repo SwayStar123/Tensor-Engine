@@ -12,6 +12,7 @@ from .base import Primitive
 
 class Offset(Primitive):
     kind = "offset"
+    built_gradient_order = 1
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
 

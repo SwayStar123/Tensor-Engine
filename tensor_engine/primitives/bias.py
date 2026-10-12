@@ -10,6 +10,7 @@ from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 class Bias(Primitive):
     kind = "bias"
+    built_gradient_order = 1
     equivariant = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")

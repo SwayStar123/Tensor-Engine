@@ -23,6 +23,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    built_gradient_order = 1
     equivariant = True
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",

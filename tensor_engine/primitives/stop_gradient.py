@@ -17,6 +17,7 @@ from .base import Primitive
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    built_gradient_order = 1
 
     claims = ()
 

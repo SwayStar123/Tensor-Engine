@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Expand(Primitive):
     kind = "expand"
+    built_gradient_order = 1
     equivariant = True
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")

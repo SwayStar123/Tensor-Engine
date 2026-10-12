@@ -13,6 +13,7 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    built_gradient_order = 1
     sums_operands = True
 
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")

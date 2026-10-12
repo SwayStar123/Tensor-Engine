@@ -13,6 +13,7 @@ from .base import Primitive, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
+    built_gradient_order = 1
     first_step_excluded = (
         "executed only along positions: each part's parameters are then used at a fixed fraction of the "
         "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "

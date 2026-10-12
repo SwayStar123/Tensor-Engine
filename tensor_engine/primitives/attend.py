@@ -16,6 +16,7 @@ from .base import Primitive, visible_keys
 
 class Attend(Primitive):
     kind = "attend"
+    built_gradient_order = 1
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
 

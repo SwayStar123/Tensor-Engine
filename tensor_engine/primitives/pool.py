@@ -45,6 +45,7 @@ SPREAD_POOLING = Stated(
 
 class Pool(Primitive):
     kind = "pool"
+    built_gradient_order = 1
     first_step_excluded = (
         "the output has seq / r positions (one per block), so the parameters downstream are used at fewer "
         "positions than `StepContext.uses` assumes, and its block-softmax weights have no first-step energy "

@@ -14,6 +14,7 @@ from .base import KEYS, POSITION, Primitive, passes
 
 class Contract(Primitive):
     kind = "contract"
+    built_gradient_order = 1
     assumes = (Stated("gradient independence",
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
                       "the operands' common part (value_independence beta) is exact for repeated content only"),)

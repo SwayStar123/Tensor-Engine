@@ -67,6 +67,7 @@ DISTINCT_STREAMS = Stated(
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    built_gradient_order = 1
     first_step_excluded = (
         "the n streams are copies of one input at init, perfectly correlated along the stream axis, and the "
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "

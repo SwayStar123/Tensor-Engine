@@ -11,6 +11,7 @@ from .base import Primitive
 
 class Act(Primitive):
     kind = "act"
+    built_gradient_order = 1
     equivariant = True
     unit_constant = True
 

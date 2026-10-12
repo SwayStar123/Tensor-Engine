@@ -61,6 +61,7 @@ def mix(weights, values):
 
 class Mix(Primitive):
     kind = "mix"
+    built_gradient_order = 1
     assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
     output_factor = True
 

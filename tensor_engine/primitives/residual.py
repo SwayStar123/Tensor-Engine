@@ -27,6 +27,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    built_gradient_order = 1
     equivariant = True
     stream_role = "update"
 

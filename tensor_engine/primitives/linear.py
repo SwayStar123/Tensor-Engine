@@ -30,6 +30,7 @@ def summed_side(op) -> tuple:
 
 class Linear(Primitive):
     kind = "linear"
+    built_gradient_order = 1
     equivariant = True
     output_factor = True
     applies_matrix = True

@@ -10,6 +10,7 @@ from .base import SHIFTS, Primitive, mix, passes
 
 class Add(Primitive):
     kind = "add"
+    built_gradient_order = 1
     equivariant = True
     sums_operands = True
 

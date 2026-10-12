@@ -10,6 +10,7 @@ from .base import Primitive
 
 class Mul(Primitive):
     kind = "mul"
+    built_gradient_order = 1
     equivariant = True
 
     claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)

@@ -45,6 +45,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    built_gradient_order = 1
 
     claims = ("DROPOUT_FORWARD", "DROPOUT_NOISE")
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)

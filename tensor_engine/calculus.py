@@ -90,6 +90,9 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def below_damping_degree(self, param, geometry: ParamGeometry):
+        return self.transform_for(param, geometry).below_damping_degree
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -191,6 +194,8 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+    below_damping_degree = None
+
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
         raise NotImplementedError
@@ -284,6 +289,7 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
+    below_damping_degree = 1
 
     @property
     def name(self):
@@ -343,6 +349,10 @@ class Elementwise(Transform):
     structure = Structure.SIGN
     entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
+
+    @property
+    def below_damping_degree(self):
+        return 1 if self.damped else 0
 
     @property
     def normalises_after_filter(self):
@@ -495,6 +505,7 @@ class Orthogonal(Transform):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     spectral = True
+    below_damping_degree = 1
 
     @property
     def name(self):
@@ -647,6 +658,7 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
 
     spectral = True
+    below_damping_degree = 1
 
     @property
     def name(self):
@@ -779,6 +791,8 @@ class Rotated(Transform):
     def executable(self):
         return self.left and self.right and self.block is None
 
+    below_damping_degree = 1
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -904,6 +918,10 @@ class Grafted(Transform):
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
+
+    @property
+    def below_damping_degree(self):
+        return self.norm.below_damping_degree
 
     @property
     def spectral(self):
@@ -1121,6 +1139,10 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def below_damping_degree(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return optimizer.below_damping_degree(param, geometry) if manifold is None or manifold.step == "raw" else 0
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled

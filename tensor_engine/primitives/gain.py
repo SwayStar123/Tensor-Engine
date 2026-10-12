@@ -23,6 +23,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    built_gradient_order = 1
     equivariant = True
 
     claims = ("GAIN_FORWARD", "GAIN_DELTA", "GAIN_BACKWARD", "GAIN_PARAM_GRADIENT")

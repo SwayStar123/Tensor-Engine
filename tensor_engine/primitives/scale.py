@@ -10,6 +10,7 @@ from .base import POSITION, Primitive, passes
 
 class Scale(Primitive):
     kind = "scale"
+    built_gradient_order = 1
     equivariant = True
     output_factor = True
 

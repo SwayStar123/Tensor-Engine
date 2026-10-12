@@ -73,6 +73,7 @@ def _rank(op, a):
 
 class DepthRead(Primitive):
     kind = "depth_read"
+    built_gradient_order = 1
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
