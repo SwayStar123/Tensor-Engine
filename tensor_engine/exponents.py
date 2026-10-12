@@ -275,9 +275,23 @@ def _normal(groups: list[list[Mono]]) -> Scale:
         return kept[0][0]
     envelope = Envelope(tuple(kept))
     linear = Mono.from_dict({a: envelope.get(a) for a in envelope.axes})
-    if _violation(envelope.groups, ((linear,),)) is None and _violation(((linear,),), envelope.groups) is None:
+    if _same(envelope.groups, ((linear,),)):
         return linear
+    if len(kept) > 1 and any(len(g) > 1 for g in kept):
+        # its pieces are among its monomials: a concave one is the min of those above it, a convex one the max of
+        # those below
+        monos = list(dict.fromkeys(m for g in kept for m in g))
+        above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
+        if above and _same(envelope.groups, (above,)):
+            return _normal([list(above)])
+        below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
+        if below and _same(envelope.groups, tuple(below)):
+            return _normal([list(g) for g in below])
     return envelope
+
+
+def _same(f, g) -> bool:
+    return _violation(f, g) is None and _violation(g, f) is None
 
 
 def _violation(f, g) -> dict[str, Fraction] | None:
