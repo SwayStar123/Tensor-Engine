@@ -187,7 +187,8 @@ class _Recorder:
 @contextmanager
 def _instrument():
     rec = _Recorder()
-    orig_exp, orig_coef, orig_max = Claim.exponent, Claim.coef, Mono.max
+    orig_exp, orig_terms, orig_upper = Claim.exponent, Claim.exponent_terms, Claim.upper_bound
+    orig_coef, orig_max = Claim.coef, Mono.max
     orig_helpers = {h: getattr(rules, h) for h in _HELPERS}
 
     def full_index(claim, term):
@@ -202,6 +203,24 @@ def _instrument():
                 if any(v is r for v in inputs.values()):
                     rec.consumed.add(n)
             rec.outputs += [(self.name, full_index(self, t), v) for t, v in zip(self.terms, out)]
+        return out
+
+    def exponent_terms(self, indices, **inputs):
+        out = orig_terms(self, indices, **inputs)
+        terms = [self.terms[index] for index in indices]
+        if rec.depth:
+            rec.helper_outputs += [(self.name, full_index(self, t), v) for t, v in zip(terms, out)]
+        else:
+            rec.outputs += [(self.name, full_index(self, t), v) for t, v in zip(terms, out)]
+        return out
+
+    def upper_bound(self, indices, reason, **inputs):
+        out = orig_upper(self, indices, reason, **inputs)
+        terms = [self.terms[index] for index in indices]
+        if rec.depth:
+            rec.helper_outputs += [(self.name, full_index(self, t), v) for t, v in zip(terms, out)]
+        else:
+            rec.outputs += [(self.name, full_index(self, t), v) for t, v in zip(terms, out)]
         return out
 
     def coef(self, term, name):
@@ -244,6 +263,8 @@ def _instrument():
 
     mp = pytest.MonkeyPatch()
     mp.setattr(Claim, "exponent", exponent)
+    mp.setattr(Claim, "exponent_terms", exponent_terms)
+    mp.setattr(Claim, "upper_bound", upper_bound)
     mp.setattr(Claim, "coef", coef)
     mp.setattr(Mono, "max", mono_max)
     for h in _HELPERS:

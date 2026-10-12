@@ -363,27 +363,18 @@ def test_an_imposed_alpha_below_one_moves_depth_into_the_blocks_init(alpha):
 
 
 def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
-    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
-    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
-    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
-    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
-    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
-    from dataclasses import replace
-    from tensor_engine.primitives import sinkhorn
+    """The Sinkhorn term has a mean-free witness, but this rule use declares the copied-stream null configuration as
+    upper-only, so no desideratum is imposed through it."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
-        forced = derive_for(conformance_graph(), ADAM)
-    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here one) say their bound is not attained, and the solver reads that off the
-    claims a rule evaluates."""
+    """The reproducible witness belongs to the claim term, not to a primitive-wide attainment flag."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
-    unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
-    assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+    witnessed = [name for name, c in vars(claims).items()
+                 if isinstance(c, claims.Claim) and c.term_witnesses]
+    assert witnessed == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")

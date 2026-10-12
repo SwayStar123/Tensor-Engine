@@ -283,7 +283,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
            with_desiderata: bool = False):
     """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
     ``with_desiderata``: they cost as much as the rows), the names of the tensors read through a saturating op and the
-    outputs of ops whose rules read an unattained claim (`Claim.unattained`: no desideratum applies to them), for
+    outputs of ops whose rules read claim terms without an applicable attainment witness, for
     the LP of `_solve`.
 
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
@@ -343,8 +343,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
         ctx.frozen = ctx.used_known
         claims.close()
-        # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not any(c.unattained for c in used)
+        # Desiderata are lower bounds: none rests on a claim term without an applicable attainment witness.
+        attained = not any(reason for _claim, _terms_used, reason in used)
         if not attained:
             exempt.append(out.name)
         for t in dict.fromkeys(ctx.reads if attained else ()):
