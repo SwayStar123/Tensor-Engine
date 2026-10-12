@@ -420,7 +420,8 @@ def built_parts(d) -> list[BuiltPart]:
                 factor = ctx.factor(v) if v.has_factor else None
                 init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
                 (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
-                seeds.setdefault(v.inputs[0], []).append(gx)
+                if gx is not None:
+                    seeds.setdefault(v.inputs[0], []).append(gx)
         through = solve._backward(graph, acts, scales, ctx, seeds)
         scaled = {}
         for name, s in scales.items():

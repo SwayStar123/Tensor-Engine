@@ -1896,6 +1896,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         factor = ctx.factor(op) if op.has_factor else None
         gxs = rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
+            if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
+                continue
             gains = repeated.get((id(op), i))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
     for t in graph.tensors.values():

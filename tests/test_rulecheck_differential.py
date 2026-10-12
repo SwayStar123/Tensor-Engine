@@ -3,7 +3,7 @@ the `rulecheck` executable) against `tensor_engine/rules.py`, on every rule call
 
 For each graph x optimizer x assumption set (the behaviour-dump set, plus a structural graph covering expand, concat,
 sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
-the multi-axis coupling pass), and its exact `Mono` evaluation (`solve.evaluate`) is re-run with `rules.forward`,
+the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is re-run with `rules.forward`,
 `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
 scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
@@ -548,7 +548,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
-        solve.evaluate(*args)
+        solve._evaluated(*args)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
@@ -560,7 +560,7 @@ def _sweep_query(args) -> tuple[str, tuple]:
     call recorded; the last one is the result), its convergence and the streams it ends with."""
     graph = args[0]
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
-        derived = solve.evaluate(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
+        derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
         args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                         propagation=provenance.derive_propagation(derived)), *args[3:])
     calls = []
@@ -573,7 +573,7 @@ def _sweep_query(args) -> tuple[str, tuple]:
 
     solve._propagate = spy
     try:
-        solve.evaluate(*args)
+        solve._evaluated(*args)
     finally:
         solve._propagate = real
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
@@ -605,18 +605,18 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
     skipped (it re-solves the same program after evaluating the same solution); the last evaluation of the graph
     itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
     captured = []
-    real, couplings = solve.evaluate, solve._couplings
+    real, couplings = solve._evaluated, solve._couplings
 
     def spy(g, scales, assumptions=Assumptions(), factors=None):
         if g is graph:
             captured.append((g, scales, assumptions, factors))
         return real(g, scales, assumptions, factors)
 
-    solve.evaluate, solve._couplings = spy, (lambda *args, **kwargs: ({}, []))
+    solve._evaluated, solve._couplings = spy, (lambda *args, **kwargs: ({}, []))
     try:
         solve.derive_for(graph, optimizer, assumptions, init_independent_of)
     finally:
-        solve.evaluate, solve._couplings = real, couplings
+        solve._evaluated, solve._couplings = real, couplings
     return captured[-1]
 
 
