@@ -11,6 +11,7 @@ from .base import POSITION, Primitive, passes
 class Scale(Primitive):
     kind = "scale"
     equivariant = True
+    affine = True
     output_factor = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")

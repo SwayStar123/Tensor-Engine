@@ -420,3 +420,48 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     if not trainable:
         g.freeze("W_c", "W_out")
     return g
+
+
+def multi_stream(blocks: int = 3, mixing: str = "sinkhorn") -> Graph:
+    """The mHC stack of `primitives.hyper_residual.conformance_graph` from generic primitives, unrolled: the embedding
+    copied into n streams (``expand``), per block per-stream read, write and Sinkhorn mixing gates (linear, bias,
+    sigmoid / ``sinkhorn``), the read a weighted sum (``mix``) into a norm and an MLP, the streams mixed by a weighted
+    sum with target dims (X'_k = sum_j B_jk X_j) plus the write C_k b (``mul`` of two ``expand``s); the streams collapsed
+    by a weighted sum and read out. ``mixing="sigmoid"``: an unconstrained per-entry mixing gate (hyper-connections)."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies")
+    for l in range(blocks):
+        xh = g.norm(X, f"xh{l}", gain=False)
+
+        def gate(dims, name):
+            return g.bias(g.linear(xh, dims, f"W_{name}{l}"), f"S_{name}{l}")
+
+        A = g.act(gate((n,), "pre"), "sigmoid", name=f"A{l}")
+        C = g.act(gate((n,), "post"), "sigmoid", name=f"C{l}")
+        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}") if mixing == "sinkhorn"
+             else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
+        h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
+        b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")
+        write = g.mul(g.expand(C, (n, d), f"Cx{l}"), g.expand(b, (n, d), f"bx{l}"), f"write{l}")
+        X = g.add(g.mix(B, X, n, f"mixed{l}"), write, f"X{l + 1}")
+    xf = g.norm(X, "xf", gain=False)
+    pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    return g
+
+
+def gated_residual(broadcast: bool = False) -> Graph:
+    """A single-stream gated residual stack, x + g(x) f(x): the gate per feature (sigmoid of a linear map) or, with
+    ``broadcast``, one scalar per position broadcast over the features (``expand``)."""
+    g = Graph()
+    vocab, d, d_ff, one = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1), g.dim("one")
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    x = g.norm(h, "ln")
+    f = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    gate = g.act(g.linear(x, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
+    if broadcast:
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+    h = g.residual(h, g.mul(gate, f, "gated"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
