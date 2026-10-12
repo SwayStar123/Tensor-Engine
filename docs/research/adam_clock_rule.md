@@ -81,7 +81,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
 Unverified; raw text `external/2026-10-12:staged/results/adam_clock_followup_e1e4.txt`. Spot-checked here: the
 filter constants (S2 = 0.02564, J = 4.983 for sign of a 0.95 EMA), the zero-third-moment counterexample and a⁵.
 
-- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1}; Lion's
+- **Fixed-β certificate.** With filter weights w (Muon's Nesterov input: w0 = 1 − μ², wj = (1 − μ)μ^{j+1} for lags j ≥ 1; Lion's
   w0 = 1 − u, wj = u(1 − v)v^{j−1}), the √(B/D) lr needs the stationary update offset b_B = O(√h) (o(√h) for the
   centred limit), plus susceptibility J and integrated covariance Λ (lag sum kept). Gaussian constants are closed
   form for sign / Lion and Gaussian integrals of the finite quintic for Muon (with 2-sided bounds on Λ).
@@ -128,6 +128,29 @@ a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95
 - **Middle memory:** bounded non-symmetric noise has a diffusion limit when lr ∝ √(hδm), decay ∝ √(h/δm),
   1 − μ = δm, h log(1/h)/δm → 0 and ρ3 δm √D/B → 0. For the finite quintic, ε_NS ∝ σ B^−½ h^{a/2} when δm = h^a; with
   B ∝ D^b, centring requires a(1 − b) + b > ½.
+
+## Fourth follow-up (external, 2026-10-12): Muon's spectral contract
+
+Unverified; raw text `external/2026-10-12c:staged/results/muon_spectral_contract.txt` (commit 5f8a0494). Checked
+here: the Nesterov 0.95 filter constants S2 = Σw² = 0.03039, S4 = Σw⁴ = 1.127·10⁻⁴, N_cov/B = S2²/S4 = 8.194 (weights
+as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter), and the γ = 0 threshold row (p = L).
+
+- **Output action, not update size, sets the lr.** Write the step ΔW = −η s_shape U, U = Φ5(Y) the executed quintic
+  output (m output rows), s_shape every storage / shape multiplier. For inputs with second moment C_in,
+  E‖ΔW x‖²/m = η² s_shape² H_U/m with H_U = tr(U C_in Uᵀ), so unit output change needs η = √m /(s_shape √H_U)
+  (local, one layer, one step). N5 sets ‖U‖F; H_U = Θ(N5) only when C_in is well conditioned on U's right subspace.
+  Square width n, C_in normalised to trace n, N5 ∝ n^ν, H_U/N5 ∝ n^ω: exp_n η = (1 − ν − ω)/2 − exp_n s_shape.
+  A failed saturated entry-RMS rule (ν < 1) therefore does not imply lr ∝ √n.
+- **Same spectrum, different lr** (independent Gaussian-factor model, covariance diag(i^−α), α > 1, normalised as
+  above): steep backward covariance gives η = Θ(√n), the same covariance on the input side η = Θ(1), with identical
+  update singular values. Both sides summable (α_δ, α_x > 1, fixed aspect): squared singular values decay as
+  k^−(α_δ + α_x − 1), entry RMS Θ(1/n), η = Θ(1).
+- **Non-identifiability:** marginal covariances of x and δ do not determine N5 (an exact counterexample with
+  isotropic marginals has rank one); a joint model is required. N_cov = 8.194 B/L_rep when each token gradient is
+  repeated L_rep times, so N_cov is a dependence statement, not nominal B.
+- **Sizes (source's numbers, independent-factor model):** at B = 10⁵, p = 10⁴, N_cov/p ≈ 82 (well sampled); the
+  source's MP quadrature for white noise gives a saturated fraction 0.87 at square p = 10⁴; steep spectra leave the
+  saturated branch much earlier.
 
 ## Open
 
