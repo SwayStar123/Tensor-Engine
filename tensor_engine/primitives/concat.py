@@ -13,10 +13,6 @@ from .base import Primitive, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
-    first_step_excluded = (
-        "executed only along positions: each part's parameters are then used at a fixed fraction of the "
-        "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "
-        "position count is not carried by `Stat`)")
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
 
@@ -106,6 +102,15 @@ class Concat(Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        if op.attrs.get("along") == "positions":
+            raise NotImplementedError(
+                f"concat {op.output.name} along positions needs the joint cross-part-use law and the changed "
+                "position count; per-tensor Stat laws do not determine them")
+        raise NotImplementedError(
+            f"concat {op.output.name} along features needs per-part marginal statistics combined by feature size")
 
     limit_masked = True
 
