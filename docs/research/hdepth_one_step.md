@@ -1,4 +1,4 @@
-# HDEPTH after one gradient step (external unverified argument, 2026-10-12)
+# HDEPTH after one and two gradient steps (external unverified arguments, 2026-10-12)
 
 Unverified transcription of a gpt-6-astra-pro result (its proofs are not in the repo); numbers are the source's.
 
@@ -40,12 +40,33 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
   grown-only 12–53 (n = L ≤ 128), and full κ ≈ 8.8 at base SGD rate 5, L = 64.
 - **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
   infinitesimal-SGD limit with the rate-free bound.
-- **Source reports (two steps):** κ 0.86–1.39 at n = L ≤ 128; for SGD it claims stream coordinates and adjoints stay
-  jointly Gaussian and gives the second terminal adjoint's Gram.
+
+## Second follow-up: two SGD steps (same source, unverified; raw text at `origin/w-staged:staged/results/hdepth_two_step.txt`)
+
+- **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
+  a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output
+  (linear, logistic, positive-ε normalised probe), both the total (0 → 2) and incremental (1 → 2) full-channel Gram
+  ratios are bounded uniformly in depth, for fixed finite nonnegative rate multipliers; no small-rate assumption.
+- **Mechanism (source):** fresh noise in the second backward sweep stops the second embedding update cancelling, which
+  gives fresh forward noise and a per-layer variance floor, so the O(c) drift bound becomes relative.
+- **Not covered:** second-step loss gradients vanishing with depth, Adam's full channel, three or more steps.
+- **Source claims (finite width):** an exact transfer κ_n ≤ (K2 + e)/(1 − d) from relative Gram errors (d diagonal,
+  e total), event-truncated; the depth-uniform error rate it needs is not established. Parameter-snapshot hybrids
+  c B^s [φ(A^r U^2) − φ(A^r U^a)] are covered; a separately recomputed hybrid input adds a channel needing its own
+  bound, and changing the base point has no universal domination (scalar counterexample).
+- **Source claims (joint-ray rate H3 is false as posed):** for two losses with ℓ'(0) = −1 and Lipschitz gradients,
+  ℓ'±(y) = −(1 ± λ min(|y|, 1)), the full-channel Gram contrast is Θ(n^−½), so a 1/n weak-Gram rate fails for
+  at least one; with merely continuous gradients there is no polynomial rate. A correct finite-width statement needs a
+  loss-modulus term E ω(|y_n|). This refutes the route, not joint-ray HDEPTH.
+- **Source claims (Adam):** for real bias-corrected moments and arbitrary histories, |m̂_t|/(√v̂_t + ε) ≤
+  A_t = (Σ_s a_ts²/b_ts)^½, so the grown-B part keeps its extra residual factor c after any fixed number of Adam steps;
+  the full channel through B^0 is not controlled (Adam breaks the Gaussian closure).
+- **Source reports:** two-step κ at L = 16, n = 512 (32 seeds): 0.90 total, 1.25 increment, matching its Gaussian
+  recursion (0.89, 1.26); n = L ≤ 128: SGD 0.86–1.40, Adam 0.93–1.17; four steps empirical only; base rate 5 grows
+  (9.5 → 16.5, no plateau at the tested depths).
 
 ## Open
-- Two or more steps: a depth-uniform relative drift bound through the second backward sweep (would give
-  κ ≤ 4(1 + c0 K)²).
-- The joint ray L ≍ n: a depth-independent weak-Gram estimate |Γ^n − Γ^∞|_ik ≤ (C/n) sqrt(Γ_ii Γ_kk).
+- Three or more steps; Adam's full channel at two or more steps.
+- The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
