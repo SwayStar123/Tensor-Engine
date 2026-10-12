@@ -1601,10 +1601,9 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dic
 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tuple[dict, dict, dict]:
-    """(change, tensor gradient, parameter gradient) scales of a training state of ``d``'s parameterization under ``a``,
-    by name. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None: none;
-    a zero-init parameter with neither is exactly zero, so its uses pass no change and no gradient). The init forward
-    scales are ``d``'s, which do not depend on the step (`onset.orders`)."""
+    """(change, tensor gradient, parameter gradient) scales by name of a training state of ``d``'s parameterization
+    under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
+    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`)."""
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
     acts = _activations(a, fwd, change)
     grad = _backward(d.graph, acts, scales, ctx)

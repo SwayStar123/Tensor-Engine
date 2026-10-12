@@ -21,6 +21,9 @@ A x (n^-1/2, Gaussian), of the frozen base's outputs (n^0) and of the logits (n^
 where the prediction equals them. Power: the derivation's own (steady) order differs from P1 / P3's predictions by at
 least 1/2 on the deficient rows, and is rejected there by the same criterion (reported per arm).
 
+Outcome (findings 2026-10-12): step 1, every update and the SGD deficit held; the Adam / Muon changes at steps 2-4
+failed (an n^-1/2 transient beside the step-2 onset), and the init logits' null value above is wrong (n^-1/2).
+
     python -m experiments.lora_onset --predict
     python -m experiments.lora_onset --seeds 0 1 2
 """
@@ -45,17 +48,20 @@ JUDGED = {"adam": 4, "muon": 4, "sgd": 4}
 INIT_NULL = {"W_up_A": -0.5, "W_down_A": -0.5, "W_up": 0.0, "W_down": 0.0, "unembed": 0.0}
 
 
-def predictions(opt) -> tuple[dict, dict]:
-    """({(quantity, name, step): predicted exponent or None}, the steady orders) for steps 1 .. 8."""
+def _width(m) -> float | None:
+    return None if m is None else float(m.get("width"))
+
+
+def predictions(opt, steps: int) -> tuple[dict, dict]:
+    """({(quantity, name, step): predicted exponent or None}, the steady orders) for steps 1 .. ``steps``."""
     d = derive_for(lora_stack(), opt)
     o = orders(d, opt, damping=False)
-    exp = lambda m: None if m is None else float(m.get("width"))
     out = {}
-    for k in range(1, 9):
-        out.update({("delta", t, k): exp(o.at("delta", t, k)) for t in o.steady["delta"]})
-        out.update({("update", p, k): exp(o.at("update", p, k)) for p in o.steady["update"]})
-    steady = {("delta", t): exp(m) for t, m in o.steady["delta"].items()}
-    steady.update({("update", p): exp(m) for p, m in o.steady["update"].items()})
+    for k in range(1, steps + 1):
+        out.update({("delta", t, k): _width(o.at("delta", t, k)) for t in o.steady["delta"]})
+        out.update({("update", p, k): _width(o.at("update", p, k)) for p in o.steady["update"]})
+    steady = {("delta", t): _width(m) for t, m in o.steady["delta"].items()}
+    steady.update({("update", p): _width(m) for p, m in o.steady["update"].items()})
     return out, steady
 
 
@@ -72,13 +78,15 @@ def run(opt, lr: float, eps, steps: int, ratio: float, seed: int) -> dict:
     for name in names:
         out[("init", name, 0)] = rms(torch.cat([v.flatten() for (n, _), v in tr["values"][0].items() if n == name]))
         for k in range(1, steps + 1):
-            diffs = [(tr["values"][k][key] - tr["values"][k - 1][key]).flatten() for key in tr["values"][k] if key[0] == name]
+            diffs = [(tr["values"][k][key] - tr["values"][k - 1][key]).flatten()
+                     for key in tr["values"][k] if key[0] == name]
             out[("delta", name, k)] = rms(torch.cat(diffs))
     for k in range(1, steps + 1):
         by_param: dict[str, list] = {}
         for key, p in tr["params"][k].items():
             if key in tr["mult"] and d.graph.params[key.rsplit("__", 1)[0]].trainable:
-                by_param.setdefault(key.rsplit("__", 1)[0], []).append(((p - tr["params"][k - 1][key]) * tr["mult"][key]).flatten())
+                step = (p - tr["params"][k - 1][key]) * tr["mult"][key]
+                by_param.setdefault(key.rsplit("__", 1)[0], []).append(step.flatten())
         out.update({("update", name, k): rms(torch.cat(v)) for name, v in by_param.items()})
     return out
 
@@ -110,14 +118,17 @@ def main():
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--arms", nargs="+", default=list(ARMS))
     ap.add_argument("--predict", action="store_true", help="print the pre-registered exponents and stop")
+    ap.add_argument("--steps", type=int, help="steps per arm (post hoc runs; the pre-registered ones are ARMS')")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--out", default="lora_onset.json")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     OUT.mkdir(parents=True, exist_ok=True)
     record = {}
     for arm in args.arms:
         opt, lr, eps, steps = ARMS[arm]
-        predicted, steady = predictions(opt)
+        steps = args.steps or steps
+        predicted, steady = predictions(opt, max(8, steps))
         if args.predict:
             print(f"=== {arm}")
             for (q, name, k), e in sorted(predicted.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
@@ -137,22 +148,26 @@ def main():
             judged = k <= JUDGED[arm]
             rows.append({"quantity": q, "name": name, "step": k, "predicted": e, "steady": s, "slope": m[0], "se": m[1],
                          "zero": m[2], "judged": judged, "pass": verdict(m, e), "steady_pass": verdict(m, s)})
-        record[arm] = {"rows": rows, "nulls": [(n, x, list(m), ok) for n, x, m, ok in nulls]}
+        record[arm] = {"rows": rows, "nulls": [(n, x, list(m), ok) for n, x, m, ok in nulls],
+                       "rms": {"|".join(map(str, key)): [[s[r][key] for r in args.ratios] for s in per_seed]
+                               for key in per_seed[0][args.ratios[0]]}, "ratios": args.ratios}
         print(f"\n=== {arm} (lr {lr}, eps {eps}); null: init slopes", flush=True)
         for n, x, m, ok in nulls:
             print(f"  init {n:10s} exact {x:+.2f}  slope {m[0]:+.3f} +- {m[1]:.3f}  {'ok' if ok else 'MISCALIBRATED'}")
         for r in rows:
             slope = "0 (exact)" if r["zero"] else f"{r['slope']:+.3f} +- {r['se']:.3f}"
             mark = ("PASS" if r["pass"] else "FAIL") if r["judged"] else "(reported)"
-            fires = "" if r["predicted"] == r["steady"] else ("  steady rejected" if not r["steady_pass"] else "  steady NOT rejected")
-            print(f"  {r['quantity']:6s} {r['name']:12s} step {r['step']}  predicted {r['predicted']}  steady {r['steady']}  "
-                  f"slope {slope}  {mark}{fires}", flush=True)
+            fires = ("" if r["predicted"] == r["steady"] else
+                     "  steady rejected" if not r["steady_pass"] else "  steady NOT rejected")
+            print(f"  {r['quantity']:6s} {r['name']:12s} step {r['step']}  predicted {r['predicted']}  "
+                  f"steady {r['steady']}  slope {slope}  {mark}{fires}", flush=True)
         judged = [r for r in rows if r["judged"]]
         print(f"  {sum(r['pass'] for r in judged)}/{len(judged)} judged rows pass; "
               f"{sum(not r['steady_pass'] for r in judged if r['predicted'] != r['steady'])}/"
-              f"{sum(r['predicted'] != r['steady'] for r in judged)} deficient rows reject the steady order", flush=True)
+              f"{sum(r['predicted'] != r['steady'] for r in judged)} deficient rows reject the steady order",
+              flush=True)
     if not args.predict:
-        (OUT / "lora_onset.json").write_text(json.dumps(record, indent=1))
+        (OUT / args.out).write_text(json.dumps(record, indent=1))
 
 
 if __name__ == "__main__":

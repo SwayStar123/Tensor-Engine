@@ -215,9 +215,11 @@ def _first_steps(rows: list[Row], ahead) -> list[Row]:
         predicted = width_exp(ahead.at(quantity, r.name, r.step - shift))
         first = ahead.first(quantity, r.name)
         if predicted != r.tp:
-            r.verdict += f"; the engine predicts r^{'-' if predicted is None else predicted} at this step"
+            order = "exactly zero" if predicted is None else f"r^{predicted}"
+            r.verdict += f"; the engine predicts {order} at this step"
         elif first is None:
-            r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            if predicted is not None:
+                r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
     return rows
@@ -264,15 +266,12 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     if at_init:
         init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
         out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
-    out = _first_steps(out, orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None))
-    if at_init:
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
             if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
-                later = r.verdict.partition("; ")[2]
                 r.verdict = "agree"
-                r.note = ("at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
-                          + (f" ({later})" if later else ""))
+                r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+    out = _first_steps(out, orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None))
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
