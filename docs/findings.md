@@ -21,6 +21,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [AttnRes depth drift is optimizer-dependent, not solely an init transient](findings_log.md#2026-10-11--attnres-depth-drift-is-optimizer-dependent-not-solely-an-init-transient)
 
+- [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
+
+- [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -70,6 +74,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
+
+Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
+explicitly unsupported by the TP limit.
+
+The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
+the discrepancy is unexplained.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

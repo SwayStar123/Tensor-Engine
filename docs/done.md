@@ -7,6 +7,8 @@
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
