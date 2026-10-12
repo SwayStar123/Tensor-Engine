@@ -87,8 +87,38 @@ counterexample ratio 1 + (L − 1)2/π.
 - **Source reports:** n = m = L ≤ 128, two Adam steps, ε 0 or 0.1: total 0.86–0.94, increment 0.96–1.06; four steps
   1.16–1.20 (empirical only).
 
+## Fourth follow-up: learned norm gains, decay, finite-width projection error (same source, unverified)
+
+Raw text `external/2026-10-13:staged/results/hdepth_learned_gains.txt` (commit c2f48db9; condensed transcription).
+Checked here: the score example's derivative √(2/π)/δ, ‖J_softmax‖op ≤ ½, and the Adam ratio bound A_t² formula.
+
+- **Learned gains break HDEPTH at an order-one gain step:** per-coordinate gains after the RMS norm, one actual Adam
+  step, every group's rate positive (gain rate λ_γ fixed, matrices λc/n), gains staying in [0.5, 1.5]: κ_L = Θ(L) for
+  the full trained channel and E(X_L)² = Θ(√L). The gain's own gradient update makes A's input respond at order one
+  to A's backward query (projection λ_γ(2/π)√(q/(q + ε)), no factor c).
+- **Gain rate ∝ c restores it (one step):** η_γ = λ_γ c with any fixed finite normalised gain / embedding ε and bounded
+  retentions gives a depth-uniform κ bound (explicit, coarse ≈ 5.4·10⁵ in the example). For c = c0 L^−α, ½ ≤ α < 1,
+  a gain rate L^−β with β < 1 − α gives κ_L ≳ L^(1−2β), beyond the allowance L^(2α−1). The effective gain ε is
+  e_γ = n ε_raw / c; the mechanism is Θ(λ_γ/(1 + e_γ)), so the executed response, not the raw lr alone, sets the
+  regime. The engine's Adam rows (`deep / adam`, α = 1) give gains lr L^(α−1) and ε ∝ L^−1 n^−1 (e_γ = Θ(1)), the
+  boundary case; sufficiency is proved only at α = ½ and for one step.
+- **Decay:** decoupled AdamW unrolls to W^t = p_t W⁰ − Σ η_s(Π d_r)R_s; bounded raw-lr-coupled decay on A, B and
+  readout (embedding undecayed) leaves the gain-free two-step width-limit Grams unchanged.
+- **Finite width (H5, one component):** replacing only the transpose-query-projected part of B⁰'s fresh noise is a
+  martingale-difference error with prefix energy (c²/n) Σ E[σ_l² r_l], r_l ≤ t (no factor L). Finite-width
+  conditional means, covariances and inputs remain uncontrolled; no explicit (L, n) region.
+- **Multihistory (H7):** a projection-contraction lemma (safe for singular history Grams) and a conditional-Gaussian
+  score bound reduce t-step HDEPTH to two local estimates: backward-span projections of the channel inputs O(c), and a
+  final-forward noise floor. Neither is proved for the executed network; the gain counterexample violates the first.
+- **Attention:** projection and AdamW bounds survive; the lower bound needs an observable value-feature floor (row-
+  constant logits and equal value rows are invisible) and the head regime. No attention theorem.
+- **Source reports (empirical):** n = 64, L = 256, gain rate 0.5: κ = 4.84 (step 1), 7.54 (step 2); gain rate 0.5/√L
+  with decay 0.1: 1.01, 0.98. Frozen matrices, gains and embedding at 0.5: κ 1.36 / 4.18 / 20.26 at L = 64 / 256 /
+  1024, matching width-limit quadrature 1.37 / 4.11 / 19.12.
+
 ## Open
-- Three or more feature-learning steps (multihistory smoothing); learned norm gains, weight decay, other losses for Adam.
+- Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
+  step and at α ≠ ½; other losses for Adam.
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
