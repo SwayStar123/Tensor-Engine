@@ -35,6 +35,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -803,6 +804,44 @@ def collected():
     queries' expected answers were computed."""
     queries, failed, arms, _ = _attribute_corpus()
     return queries, failed, arms
+
+
+@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+def test_every_branch_of_a_modelled_rule_is_exercised():
+    from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
+    queries, failed, arms = collected()
+    assert not failed, failed
+    taken = {arm.key: was_taken for arm, was_taken in arms}
+    assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
+    # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
+    assert taken[GROWN_PART] is True
+    files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
+    assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
+    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
+    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
+    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
+                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
+                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
+    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
+    assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
+    assert all(UNEXERCISED_BRANCHES.values())
+
+
+@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+def test_the_gate_catches_a_rule_branch_no_query_reaches():
+    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
+    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
+    that branch unexercised; with one it is exercised."""
+    from tests.test_rulecheck import GROWN_PART
+    modules, functions = recorder_scope()
+
+    def taken(graphs):
+        with BranchRecorder(modules, functions) as recorder:
+            collect(graphs, builtin=False)
+        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
+
+    assert taken(("mlp2_relu",))[GROWN_PART] is False
+    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
 
 
 def _mismatches(queries: dict) -> list[str]:
@@ -1633,11 +1672,18 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
+@functools.cache
+def _isolated_attribute_corpora():
+    module = importlib.import_module(__name__)
+    return tuple((name, pickle.dumps(getattr(module, name)(), protocol=pickle.HIGHEST_PROTOCOL))
+                 for name in ("_attribute_corpus", "_attribute_supplemental_calls"))
+
+
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name in ("_attribute_corpus", "_attribute_supplemental_calls"):
-        corpus = copy.deepcopy(getattr(module, name)())
+    for name, serialized in _isolated_attribute_corpora():
+        corpus = pickle.loads(serialized)
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -1646,10 +1692,15 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     shared = _attribute_corpus()
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        isolated = _attribute_corpus()
-        assert isolated is not shared
-        args, reads = isolated[3][0]
+        first = _attribute_corpus()
+        assert first is not shared
+        args, reads = first[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    with pytest.MonkeyPatch.context() as patch:
+        isolated_attribute_corpora.__wrapped__(patch)
+        second = _attribute_corpus()
+        assert second is not first
+        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
     assert _attribute_corpus() is shared
     assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
 

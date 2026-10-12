@@ -1,4 +1,12 @@
 # Done
+- **Test runtime, partial (2026-10-12).** Certificate samples reuse exact evaluations at the same rational point; the
+  derivation golden stayed byte-identical. On Linux / Python 3.12, cProfile fell from 1307.9 s / 1.406B calls to 257.2 s
+  / 326M calls (`evaluate_at`: 11,983 to 1,634 calls). Rulecheck caches immutable pickle bytes and deserializes each
+  fixture; the isolation probe leaves a mutation behind and observes a clean second fixture. The walk regression runs
+  real numerical refinement once and reconstructs every call-order history with fresh samplers. Focused results:
+  runtime certificates 15 passed in 1.84 s; isolation / walk probes 18 passed in 618.16 s (174.08 s walk, 441.81 s
+  standalone corpus); coupled envelope round-trip 25.68 s. Reproduction commands and remaining work: P0.12 in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
