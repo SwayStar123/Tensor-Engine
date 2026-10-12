@@ -7,15 +7,15 @@ SDE factors fix noise and memory clocks but not the rescaled force (findings 202
 
 - **Exact change of variables for AdamW.** Raw recurrence: m⁺ = β1 m + (1 − β1) Ĝ, v⁺ = β2 v + (1 − β2) Ĝ²,
   θ⁺ = (1 − η ρ λ) θ − η ρ (m⁺/γ1)/(√(v⁺/γ2) + ε), with schedule multiplier ρ, bias corrections γj = 1 − βj^k and
-  decoupled decay λ (the engine's `weight_decay_decoupled`). For per-group scales a_g (first moment) and b_g (root second
-  moment), h = B/D: η_g = c_g h b_g / a_g, 1 − β_j ~ κ_j h (or β_j = e^{−κ_j h}), ε_g = e_g b_g, λ_g = ℓ_g a_g / b_g.
+  lr-coupled decay λ (the engine's `weight_decay`; the per-step `weight_decay_decoupled` = η ρ λ is then c ℓ h ρ).
+  For per-group scales a_g (first moment) and b_g (root second moment), h = B/D: η_g = c_g h b_g / a_g, 1 − β_j ~ κ_j h (or β_j = e^{−κ_j h}), ε_g = e_g b_g, λ_g = ℓ_g a_g / b_g.
   The update is then exactly −c h ρ [(M/γ1)/(√(V/γ2) + e) + ℓ θ] in M = m/a, V = v/b², coordinatewise. A common limit
   (an SDE in normalised time) additionally needs convergence of the normalised force G/a, the joint (cross-group) noise
   Σ/(D a²), and the second-moment forcing (G² + diag Σ/B)/b², plus tightness and well-posedness; optimal constants
   transfer only with an identified limiting minimum. The engine's factors are a = D^−½, b = B^−½.
 - **Regimes** (fixed task; mean-gradient scale A, token-noise scale σ; ζ = D A²/σ², χ = B A²/σ²):
 
-  | Regime | η | ε | AdamW λ |
+  | Regime | η | ε | `weight_decay` λ |
   |---|---|---|---|
   | Weak force, A ≲ σ/√D (engine today) | √(B/D) | σ/√B | √(B/D) |
   | Coherent drift, noise denominator, σ/√D ≪ A ≪ σ/√B | √B σ/(D A) | σ/√B | √B A/σ |
