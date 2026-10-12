@@ -241,8 +241,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Open from T1:
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
-          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (any fixed rates; linear,
-          logistic or normalised-probe loss) (`docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
+          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
+          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) (`docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
           with a loss-modulus term; a 1/n rate is false), three or more steps, Adam's full channel, the joint ray
           L ≍ n, and a Lean version.

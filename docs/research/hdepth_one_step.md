@@ -41,18 +41,15 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
 - **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
   infinitesimal-SGD limit with the rate-free bound.
 
-## Second follow-up: two SGD steps (same source, unverified; raw text on origin `w-staged`, `hdepth_two_step.txt`)
+## Second follow-up: two SGD steps (same source, unverified; raw text at `origin/w-staged:staged/results/hdepth_two_step.txt`)
 
-- **Source claims (two steps, width first):** tanh, untied Gaussian blocks, m/n → ρ, q0 > 0, fixed RMS ε > 0, two
-  genuine SGD steps with any fixed finite nonnegative rate multipliers and a positive embedding rate; loss −y, or a
-  loss whose gradient is nonzero at 0 and bounded away from 0 and ∞ at the first trained output (covers logistic
-  loss and a positive-ε normalised probe). For both the total (0 → 2) and incremental (1 → 2) full channels,
-  c B_l^2 [φ(A_l^2 U_l^2) − φ(A_l^2 U_l^a)], the width-limit Gram ratio is ≤ K2 = max(L_rel, 4(1 + c0 K_rel)²),
-  uniform in L, with explicit (very conservative) constants and no small-rate assumption. Mechanism: new noise in the
-  second backward sweep stops the second embedding update cancelling into the old history, which gives fresh forward
-  noise and a variance floor at every later layer, turning an absolute O(c) drift bound into a relative one; drift
-  may correlate with noise. Not covered: losses whose second gradient tends to 0 with depth, Adam's full channel,
-  three or more steps (the mechanism plausibly iterates; not proved).
+- **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
+  a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output
+  (linear, logistic, positive-ε normalised probe), both the total (0 → 2) and incremental (1 → 2) full-channel Gram
+  ratios are bounded uniformly in depth, for fixed finite nonnegative rate multipliers; no small-rate assumption.
+- **Mechanism (source):** fresh noise in the second backward sweep stops the second embedding update cancelling, which
+  gives fresh forward noise and a per-layer variance floor, so the O(c) drift bound becomes relative.
+- **Not covered:** second-step loss gradients vanishing with depth, Adam's full channel, three or more steps.
 - **Source claims (finite width):** an exact transfer κ_n ≤ (K2 + e)/(1 − d) from relative Gram errors (d diagonal,
   e total), event-truncated; the depth-uniform error rate it needs is not established. Parameter-snapshot hybrids
   c B^s [φ(A^r U^2) − φ(A^r U^a)] are covered; a separately recomputed hybrid input adds a channel needing its own
