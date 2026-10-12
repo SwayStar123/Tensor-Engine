@@ -37,7 +37,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import ADAM_EPS_ABOVE_NOISE, Choice, Stated, Structure
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
+                          Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -350,10 +351,13 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        return (ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ()
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        return assumptions + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        return self.assumes if first_update != 1 else ()
+        if first_update == 1:
+            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        return self.assumes
 
     @property
     def name(self):

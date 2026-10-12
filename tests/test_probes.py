@@ -4,7 +4,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine.calculus import transform_named
+from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+from tensor_engine.calculus import Elementwise, transform_named
 from tensor_engine.probes import (
     NoiseScaleEstimate,
     OnlineNoiseScale,
@@ -12,7 +13,9 @@ from tensor_engine.probes import (
     capture_gradients,
     effective_positions,
     gradient_noise_scale,
+    linear_effective_positions,
     muon_effective_rank,
+    optimizer_response_fraction,
     position_correlation_beta,
     soap_rotated_spread,
 )
@@ -229,13 +232,112 @@ def test_effective_positions_of_one_use_follows_its_definition():
     assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
 
 
+@pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
+def test_effective_positions_rejects_nonfinite_use_gradients(invalid):
+    with pytest.raises(ValueError, match="use gradient 1 contains non-finite values"):
+        effective_positions([torch.ones(2), torch.tensor([invalid, 0.0])])
+
+
+def test_effective_positions_rejects_empty_and_nonfinite_reductions():
+    with pytest.raises(ValueError, match="no use gradients"):
+        effective_positions([])
+    with pytest.raises(ValueError, match="non-finite .* reduction"):
+        effective_positions([torch.tensor([1e308], dtype=torch.float64)])
+
+
+def test_effective_positions_reports_an_incoherent_use():
+    assert torch.isinf(effective_positions([torch.zeros(2), torch.tensor([1.0, 0.0])]))
+
+
+def test_linear_effective_positions_averages_squared_conditional_coherence():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.eye(4, dtype=torch.float64)
+    signals = torch.tensor([[1.0], [-1.0], [2.0], [-2.0]], dtype=torch.float64)
+    covariance = values @ values.T / values.shape[1]
+    conditional_gamma = covariance @ signals
+    assert conditional_gamma.mean() == 0
+    conditional_w = (signals * conditional_gamma).sum()
+    conditional_sqq = values.square().mean(-1, keepdim=True)
+    coherence = conditional_gamma.square() / (conditional_sqq * conditional_w)
+    expected = coherence.mean().reciprocal()
+    unconditional_coherence = conditional_gamma.mean().square() / (
+        conditional_sqq.mean() * conditional_w
+    )
+    mean_of_reciprocals = coherence.reciprocal().mean()
+    assert expected == pytest.approx(4.0)
+    assert unconditional_coherence == 0
+    assert mean_of_reciprocals == pytest.approx(6.25)
+    assert expected != pytest.approx(unconditional_coherence)
+    assert expected != pytest.approx(mean_of_reciprocals)
+    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected)
+
+
+def test_linear_effective_positions_has_an_explicit_conditional_state_axis():
+    from tensor_engine import linear_effective_positions
+
+    state_1 = (torch.eye(2), torch.tensor([[1.0], [0.0]]))
+    state_2 = (torch.ones(2, 2), torch.ones(2, 1))
+    result = linear_effective_positions([state_1, state_2])
+    per_state = [linear_effective_positions([state]) for state in (state_1, state_2)]
+    pooled = linear_effective_positions([(torch.cat([state_1[0], state_2[0]]),
+                                          torch.cat([state_1[1], state_2[1]]))])
+    assert result == pytest.approx(4 / 3)
+    assert result != pytest.approx(sum(per_state) / 2)
+    assert result != pytest.approx(pooled)
+
+
+def test_optimizer_response_matches_gaussian_linear_overlap_at_zero_epsilon():
+    generator = torch.Generator().manual_seed(123)
+    states = []
+    linear_states = []
+    for _ in range(96):
+        values = torch.randn(3, 512, generator=generator)
+        signals = torch.tensor([[1.0], [-0.5], [0.25]])
+        states.append((values, signals, values))
+        linear_states.append((values, signals))
+    response = optimizer_response_fraction(states, Elementwise(), betas=(0.0, 0.0), eps=0.0)
+    overlap = linear_effective_positions(linear_states).reciprocal()
+    coherent_response = (512 * response - 1) / 511
+    assert coherent_response == pytest.approx(2 / math.pi * overlap, rel=0.08)
+
+
+def test_sign_transform_states_gaussian_coherence_assumption_at_first_update():
+    assert Elementwise().assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+
+
+@pytest.mark.parametrize("width", [64, 256, 1024])
+def test_optimizer_response_detects_nonlinear_rademacher_incoherence(width):
+    generator = torch.Generator().manual_seed(width)
+    states = []
+    for _ in range(128):
+        draws = torch.randint(0, 2, (4, width), generator=generator).double().mul_(2).sub_(1)
+        a, r, b, c = draws
+        values = torch.stack((a, (r + 0.1 * b) / math.sqrt(1.01),
+                              (r + 0.1 * c) / math.sqrt(1.01)))
+        signals = torch.ones(3, 1, dtype=torch.float64)
+        gradient = signals.T @ values
+        assert torch.equal(gradient.sign().squeeze(), r)
+        states.append((values, signals, a))
+    response = optimizer_response_fraction(states, Elementwise(), betas=(0.0, 0.0), eps=0.0)
+    overlaps = []
+    for values, signals, tested in states:
+        gradient = signals.T @ values
+        gamma = (tested * gradient).mean()
+        overlaps.append(gamma.square() / (tested.square().mean() * gradient.square().mean()))
+    covariance_prediction = torch.stack(overlaps).mean()
+    assert covariance_prediction == pytest.approx(0.2, abs=0.08)
+    assert response == pytest.approx(1 / width, rel=0.35)
+    assert response / covariance_prediction < 8 / width
+
+
 def test_linear_effective_positions_swaps_action_roles():
     from tensor_engine import linear_effective_positions
 
     values = torch.ones(8, 3)
     signals = torch.eye(8)
-    assert linear_effective_positions(values, signals) == pytest.approx(1.0)
-    assert linear_effective_positions(signals, values) == pytest.approx(8.0)
+    assert linear_effective_positions([(values, signals)]) == pytest.approx(1.0)
+    assert linear_effective_positions([(signals, values)]) == pytest.approx(8.0)
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -249,7 +351,7 @@ def test_linear_effective_positions_averages_zero_coherence_entries(swap, values
 
     if swap:
         values, signals = signals, values
-    assert linear_effective_positions(values, signals) == pytest.approx(expected[swap])
+    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected[swap])
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -264,7 +366,7 @@ def test_linear_effective_positions_matches_full_covariance(swap):
     gamma = covariance @ signals
     denominator = covariance.diag()[:, None] * (signals * gamma).sum(0)[None, :]
     expected = (gamma.square() / denominator).mean().reciprocal()
-    assert linear_effective_positions(values, signals) == pytest.approx(float(expected), rel=1e-12)
+    assert linear_effective_positions([(values, signals)]) == pytest.approx(float(expected), rel=1e-12)
 
 
 @pytest.mark.parametrize("signals", [torch.zeros(2, 2), torch.tensor([[1.0, 0.0], [-1.0, 0.0]])])
@@ -272,7 +374,7 @@ def test_linear_effective_positions_rejects_zero_aggregate(signals):
     from tensor_engine import linear_effective_positions
 
     with pytest.raises(ValueError, match="linear probe has zero input-gradient covariance"):
-        linear_effective_positions(torch.ones(2, 2), signals)
+        linear_effective_positions([(torch.ones(2, 2), signals)])
 
 
 def test_uniform_attention_has_all_keys_effective_per_head():

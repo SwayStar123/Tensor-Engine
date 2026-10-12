@@ -149,7 +149,7 @@ POSITIONS_EFFECTIVE = Claim(
     name="positions_effective",
     used_by=("`Graph(positions=...)` / `rules.update_gains` 'sign': what the engine's P_eff is; "
              "`SIGN_UPDATE_COHERENCE`'s exponent reading max(fan_in − P_eff/2, fan_in/2)"),
-    statement=("P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the "
+    statement=("For fixed backward signals, P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the "
                "backward signals g, for the model's `gram`, `posGamma`, `posVar`. (a) Cauchy-Schwarz: γ² ≤ S_qq w for "
                "every A, g, q: 1/P_eff = γ²/(S_qq w) ≤ 1, so P_eff ≥ 1 (equality iff the summed gradient is "
                "perfectly correlated with x_q) and the coherent fraction is at most 2/π. There is no upper bound "

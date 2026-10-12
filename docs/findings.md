@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Optimizer response, not covariance, controls normalised updates](findings_log.md#2026-10-12--optimizer-response-not-covariance-controls-normalised-updates)
+
+- [Conditional squared coherence, not unconditional covariance, controls first-step Adam](findings_log.md#2026-10-12--conditional-squared-coherence-not-unconditional-covariance-controls-first-step-adam)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -54,7 +58,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
+
+Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
+an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
+special case (with factor `2/pi` for a sign step at zero epsilon); nonlinear RMS-normalised inputs can have coherent
+covariance but incoherent sign action. A checked conditional claim tied to the probe remains open.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

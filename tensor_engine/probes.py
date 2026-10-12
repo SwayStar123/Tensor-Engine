@@ -15,7 +15,7 @@ from typing import Mapping, Sequence
 import torch
 from torch import Tensor, nn
 
-from .calculus import Elementwise, Identity, group_transform
+from .calculus import Elementwise, Identity, Transform, group_transform
 
 
 Gradient = Mapping[nn.Parameter, Tensor]
@@ -276,29 +276,46 @@ class OnlineNoiseScale:
 def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = None) -> Tensor:
     """Measure ``P_eff = S_qq w / gamma²`` from per-use gradient contributions.
 
-    With ``query=None`` the result is averaged over uses; otherwise it is the
-    value for that use.  Leading dimensions are flattened, so this is
-    valid for parameters of every shape.  A use whose gradient is orthogonal to
-    the sum has ``gamma = 0`` and an infinite P_eff.
+    For a selected use this is ``P_eff = S_qq w / gamma²``.  With
+    ``query=None`` the per-use effective counts are averaged. This is a
+    within-state covariance diagnostic, not a conditional-state average.
+    Leading dimensions are flattened, so this is valid for parameters of every
+    shape.  Zero-energy or orthogonal uses contribute zero coherence.
     """
-    uses = torch.stack([g.detach().double().reshape(-1) for g in use_gradients])
+    if len(use_gradients) == 0:
+        raise ValueError("effective-positions probe has no use gradients")
+    detached = []
+    for index, gradient in enumerate(use_gradients):
+        value = gradient.detach().double().reshape(-1)
+        if not bool(torch.isfinite(value).all()):
+            raise ValueError(f"use gradient {index} contains non-finite values")
+        detached.append(value)
+    uses = torch.stack(detached)
     total = uses.sum(0)
     w = total.square().sum()
+    if not bool(torch.isfinite(total).all()) or not bool(torch.isfinite(w)):
+        raise ValueError("effective-positions probe has a non-finite total-gradient reduction")
     indices = range(len(uses)) if query is None else (query,)
     values = []
     for q in indices:
         sqq = uses[q].square().sum()
         gamma = (uses[q] * total).sum()
-        values.append(sqq * w / gamma.square())
-    return torch.stack(values).mean()
+        denominator = sqq * w
+        reductions = torch.stack((sqq, gamma, denominator))
+        if not bool(torch.isfinite(reductions).all()):
+            raise ValueError(f"use gradient {q} has a non-finite coherence reduction")
+        value = denominator / gamma.square() if bool(gamma != 0) else denominator.new_tensor(torch.inf)
+        values.append(value)
+    aggregate = torch.stack(values).mean()
+    return aggregate
 
 
-def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:
-    """Measure the effective uses for ``dW @ values`` from activations and output cotangents.
+def _linear_coherence(values: Tensor, signals: Tensor) -> Tensor:
+    """Squared covariance overlap within one conditional state.
 
     Leading dimensions are uses and the last dimension is the operator coordinate.  The
     returned functional averages the coherent fraction ``gamma² / (S_qq w)`` appearing in
-    the action's second moment and then inverts it.  Swapping the arguments therefore gives
+    the action's second moment. Swapping the arguments therefore gives
     the distinct functional for the transposed action ``dW.T @ signals``.
     Zero-denominator entries contribute zero coherence and remain in the average.
     """
@@ -317,7 +334,77 @@ def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:
     aggregate = coherence.mean()
     if not bool(aggregate > 0):
         raise ValueError("linear probe has zero input-gradient covariance (infinite P_eff)")
-    return aggregate.reciprocal()
+    return aggregate
+
+
+def linear_effective_positions(states: Sequence[tuple[Tensor, Tensor]]) -> Tensor:
+    """Gaussian linear-overlap diagnostic over explicit conditional states.
+
+    Each ``(values, signals)`` pair is one state.  Its squared-overlap coherence is
+    computed before states are averaged; the reciprocal is the reported effective
+    use count.  This covariance diagnostic describes optimizer response only for
+    conditionally Gaussian coordinates.
+    """
+    if len(states) == 0:
+        raise ValueError("linear probe has no conditional states")
+    return torch.stack([_linear_coherence(values, signals) for values, signals in states]).mean().reciprocal()
+
+
+def optimizer_response_fraction(
+    states: Sequence[tuple[Tensor, Tensor, Tensor]],
+    transform: Transform,
+    *,
+    histories: Sequence[Sequence[Tensor]] | None = None,
+    betas: tuple[float, float] = (0.9, 0.999),
+    eps: float = 0.0,
+) -> Tensor:
+    """Measure conditional action of an optimizer's actual gradient transform.
+
+    A state is ``(values, signals, tested_values)``.  All uses in that state are
+    summed into ``signals.T @ values`` before the calculus transform is applied.
+    ``histories`` optionally supplies earlier already-aggregated gradients for each
+    state.  Inputs are never centred, so an intercept remains in the response.
+    """
+    if len(states) == 0:
+        raise ValueError("optimizer-response probe has no conditional states")
+    if histories is None:
+        histories = [()] * len(states)
+    if len(histories) != len(states):
+        raise ValueError("optimizer-response histories must match the conditional states")
+    actions = []
+    scales = []
+    for index, ((values, signals, tested), history) in enumerate(zip(states, histories)):
+        if values.shape[:-1] != signals.shape[:-1]:
+            raise ValueError(f"optimizer-response state {index} use shapes differ")
+        x = values.detach().double().reshape(-1, values.shape[-1])
+        g = signals.detach().double().reshape(-1, signals.shape[-1])
+        tested = tested.detach().double().reshape(-1, tested.shape[-1])
+        if len(x) == 0 or len(tested) == 0:
+            raise ValueError(f"optimizer-response state {index} has no uses or tested values")
+        if tested.shape[-1] != x.shape[-1]:
+            raise ValueError(f"optimizer-response state {index} tested values do not match the parameter")
+        gradient = g.T @ x
+        previous = [item.detach().double() for item in history]
+        if any(item.shape != gradient.shape for item in previous):
+            raise ValueError(f"optimizer-response state {index} history shape differs from its gradient")
+        tensors = (*previous, gradient)
+        if not all(bool(torch.isfinite(item).all()) for item in (*tensors, tested)):
+            raise ValueError(f"optimizer-response state {index} contains non-finite values")
+        state = {}
+        update = None
+        for step, item in enumerate(tensors, 1):
+            update = transform.execute(item, state, step, betas, eps)
+        assert update is not None
+        fan_in = x.shape[-1]
+        action = (tested @ update.T / fan_in).square().mean()
+        scale = tested.square().mean() * update.square().mean()
+        if not bool(torch.isfinite(action)) or not bool(torch.isfinite(scale)):
+            raise ValueError(f"optimizer-response state {index} has a non-finite reduction")
+        if not bool(scale > 0):
+            raise ValueError(f"optimizer-response state {index} has zero input or update energy")
+        actions.append(action)
+        scales.append(scale)
+    return torch.stack(actions).mean() / torch.stack(scales).mean()
 
 
 def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positions: float) -> Tensor:

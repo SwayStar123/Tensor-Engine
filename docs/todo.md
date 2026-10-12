@@ -61,9 +61,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. Parked 2026-10-10 after four gpt-6-astra rounds
-       (groundwork merged; round 4 reached only a fixed-signal coherent-component bound). Missing first lemma: a lower
-       bound on E|Σ_k p_k do_k x_kᵀ| for Gaussian x_k with the softmax weights p_k they induce (no fixed-signal
-       hypothesis), relative to the diluted gain;
+       (groundwork merged). The optimizer-response probe now sums uses before the actual calculus transform, retains
+       intercepts and averages explicit conditional states; covariance overlap remains only its conditionally Gaussian
+       diagnostic (`2/pi` at zero epsilon). Still tie a checked conditional second-moment claim to the probe and handle
+       changing inputs, multi-query and fully coupled training. Missing network lemma: under an
+       explicit target/residual small-ball hypothesis, a lower bound on
+       E|Σ_k p_k do_k x_kᵀ| for Gaussian x_k with the softmax weights p_k they induce, relative to the diluted gain.
+       The unrestricted residual models in the external write-up are false (the target can make the residual zero),
+       so no coefficient is certified yet;
 
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
