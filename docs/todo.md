@@ -479,7 +479,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Piecewise scales: done 2026-10-12 (`docs/done.md`, findings 2026-10-12). Open: port the Lean rule model
        (`Rules/Exp.lean`, the norm delta and `Sweep` in `Rules/Model.lean`) and its RuleCheck proofs from componentwise
-       monomials to max-of-min envelopes and `saturate`; the differential test disagrees wherever a scale is piecewise.
+       monomials to max-of-min envelopes and `saturate`; the differential test skips derivations with piecewise scales.
+       Also open: the coupling search's cost on routed models (DeepSeek-V4 16 min); whether the residual-gradient growth
+       on sampled rays of routed replicas is real (backward gain > 1) or a reading of the aligned training-scale sums.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.

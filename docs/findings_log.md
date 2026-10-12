@@ -24,8 +24,16 @@ negatively takes the previous solve's exact scale (frozen rows; was a free upper
 residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
 of alternatives and desiderata that remove no feasible point.
 
-Degenerate reads are issues when the trained scale (init or change) vanishes on a ray: the op stays linear in
-training. muP attention scores vanish at init only (uniform attention, still `unmet()["nondegenerate"]`).
+Degenerate reads are issues when the trained scale (init or change) vanishes on a ray at the rules `derive` returns
+(its coupled envelopes, not the per-axis product): the op stays linear in training. muP attention scores vanish at init
+only (uniform attention, still `unmet()["nondegenerate"]`); statically unit-scaled attention's scores vanish along seq.
+
+Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
+vanishing where both grow; its learning rate is the envelope min(n^-1/2, experts^1/2 n^-1) (MoE block; DeepSeek-V4).
+QK-Clip's factor on a score n^1/2 L^-1 is min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is
+exact on every ray (no aligned-branch assumption). Cost: such couplings run the multi-ray search (the DeepSeek-V4
+gradient test 78 s -> 16 min). On some sampled rays the residual stream's gradient grows by one power per sweep (a
+block backward gain > 1, observed, not proved): reported, and those rays give no gradient samples.
 
 Derivation golden: 3 lines change, no coefficient: `deep_modern_tied_pos` / adam, hyperp, ngpt read `grad tokens` as
 max(n^-1/2, positions^-1/2), not 1. Both LoRA presets now derive (master: case-split limit), with non-laziness of the
