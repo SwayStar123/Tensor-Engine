@@ -503,15 +503,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
        extra), then a versioned PyPI release.
-    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
-       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
-       scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
-       `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
-       noise σ scale and the axis range over which that holds. The three regimes in the note
-       are examples, not a switch. Replaces the current noise / signal split for normalising optimizers. Report the
-       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
-       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets).
+    6. **Memory-class batch / duration rule.** Open: prospective shipped-path validation per memory class; derive
+       stationary response and integrated covariance for fixed-beta post-filter transforms; cover Lion's
+       direct-gradient weight, rotating frames and sphere retractions, which remain undetermined.
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.

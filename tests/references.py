@@ -83,7 +83,8 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
-    "one_minus_beta": Mono.of(batch=1, tokens=-1),
+    "one_minus_beta1": Mono.of(batch=1, tokens=-1),
+    "one_minus_beta2": Mono.of(batch=1, tokens=-1),
     "eps": Mono.of(batch="-1/2", tokens="1/2"),
     "steps": Mono.of(batch=-1, tokens=1),
 }
