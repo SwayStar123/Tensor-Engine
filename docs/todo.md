@@ -122,7 +122,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
-   - longer-horizon depth checks in the limit.
+   - longer-horizon depth checks in the limit, after explaining the measured residual slopes below;
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
@@ -143,11 +143,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step;
-     - `LimitModel(test_updates=True)` at V >= 8 / sample >= 1024 (the floor z / sqrt(m - z^2) falls from 0.43 sd to 0.2) to see
-       whether the update sums carry any residue; extend `nulltest` to skewed terms (a Cramer-type correction to z);
-     - replicas at P >= 64, V >= 8, two or more training steps, HyperP / sphere presets; Adam with a damping that wins within
-       reach (`updates.REACH`: neglected beyond r = 1e6 with a note); a TP check of Muon's rank structure against
-       `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+     - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
+       z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
+     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
+       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps. Adam with a damping
+       that wins within reach (`updates.REACH`: neglected beyond r = 1e6 with a note); a TP check of Muon's rank
+       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons
@@ -369,14 +371,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     lr 0.5; about 13 steps at n = 1024); the exponent calculus has no onset for near-zero (n^-1/2) starts. Either add an
     `onset` notion for scale-dependent optimizers or state the claim as "after ~log n steps". Check at finite width (SGD,
     widths 64-1024);
-  - Adam ε at the trained gradient scale dominates a zero-init parameter's first gradient (B's: n^-1/2 smaller). Let
-    `adam_direction` return eps-dominated steps (psi ~ g / eps, order top - eps.exp) so the limit can show it; decide
-    whether the engine's eps should track the smallest gradient the step must stay sign-like for;
+  - Adam ε at the trained gradient scale dominates a zero-init parameter's first gradient (B's: n^-1/2 smaller).
+    The limit now shows the eps-dominated step; decide whether the engine's eps should instead track the smallest
+    gradient the step must keep sign-like;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
-  - the `lora_stack` limit under HyperP (sphere) is unsupported by the limit (`transform_of` rejects manifolds).
+  - the `lora_stack` limit under HyperP (sphere) is unsupported; the limit now rejects it explicitly with the
+    parameter and sphere mode, pending sphere dynamics.
 
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from

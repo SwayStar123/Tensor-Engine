@@ -196,7 +196,7 @@ def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar
                    window: Fraction = WINDOW) -> list:
     """Adam's normalised steps psi_1..psi_T (bias-corrected m / (sqrt(v) + eps)) from gradient arrays at
     exponents ``exps`` (None: exactly zero), each as {order shift: array} (`AdamRunning`, which keeps the same state
-    incrementally, including the damping that no run reaches, `REACH`)."""
+    incrementally)."""
     adam = AdamRunning(betas, eps, window)
     return [adam.push(g, e) for g, e in zip(gs, exps)]
 
@@ -207,25 +207,21 @@ class AdamRunning:
     exponent so far count: a gradient of a larger exponent restarts the EMAs (the earlier ones are of lower order). eps of
     that exponent adds to the denominator (shift 0: the step is O(1)); a larger eps dominates it and the step is SGD-like
     with the damping as its learning rate, psi = m / eps - m sqrt(v) / eps^2 + ... in powers of sqrt(v) / eps, whose orders
-    (the gradient's exponent minus eps's, per power) are kept down to ``window`` below the first. That regime is the limit
-    r -> infinity of exponents alone: when the damping's coefficient is so small that it exceeds the gradient only beyond a
-    width ratio no run reaches (``REACH``, crossover (|g| / eps)^(1 / gap), recorded in ``UNREACHED``), the step a run sees
-    is the undamped one and that is what is returned (the series of m / eps would otherwise carry coefficients of 1e9 that
-    no Adam step can take). The EMAs and the largest gradient RMS at the top exponent are the state, so a step costs
-    O(entries) whatever the number of steps before it."""
+    (the gradient's exponent minus eps's, per power) are kept down to ``window`` below the first. This is the asymptotic
+    regime even when a small damping coefficient puts its crossover at a very large finite width. The EMAs are the state,
+    so a step costs O(entries) whatever the number of steps before it."""
 
     def __init__(self, betas, eps: Scalar | None, window: Fraction = WINDOW):
         self.betas, self.eps, self.window = betas, eps, window
         self.t = 0
         self.top: Fraction | None = None
         self.m = self.v = None
-        self.size = 0.0           # the largest gradient RMS at the top exponent so far (the damping's reach)
 
     def push(self, g: torch.Tensor | None, e) -> dict | None:
         b1, b2 = self.betas
         self.t += 1
         if e is not None and (self.top is None or e > self.top):
-            self.top, self.m, self.v, self.size = e, torch.zeros_like(g), torch.zeros_like(g), 0.0
+            self.top, self.m, self.v = e, torch.zeros_like(g), torch.zeros_like(g)
         if self.top is None:
             return None
         self.m = self.m * b1
@@ -233,14 +229,8 @@ class AdamRunning:
         if e == self.top:
             self.m = self.m + (1 - b1) * g
             self.v = self.v + (1 - b2) * g * g
-            self.size = max(self.size, float(g.abs().pow(2).mean().sqrt()))
         m_hat, v_hat = self.m / (1 - b1 ** self.t), self.v / (1 - b2 ** self.t)
         eps = self.eps
-        if eps is not None and eps.exp > self.top and eps.coef > 0:
-            crossover = (self.size / eps.coef) ** (1 / float(eps.exp - self.top)) if self.size > 0 else 0.0
-            if crossover > REACH:
-                UNREACHED.append(crossover)
-                eps = None
         if eps is not None and eps.exp > self.top:
             gap = self.top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0

@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Four-step TP residuals scale with depth
+
+For `run("adam", None, [1, 2, 4, 8, 16], steps=4, virtual=8, sample=32)`, the engine predicts depth slope 0.
+Seeds 0, 1, and 2 measured `res_attn` slopes -0.142, -0.089, and -0.156 and `res_mlp` slopes -0.300, -0.252,
+and -0.300. The persistent negative slopes need an explanation before this experiment can validate the prediction.
+
+## 2026-10-11 — TP adapter steps and unsupported dynamics
+
+Scale-aware Adam damping makes the checked zero-init adapter steps eps-dominated. Asymmetric TP null resolution remains
+uncalibrated at practical particle counts; sphere dynamics remain unsupported.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
