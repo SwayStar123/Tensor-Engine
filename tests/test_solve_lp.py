@@ -181,7 +181,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
-                     {variable: {}}, lambda w: {}, lambda values, w: object(),
+                     {variable: {}}, lambda w: {}, lambda values, w: SimpleNamespace(issues=[]),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
     assert ("HiGHS Infeasible; stability constraints are infeasible"
