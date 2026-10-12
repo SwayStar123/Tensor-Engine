@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Conditional squared coherence, not unconditional covariance, controls first-step Adam
+
+Conditioning on the input Gram matrix and head-local state leaves a spherical input orientation under HL. The exact
+rotation second moment contains the average conditional overlap `E[χ²/ω]`; it cannot be replaced by the square of
+an unconditional overlap. A centred residual can therefore have zero unconditional covariance while retaining a
+positive coherent `n²` term. Effective-use probes now average `γ²/(S_qq w)` before inversion.
+
+HL limits this conclusion to downstream computations that read the inputs only through isotropic Gaussian
+projections and their Gram matrix. The external attention write-up also incorrectly claimed residual small-ball
+verification without restricting the target: choosing the target equal to the prediction makes either stated
+residual identically zero. The value theorem and all seven attention coefficients therefore remain open pending an
+explicit nondegenerate target/residual hypothesis and the score/upstream branch bounds.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

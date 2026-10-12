@@ -226,7 +226,48 @@ def test_effective_positions_of_one_use_follows_its_definition():
     uses = [torch.tensor([1.0, 0.0]), torch.tensor([1.0, 1.0])]
     assert effective_positions(uses, query=0) == pytest.approx(5 / 4)
     assert effective_positions(uses, query=1) == pytest.approx(10 / 9)
-    assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
+    assert effective_positions(uses) == pytest.approx(20 / 17)
+
+
+@pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf])
+def test_effective_positions_rejects_nonfinite_use_gradients(invalid):
+    with pytest.raises(ValueError, match="use gradient 1 contains non-finite values"):
+        effective_positions([torch.ones(2), torch.tensor([invalid, 0.0])])
+
+
+def test_effective_positions_rejects_empty_and_nonfinite_reductions():
+    with pytest.raises(ValueError, match="no use gradients"):
+        effective_positions([])
+    with pytest.raises(ValueError, match="non-finite .* reduction"):
+        effective_positions([torch.tensor([1e308], dtype=torch.float64)])
+
+
+def test_effective_positions_keeps_zero_energy_uses_in_average():
+    assert effective_positions([torch.zeros(2), torch.tensor([1.0, 0.0])]) == pytest.approx(2.0)
+
+
+def test_linear_effective_positions_averages_squared_conditional_coherence():
+    from tensor_engine import linear_effective_positions
+
+    values = torch.eye(4, dtype=torch.float64)
+    signals = torch.tensor([[1.0], [-1.0], [2.0], [-2.0]], dtype=torch.float64)
+    covariance = values @ values.T / values.shape[1]
+    conditional_gamma = covariance @ signals
+    assert conditional_gamma.mean() == 0
+    conditional_w = (signals * conditional_gamma).sum()
+    conditional_sqq = values.square().mean(-1, keepdim=True)
+    coherence = conditional_gamma.square() / (conditional_sqq * conditional_w)
+    expected = coherence.mean().reciprocal()
+    unconditional_coherence = conditional_gamma.mean().square() / (
+        conditional_sqq.mean() * conditional_w
+    )
+    mean_of_reciprocals = coherence.reciprocal().mean()
+    assert expected == pytest.approx(4.0)
+    assert unconditional_coherence == 0
+    assert mean_of_reciprocals == pytest.approx(6.25)
+    assert expected != pytest.approx(unconditional_coherence)
+    assert expected != pytest.approx(mean_of_reciprocals)
+    assert linear_effective_positions(values, signals) == pytest.approx(expected)
 
 
 def test_linear_effective_positions_swaps_action_roles():

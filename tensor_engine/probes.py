@@ -274,23 +274,46 @@ class OnlineNoiseScale:
 
 
 def effective_positions(use_gradients: Sequence[Tensor], *, query: int | None = None) -> Tensor:
-    """Measure ``P_eff = S_qq w / gamma²`` from per-use gradient contributions.
+    """Measure the reciprocal mean conditional coherence from per-use gradient contributions.
 
-    With ``query=None`` the result is averaged over uses; otherwise it is the
-    value for that use.  Leading dimensions are flattened, so this is
-    valid for parameters of every shape.  A use whose gradient is orthogonal to
-    the sum has ``gamma = 0`` and an infinite P_eff.
+    For a selected use this is ``P_eff = S_qq w / gamma²``.  With
+    ``query=None`` the coherent fractions ``gamma² / (S_qq w)`` are averaged
+    before inversion, as required by the conditional second-moment identity.
+    Leading dimensions are flattened, so this is valid for parameters of every
+    shape.  Zero-energy or orthogonal uses contribute zero coherence.
     """
-    uses = torch.stack([g.detach().double().reshape(-1) for g in use_gradients])
+    if len(use_gradients) == 0:
+        raise ValueError("effective-positions probe has no use gradients")
+    detached = []
+    for index, gradient in enumerate(use_gradients):
+        value = gradient.detach().double().reshape(-1)
+        if not bool(torch.isfinite(value).all()):
+            raise ValueError(f"use gradient {index} contains non-finite values")
+        detached.append(value)
+    uses = torch.stack(detached)
     total = uses.sum(0)
     w = total.square().sum()
+    if not bool(torch.isfinite(total).all()) or not bool(torch.isfinite(w)):
+        raise ValueError("effective-positions probe has a non-finite total-gradient reduction")
     indices = range(len(uses)) if query is None else (query,)
-    values = []
+    coherence = []
     for q in indices:
         sqq = uses[q].square().sum()
         gamma = (uses[q] * total).sum()
-        values.append(sqq * w / gamma.square())
-    return torch.stack(values).mean()
+        denominator = sqq * w
+        reductions = torch.stack((sqq, gamma, denominator))
+        if not bool(torch.isfinite(reductions).all()):
+            raise ValueError(f"use gradient {q} has a non-finite coherence reduction")
+        value = gamma.square() / denominator if bool(denominator > 0) else denominator.new_zeros(())
+        if not bool(torch.isfinite(value)):
+            raise ValueError(f"use gradient {q} has non-finite conditional coherence")
+        coherence.append(value)
+    aggregate = torch.stack(coherence).mean()
+    if not bool(torch.isfinite(aggregate)):
+        raise ValueError("use gradients have non-finite aggregate conditional coherence")
+    if not bool(aggregate > 0):
+        raise ValueError("use gradients have zero aggregate conditional coherence (infinite P_eff)")
+    return aggregate.reciprocal()
 
 
 def linear_effective_positions(values: Tensor, signals: Tensor) -> Tensor:

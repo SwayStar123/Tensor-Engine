@@ -1,4 +1,8 @@
 # Done
+- **P0.3 conditional P_eff correction (2026-10-12).** Effective-use probes now invert the average conditional squared
+  coherence rather than average per-use ratios. The attention proof audit found that its claimed residual-model
+  verification omitted an indispensable target small-ball hypothesis, so the seven coefficients remain open.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
