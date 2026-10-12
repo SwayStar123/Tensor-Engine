@@ -90,7 +90,7 @@ counterexample ratio 1 + (L − 1)2/π.
 ## Fourth follow-up: learned norm gains, decay, finite-width projection error (same source, unverified)
 
 Raw text `external/2026-10-13:staged/results/hdepth_learned_gains.txt` (commit c2f48db9; condensed transcription).
-Checked here: the score example's derivative √(2/π)/δ, ‖J_softmax‖op ≤ ½, and the Adam ratio bound A_t² formula.
+Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed betas (38).
 
 - **Learned gains break HDEPTH at an order-one gain step:** per-coordinate gains after the RMS norm, one actual Adam
   step, every group's rate positive (gain rate λ_γ fixed, matrices λc/n), gains staying in [0.5, 1.5]: κ_L = Θ(L) for
@@ -100,8 +100,12 @@ Checked here: the score example's derivative √(2/π)/δ, ‖J_softmax‖op ≤
   retentions gives a depth-uniform κ bound (explicit, coarse ≈ 5.4·10⁵ in the example). For c = c0 L^−α, ½ ≤ α < 1,
   a gain rate L^−β with β < 1 − α gives κ_L ≳ L^(1−2β), beyond the allowance L^(2α−1). The effective gain ε is
   e_γ = n ε_raw / c; the mechanism is Θ(λ_γ/(1 + e_γ)), so the executed response, not the raw lr alone, sets the
-  regime. The engine's Adam rows (`deep / adam`, α = 1) give gains lr L^(α−1) and ε ∝ L^−1 n^−1 (e_γ = Θ(1)), the
-  boundary case; sufficiency is proved only at α = ½ and for one step.
+  regime.
+- **Engine (derivation golden, `rules mup None`):** `deep / adam` (residual L^−1, α = 1) gives the norm gains lr 1 =
+  L^(α−1) and ε L^−1 n^−1 (e_γ = Θ(1)), the boundary. `deep_alpha_half / adam` (residual folded into W_o / W_down's
+  L^−½ init) gives the gains lr 1 and ε L^−1 n^−1, so e_γ = L^−½ → 0 and the gain rate is Θ(1): the source's divergent
+  regime, if the parametrisations correspond. Its in-branch matrices (W_q, W_up) also get lr n^−1, not the source's
+  c/n, so the map needs checking before this is called an engine error.
 - **Decay:** decoupled AdamW unrolls to W^t = p_t W⁰ − Σ η_s(Π d_r)R_s; bounded raw-lr-coupled decay on A, B and
   readout (embedding undecayed) leaves the gain-free two-step width-limit Grams unchanged.
 - **Finite width (H5, one component):** replacing only the transpose-query-projected part of B⁰'s fresh noise is a

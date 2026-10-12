@@ -155,15 +155,14 @@ as in the second follow-up; the EMA's S2 = 0.02564 there is a different filter),
 ## Fifth follow-up (external, 2026-10-13): Muon's local lr assumption, composition, measurement
 
 Unverified; raw text `external/2026-10-13:staged/results/muon_local_depth.txt` (commit c2f48db9; condensed
-transcription). Checked here: f(1) = 0.69643640947 (five quintic steps), E_U = 3.15484527516 for amplitudes
-(1, 0.6, 0.3, 0.1), the lr table 1.12601 / 3.18483 ... 9.00805, and the generic sketch radii 0.9096 / 0.3972 / 0.2689.
+transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame example, and the generic sketch radii.
 
 - **The minimal local assumption:** the aligned-polar lr η0 = √m /(s_n √tr C) moves the layer output by √κ_in,
   κ_in = H_U / tr C, so the current exponent is right iff κ_in = Θ(1) (≤ 25/16 automatically). This is weaker than
   N5/p = Θ(1): a fixed-rank update qualifies if it captures a constant fraction of input energy (finite input frame,
   mean direction); a saturated update fails if its row space misses the inputs. κ_in ∝ n^−z corrects the lr exponent
-  by +z/2. C is the evaluated input law (own batch, probe batch or fresh inputs), and the same update can need
-  different exponents on different laws (own frame Θ(1), fresh isotropic Θ(√n)).
+  by +z/2. C is the evaluated input law (own batch, probe batch or fresh inputs): the unit-output lr of one fixed-rank update is
+  Θ(1) on its own input frame but Θ(√n) on fresh isotropic inputs.
 - **Joint witness:** H_U ≥ ⟨G, U⟩F² / E‖δ‖² (Cauchy-Schwarz, any x / δ dependence, exact on the batch), so
   |⟨G, U⟩| ≥ c √(E‖δ‖² tr C) certifies κ_in ≥ c².
 - **Compensation can break composition:** at unit local RMS ‖ΔW‖op² = m ‖U‖op² / H_U, which is m / stable rank on
