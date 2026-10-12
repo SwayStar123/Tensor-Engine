@@ -1,5 +1,5 @@
 """The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(a tensor an op reads through a saturating function has init scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
+(a tensor an op reads through a saturating function has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
@@ -8,13 +8,14 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tests.tp_models import attention_graph, unit
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -72,11 +73,16 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit of a hand-written parameterization: pre-activations that vanish with width are reported."""
+    """The audit of a hand-written parameterization: pre-activations that vanish with width in training (at init and in
+    their change per step) are reported; ones that vanish only at init are not (the update brings them to Theta(1))."""
     g = mlp(depth=2, biases=False, act="tanh")
-    scales = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=Mono()) for name, p in g.params.items()}
-    d = evaluate(g, scales)
+    small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
+             for name, p in g.params.items()}
+    d = evaluate(g, small)
     assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
+    d = evaluate(g, late)
+    assert {"W_in", "W_h1"} <= set(d.vanishing()) and d.degenerate() == {} and not d.issues
     assert derive_for(g, ADAM).degenerate() == {}
 
 
@@ -91,12 +97,29 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert d.unmet()["non_lazy"] == d.lazy()
 
 
-def test_a_forced_degeneracy_is_reported_not_hidden():
-    """muP's attention logits vanish at init (the multiplier is 1/d): the nondegenerate desideratum cannot hold with
-    non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
-    d = derive_for(transformer(), ADAM)
-    assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
-        "scores0", "scores1"}
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_attention_logits_vanish_at_init_and_are_nondegenerate_in_training(optimizer):
+    """muP's 1/d attention (head_dim grows): the logits vanish at init (CLT over q.k) but move by Theta(1) per step (LLN:
+    the updates of q and k are aligned with k and q), so the softmax is not linearised in training and nothing is
+    unmet. Measured: `experiments/attention_desiderata.py` (condition A: flat for SGD and Muon; damped Adam is still in its
+    onset at 10 steps, findings 2026-10-12)."""
+    d = derive_for(transformer(), optimizer)
+    assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
+    assert d.delta["scores0"] == Mono() and d.unmet() == {} and d.enforced == ()
+    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
+    """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores
+    required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
+    lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
+    `experiments/attention_desiderata.py`, condition B."""
+    d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
+    half = Mono.of(width=F(-1, 2))
+    assert d.forward["scores"] == Mono() and d.factors["scores"] == half
+    assert d.unmet() == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():

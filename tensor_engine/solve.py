@@ -6,7 +6,8 @@ Desiderata, applied to every tensor the graph computes:
 * stability in training: delta scale    <= 1 (an update changes entries by O(1));
 * maximality:            every sigma, mu and free multiplier as large as allowed,
                          upstream first;
-* nondegeneracy, non-laziness (`Assumptions.desiderata`): tensors read by saturating ops are Theta(1) at init, and
+* nondegeneracy, non-laziness (`Assumptions.desiderata`): tensors read by saturating ops are Theta(1) in training
+                         (init scale or change per step), and
                          no computed tensor is lazy. Lower bounds on scales, which the upper-bound variables
                          cannot express as rows; each is a disjunction over the terms of a max (`Desideratum`),
                          enforced by case split where the pure order violates it (`desiderata.enforce`).
@@ -297,6 +298,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     reads: list[str] = []
     exempt: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
+    change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     live = {}
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -351,14 +353,15 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
             reads.append(t.name)
-            init = [exact[t]] if exact[t] is not None else forward_terms_of[t]
-            if with_desiderata and "nondegenerate" in a.desiderata and init:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in init),
-                                              f"{t.name} is Theta(1) at init (read by {out.name})"))
-        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
-            scratch = _LPContext(a, known)
+            scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
+            if with_desiderata and "nondegenerate" in a.desiderata and scale:
+                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
+                                              f"{t.name} is Theta(1) in training (read by {out.name})"))
+        at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
+        if with_desiderata and not _in_stream(op):
             at_exact = terms if None in exact_inputs else _delta_terms(
-                op, exact_inputs, change, live.get(name), frozen.get(name), scratch)
+                op, exact_inputs, change, live.get(name), frozen.get(name), _LPContext(a, known))
+        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
@@ -372,7 +375,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 ctx.le(term - S, ONE, f"change of stream {stream}")
             ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
             change[out] = {**NO_CHANGE, Channel.PROP: S}
+            change_terms_of[out] = [S]
         else:
+            change_terms_of[out] = [term for c in CHANNELS for term in at_exact[c]] if at_exact is not None else []
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
         ctx.frozen = False
