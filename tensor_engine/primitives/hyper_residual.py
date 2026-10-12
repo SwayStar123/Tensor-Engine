@@ -7,7 +7,7 @@ writes its branch b (dims *d) into every stream with a write vector c (n,), time
 M and c are activations computed by the block (mHC: a gated projection of the normalised stream through a Sinkhorn
 projection and a sigmoid), so their changes are activation changes, not parameter updates. Uses: mHC (DeepSeek-V4,
 V4.1), hyper-connections with a doubly-stochastic mixing, and any n-stream residual whose streams are mixed by a
-Sinkhorn projection (the mixing must come from a doubly-stochastic op: `Primitive.doubly_stochastic`).
+Sinkhorn projection (the mixing must come from a doubly-stochastic op: `Primitive.fixed_sums`).
 
 Theory, the residual's (`primitives.residual`) generalised:
 * forward: a doubly-stochastic mixing is an l2 contraction closed under products that preserves the stream mean
@@ -16,22 +16,26 @@ Theory, the residual's (`primitives.residual`) generalised:
   positive write vector), and the stream must stay bounded over depth (claims.HYPER_DEPTH_BOUND), exactly the
   residual's constraint with the branch replaced by write x branch;
 * change: the stream's accumulated change passes through the mixing (a contraction); each block adds its write's and
-  branch's changes (dc b, c db, dc db) and its mixing's change applied to the stream (dM X, dM dX), summed over depth
-  as the residual's branch changes are (channel-dependent coherence). A mixing's change keeps the row sums, so it
-  annihilates equal streams and acts only on the stream's deviation from its mean over streams: for streams started
-  as copies (`Primitive.copy_axes`) that is the writes summed over depth, not the stream
+  branch's changes (dc b, c db, dc db) and its mixing's change applied to the stream after the step (dM X + dM dX),
+  summed over depth as the residual's branch changes are (channel-dependent coherence). A mixing's change keeps the
+  row sums, so it annihilates equal streams and acts only on the trained stream's deviation from its mean over
+  streams (`copies`, `ctx.deviation`; claims.FIXED_SUM_ANNIHILATION);
+* deviation (`Channel.DEVIATION`): a doubly-stochastic mixing with entries >= m (claims.SINKHORN_ENTRIES) contracts the
+  streams' deviation by 1 - n m < 1 per block, so the deviation is one block's write, not a sum over depth
   (claims.HYPER_STREAM_DEVIATION);
 * backward: to the stream M^T g (a contraction); to M and c a sum over the stream's feature coordinates
   (claims.COEFFICIENT_GRADIENT: CLT at init, aligned in training); to b sum_k c_k g_k over the streams
-  (claims.WEIGHTED_SUM_*: aligned in training, orthogonal at init).
+  (claims.WEIGHTED_SUM_*: aligned in training, orthogonal at init). Centered along the streams (`copy_backward`):
+  M^T passes only the gradient's centered part to the stream's, and M's gradient <g_k, X_j> is centered along both
+  indices only through the gradient's centered part and the stream's deviation (second order).
 ``scale=None`` lets the engine derive the residual multiplier (its depth exponent).
 """
 from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
-from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
-                      HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
+from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
+                      HYPER_STREAM_DEVIATION, HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from .base import ALL, Primitive, mix, passes
@@ -48,22 +52,11 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
-DISTINCT_STREAMS = Stated(
-    "distinct streams",
-    "the coefficient gradients (sums of g x_s over the features) are read as CLT sums at init for streams that differ. "
-    "n identical copies of one vector (the embedding copied into n streams: the first block's input always; later blocks' "
-    "while the static gate biases are zero and the dynamic gates, alpha ~ 0.01 in mHC, are small) give the read weights "
-    "the same gradient <g, x> for every stream, and a mix that feeds a normalisation has g orthogonal to its input, so "
-    "(sum_s A_s) <g, x> = 0: exactly zero in the first block, and smaller by n^-1/2 (and a constant of order alpha) in the "
-    "later ones, as is the collapse weights' gradient (the streams of a later block differ by the writes, whose per-stream "
-    "gates are r^-1/2 apart at init: derived by hand, limit r^-1 against the engine's r^-1/2, not by the engine). What the "
-    "engine does derive is the exact part: the first block's read gate and mixing gate have an identically zero gradient "
-    "(`onset.first_block_null`, from `expand` copies, a weighted read of copies being (sum A) x and the mixing of identical "
-    "streams not depending on the mixing). The exponent is therefore an upper bound at that symmetric point and "
-    "exact for generic streams (random static biases), where finite widths follow it (DeepSeek-V4 replica: slopes -1 at "
-    "zero biases, -1/2 with random ones; tests/test_tp_primitives.py::"
-    "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
-
+UNIFORM_DEVIATION_CONTRACTION = Stated(
+    "uniform stream-deviation contraction",
+    "the evolving centered stream deviation obeys the per-block mixing-plus-write recurrence, and every block has "
+    "n*m >= delta > 0 uniformly in depth; hence its geometric memory is O(1). This depth recurrence is an engine "
+    "assumption, not established by the Lean one-matrix contraction theorem")
 
 def mix_streams(mixing, stream):
     """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
@@ -92,15 +85,17 @@ def hyper_residual(stream, mixing, write, branch):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     first_step_excluded = (
         "the n streams are copies of one input at init, perfectly correlated along the stream axis, and the "
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, DISTINCT_STREAMS)
+    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, UNIFORM_DEVIATION_CONTRACTION)
 
-    claims = ("DOUBLY_STOCHASTIC_CONTRACTION", "HYPER_STREAM_FORWARD", "HYPER_STREAM_DEVIATION", "HYPER_DEPTH_BOUND",
-              "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
+    claims = ("DOUBLY_STOCHASTIC_CONTRACTION", "HYPER_STREAM_FORWARD", "FIXED_SUM_ANNIHILATION", "HYPER_STREAM_DEVIATION",
+              "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
+              "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
 
     builders = ("hyper_residual",)
 
@@ -125,18 +120,14 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "
                              f"{stream.dims[1:]}")
         producer = mixing.producer
-        if producer is None or not getattr(of(producer), "doubly_stochastic", False):
+        if producer is None or of(producer).fixed_sums(producer) is None:
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from a doubly-stochastic op "
                              "(e.g. sinkhorn): only then is the stream bounded over depth (an unconstrained mixing's "
                              "products grow geometrically in depth, not as a power law)")
         start = graph.stream_of(stream)
-        # streams started as copies of one vector (the start's input broadcast into the stream dim) deviate from
-        # their mean only through the writes (claims.HYPER_STREAM_DEVIATION)
-        initial = start.producer.inputs[0]
-        copies = initial.producer is not None and 0 in of(initial.producer).copy_axes(initial.producer)
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
-                         dilution=graph.depth_dilution if dilution is None else dilution, copies=copies)
+                         dilution=graph.depth_dilution if dilution is None else dilution)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical under a doubly-stochastic mixing (every column sums to one) and keep that if the
@@ -175,21 +166,52 @@ class HyperResidual(Primitive):
         a = ctx.assumptions
         stream, mixing, write, branch = xs
         d_stream, d_mixing, d_write, d_branch = dxs
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.INDEPENDENT}.get(ctx.channel, Coherence.INDEPENDENT)
-        over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
-        k, depth = ctx.factor(op), op.attrs["depth"]
+        k = ctx.factor(op)
         sources = rules.aligned_gain(op.inputs[0].dims[0].size, a.activation_alignment)   # sum_j dM_jk X_j
         through = [] if d_stream is None else DOUBLY_STOCHASTIC_CONTRACTION.exponent(x=d_stream)
+        if ctx.channel == rules.Channel.DEVIATION and ctx.deviation_axis == op.inputs[0].dims[0].name:
+            # not summed over depth: the mixing contracts the earlier blocks' deviation, so the stream's is that and one
+            # block's write (claims.HYPER_STREAM_DEVIATION); the mixing's deviation acts on the streams' only
+            # (claims.FIXED_SUM_ANNIHILATION: second order)
+            terms = [t for x in through for t in rules._present(HYPER_STREAM_DEVIATION, x=x)]
+            terms += [k + w for w in rules._product_delta(write, d_write, branch, d_branch, ONE)]
+            return terms + [t + sources for t in rules._present(FIXED_SUM_ANNIHILATION, change=d_mixing,
+                                                                   deviation=d_stream)]
+        over_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(ctx.channel, a),
+                                     op.attrs.get("dilution", ONE))
         writes = [t for gain in over_depth for t in rules._product_delta(write, d_write, branch, d_branch, k + gain)]
-        # a mixing's change annihilates equal streams: it acts on the stream's deviation from its mean over streams,
-        # the writes summed over depth for streams started as copies, else also the start
-        # (claims.HYPER_STREAM_DEVIATION); dM dX: the change's own deviation, at most dX
-        deviation = rules._present(HYPER_STREAM_DEVIATION, start=None if op.attrs.get("copies") else stream,
-                                   factor=k, depth=depth, write=write, branch=branch)
-        mixes = [t for gain in over_depth for dev in deviation
-                 for t in rules._product_delta(None, d_mixing, dev, d_stream, gain + sources)]
+        # a mixing's change annihilates equal streams: it acts on the deviation of the stream after the step
+        # (claims.FIXED_SUM_ANNIHILATION), that of `copies` for a stream on a copy flow, else the trained stream
+        deviation = ctx.deviation(op.inputs[0], op.inputs[0].dims[0].name)
+        if deviation is None:
+            deviation = rules._keep(stream, d_stream)
+        mixes = [t + gain + sources for gain in over_depth for dev in deviation
+                 for t in rules._present(FIXED_SUM_ANNIHILATION, change=d_mixing, deviation=dev)]
         return rules._keep(*through, *writes, *mixes)
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """Centered along the streams: dX_j = sum_k M_jk g_k keeps a copy-constant gradient (rows sum to 1, whatever M's
+        deviation), so the stream's centered gradient is the output's through M; M's gradient <g_k, X_j> is centered
+        along both its indices only through the output gradient's centered part (target k) and the stream's deviation
+        (source j); c's <g_k, s b> along k through the gradient's (claims.COEFFICIENT_GRADIENT)."""
+        from .. import copies
+        grads = self.backward(op, xs, g, p, factor, a)
+        cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
+        axis = op.inputs[0].dims[0].name
+        if axis not in sym.out_axes:
+            return grads, cen
+        c, dev = sym.centered[axis], sym.devs[0][axis]
+        count = total_size(op.inputs[0].dims[1:])
+        common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
+                                         else Coherence.INDEPENDENT) / 2
+        cen[0][axis] = None if c is None else mono_max(DOUBLY_STOCHASTIC_CONTRACTION.exponent(x=c))
+        if axis in sym.axes[1]:
+            cen[1][axis] = None if c is None or dev is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=dev + common, noise=dev, factor=ONE))
+        if axis in sym.axes[2]:
+            cen[2][axis] = None if c is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
+        return grads, cen
 
     def backward(self, op, xs, g, p, factor, a):
         stream, mixing, write, branch = xs
@@ -272,16 +294,20 @@ class HyperResidual(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import ConformanceCase
-        read = ("upper bound not attained: the read weights mix near-copy streams into a scale-invariant norm, so the "
-                "output gradient is orthogonal to the read and <g, X_j> sees only the streams' deviation from it "
-                "(claims.COEFFICIENT_GRADIENT's reading takes the whole stream)")
-        mixing = ("upper bound not attained: Sinkhorn's backward annihilates the column-constant part of the mixing's "
-                  "gradient <g_k, X_j>, which is all of it for copies: only the streams' deviation survives")
-        eps = ("Adam's eps follows the engine's (upper-bound) gradient scale of the mixing projection, whose actual "
-               "gradient is smaller (see the mixing's gradient), so eps damps its first step; Muon has no eps")
+        read = ("first order in the streams' deviation (`copies`): r^-1/2 at init times a CLT sum, approached slowly "
+                "from above (1-8x: -0.75, 1-32x: -0.85..-0.95 of -1; 2-16 blocks: -1.6, 2-32: -1.8..-1.9 of -2)")
+        mixing = ("second order (`copies`); along depth the engine's stream gradient is its largest over the layers, the "
+                  "last, whose deviation the collapse makes full (measured -0.93 there); earlier layers' are one "
+                  "deviation (L^-1) smaller, so the RMS over layers falls as -1.4")
+        raw = ("upper bound not attained along depth (L^-0.47): the raw <g_k, X_j>, before Sinkhorn's backward; "
+               "hypothesis, not derived: the stream's consumers normalise it, so <g, X> = 0 up to the writes' L^-1 "
+               "share, which the copy-constant part <g_k, mean X> inherits")
+        eps = ("Adam's eps follows the mixing projection's training-scale gradient (copies fully deviating); its first "
+               "gradient is below that by the copies' deficit (`copies.onset`), so eps damps its first step")
         expected = tuple(((q, name), read) for q in ("grad", "param")
-                         for name in ("A", "W_pre", "S_pre", "head_pre", "W_head_pre", "S_head_pre", "xf"))
-        expected += tuple(((q, name), mixing) for q in ("grad", "param") for name in ("B", "W_res", "S_res", "xh"))
+                         for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
+        expected += tuple(((q, name), mixing) for q in ("grad", "param") for name in ("W_res", "S_res"))
+        expected += ((("grad", "B"), raw),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),

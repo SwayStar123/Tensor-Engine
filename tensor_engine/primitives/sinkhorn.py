@@ -1,20 +1,10 @@
-"""sinkhorn: the Sinkhorn-Knopp projection of exp(logits) onto doubly-stochastic matrices over two fixed dims.
-
-
-DeepSeek-style finite mHC projection: a softmax along the columns' dim (each row) plus eps, then normalising
-each column (dividing by its sum + eps), then ``iters - 1`` more (row, column) rounds, so it ends with a column
-normalisation: every column sums to 1 (up to eps), every row approximately. Uses: mHC's residual mixing (a
-doubly-stochastic matrix is an l2 contraction closed under products, `primitives.hyper_residual`), optimal-transport
-attention (Sinkformer-style doubly-stochastic weights) and balanced assignment matrices.
-
-Theory like softmax: the logits must be O(1) (bounded range); the entries are then Theta(1/n) (claims.SINKHORN_ENTRIES,
-two-sided) and the derivative ~ v/n (claims.SINKHORN_STEP_DERIVATIVE, an upper bound composed over the steps).
-"""
+"""Finite epsilon-regularised Sinkhorn projection and its scaling rules."""
 from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
@@ -25,15 +15,26 @@ BOUNDED_LOGITS = Stated(
     "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
     "and the derivative rules under-estimates")
 
-NEGLIGIBLE_EPS = Stated(
-    "negligible sinkhorn eps",
-    "the executed iteration adds eps (1e-6) to the first softmax and to every normaliser; the identities are exact "
-    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
+FIXED_SUM_RESIDUAL = Stated(
+    "sinkhorn fixed-sum residual below copy deviation",
+    "when fixed sums are used for exact copy annihilation, the executed normalisation residual must be smaller than "
+    "the copy deviation delta being compared with: eps = o(delta) and rho^iters = o(delta), where rho < 1 is the "
+    "alternating-normalisation contraction under bounded logits. Fixed positive eps or a fixed iteration count does "
+    "not satisfy this condition along a scaling ray with delta tending to zero")
+
+
+def constant_sum_residual(size: int, iters: int, eps: float) -> float:
+    """Exact row/column-sum deficit of the executed kernel on constant square logits."""
+    steps = 2 * iters - 1
+    initial_sum = 1 + size * eps
+    if eps == 1:
+        inverse_sum = 1 / initial_sum + steps
+    else:
+        inverse_sum = eps ** steps / initial_sum + (1 - eps ** steps) / (1 - eps)
+    return 1 - 1 / inverse_sum
 
 
 def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
-    """DeepSeek's order over the last two dims (rows, cols): softmax over cols + eps, normalise the columns, then
-    iters - 1 rounds of (rows, columns): every column ends summing to 1 (up to eps)."""
     x = logits.softmax(dim=-1) + eps
     x = x / (x.sum(dim=-2, keepdim=True) + eps)
     for _ in range(iters - 1):
@@ -43,7 +44,6 @@ def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
 
 
 def sinkhorn(logits, iters: int = 20, eps: float = 1e-6):
-    """torch-level Sinkhorn projection over the last two dims of ``logits`` (..., n, n) (`sinkhorn_project`)."""
     return sinkhorn_project(logits, iters, eps)
 
 
@@ -53,8 +53,7 @@ class Sinkhorn(Primitive):
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
-    assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
-    doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    assumes = (BOUNDED_LOGITS,)
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 
@@ -63,8 +62,6 @@ class Sinkhorn(Primitive):
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
-        """Sinkhorn projection of exp(logits) over its last two dims ``(rows, cols)`` (of equal sizes), ``iters``
-        (row, column) rounds ending with a column normalisation (DeepSeek's mHC kernel)."""
         if logits.dims[-2:] != (rows, cols):
             raise ValueError(f"sinkhorn {name}: {logits.name}'s last two dims must be {(rows, cols)}, not "
                              f"{logits.dims}")
@@ -92,6 +89,28 @@ class Sinkhorn(Primitive):
         # the adjoint of the change map: the same bound
         return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
 
+    def fixed_sums(self, op):
+        op.attrs["fixed_sums_used"] = True
+        return op.attrs["rows"].name, op.attrs["cols"].name
+
+    def stated(self, op, assumptions=None):
+        stated = list(self.assumes)
+        if op.attrs.get("fixed_sums_used"):
+            stated.append(Stated(FIXED_SUM_RESIDUAL.name,
+                                 f"{FIXED_SUM_RESIDUAL.statement}; {op.output.name} executes eps={op.attrs['eps']} "
+                                 f"and iters={op.attrs['iters']}"))
+        return tuple(stated)
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """Use the exact fixed-sum rule under the residual condition emitted by ``stated``."""
+        axis = op.attrs["rows"].name
+        if op.attrs["cols"].name != axis or axis not in sym.out_axes:
+            return super().copy_backward(op, xs, g, p, factor, a, sym)
+        grads, cen = super().copy_backward(op, xs, g, p, factor, a, sym)
+        part = sym.centered[axis]
+        grads[0] = cen[0][axis] = None if part is None else mono_max(self.backward(op, xs, part, p, factor, a))
+        return grads, cen
+
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
 
@@ -112,8 +131,6 @@ class Sinkhorn(Primitive):
         return sinkhorn_project(xs[0], op.attrs["iters"], op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
-        """Entries ~ 1/n (exactly 1/n for constant logits); the matrices of different positions are alike when the
-        logits are dominated by a shared part (a static bias), correlation taken as 1."""
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
 
     def limit(self, op, model, xs, layer, name):

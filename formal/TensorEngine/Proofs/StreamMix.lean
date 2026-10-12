@@ -2,9 +2,9 @@
    from `tensor_engine/claims/streammix.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
    claim has an exponent reading) per claim; `TensorEngine/Axioms/StreamMix.lean` checks they use no `sorry`.
 
-   Helpers here: the Schur test for doubly-stochastic matrices (`ds_contract`), the second moment of a constant plus
-   a sum of orthogonal mean-zero terms (`orth_sum_sq`), and the weighted Jensen inequality used by the Sinkhorn step
-   (`weighted_mean_sq_le`). -/
+   Helpers here: the Schur test for nonnegative matrices with row and column sums at most c (`schur_contract`) and
+   its doubly-stochastic case (`ds_contract`), the second moment of a constant plus a sum of orthogonal mean-zero
+   terms (`orth_sum_sq`), and the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`). -/
 import TensorEngine.Generated.StreamMix
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums
@@ -33,31 +33,37 @@ lemma weighted_mean_sq_le {n : ℕ} (y w : Fin n → ℝ) (hy : ∀ k, 0 ≤ y k
   rw [e1, e2, e3] at hcs
   exact hcs
 
-/-- Schur test: a nonnegative matrix with row and column sums at most 1 is an l2 contraction (per coordinate r). -/
-lemma ds_contract {n d : ℕ} (P : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ)
-    (h0 : ∀ i j, 0 ≤ P i j) (hrow : ∀ i, ∑ j, P i j ≤ 1) (hcol : ∀ j, ∑ i, P i j ≤ 1) :
-    ∑ i, ∑ r, (∑ j, P i j * X j r) ^ 2 ≤ ∑ j, ∑ r, X j r ^ 2 := by
-  have key : ∀ i r, (∑ j, P i j * X j r) ^ 2 ≤ ∑ j, P i j * X j r ^ 2 := by
+/-- Schur test: a nonnegative matrix with row and column sums at most c is an l2 contraction by c (per coordinate r). -/
+lemma schur_contract {n d : ℕ} (P : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (c : ℝ) (hc : 0 ≤ c)
+    (h0 : ∀ i j, 0 ≤ P i j) (hrow : ∀ i, ∑ j, P i j ≤ c) (hcol : ∀ j, ∑ i, P i j ≤ c) :
+    ∑ i, ∑ r, (∑ j, P i j * X j r) ^ 2 ≤ c ^ 2 * ∑ j, ∑ r, X j r ^ 2 := by
+  have key : ∀ i r, (∑ j, P i j * X j r) ^ 2 ≤ c * ∑ j, P i j * X j r ^ 2 := by
     intro i r
     have hcs := weighted_mean_sq_le (P i) (fun j => X j r) (h0 i)
     have hnn : 0 ≤ ∑ j, P i j * X j r ^ 2 :=
       Finset.sum_nonneg fun j _ => mul_nonneg (h0 i j) (sq_nonneg _)
     calc (∑ j, P i j * X j r) ^ 2 ≤ (∑ j, P i j) * ∑ j, P i j * X j r ^ 2 := hcs
-      _ ≤ 1 * ∑ j, P i j * X j r ^ 2 := mul_le_mul_of_nonneg_right (hrow i) hnn
-      _ = ∑ j, P i j * X j r ^ 2 := one_mul _
-  have percol : ∀ r, ∑ i, (∑ j, P i j * X j r) ^ 2 ≤ ∑ j, X j r ^ 2 := by
+      _ ≤ c * ∑ j, P i j * X j r ^ 2 := mul_le_mul_of_nonneg_right (hrow i) hnn
+  have percol : ∀ r, ∑ i, (∑ j, P i j * X j r) ^ 2 ≤ c ^ 2 * ∑ j, X j r ^ 2 := by
     intro r
-    calc ∑ i, (∑ j, P i j * X j r) ^ 2 ≤ ∑ i, ∑ j, P i j * X j r ^ 2 :=
+    calc ∑ i, (∑ j, P i j * X j r) ^ 2 ≤ ∑ i, c * ∑ j, P i j * X j r ^ 2 :=
           Finset.sum_le_sum fun i _ => key i r
-      _ = ∑ j, (∑ i, P i j) * X j r ^ 2 := by
-          rw [Finset.sum_comm]
-          exact Finset.sum_congr rfl fun j _ => (Finset.sum_mul _ _ _).symm
-      _ ≤ ∑ j, 1 * X j r ^ 2 :=
-          Finset.sum_le_sum fun j _ => mul_le_mul_of_nonneg_right (hcol j) (sq_nonneg _)
-      _ = ∑ j, X j r ^ 2 := by simp
+      _ = c * ∑ j, (∑ i, P i j) * X j r ^ 2 := by
+          rw [← Finset.mul_sum, Finset.sum_comm]
+          exact congrArg (c * ·) (Finset.sum_congr rfl fun j _ => (Finset.sum_mul _ _ _).symm)
+      _ ≤ c * ∑ j, c * X j r ^ 2 :=
+          mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun j _ =>
+            mul_le_mul_of_nonneg_right (hcol j) (sq_nonneg _)) hc
+      _ = c ^ 2 * ∑ j, X j r ^ 2 := by rw [← Finset.mul_sum]; ring
   calc ∑ i, ∑ r, (∑ j, P i j * X j r) ^ 2 = ∑ r, ∑ i, (∑ j, P i j * X j r) ^ 2 := Finset.sum_comm
-    _ ≤ ∑ r, ∑ j, X j r ^ 2 := Finset.sum_le_sum fun r _ => percol r
-    _ = ∑ j, ∑ r, X j r ^ 2 := Finset.sum_comm
+    _ ≤ ∑ r, c ^ 2 * ∑ j, X j r ^ 2 := Finset.sum_le_sum fun r _ => percol r
+    _ = c ^ 2 * ∑ j, ∑ r, X j r ^ 2 := by rw [← Finset.mul_sum, Finset.sum_comm]
+
+/-- Schur test at c = 1: a nonnegative matrix with row and column sums at most 1 contracts. -/
+lemma ds_contract {n d : ℕ} (P : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ)
+    (h0 : ∀ i j, 0 ≤ P i j) (hrow : ∀ i, ∑ j, P i j ≤ 1) (hcol : ∀ j, ∑ i, P i j ≤ 1) :
+    ∑ i, ∑ r, (∑ j, P i j * X j r) ^ 2 ≤ ∑ j, ∑ r, X j r ^ 2 := by
+  simpa using schur_contract P X 1 zero_le_one h0 hrow hcol
 
 /-- Column sums 1 conserve the stream sum. -/
 lemma ds_sum {n d : ℕ} (P : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (hcol : ∀ j, ∑ i, P i j = 1) (r : Fin d) :
@@ -94,107 +100,7 @@ theorem orth_sum_sq {L : ℕ} (c : ℝ) (f : Fin L → Ω → ℝ) (hL2 : ∀ l,
     integral_const, integral_const_mul, hSmean, hS2]
   simp
 
-/-- A fixed array plus blocks' linear images of writes that are mean zero and orthogonal across blocks: the second
-    moment splits exactly into the array's and each block's. -/
-theorem orth_stream_eq {L n d : ℕ} (A : Fin n → Fin d → ℝ) (Q : Fin L → Fin n → Fin n → ℝ)
-    (V : Fin L → Fin n → Fin d → Ω → ℝ) (hV : ∀ l j r, MemLp (V l j r) 2)
-    (hVmean : ∀ l j r, ∫ ω, V l j r ω = 0)
-    (hVorth : ∀ l l' j k r, l ≠ l' → ∫ ω, V l j r ω * V l' k r ω = 0) :
-    ∫ ω, ∑ i, ∑ r, (A i r + ∑ l, ∑ j, Q l i j * V l j r ω) ^ 2
-      = ∑ i, ∑ r, A i r ^ 2 + ∑ l, ∫ ω, ∑ i, ∑ r, (∑ j, Q l i j * V l j r ω) ^ 2 := by
-  set f : Fin n → Fin d → Fin L → Ω → ℝ := fun i r l ω => ∑ j, Q l i j * V l j r ω with hf
-  have hfL2 : ∀ i r l, MemLp (f i r l) 2 := fun i r l =>
-    memLp_finsetSum _ fun j _ => (hV l j r).const_mul (Q l i j)
-  have hfmean : ∀ i r l, ∫ ω, f i r l ω = 0 := by
-    intro i r l
-    simp only [hf]
-    rw [integral_finsetSum _ fun j _ => ((hV l j r).integrable one_le_two).const_mul _]
-    simp [integral_const_mul, hVmean]
-  have hforth : ∀ i r l l', l ≠ l' → ∫ ω, f i r l ω * f i r l' ω = 0 := by
-    intro i r l l' hll
-    simp only [hf]
-    have hexp : ∀ ω, (∑ j, Q l i j * V l j r ω) * (∑ k, Q l' i k * V l' k r ω)
-        = ∑ j, ∑ k, (Q l i j * Q l' i k) * (V l j r ω * V l' k r ω) := by
-      intro ω
-      rw [Finset.sum_mul_sum]
-      exact Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => by ring
-    simp_rw [hexp]
-    have hint : ∀ j k, Integrable (fun ω => (Q l i j * Q l' i k) * (V l j r ω * V l' k r ω)) :=
-      fun j k => ((hV l j r).integrable_mul (hV l' k r)).const_mul _
-    rw [integral_finsetSum _ fun j _ => integrable_finsetSum _ fun k _ => hint j k]
-    refine Finset.sum_eq_zero fun j _ => ?_
-    rw [integral_finsetSum _ fun k _ => hint j k]
-    refine Finset.sum_eq_zero fun k _ => ?_
-    rw [integral_const_mul, hVorth l l' j k r hll, mul_zero]
-  have hentry : ∀ i r, ∫ ω, (A i r + ∑ l, f i r l ω) ^ 2 = A i r ^ 2 + ∑ l, ∫ ω, (f i r l ω) ^ 2 :=
-    fun i r => orth_sum_sq (A i r) (f i r) (hfL2 i r) (hfmean i r) (hforth i r)
-  have hZsq : ∀ i r, Integrable (fun ω => (A i r + ∑ l, f i r l ω) ^ 2) := fun i r =>
-    ((memLp_const (A i r)).add (memLp_finsetSum _ fun l _ => hfL2 i r l)).integrable_sq
-  have hwsq : ∀ l i r, Integrable (fun ω => (f i r l ω) ^ 2) := fun l i r => (hfL2 i r l).integrable_sq
-  have hstream : ∀ ω, ∑ i, ∑ r, (A i r + ∑ l, ∑ j, Q l i j * V l j r ω) ^ 2
-      = ∑ i, ∑ r, (A i r + ∑ l, f i r l ω) ^ 2 := fun ω => rfl
-  simp_rw [hstream]
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun r _ => hZsq i r]
-  have hinner : ∀ i, ∫ ω, ∑ r, (A i r + ∑ l, f i r l ω) ^ 2 = ∑ r, (A i r ^ 2 + ∑ l, ∫ ω, (f i r l ω) ^ 2) :=
-    fun i => by
-      rw [integral_finsetSum _ fun r _ => hZsq i r]
-      exact Finset.sum_congr rfl fun r _ => hentry i r
-  simp only [hinner, Finset.sum_add_distrib]
-  congr 1
-  have hblock : ∀ l, ∫ ω, ∑ i, ∑ r, (f i r l ω) ^ 2 = ∑ i, ∑ r, ∫ ω, (f i r l ω) ^ 2 := fun l => by
-    rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun r _ => hwsq l i r]
-    exact Finset.sum_congr rfl fun i _ => integral_finsetSum _ fun r _ => hwsq l i r
-  have hblock' : ∀ l, ∫ ω, ∑ i, ∑ r, (∑ j, Q l i j * V l j r ω) ^ 2 = ∑ i, ∑ r, ∫ ω, (f i r l ω) ^ 2 :=
-    fun l => hblock l
-  simp only [hblock']
-  calc ∑ i, ∑ r, ∑ l, ∫ ω, (f i r l ω) ^ 2 = ∑ i, ∑ l, ∑ r, ∫ ω, (f i r l ω) ^ 2 :=
-        Finset.sum_congr rfl fun i _ => Finset.sum_comm
-    _ = ∑ l, ∑ i, ∑ r, ∫ ω, (f i r l ω) ^ 2 := Finset.sum_comm
-
 end Probability
-
-/-- Subtracting the mean over streams before a mixing with rows summing to 1: Σ_j (P_ij - 1/n) y_j
-    = Σ_j P_ij (y_j - ȳ). -/
-lemma dev_mix {n : ℕ} (P : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (hrow : ∀ i, ∑ j, P i j = 1) (i : Fin n) :
-    ∑ j, (P i j - 1 / n) * y j = ∑ j, P i j * (y j - (∑ k, y k) / n) := by
-  have h1 : ∑ j, (P i j - 1 / n) * y j = ∑ j, P i j * y j - (∑ k, y k) / n := by
-    rw [show (∑ j, (P i j - 1 / n) * y j) = ∑ j, (P i j * y j - y j / n) from
-      Finset.sum_congr rfl fun j _ => by ring, Finset.sum_sub_distrib, Finset.sum_div]
-  have h2 : ∑ j, P i j * (y j - (∑ k, y k) / n) = ∑ j, P i j * y j - (∑ j, P i j) * ((∑ k, y k) / n) := by
-    rw [show (∑ j, P i j * (y j - (∑ k, y k) / n)) = ∑ j, (P i j * y j - P i j * ((∑ k, y k) / n)) from
-      Finset.sum_congr rfl fun j _ => by ring, Finset.sum_sub_distrib, Finset.sum_mul]
-  rw [h1, h2, hrow i, one_mul]
-
-/-- The deviation from the mean is an orthogonal projection: Σ_j (y_j - ȳ)² ≤ Σ_j y_j². -/
-lemma dev_sq_le {n : ℕ} (y : Fin n → ℝ) : ∑ j, (y j - (∑ k, y k) / n) ^ 2 ≤ ∑ j, y j ^ 2 := by
-  rcases Nat.eq_zero_or_pos n with hn | hn
-  · subst hn; simp
-  have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
-  set m := (∑ k, y k) / n with hm
-  have hsum : ∑ k, y k = n * m := by rw [hm]; field_simp
-  have hexp : ∑ j, (y j - m) ^ 2 = ∑ j, y j ^ 2 - n * m ^ 2 := by
-    have : ∑ j, (y j - m) ^ 2 = ∑ j, y j ^ 2 - 2 * m * ∑ j, y j + ∑ _j : Fin n, m ^ 2 := by
-      rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [this, hsum]
-    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    ring
-  rw [hexp]
-  nlinarith [sq_nonneg m, hnpos]
-
-/-- A doubly-stochastic mixing of the deviations from the mean is a contraction of the original array. -/
-lemma ds_dev_contract {n d : ℕ} (P : Fin n → Fin n → ℝ) (Y : Fin n → Fin d → ℝ)
-    (h0 : ∀ i j, 0 ≤ P i j) (hrow : ∀ i, ∑ j, P i j = 1) (hcol : ∀ j, ∑ i, P i j = 1) :
-    ∑ i, ∑ r, (∑ j, (P i j - 1 / n) * Y j r) ^ 2 ≤ ∑ j, ∑ r, Y j r ^ 2 := by
-  set D : Fin n → Fin d → ℝ := fun j r => Y j r - (∑ k, Y k r) / n with hD
-  have heq : ∀ i r, ∑ j, (P i j - 1 / n) * Y j r = ∑ j, P i j * D j r := fun i r =>
-    dev_mix P (fun j => Y j r) hrow i
-  simp only [heq]
-  calc ∑ i, ∑ r, (∑ j, P i j * D j r) ^ 2 ≤ ∑ j, ∑ r, D j r ^ 2 :=
-        ds_contract P D h0 (fun i => (hrow i).le) (fun j => (hcol j).le)
-    _ = ∑ r, ∑ j, D j r ^ 2 := Finset.sum_comm
-    _ ≤ ∑ r, ∑ j, Y j r ^ 2 := Finset.sum_le_sum fun r _ => dev_sq_le (fun j => Y j r)
-    _ = ∑ j, ∑ r, Y j r ^ 2 := Finset.sum_comm
 
 end StreamMix
 
@@ -626,57 +532,55 @@ theorem hyper_stream_forward_scaling_holds : hyper_stream_forward_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 2 <;> ring
 
+/-! ### fixed_sum_annihilation -/
+
+theorem fixed_sum_annihilation_identity_holds : fixed_sum_annihilation_identity := by
+  intro n d D X m hD k r
+  have h : ∑ j, D j k * (X j r - m r) = ∑ j, D j k * X j r - (∑ j, D j k) * m r := by
+    rw [Finset.sum_mul, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  rw [h, hD k, zero_mul, sub_zero]
+
+theorem fixed_sum_annihilation_scaling_holds : fixed_sum_annihilation_scaling := by
+  intro N c v hN
+  simp only [one_mul, ← Real.rpow_add hN]
+
 /-! ### hyper_stream_deviation -/
 
+lemma deviation_contract {n d : ℕ} (P : Fin n → Fin n → ℝ) (m : ℝ) (v : Fin n → Fin d → ℝ)
+    (_hm : 0 ≤ m) (hPm : ∀ i j, m ≤ P i j) (hrow : ∀ i, ∑ j, P i j = 1)
+    (hcol : ∀ j, ∑ i, P i j = 1) (hv : ∀ r, ∑ j, v j r = 0) :
+    ∑ i, ∑ r, (∑ j, P i j * v j r) ^ 2 ≤ (1 - n * m) ^ 2 * ∑ j, ∑ r, v j r ^ 2 := by
+    -- P - m J has row and column sums c = 1 - n m ≥ 0 and agrees with P on column-centred v
+    set c : ℝ := 1 - n * m with hc
+    have hc0 : 0 ≤ c := by
+      rcases Nat.eq_zero_or_pos n with hn | hn
+      · subst hn
+        simp [hc]
+      · have h := Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) => hPm ⟨0, hn⟩ j
+        rw [hrow] at h
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+        linarith
+    have hsum : ∀ i, ∑ j, (P i j - m) = c := fun i => by
+      rw [Finset.sum_sub_distrib, hrow i]
+      simp [hc]
+    have hsum' : ∀ j, ∑ i, (P i j - m) = c := fun j => by
+      rw [Finset.sum_sub_distrib, hcol j]
+      simp [hc]
+    have heq : ∀ i r, ∑ j, (P i j - m) * v j r = ∑ j, P i j * v j r := fun i r => by
+      simp_rw [sub_mul]
+      rw [Finset.sum_sub_distrib, ← Finset.mul_sum, hv r, mul_zero, sub_zero]
+    have h := schur_contract (fun i j => P i j - m) v c hc0 (fun i j => sub_nonneg.mpr (hPm i j))
+      (fun i => (hsum i).le) (fun j => (hsum' j).le)
+    simpa only [heq] using h
+
 theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity := by
-  refine ⟨fun n d D X m hD i r => ?_, ?_⟩
-  · have h : ∑ j, D i j * (X j r - m r) = ∑ j, D i j * X j r - (∑ j, D i j) * m r := by
-      rw [Finset.sum_mul, ← Finset.sum_sub_distrib]
-      exact Finset.sum_congr rfl fun j _ => by ring
-    rw [h, hD i, zero_mul, sub_zero]
-  · intro Ω _ _ L n d P0 P x0 V hP0row hP0 hProw hPcol hV hVmean hVorth
-    rcases Nat.eq_zero_or_pos n with hn | hn
-    · subst hn
-      simp
-    have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
-    -- the deviation from the mean over streams is Σ_l (P_l - J/n) V_l: the copies cancel
-    have hdev : ∀ ω i r, (∑ j, P0 i j * x0 r + ∑ l, ∑ j, P l i j * V l j r ω)
-        - (∑ i', (∑ j, P0 i' j * x0 r + ∑ l, ∑ j, P l i' j * V l j r ω)) / n
-        = 0 + ∑ l, ∑ j, (P l i j - 1 / n) * V l j r ω := by
-      intro ω i r
-      have hcopy : ∀ i', ∑ j, P0 i' j * x0 r = x0 r := fun i' => by
-        rw [← Finset.sum_mul, hP0row i', one_mul]
-      have htot : ∑ i', (∑ j, P0 i' j * x0 r + ∑ l, ∑ j, P l i' j * V l j r ω)
-          = n * x0 r + ∑ l, ∑ j, V l j r ω := by
-        rw [Finset.sum_add_distrib]
-        simp only [hcopy, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-        congr 1
-        rw [Finset.sum_comm]
-        exact Finset.sum_congr rfl fun l _ => ds_sum (P l) (fun j r => V l j r ω) (hPcol l) r
-      have hsplit : ∑ l, ∑ j, (P l i j - 1 / n) * V l j r ω
-          = ∑ l, ∑ j, P l i j * V l j r ω - (∑ l, ∑ j, V l j r ω) / n := by
-        rw [Finset.sum_div, ← Finset.sum_sub_distrib]
-        refine Finset.sum_congr rfl fun l _ => ?_
-        rw [Finset.sum_div, ← Finset.sum_sub_distrib]
-        exact Finset.sum_congr rfl fun j _ => by ring
-      rw [htot, hcopy i, zero_add, hsplit]
-      field_simp
-      ring
-    simp_rw [hdev]
-    have key := orth_stream_eq (fun _ _ => (0 : ℝ)) (fun l i j => P l i j - 1 / n) V hV hVmean hVorth
-    rw [key]
-    have hz : ∑ i : Fin n, ∑ r : Fin d, (0 : ℝ) ^ 2 = 0 := by simp
-    rw [hz, zero_add]
-    refine Finset.sum_le_sum fun l _ => integral_mono ?_ ?_ fun ω =>
-      ds_dev_contract (P l) (fun j r => V l j r ω) (hP0 l) (hProw l) (hPcol l)
-    · exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun r _ =>
-        (memLp_finsetSum _ fun j _ => (hV l j r).const_mul _).integrable_sq
-    · exact integrable_finsetSum _ fun j _ => integrable_finsetSum _ fun r _ => (hV l j r).integrable_sq
+  intro n d P m v hm hPm hrow hcol hv
+  exact deviation_contract P m v hm hPm hrow hcol hv
 
 theorem hyper_stream_deviation_scaling_holds : hyper_stream_deviation_scaling := by
-  intro N ς D φ ω β hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 2 <;> ring
+  intro N x hN
+  simp
 
 /-! ### hyper_depth_bound -/
 

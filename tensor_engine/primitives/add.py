@@ -11,6 +11,7 @@ from .base import SHIFTS, Primitive, mix, passes
 class Add(Primitive):
     kind = "add"
     equivariant = True
+    affine = True
     sums_operands = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
