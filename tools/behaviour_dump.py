@@ -77,7 +77,7 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(), TrainingScale("signal")):
+                    for ts in (None, TrainingScale(), TrainingScale(first_moment="signal", second_moment="signal")):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -97,8 +97,9 @@ def derivation() -> str:
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
     for e in (0, 1, -1):
         for p in (None, 1, 2):
-            for reg in ("noise", "signal"):
-                buf.append(f"sde e={e} p={p} {reg}: {sde.schedule(scale=TrainingScale(reg), update_power=e, eps_power=p)}")
+            for label, scale in (("noise", TrainingScale()),
+                                 ("signal", TrainingScale(first_moment="signal", second_moment="signal"))):
+                buf.append(f"sde e={e} p={p} {label}: {sde.schedule(scale=scale, update_power=e, eps_power=p)}")
     buf.append(f"sde legacy: {sde.schedule(True)} {sde.schedule(False)}")
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)

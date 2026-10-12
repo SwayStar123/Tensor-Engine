@@ -16,6 +16,65 @@ def test_complete_d_p_schedule_factors():
         assert got == claimed, f"{quantity}: engine {got}, paper {claimed}"
 
 
+def test_default_two_moment_rule_is_the_previous_weak_force_rule():
+    s = schedule(normalises_gradient=True)
+    assert s.steps == Mono.of(batch=-1, tokens=1)
+    assert s.lr == s.weight_decay == Mono.of(batch="1/2", tokens="-1/2")
+    assert s.eps == Mono.of(batch="-1/2")
+    assert s.weight_decay_decoupled == s.one_minus_beta == Mono.of(batch=1, tokens=-1)
+
+
+def test_two_moment_cases_fall_out_of_independent_dominance_statements():
+    coherent = schedule(True, TrainingScale(first_moment="signal", second_moment="noise"))
+    assert coherent.lr == Mono.of(batch="1/2", tokens=-1)
+    assert coherent.eps == Mono.of(batch="-1/2")
+    assert coherent.weight_decay == Mono.of(batch="1/2")
+    signal = schedule(True, TrainingScale(first_moment="signal", second_moment="signal"))
+    assert signal.lr == signal.weight_decay_decoupled == Mono.of(batch=1, tokens=-1)
+    assert signal.eps == signal.weight_decay == Mono()
+
+
+def test_two_moment_crossing_is_not_selected_silently():
+    import pytest
+
+    scale = TrainingScale(mean_gradient=Mono.of(batch=-1), first_moment="noise",
+                          axis_ranges=(("batch", 0.25, 4),))
+    with pytest.raises(ValueError, match="first moment a.*cross"):
+        schedule(True, scale)
+
+
+def test_raw_adamw_is_conjugate_to_the_normalised_recursion():
+    import math
+    import torch
+
+    gradients = torch.tensor([[0.7, -1.2], [-0.3, 0.9], [1.1, 0.2]], dtype=torch.float64)
+    rhos = (1.0, 0.8, 0.35)
+    c, damping, decay = 0.17, 0.08, 0.23
+    for batch, tokens, a, b in ((4.0, 1024.0, 0.4, 0.7), (25.0, 2500.0, 1.3, 0.2)):
+        h = batch / tokens
+        eta, eps, weight_decay = c * h * b / a, damping * b, decay * a / b
+        beta1, beta2 = math.exp(-0.9 * h), math.exp(-1.7 * h)
+        theta = torch.tensor([0.4, -0.2], dtype=torch.float64)
+        theta_n = theta.clone()
+        m = torch.zeros_like(theta)
+        v = torch.zeros_like(theta)
+        M = torch.zeros_like(theta)
+        V = torch.zeros_like(theta)
+        for step, (gradient, rho) in enumerate(zip(gradients, rhos), 1):
+            m = beta1 * m + (1 - beta1) * gradient
+            v = beta2 * v + (1 - beta2) * gradient.square()
+            M = beta1 * M + (1 - beta1) * gradient / a
+            V = beta2 * V + (1 - beta2) * gradient.square() / b ** 2
+            gamma1, gamma2 = 1 - beta1 ** step, 1 - beta2 ** step
+            theta = ((1 - eta * rho * weight_decay) * theta
+                     - eta * rho * (m / gamma1) / ((v / gamma2).sqrt() + eps))
+            theta_n = ((1 - c * decay * h * rho) * theta_n
+                       - c * h * rho * (M / gamma1) / ((V / gamma2).sqrt() + damping))
+            torch.testing.assert_close(m / a, M, rtol=0, atol=8e-16)
+            torch.testing.assert_close(v / b ** 2, V, rtol=0, atol=8e-16)
+            torch.testing.assert_close(theta, theta_n, rtol=0, atol=8e-16)
+
+
 def test_power_lines_reference_is_separate_from_engine_iso_horizon():
     s = schedule(normalises_gradient=True)
     timescale = Mono.of(batch=1, tokens=-1) - s.lr - s.weight_decay
@@ -62,9 +121,10 @@ def test_complete_d_p_adamlh_weight_decay_rule():
     assert schedule(True).weight_decay_decoupled == schedule(True).lr * 2
 
 
-def test_signal_regime_has_no_batch_benefit():
-    s = schedule(True, TrainingScale("signal"))
-    assert s.lr == s.eps == s.one_minus_beta == Mono()
+def test_signal_denominator_uses_the_clock_rule():
+    s = schedule(True, TrainingScale(first_moment="signal", second_moment="signal"))
+    assert s.lr == s.one_minus_beta == Mono.of(batch=1, tokens=-1)
+    assert s.eps == s.weight_decay == Mono()
     assert s.steps == Mono.of(batch=-1, tokens=1)
 
 
@@ -83,6 +143,19 @@ def test_full_table_multiplies_width_depth_and_schedule():
     assert muon["W_up"].eps == Mono.of(depth=-1, batch="-1/2") and muon["ln_f"].eps == rules["ln_f"].eps
     assert muon["W_up"].one_minus_beta == Mono()       # post-filter normalisation requires fixed momentum
     assert muon["ln_f"].one_minus_beta == Mono.of(batch=1, tokens=-1)  # Muon vectors run Adam
+
+
+def test_parameter_groups_can_state_distinct_moment_scalings():
+    d = derive(deep_transformer(), init_independent_of=("depth",))
+    scales = {name: TrainingScale() for name in d.params}
+    scales["W_up"] = TrainingScale(first_moment="signal", second_moment="noise")
+    rules = parameterize(d, ADAM, training=scales)
+    assert rules["W_up"].lr.get("tokens") == -1
+    assert rules["W_down"].lr.get("tokens") == Mono.of(tokens="-1/2").get("tokens")
+    del scales["embed"]
+    import pytest
+    with pytest.raises(ValueError, match="embed: missing batch/duration assumptions"):
+        parameterize(d, ADAM, training=scales)
 
 
 def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
@@ -145,7 +218,7 @@ def test_anytime_rendering_of_the_duration_rules():
     assert f["lr"] == pytest.approx(0.5) and f["one_minus_beta"] == pytest.approx(0.25)
     assert anytime(schedule(True), 500, 1000)["lr"] == 1.0                     # before the start: unchanged
     assert anytime(schedule(False), 4000, 1000)["lr"] == pytest.approx(0.5)
-    assert anytime(schedule(True, TrainingScale("signal")), 4000, 1000)["lr"] == 1.0
+    assert anytime(schedule(True, TrainingScale(first_moment="signal", second_moment="signal")), 4000, 1000)["lr"] == 0.25
 
 
 def test_batch_rules_come_from_the_optimizer_calculus():
@@ -162,5 +235,6 @@ def test_batch_rules_come_from_the_optimizer_calculus():
     assert w_h1(ADAM).eps.get("batch") == Mono.of(batch="-1/2").get("batch")
     for opt in (ADAFACTOR, SHAMPOO, SHAMPOO2):
         assert w_h1(opt).eps.get("batch") == -1, opt.name
-    assert w_h1(SHAMPOO2).lr.get("batch") == 0 and w_h1(SHAMPOO2).lr.get("tokens") == Mono.of(tokens="-1/2").get("tokens")
+    assert w_h1(SHAMPOO2).lr.get("batch") == Mono.of(batch="1/2").get("batch")
+    assert w_h1(SHAMPOO2).lr.get("tokens") == Mono.of(tokens="-1/2").get("tokens")
     assert w_h1(SGD).lr.get("batch") == 1

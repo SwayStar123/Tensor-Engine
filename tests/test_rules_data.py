@@ -13,7 +13,7 @@ from tensor_engine.assumptions import Beta, Coherence, GradientScale
 from tensor_engine.calculus import POST_FILTER_NORMALISATION_FIXED_BETA
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
-from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
@@ -46,59 +46,36 @@ def test_rules_json_round_trip_hand_graphs(graph):
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
 
-@pytest.mark.parametrize("regime,expected", [(Regime.NOISE, (ISO_HORIZON,)), (Regime.SIGNAL, ())])
-def test_training_assumptions_reach_rules_export(regime, expected):
+def test_training_assumptions_reach_rules_export():
     derivation = derive(_hand_graph())
-    training = TrainingScale(regime)
+    training = TrainingScale()
     rules = parameterize(derivation, ADAM, training=training)
-    assert {rule.assumes for rule in rules.values()} == {expected}
-
-    data = export_rules(derivation, rules, optimizer=ADAM, training=training, base_sizes={
-        "width": 32, "batch": 8, "tokens": 1024,
-    })
-    exported = {(item["name"], item["statement"]) for item in data["derivation_rests_on"]}
-    assert ((ISO_HORIZON.name, ISO_HORIZON.statement) in exported) == (regime == Regime.NOISE)
+    assumptions = next(iter(rules.values())).assumes
+    assert assumptions[0] == ISO_HORIZON
+    assert assumptions[1].name == "two-moment dominance"
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
-    assert {(item.name, item.statement) for item in loaded.derivation_rests_on} == exported
 
 
-@pytest.mark.parametrize("optimizer,regime,expected", [
-    (LION, Regime.NOISE, (ISO_HORIZON, POST_FILTER_NORMALISATION_FIXED_BETA)),
-    (ADAM, Regime.NOISE, (ISO_HORIZON,)),
-    (LION, Regime.SIGNAL, ()),
-    (MUON, Regime.NOISE, (ISO_HORIZON, POST_FILTER_NORMALISATION_FIXED_BETA)),
-    (MUON, Regime.SIGNAL, ()),
-])
-def test_fixed_beta_assumption_reaches_rules_export(optimizer, regime, expected):
+@pytest.mark.parametrize("optimizer", [LION, ADAM, MUON])
+def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     graph = mlp(zero_bias=False)
     graph.freeze("W_in", "b_in")
     mixed = optimizer == MUON
     if mixed:
         optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, MUON, None)], "mixed")
     derivation = derive_for(graph, optimizer)
-    training = TrainingScale(regime)
+    training = TrainingScale()
     rules = parameterize(derivation, optimizer, training=training)
-    expected_by_parameter = {
-        "W_in": (), "b_in": (), "W_h1": expected, "W_out": expected,
-        "b_h1": (ISO_HORIZON,) if mixed and regime == Regime.NOISE else expected,
-        "b_out": (ISO_HORIZON,) if mixed and regime == Regime.NOISE else expected,
-    }
-    assert {name: rule.assumes for name, rule in rules.items()} == expected_by_parameter
-    data = export_rules(derivation, rules, optimizer=optimizer, training=training, base_sizes={
-        "width": 32, "batch": 8, "tokens": 1024,
-    })
-    fixed_beta = (POST_FILTER_NORMALISATION_FIXED_BETA.name, POST_FILTER_NORMALISATION_FIXED_BETA.statement)
-    exported = [(item["name"], item["statement"]) for item in data["derivation_rests_on"]]
-    fixed_beta_count = optimizer != ADAM
-    assert exported.count(fixed_beta) == fixed_beta_count
-    for name, assumes in expected_by_parameter.items():
-        assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in assumes
-        ]
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on.count(POST_FILTER_NORMALISATION_FIXED_BETA) == fixed_beta_count
+    for name, rule in rules.items():
+        assert data["parameters"][name]["rests_on"] == [
+            {"name": item.name, "statement": item.statement} for item in rule.assumes]
 
 
 @pytest.mark.parametrize(

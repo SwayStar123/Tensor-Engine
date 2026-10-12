@@ -510,6 +510,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.6 two-moment batch / duration rule (2026-10-12).** Running-second-moment transforms now derive learning
+  rate, damping, both decay conventions and EMA clocks from stated A/σ scaling and independent dominance of the two
+  moment scales. The weak-force default is unchanged; crossings are errors, and regime changes report the
+  first-moment forgetting condition. SGD-like transforms retain their SDE rule.
+
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;

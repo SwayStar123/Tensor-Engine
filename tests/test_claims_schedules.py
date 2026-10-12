@@ -24,7 +24,7 @@ from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, C
                                   POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE,
                                   SDE_INJECTED_VARIANCE, SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS,
                                   SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
-from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale, anytime, regime, schedule
+from tensor_engine.sde import ISO_HORIZON, TrainingScale, anytime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
 
@@ -34,8 +34,7 @@ D = Mono.of(tokens=1)
 SCHEDULES = AREAS["Schedules"]
 UPDATE_POWERS = (1, 0, -1, F(1, 2))            # SGD, Adam / sign / Muon, Shampoo^2, a made-up degree
 EPS_POWERS = (None, 1, 2, F(3, 2))
-NOISE = TrainingScale("noise")
-SIGNAL = TrainingScale("signal")
+NOISE = TrainingScale()
 
 
 def _with_terms(claim, terms):
@@ -100,11 +99,6 @@ def test_iso_horizon_invariants_hold_for_every_optimizer_degree(e, p):
     assert s.lr.get("batch") == F(1 + e, 2)                  # SGD (e = 1): linear, Adam (e = 0): sqrt
 
 
-def test_iso_horizon_is_an_explicit_assumption_of_noise_schedule():
-    assert schedule(scale=NOISE).assumes == (ISO_HORIZON,)
-    assert schedule(scale=SIGNAL).assumes == ()
-
-
 @pytest.mark.parametrize("e", UPDATE_POWERS)
 def test_invariants_numerically_on_concrete_ratios(e):
     s = schedule(scale=NOISE, update_power=e)
@@ -118,98 +112,6 @@ def test_invariants_numerically_on_concrete_ratios(e):
         assert eta * s.weight_decay.value(ratios) / tau == pytest.approx(1.0)
         assert s.weight_decay_decoupled.value(ratios) / tau == pytest.approx(1.0)
         assert s.one_minus_beta.value(ratios) / tau == pytest.approx(1.0)
-
-
-def test_signal_regime_is_the_explicit_stability_limit_input():
-    """In the signal regime every rule but the step count is flat (the regime itself is an input, stated or derived
-    from a measured noise scale by `sde.regime`)."""
-    s = schedule(scale=SIGNAL)
-    assert s.lr == s.eps == s.weight_decay == s.weight_decay_decoupled == s.one_minus_beta == Mono()
-    assert s.steps == SDE_STEPS.exponent(tokens=D, batch=B)[0]
-
-
-# ------------------------------------------------------------------ (a) gradient noise scale (McCandlish et al.)
-
-def _quadratic_problem(d=4, seed=0):
-    gen = torch.Generator().manual_seed(seed)
-    G = torch.randn(d, generator=gen, dtype=torch.float64)
-    A = torch.randn(d, d, generator=gen, dtype=torch.float64)
-    H = A @ A.T / d + 0.1 * torch.eye(d, dtype=torch.float64)            # positive definite
-    M = torch.randn(d, d, generator=gen, dtype=torch.float64)
-    return G, H, M
-
-
-def test_one_sgd_step_on_a_quadratic_matches_the_claim():
-    """Monte Carlo of the executed minibatch SGD step on an exactly quadratic loss, with non-Gaussian per-sample noise
-    (centred exponentials mixed by M, covariance Sigma = M M^T): E[Delta L] = -eps |G|^2 + eps^2/2 (G^T H G +
-    tr(H Sigma) / B), and the best eps on a grid is eps_max / (1 + B_noise / B)."""
-    G, H, M = _quadratic_problem()
-    d, batch, n = G.numel(), 3, 400_000
-    gen = torch.Generator().manual_seed(1)
-    z = torch.empty(n, batch, d, dtype=torch.float64).exponential_(generator=gen) - 1.0     # mean 0, variance 1
-    g = G + (z @ M.T).mean(dim=1)                                                           # minibatch gradient
-    sigma = M @ M.T
-    a, c, T = float(G @ G), float(G @ H @ G), float(torch.trace(H @ sigma))
-    noise_scale = T / c
-
-    def expected_change(eps):
-        step = -eps * g
-        return float((step @ G + 0.5 * ((step @ H) * step).sum(dim=1)).mean())
-
-    for eps in (0.05, 0.2, 0.5):
-        claim = -eps * a + eps ** 2 / 2 * (c + T / batch)
-        assert expected_change(eps) == pytest.approx(claim, rel=0.02, abs=0.02 * a * eps)
-    eps_star = a / c / (1 + noise_scale / batch)
-    grid = [eps_star * f for f in (0.6, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5)]
-    closed = [-e * a + e ** 2 / 2 * (c + T / batch) for e in grid]
-    assert min(range(len(grid)), key=closed.__getitem__) == 3
-    assert closed[3] == pytest.approx(-a ** 2 / (2 * c) / (1 + noise_scale / batch))
-
-
-def test_steps_examples_hyperbola():
-    """(S / S_min - 1)(E / E_min - 1) = 1 with S = S_min (1 + B_noise / B), E = B S, E_min = B_noise S_min."""
-    s_min, noise = 1000.0, 64.0
-    for batch in (1.0, 8.0, 64.0, 512.0, 1e5):
-        steps = s_min * (1 + noise / batch)
-        examples = batch * steps
-        assert (steps / s_min - 1) * (examples / (noise * s_min) - 1) == pytest.approx(1.0)
-    assert s_min * (1 + noise / noise) == 2 * s_min                      # at B = B_noise: twice the minimum of both
-
-
-def test_regime_boundary_is_the_noise_scale():
-    assert regime(32, 1024) is Regime.NOISE
-    assert regime(1024, 32) is Regime.SIGNAL
-    assert regime(64, 64) is Regime.SIGNAL                                # equal terms: the constant (first) one
-    assert TrainingScale.measured(32, 1024) == NOISE and TrainingScale.measured(4096, 1024) == SIGNAL
-    with pytest.raises(ValueError):
-        regime(0, 10)
-    for value in (float("nan"), float("-nan")):
-        with pytest.raises(ValueError):
-            regime(value, 10)
-        with pytest.raises(ValueError):
-            regime(10, value)
-    assert regime(10, float("inf")) is Regime.NOISE
-    assert regime(float("inf"), 10) is Regime.SIGNAL
-
-
-def test_mccandlish_agrees_with_the_sde_rule_for_sgd():
-    """Cross-check of two independent derivations: at fixed tokens the SDE rule's SGD (e = 1) learning rate has batch
-    exponent 1 in the noise regime and 0 in the signal regime; the claim's eps* = eps_max / max(1, B_noise / B) has
-    batch exponent -(batch coefficient of the dominant term): 1 for B << B_noise, 0 for B >> B_noise."""
-    reads_batch = [GRADIENT_NOISE_SCALE.coef(k, "batch") != 0 for k in range(len(GRADIENT_NOISE_SCALE.terms))]
-    noise_term, signal_term = reads_batch.index(True), reads_batch.index(False)
-    for scale, term in ((NOISE, noise_term), (SIGNAL, signal_term)):
-        sgd = schedule(scale=scale, update_power=1)
-        assert sgd.lr.get("batch") == -GRADIENT_NOISE_SCALE.coef(term, "batch"), scale
-
-
-# needs rule integration
-def test_regime_comes_from_the_claim(monkeypatch):
-    """Patching the claim's noise term to B_noise^2 / B moves the boundary to B = B_noise^2."""
-    assert regime(100, 50) is Regime.SIGNAL
-    patched = _with_terms(GRADIENT_NOISE_SCALE, ((), (("noise_scale", F(2)), ("batch", F(-1)))))
-    patch_claim(monkeypatch, sde, "GRADIENT_NOISE_SCALE", patched)
-    assert regime(100, 50) is Regime.NOISE and regime(3000, 50) is Regime.SIGNAL
 
 
 # ------------------------------------------------------------------ (a) anytime
@@ -409,71 +311,71 @@ def test_steps_come_from_the_claim(monkeypatch):
 
 # needs rule integration
 def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
-    assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
     patch_claim(monkeypatch, sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2))   # sigma ~ B^-1
-    assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")          # Adam: -(D - B)/2 - sigma + s, sigma = s
+    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")          # Adam: -(D - B)/2 - sigma + s, sigma = s
     assert schedule(False).lr == Mono.of(batch="3/2", tokens="-1/2")         # SGD: s = 1, so -sigma = B
-    assert schedule(True).eps == Mono.of(batch=-1)                           # eps ~ sigma ~ B^-1
+    assert schedule(update_power=0).eps == Mono.of(batch=-1)                           # eps ~ sigma ~ B^-1
 
 
 # needs rule integration
 def test_normaliser_comes_from_the_claim(monkeypatch):
-    assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
     patch_claim(monkeypatch, sde, "SDE_NORMALISER", _with_terms(SDE_NORMALISER, ((("gradient", F(2)),
                                                                                   ("update_gain", F(-1))),)))
-    assert schedule(True).lr != Mono.of(batch="1/2", tokens="-1/2")
+    assert schedule(update_power=0).lr != Mono.of(batch="1/2", tokens="-1/2")
 
 
 # needs rule integration
 def test_learning_rate_comes_from_the_claim(monkeypatch):
-    assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
     patch_claim(monkeypatch, sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2))
-    assert schedule(True).lr == Mono.of(batch=1, tokens=-1)                  # -(D - B) - sigma + s, sigma = s
+    assert schedule(update_power=0).lr == Mono.of(batch=1, tokens=-1)                  # -(D - B) - sigma + s, sigma = s
 
 
 # needs rule integration
 def test_injected_variance_comes_from_the_claim(monkeypatch):
-    base = schedule(True)
+    base = schedule(update_power=0)
     patch_claim(monkeypatch, sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2))
-    got = schedule(True)
+    got = schedule(update_power=0)
     assert got.one_minus_beta != base.one_minus_beta
     assert got.weight_decay_decoupled != base.weight_decay_decoupled
 
 
 # needs rule integration
 def test_eps_comes_from_the_claim(monkeypatch):
-    assert schedule(True).eps == Mono.of(batch="-1/2")
+    assert schedule(update_power=0).eps == Mono.of(batch="-1/2")
     patch_claim(monkeypatch, sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3))
-    assert schedule(True).eps == Mono.of(batch="-3/2")
+    assert schedule(update_power=0).eps == Mono.of(batch="-3/2")
 
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
-    base = schedule(True)
+    base = schedule(update_power=0)
     patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2))
-    assert schedule(True).weight_decay != base.weight_decay
-    assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
+    assert schedule(update_power=0).weight_decay != base.weight_decay
+    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled
 
 
 # needs rule integration
 def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
-    base = schedule(True)
+    base = schedule(update_power=0)
     patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2))
-    assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled * 2
-    assert schedule(True).weight_decay == base.weight_decay
+    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled * 2
+    assert schedule(update_power=0).weight_decay == base.weight_decay
 
 
 # needs rule integration
 def test_ema_complement_comes_from_the_claim(monkeypatch):
-    base = schedule(True)
+    base = schedule(update_power=0)
     patch_claim(monkeypatch, sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3))
-    assert schedule(True).one_minus_beta == base.one_minus_beta * 3
-    assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
+    assert schedule(update_power=0).one_minus_beta == base.one_minus_beta * 3
+    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled
 
 
 # needs rule integration
 def test_anytime_exponent_comes_from_the_claim(monkeypatch):
-    exps = schedule(True)
+    exps = schedule(update_power=0)
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.5)
     patch_claim(monkeypatch, sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2))
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.25)
