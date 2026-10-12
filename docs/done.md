@@ -1,4 +1,9 @@
 # Done
+- **Damped first steps, partial (2026-10-12).** `damping` reports retained and built gradient terms, states the
+  generic-operating-point assumption when a built term is used, and leaves structurally vanishing paths undetermined.
+  Transform homogeneity is numerically checked. Registered attention and qk-norm checks are executable; the V4
+  first-order criteria fail and remain open (findings 2026-10-12). `onset_of` no longer reads a pretrained zero-init weight as zero.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.

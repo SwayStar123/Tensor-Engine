@@ -3,6 +3,32 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Damped first steps: review correction
+
+**Theory.** For fixed step, a bias-corrected second moment has the exponent of the largest observed gradient; a
+below-damping homogeneous transform inherits the corresponding deficit only at its degree and only assuming the
+momentum numerator does not cancel. When a built term is used, the engine states the assumption that built gradient
+terms are first order in the perturbation: the expansion point has a nonvanishing first derivative along every built
+path (generic operating point). A primitive with a structurally vanishing first derivative, including Sinkhorn at its
+operating point, instead makes the term undetermined. The observed 12--36-step crossover is a measurement, not an
+exponent-only prediction.
+
+The base-eps-1 linear-regime observation applies only to the followed parameters in the measured attention and
+qk-norm configurations; the earlier 2026-10-09/10 `unit_scores` checks are evidence for that eps-dominated regime,
+not for normalized Adam generally.
+
+Predictions were registered on `origin/claude/compassionate-dirac-f41djg` in `7b64ef9c` (07:36) and `e241a799`
+(07:42), before results commit `5cd3ee03` (08:49). The executable criteria in `experiments/damping_regime.py` report
+PASS/FAIL per prediction; the unresolved measurements remain explicit:
+
+| checks | result | status |
+|---|---|---|
+| P2.1--P2.4, tied/untied `k_norm` | tied first-step slope differs; later isolation fails | unresolved |
+| P3.1--P3.3, V4 gates | first-order build-up criteria fail | unsupported / undetermined |
+
+Commands: `python experiments/damping_regime.py --case attention` (replace `attention` with `qk_norm`,
+`qk_norm_untied`, or `deepseek_v4` for the other registered criteria); `python -m pytest -q tests/test_damping.py`.
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
