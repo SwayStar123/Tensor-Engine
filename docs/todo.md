@@ -481,7 +481,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Rules/Exp.lean`, the norm delta and `Sweep` in `Rules/Model.lean`) and its RuleCheck proofs from componentwise
        monomials to max-of-min envelopes and `saturate`; the differential test skips derivations with piecewise scales.
        Also open: the coupling search's cost on routed models (DeepSeek-V4 16 min); whether the residual-gradient growth
-       on sampled rays of routed replicas is real (backward gain > 1) or a reading of the aligned training-scale sums.
+       on sampled rays of routed replicas is real (backward gain > 1) or a reading of the aligned training-scale sums;
+       the rule-check corpus (`tests/test_rulecheck*.py`, branch recorder over every corpus derivation) no longer
+       finishes within 2 h on a 4-core machine.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
