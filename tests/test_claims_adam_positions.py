@@ -86,13 +86,10 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
         Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)
         X = Z @ At.T                                          # (c, n, K)
         G = X @ gt.T                                          # (c, n, m)
-        acts, terms = [], []
-        for t in range(c):
-            step = _adam(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
-            acts.append(X[t, :, q] @ step)                    # (m,)
-            terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
-        out.append(torch.stack(acts))
-        ss_terms.append(torch.stack(terms))
+        step = _adam(G, {}, 1, BETAS, eps)              # first step: g / (|g| + eps), (c, n, m)
+        xq = X[:, :, q:q + 1]
+        out.append((xq * step).sum(1))
+        ss_terms.append(((xq * step) ** 2).mean(1))     # E (x s)^2 per row, averaged over j
     return torch.cat(out).numpy(), torch.cat(ss_terms).numpy()
 
 
@@ -179,6 +176,13 @@ def test_shipped_adam_action_matches_summed_outer_product_reference():
     outer_gradient = sum((torch.outer(delta[k], x[k]) for k in range(K)), torch.zeros(m, n, dtype=D))
     reference_action = (outer_gradient / (outer_gradient.abs() + eps)) @ x[2]
     torch.testing.assert_close(shipped_action, reference_action)
+
+
+def test_batched_first_step_matches_individual_trials():
+    gradients = torch.randn(3, 5, 2, generator=torch.Generator().manual_seed(9), dtype=D)
+    batched = _adam(gradients, {}, 1, BETAS, 0.2)
+    individual = torch.stack([_adam(gradient, {}, 1, BETAS, 0.2) for gradient in gradients])
+    torch.testing.assert_close(batched, individual, rtol=0, atol=0)
 
 
 # ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------

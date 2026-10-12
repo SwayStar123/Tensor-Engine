@@ -528,6 +528,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
+12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache and
+    vectorised Adam-position probes. The rulecheck corpus still takes 325.52 s to build locally when uncached, and real
+    sampled-walk refinement takes 174.08 s; profile and reduce those engine costs without caching mutable objects or
+    replacing call-history probes with expected results.
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).
