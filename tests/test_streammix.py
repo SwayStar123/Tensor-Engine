@@ -19,9 +19,9 @@ from tensor_engine.calculus import MUON
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
-from tensor_engine.primitives.hyper_residual import conformance_graph, hyper_residual, hyper_update
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import sinkhorn, sinkhorn_project
+from tensor_engine.torch_ops import hyper_residual, hyper_update, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -168,7 +168,7 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     for _ in range(19):
         x = x / (x.sum(-1, keepdim=True) + eps)
         x = x / (x.sum(-2, keepdim=True) + eps)
-    p = sinkhorn_project(logits)
+    p = sinkhorn(logits)
     assert torch.allclose(p, x)
     assert torch.allclose(p.sum(-2), torch.ones(3, 5, 4), atol=1e-5)          # columns: exact up to eps
     assert torch.allclose(p.sum(-1), torch.ones(3, 5, 4), atol=1e-3)          # rows: approximately
@@ -180,7 +180,7 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
 
 def test_doubly_stochastic_mixing_is_a_contraction_and_keeps_copies():
     torch.manual_seed(1)
-    m = sinkhorn_project(torch.randn(6, 4, 4) * 2, iters=50)
+    m = sinkhorn(torch.randn(6, 4, 4) * 2, iters=50)
     X = torch.randn(6, 4, 8)
     out = hyper_update(X, m, torch.zeros(6, 4), torch.zeros(6, 8))
     assert (out.pow(2).sum((-1, -2)) <= X.pow(2).sum((-1, -2)) + 1e-5).all()
