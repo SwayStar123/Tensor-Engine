@@ -528,6 +528,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
+12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache and
+    linear exponent-arithmetic merge. Profile and reduce the remaining rulecheck-corpus and real sampled-walk costs
+    without caching mutable objects or replacing call-history probes with expected results. The Linux suite still
+    exceeds the certified case-split budget for both LoRA presets, and the execution golden needs reference-machine
+    regeneration (not this fix round).
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).

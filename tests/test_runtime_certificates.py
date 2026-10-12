@@ -135,6 +135,28 @@ def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
         derive_for(mlp_with_positions(), ADAM)
 
 
+def test_gradient_evaluation_cache_is_an_immutable_snapshot(monkeypatch):
+    original = solver._verify_returned_envelopes
+
+    def inspect_cache(derivation, certificates):
+        certificate = next(c for c in certificates if c.samples)
+        name = next(iter(certificate.samples))
+        evaluator = solver._gradient_evaluators.get()[id(certificate)]
+        expected = evaluator(name, certificate.point)
+        cache = evaluator.__kwdefaults__["cache"]
+        snapshot = cache[tuple(certificate.point)]
+
+        assert isinstance(snapshot, tuple)
+        assert all(isinstance(item, tuple) and isinstance(item[1], Fraction) for item in snapshot)
+        certificate.samples[name] += 1
+        assert evaluator(name, certificate.point) == expected
+        certificate.samples[name] = expected
+        return original(derivation, certificates)
+
+    monkeypatch.setattr(solver, "_verify_returned_envelopes", inspect_cache)
+    derive_for(mlp_with_positions(), ADAM)
+
+
 def test_infeasibility_certificate_cannot_substitute_its_own_pin():
     certificate = Certificate("pin", ["x"], ["x <= 0"], [({0: Fraction(1)}, Fraction(0))],
                               [0], [Fraction(1)], [], pin_values={0: Fraction(1)},

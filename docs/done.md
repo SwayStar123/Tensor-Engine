@@ -1,4 +1,10 @@
 # Done
+- **Test runtime, exponent arithmetic (2026-10-12).** Linear tuple merges replaced repeated set/dict rebuilding in derivation arithmetic.
+
+- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
+  rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
+  Remaining work: P0.12.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
