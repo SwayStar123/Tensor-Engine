@@ -1,0 +1,827 @@
+
+
+<pasted_content id="0bce">
+## Result
+
+**The two-step SGD argument now closes the relative-drift bound needed for HDEPTH, in the width-first limit, for tanh.** It covers the **full trained-weight propagated channel**, both total \(0\to2\) and incremental \(1\to2\), including the genuinely trained readout and the second true backward sweep.
+
+It also covers changing nonlinear-loss gradients under an explicit nonvanishing condition. **Logistic loss and a fixed positive-epsilon normalized probe satisfy that condition.** There is no small-learning-rate assumption: every fixed finite set of rate multipliers has a finite depth-uniform constant in these classes.
+
+**The general two-step Adam theorem and the joint-width–depth theorem remain unproved here.** There is, however, a rigorous obstruction to H3 as stated: the proposed \(1/n\) weak-Gram rate is false for the admitted loss class, even when the loss gradient is Lipschitz.
+
+HDEPTH_two_step_note.md[Complete technical note and proofs](sandbox:/mnt/data/hdepth_two/HDEPTH_two_step_note.md) · hdepth_two_step_research_bundle.zip[Code, tests, and raw measurements](sandbox:/mnt/data/hdepth_two_step_research_bundle.zip) · NUMERICAL_RESULTS.md[Numerical report](sandbox:/mnt/data/hdepth_two/NUMERICAL_RESULTS.md)
+
+The main advance is an **alternating innovation argument**:
+
+\[
+\boxed{
+\begin{aligned}
+&\text{New noise in the second backward sweep}\\
+&\quad\Longrightarrow\text{the second embedding update cannot cancel into the old history}\\
+&\quad\Longrightarrow\text{new forward noise near the beginning of the next pass}\\
+&\quad\Longrightarrow\text{a nonvanishing propagated-noise floor at every later layer.}
+\end{aligned}}
+\]
+
+That is what turns an absolute \(O(c)\) drift bound into the required relative bound.
+
+---
+
+# 1. Two-step theorem: precise scope
+
+Write
+\[
+c=\frac{c_0}{\sqrt L},\qquad U_\ell^s=N(X_\ell^s).
+\]
+The two channels are exactly
+\[
+\boxed{
+P_\ell^{2:a}
+=
+cB_\ell^2
+\left[
+\tanh(A_\ell^2U_\ell^2)
+-\tanh(A_\ell^2U_\ell^a)
+\right],
+\qquad a\in\{0,1\}.
+}
+\tag{1}
+\]
+
+Thus \(a=0\) is the total two-step propagated change and \(a=1\) is the second-step increment. Neither grown-\(A\) nor grown-\(B\) effects are assigned elsewhere.
+
+Assume independent Gaussian blocks, \(m/n\to\rho\in(0,\infty)\), \(q_0>0\), fixed positive RMS epsilon, and two genuine SGD steps with fixed finite nonnegative group multipliers. The effective embedding rate must be positive. For a general fixed input \(\xi\), the effective embedding coefficient includes the factor \(\|\xi\|^2\).
+
+For the loss, the basic theorem uses \(\ell(y)=-y\). The nonlinear-loss version permits finitely many outputs and assumes
+\[
+\|\nabla\ell(0)\|>0,\qquad
+0<g_*\le \|\nabla\ell(y_1^L)\|\le G_*<\infty
+\tag{2}
+\]
+uniformly over depths, where \(y_1^L\) is the deterministic first-trained width-limit output. The gradient must be continuous at the outputs involved.
+
+## Theorem 1 — proved, width first
+
+For each fixed \(L\), the full-channel empirical Grams converge in probability and expectation to deterministic limits \(\Gamma^{2:a,L}\). Inserting the specified initial-operator-norm event \(E\) gives the same expectation limits.
+
+There is an explicit finite \(K_2\), independent of \(L,n,m\), such that for both \(a=0,1\) and every prefix,
+\[
+\boxed{
+\sum_{i,k<j}\Gamma^{2:a,L}_{ik}
+\le K_2\sum_{i<j}\Gamma^{2:a,L}_{ii}.
+}
+\tag{3}
+\]
+
+More strongly, for all depths above an explicit finite cutoff \(L_{\rm rel}\), the limiting channels have a representation
+\[
+P_\ell^{2:a}=c(M_\ell^{2:a}+D_\ell^{2:a}),
+\tag{4}
+\]
+where the \(M_\ell\) are independent centered Gaussians across layers, and
+\[
+\boxed{
+\mathbb E M_\ell^2\ge v_{\rm all}>0,
+\qquad
+\|D_\ell\|_2\le cK_{\rm rel}\|M_\ell\|_2.
+}
+\tag{5}
+\]
+The drift may correlate with **all** the Gaussian noise terms. Those correlations are not discarded.
+
+One explicit choice is
+\[
+\boxed{
+K_2=\max\left\{L_{\rm rel},\,4(1+c_0K_{\rm rel})^2\right\}.
+}
+\tag{6}
+\]
+
+All constants are specified in §§3–8 and 19 of the note. They are conservative but finite; the proof does not introduce a lower bound on a history-Gram eigenvalue.
+
+### Nonlinear losses genuinely covered
+
+For scalar logistic loss,
+\[
+\ell(y)=\log(1+e^{-y}),
+\]
+take
+\[
+a=\|\ell'(0)\|=\frac12,\qquad
+Y_*=\sqrt{1+(\eta_o/2)^2}.
+\]
+The first trained output satisfies \(|y_1^L|\le Y_*\), so
+\[
+\frac1{1+e^{Y_*}}
+\le |\ell'(y_1^L)|\le1.
+\tag{7}
+\]
+This supplies (2) at **every fixed finite set of rates**.
+
+For the fixed probe
+\[
+\ell(y)=-\left\langle p,\frac{y}{\sqrt{\|y\|^2+\varepsilon_{\rm probe}}}\right\rangle,
+\qquad p\ne0,\quad \varepsilon_{\rm probe}>0,
+\]
+the normalization Jacobian has minimum singular value
+\[
+\frac{\varepsilon_{\rm probe}}
+{(\|y\|^2+\varepsilon_{\rm probe})^{3/2}}.
+\]
+The uniform first-output bound therefore also gives a positive \(g_*\). The RMS-output version is covered by the corresponding dimension factor.
+
+A loss whose second limiting gradient approaches zero with depth is **not** covered by this corollary. An exactly zero second gradient makes the incremental channel trivial, but a uniform treatment of *near-zero* second gradients requires an additional relative-sensitivity argument.
+
+---
+
+# 2. How the second backward sweep is controlled
+
+## 2.1 Gaussian closure is useful, but not sufficient by itself
+
+At fixed depth, all SGD stream coordinates and stream adjoints are jointly Gaussian in the width limit. Hidden activations and hidden adjoints need not be Gaussian.
+
+The multi-query posterior of an initial Gaussian matrix retains both its forward and transpose queries. For example,
+\[
+B^0
+=
+YH^+
++
+Z(Z^\top Z)^+R_\perp^\top
++
+\Pi_Z^\perp G\Pi_H^\perp.
+\tag{8}
+\]
+
+The important move is **not to estimate the pseudoinverses separately**. Gaussian Stein identities rewrite their action using formal response derivatives:
+\[
+\operatorname{Cov}(G,f(G))
+=
+\operatorname{Cov}(G)\,\mathbb E\nabla f(G).
+\tag{9}
+\]
+The identity remains valid for singular covariance matrices. Null directions disappear rather than acquiring large inverse-eigenvalue factors.
+
+The formal derivatives here freeze deterministic limiting moment coefficients. They differentiate the coordinate computation, not the equations defining its population moments. The fixed-program justification uses Gaussian conditioning and the Tensor Programs framework; the depth estimates below are additional calculations, not imported depth theorems. [arXiv](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+## 2.2 The actual trained terminal adjoint is retained
+
+For the linear loss, let \(V\) be the initial scaled readout. After the first step,
+\[
+V^1=V+\eta_oU_L^0.
+\]
+Writing \(r_L^1=\sqrt{\mathbb E(X_L^1)^2+\varepsilon}\), the second terminal adjoint is
+\[
+\boxed{
+Z_L^1
+=
+-\frac{V^1}{r_L^1}
++
+\frac{X_L^1\,\mathbb E[V^1X_L^1]}{(r_L^1)^3}.
+}
+\tag{10}
+\]
+The radial RMSNorm term is leading order. It is not suppressed by an initialization-only independence argument.
+
+The first trained hidden preactivation has the form
+\[
+a_\ell^1
+=
+\widehat a_\ell^1+c k_\ell v_\ell^0,
+\qquad
+v_\ell^0=\tanh'(a_\ell^0)\widehat R_\ell^0,
+\tag{11}
+\]
+with \(k_\ell\) uniformly bounded by the established one-step envelopes.
+
+The second transpose use of \(B_\ell\), including its first update, is
+\[
+R_\ell^1
+=
+\widehat R_\ell^1
++c\,t_{\ell0}h_\ell^0
++c\,t_{\ell1}h_\ell^1,
+\tag{12}
+\]
+where
+\[
+t_{\ell0}
+=
+\frac{w_{\ell0}}{\rho}
+-\eta_B\mathbb E[Z_{\ell+1}^0Z_{\ell+1}^1],
+\qquad
+t_{\ell1}=\frac{w_{\ell1}}{\rho}.
+\]
+The \(w\)'s are the second adjoint’s responses to the two forward-noise histories.
+
+Applying the \(A_\ell\) posterior and the RMSNorm adjoint gives
+\[
+\boxed{
+Z_\ell^1
+=
+Z_{\ell+1}^1
++\frac c{r_\ell^1}\widehat D_\ell^1
++c^2\left(q_{\ell0}U_\ell^0+q_{\ell1}U_\ell^1\right).
+}
+\tag{13}
+\]
+
+This is the essential scaling: **Gaussian noise enters at order \(c\), while the conditional mean enters at order \(c^2\).**
+
+### The cancellation that makes the mean small
+
+A potentially dangerous term is
+\[
+\mathbb E[\tanh''(a_\ell^1)\widehat R_\ell^1].
+\]
+Using (11) and Gaussian integration by parts,
+\[
+\boxed{
+\mathbb E[\tanh''(a_\ell^1)\widehat R_\ell^1]
+=
+c k_\ell\,
+\operatorname{Cov}(\widehat R_\ell^0,\widehat R_\ell^1)
+\mathbb E[\tanh'''(a_\ell^1)\tanh'(a_\ell^0)].
+}
+\tag{14}
+\]
+It is \(O(c)\), including when the two backward histories are almost collinear.
+
+The other conditional-mean and own-update terms have the same order. Tanh’s bounded first three derivatives suffice for these estimates.
+
+## 2.3 A two-dimensional response recursion
+
+The forward-noise responses satisfy
+\[
+\begin{aligned}
+w_{\ell0}
+&=
+-\frac{\eta_o}{r_L^0r_L^1}
++\sum_{k>\ell}c^2\frac{q_{k0}}{r_k^0},\\
+w_{\ell1}
+&=
+\frac{\mathbb E[V^1X_L^1]}{(r_L^1)^3}
++\sum_{k>\ell}c^2\frac{q_{k1}}{r_k^1}.
+\end{aligned}
+\tag{15}
+\]
+
+Thus the response problem is a finite-dimensional backward recursion, not an uncontrolled inverse of the entire history Gram.
+
+Put
+\[
+z_\ell=\|Z_{\ell+1}^1\|_2,\qquad
+w_\ell=|w_{\ell0}|+|w_{\ell1}|.
+\]
+The explicit estimates in the note give constants \(N,Q_b,Q_w\), independent of depth, such that
+\[
+\left\|\frac{\widehat D_\ell^1}{r_\ell^1}\right\|_2
+\le N(z_\ell+cw_\ell),
+\qquad
+|q_{\ell0}|+|q_{\ell1}|
+\le Q_b(z_\ell+w_\ell).
+\tag{16}
+\]
+
+Partition depth into intervals of residual time
+\[
+\sum_{\ell\in I}c^2\le\delta.
+\]
+Within an interval, the Gaussian-noise sum costs \(N\sqrt\delta\), not \(N\delta/c\). The drift and response terms cost \(\delta(Q_b+Q_w)\).
+
+Choose, for example,
+\[
+\delta
+\le
+\min\left\{
+1,\frac1{16N^2},\frac1{4(Q_b+Q_w)}
+\right\}.
+\tag{17}
+\]
+The combined adjoint/response supremum on each interval is at most twice its boundary bound. There are at most
+\[
+J=\left\lceil\frac{2c_0^2}{\delta}\right\rceil+1
+\]
+intervals, giving
+\[
+\boxed{
+\sup_{\ell,L}
+\left(\|Z_\ell^1\|_2+|w_{\ell0}|+|w_{\ell1}|\right)
+\le 2^J B_{\rm terminal}.
+}
+\tag{18}
+\]
+
+This is the new depth-uniform bound through the **entire second backward sweep**. Its normalization denominators use the positive one-step stream-scale bounds, rather than replacing everything by \(1/\varepsilon\).
+
+## 2.4 The next forward pass gives an absolute drift bound
+
+The formal input responses in the second trained forward pass obey a discrete inequality of the form
+\[
+R_\ell
+\le E_0+C\sum_{i<\ell}c^2(R_i+1).
+\tag{19}
+\]
+Discrete Grönwall bounds \(R_\ell\) uniformly over depth. Applying the two trained matrices to both inputs in (1) then yields
+\[
+P_\ell^{2:a}=c(M_\ell^{2:a}+D_\ell^{2:a}),
+\qquad
+\|M_\ell\|_2\le2,\qquad
+\|D_\ell\|_2\le cC_D.
+\tag{20}
+\]
+
+This estimate includes the accumulated \(A\)- and \(B\)-updates from both SGD steps.
+
+**At two steps, \(M_i\) can correlate with \(D_k\).** The proof does not use the one-step formula in which all cross-layer Gram entries were drift–drift terms only.
+
+---
+
+# 3. Why the relative bound cannot lose its denominator
+
+An absolute drift bound is not enough if the noise energy can collapse. Two new-noise arguments prevent that.
+
+## 3.1 New backward noise prevents embedding cancellation
+
+The positive first embedding update gives a positive conditional variance
+\[
+\operatorname{Var}(\widehat a_\ell^1\mid\widehat a_\ell^0)
+\ge \sigma_*^2>0.
+\]
+
+For tanh, a quantitative Gaussian small-ball argument gives
+\[
+\operatorname{Var}\!\left[\operatorname{sech}^2(\mu+\sigma G)\right]
+\ge C_{\rm var}\sigma^4
+\tag{21}
+\]
+for \(|\mu|\le2\) and \(0<\sigma\le1\), with an explicit \(C_{\rm var}>0\).
+
+The second terminal adjoint has a positive norm. By (18), it remains bounded away from zero on a terminal interval of fixed positive residual time. Combining that fact with (21) shows that, on this interval,
+\[
+\operatorname{Var}(\widehat D_\ell^1\mid\widehat D_\ell^0)
+\ge h_{\rm new}>0
+\tag{22}
+\]
+once \(c\) is sufficiently small.
+
+Write the new conditional Gaussian components as \(E_\ell^D\). Then
+\[
+Z_0^1
+=
+\text{old-history component}
++
+c\sum_\ell\frac{E_\ell^D}{r_\ell^1},
+\tag{23}
+\]
+and this new component has variance at least \(v_Z>0\).
+
+The second embedding update therefore contains
+\[
+-\eta_e c\sum_\ell\frac{E_\ell^D}{r_\ell^1}.
+\]
+It cannot cancel against the first update, which belongs to the old Gaussian history. This supplies a nonzero input direction for both \(0\to2\) and \(1\to2\).
+
+## 3.2 New forward noise preserves the floor through depth
+
+Let \(H_-\) contain the initial atoms and all first-forward/first-backward Gaussian histories, but not the genuinely new second-backward components. Then
+\[
+\|\operatorname{Proj}_{H_-^\perp}X_0^2\|_2\ge d_X,
+\qquad d_X=\eta_e\sqrt{v_Z}>0.
+\]
+
+Since
+\[
+\|X_\ell^2-X_0^2\|_2
+\le\sqrt{\ell c^2}+C_2\ell c^2,
+\]
+there is an initial interval \(\ell c^2\le\tau_F\), of depth-independent positive residual duration, on which
+\[
+\operatorname{dist}(U_\ell^2,H_-)\ge u_*>0.
+\tag{24}
+\]
+
+Consequently, the Gaussian symbol \(\widehat a_\ell^2\) has a fresh component conditional on \(\widehat a_\ell^0,\widehat a_\ell^1\).
+
+For sufficiently small \(c\),
+\[
+\mathbb E\tanh'(a_\ell^2)\ge\frac1{2\sqrt3}.
+\tag{25}
+\]
+Conditional Gaussian integration by parts now gives
+\[
+\operatorname{dist}\!\left(h_\ell^2,
+\operatorname{span}\{h_\ell^0,h_\ell^1\}\right)^2
+\ge \frac{u_*^2}{12}
+=:v_F
+\tag{26}
+\]
+on that initial interval.
+
+This is precisely a lower bound on the new \(B\)-forward Gaussian innovation \(E_\ell^F\), conditional on the two older forward symbols.
+
+The actual stream has the decomposition
+\[
+\boxed{
+X_\ell^2
+=
+\text{component measurable before this forward sweep}
++
+c\sum_{i<\ell}E_i^F.
+}
+\tag{27}
+\]
+The \(E_i^F\)'s are independent across layers and independent of all already-computed adjoints. There is no later update during this forward sweep that could cancel them.
+
+After the initial interval, their accumulated variance is at least
+\[
+\frac{\tau_Fv_F}{2}.
+\]
+Thus every layer has a positive fresh \(A\)-forward variance: near the input it comes from the new embedding component; farther along it comes from the accumulated new forward components.
+
+The old-input evaluation \(\tanh(A_\ell^2U_\ell^a)\) does not contain that fresh \(A\)-forward Gaussian. Therefore
+\[
+\boxed{
+\mathbb E\left[
+\tanh(A_\ell^2U_\ell^2)-\tanh(A_\ell^2U_\ell^a)
+\right]^2
+\ge v_{\rm all}>0.
+}
+\tag{28}
+\]
+
+For reference, a conservative explicit part of the recipe is
+\[
+\begin{aligned}
+b_2^2&=M_2^2+\varepsilon,\\
+\tau_F&=\min\left\{c_0^2,\frac{d_X^2}{16},\frac{d_X}{4C_2}\right\},\\
+u_*^2&=\frac{d_X^2}{4b_2^2},\qquad v_F=\frac{u_*^2}{12},\\
+s_*^2&=\min\left\{u_*^2,\frac{\tau_Fv_F}{2b_2^2}\right\},\\
+v_{\rm all}&=\frac{s_*^2}{12},\qquad
+K_{\rm rel}=\frac{C_D}{\sqrt{v_{\rm all}}}.
+\end{aligned}
+\tag{29}
+\]
+Here \(M_2,C_2,C_D,d_X\) have explicit preceding bounds in the note.
+
+Combining (20) and (28) proves the relative drift estimate (5).
+
+## 3.3 Completing the Gram inequality
+
+When \(cK_{\rm rel}\le1/2\),
+\[
+\sum_{\ell<j}\|P_\ell\|_2^2
+\ge
+c^2(1-cK_{\rm rel})^2
+\sum_{\ell<j}\|M_\ell\|_2^2.
+\]
+Also,
+\[
+\left\|\sum_{\ell<j}P_\ell\right\|_2
+\le
+c(1+cK_{\rm rel}\sqrt j)
+\left(\sum_{\ell<j}\|M_\ell\|_2^2\right)^{1/2}.
+\]
+This yields \(4(1+c_0K_{\rm rel})^2\).
+
+When \(cK_{\rm rel}>1/2\), necessarily
+\[
+L<4c_0^2K_{\rm rel}^2,
+\]
+so the pointwise bound \(\kappa\le L\) handles those depths. The same handles the finite cutoff needed for the innovation estimates.
+
+That proves (3) without assuming drift–noise orthogonality.
+
+---
+
+# 4. H2: what transfers to finite width, and what does not
+
+Define the **actual truncated finite-width Gram**
+\[
+\Gamma^{n,E}_{ik}
+=
+\mathbb E\!\left[
+1_E\frac{\langle P_i^n,P_k^n\rangle}{n}
+\right].
+\]
+Let \(\Gamma^\infty\) be its fixed-depth limit and
+\[
+S_j=\sum_{i<j}\Gamma^\infty_{ii}>0.
+\]
+Set
+\[
+d_j=
+\frac{\sum_{i<j}|\Gamma^{n,E}_{ii}-\Gamma^\infty_{ii}|}{S_j},
+\qquad
+e_j=
+\frac{\sum_{i,k<j}|\Gamma^{n,E}_{ik}-\Gamma^\infty_{ik}|}{S_j}.
+\]
+
+## Finite-width transfer — proved
+
+If \(d_j<1\), then
+\[
+\boxed{
+\kappa_{n,j}\le\frac{K_2+e_j}{1-d_j}.
+}
+\tag{30}
+\]
+The proof is simply an upper bound on the numerator and a lower bound on the denominator. It retains \(E\) throughout.
+
+In particular, an independently established relative entrywise error \(r_n\) would give
+\[
+\kappa_{n,j}\le\frac{K_2+jr_n}{1-r_n}.
+\tag{31}
+\]
+
+**I have not established the needed depth-uniform error \(r_n\) for the linear-loss joint ray.** Thus (30) is an exact transfer theorem, not a completed finite-width certificate.
+
+There is also an existence-only consequence: for every positive slack, fixed-depth convergence supplies a sufficiently slowly increasing depth sequence \(L(n)\to\infty\) on which the finite-width, \(E\)-truncated inequalities hold for **every \(n\)** with constant \(K_2+\text{slack}\). This follows by choosing width thresholds for successive fixed depths.
+
+That sequence is not an effective hardware-sizing rule and need not satisfy \(L(n)\asymp n\).
+
+## Hybrid base points
+
+For
+\[
+F_\theta(u)=cB\phi(Au),
+\]
+the identity is
+\[
+F_\theta(u)-F_{\bar\theta}(v)
+=
+\underbrace{F_\theta(u)-F_\theta(v)}_{\text{propagated}}
++
+\underbrace{F_\theta(v)-F_{\bar\theta}(v)}_{\text{own at old input}}.
+\tag{32}
+\]
+
+Your hybrid channel is **exactly equal** to the proved channel when its two operands use the same selected matrices and the actual input streams \(U_\ell^2,U_\ell^a\).
+
+The proof also covers deterministic layerwise selections
+\[
+cB_\ell^s
+\left[\phi(A_\ell^rU_\ell^2)-\phi(A_\ell^rU_\ell^a)\right],
+\qquad r,s\in\{0,1,2\},
+\tag{33}
+\]
+with the same selected matrices in both evaluations. These are parameter-snapshot hybrids, not independently recomputed hybrid input streams.
+
+Changing the parameter base changes the propagated channel by the mixed increment
+\[
+F_\theta(u)-F_\theta(v)-F_{\bar\theta}(u)+F_{\bar\theta}(v).
+\tag{34}
+\]
+There is no universal domination. For scalar tanh, take \(B=\bar B=1\), \(u=1,v=0\), \(A=0,\bar A=1\). One propagated channel is zero and the other is \(c\tanh(1)\). Swapping the matrices reverses which vanishes.
+
+Similarly, a separately generated hybrid input \(v_h\) introduces
+\[
+P_\theta(u,v_h)-P_\theta(u,v)
+=
+F_\theta(v)-F_\theta(v_h).
+\tag{35}
+\]
+That additional channel needs its own joint-law or error bound. The term “hybrid” alone does not identify it.
+
+---
+
+# 5. H3: a counterexample to the requested \(1/n\) rate
+
+The obstruction already occurs at \(L=1\), with tanh and one genuine SGD step.
+
+Choose two fixed losses
+\[
+\boxed{
+\ell_\pm'(y)
+=
+-\left[1\pm\lambda\min(|y|^\beta,1)\right],
+\qquad
+0<\beta\le1,\quad 0<\lambda<\frac12.
+}
+\tag{36}
+\]
+Both have bounded continuous derivatives and \(\ell_\pm'(0)=-1\). For \(\beta=1\), both loss gradients are globally Lipschitz.
+
+Let \(F_n(s)\) denote the per-draw full-channel diagonal energy after one step on loss \(-y\), with all rate multipliers multiplied by \(s\). The actual gradients for (36) are exactly the baseline gradients multiplied by
+\[
+1\pm\lambda\min(|y_n|^\beta,1).
+\]
+Thus the corresponding observables are exactly
+\[
+F_n\!\left(1\pm\lambda\min(|y_n|^\beta,1)\right).
+\]
+
+Both losses have the **same positive width-limit Gram** \(F(1)\). For sufficiently small positive base rates, \(F'(1)>0\): the leading channel is \(\eta sP_{\rm tangent}\), with nonzero tangent energy.
+
+Conditionally on the initial stream, \(\sqrt n\,y_n\) is Gaussian, and
+\[
+\sqrt n\,y_n\Longrightarrow G\sim N(0,s_L),\qquad s_L>0.
+\]
+
+## Paired weak-error obstruction — proved
+
+Taylor expansion of the smooth finite tanh training program, together with its differentiated fixed-depth limit, gives
+\[
+\boxed{
+n^{\beta/2}
+\left(
+\mathbb EF_n(1+\lambda h(y_n))
+-
+\mathbb EF_n(1-\lambda h(y_n))
+\right)
+\longrightarrow
+2\lambda F'(1)\mathbb E|G|^\beta>0.
+}
+\tag{37}
+\]
+No independence between the output and the channel observable is assumed.
+
+If both losses satisfied an \(O(1/n)\) error to their common limit, their difference would also be \(O(1/n)\), contradicting (37). Therefore **at least one of these two explicit fixed losses violates the proposed estimate**. Using the pair avoids assuming an unproved baseline rate for loss \(-y\).
+
+For \(\beta=1\), the contrast is \(\Theta(n^{-1/2})\), despite Lipschitz loss gradients.
+
+Continuity alone allows slower behavior. Taking
+\[
+h(0)=0,\qquad
+h(y)=\frac1{\log(e+1/|y|)}
+\]
+instead gives
+\[
+(\log n)\,[\mathbb EF_n(1+\lambda h(y_n))
+-\mathbb EF_n(1-\lambda h(y_n))]
+\longrightarrow4\lambda F'(1).
+\tag{38}
+\]
+Thus there is **no universal polynomial weak-error rate** under continuity alone.
+
+The necessary quantitative statement must include a loss-modulus contribution such as
+\[
+\mathbb E\,\omega(|y_n|).
+\]
+Equations (37)–(38) establish the exact contrast rates. They do not assert a matching upper bound for every individual neural-network Gram.
+
+**This does not refute joint-ray HDEPTH.** It refutes this particular route to it under the original regularity assumptions. The depth-independent \(C/n\) question for the fixed smooth linear loss remains open in this work.
+
+---
+
+# 6. Adam and additional training steps
+
+## A genuine multistep Adam bound — proved, finite width
+
+For actual bias-corrected moments, write
+\[
+\widehat m_t=\sum_{s=1}^t a_{ts}g_s,\qquad
+\widehat v_t=\sum_{s=1}^t b_{ts}g_s^2,
+\]
+where
+\[
+a_{ts}=\frac{(1-\beta_1)\beta_1^{t-s}}{1-\beta_1^t},
+\qquad
+b_{ts}=\frac{(1-\beta_2)\beta_2^{t-s}}{1-\beta_2^t}.
+\]
+For \(0\le\beta_1<1\), \(0<\beta_2<1\), and any epsilon \(\ge0\),
+\[
+\boxed{
+\frac{|\widehat m_t|}{\sqrt{\widehat v_t}+\varepsilon_A}
+\le
+A_t:=\sqrt{\sum_{s=1}^t\frac{a_{ts}^2}{b_{ts}}}.
+}
+\tag{39}
+\]
+This is weighted Cauchy–Schwarz and holds for arbitrary dependent gradient histories.
+
+Consequently, with raw block rate \(\lambda_Bc/n\),
+\[
+\boxed{
+\|B_\ell^t-B_\ell^0\|_{\rm op}
+\le
+\lambda_Bc\sqrt{\frac mn}\sum_{s=1}^tA_s.
+}
+\tag{40}
+\]
+For any actual hidden difference \(S_\ell\),
+\[
+\boxed{
+\|c(B_\ell^t-B_\ell^0)S_\ell\|_n
+\le
+\lambda_Bc^2\frac mn
+\left(\sum_{s=1}^tA_s\right)\|S_\ell\|_m.
+}
+\tag{41}
+\]
+
+Thus the grown-\(B\) part retains the extra residual factor after any fixed number of **real moment-Adam** steps. The analogous matrix bound holds for \(A\).
+
+This does **not** control the full channel through \(B_\ell^0\). Adam’s nonlinear history dependence destroys the Gaussian stream closure used above. Replacing its second update by a fresh sign step would not prove the requested result.
+
+### Fixed unscaled positive epsilon
+
+The previous one-step rescaled theorem still applies. For fixed positive hidden-group epsilon, hidden changes vanish in the width-first limit, and \(nP_\ell\) is the nontrivial first channel in this storage gauge.
+
+For multiple steps, the readout can nevertheless change at leading order, so the terminal adjoint changes. Hidden epsilon domination is **not** a justification for freezing the gradient history.
+
+I do not establish the multistep fixed-epsilon Adam HDEPTH theorem or its joint-ray crossover rate here.
+
+### Does the SGD argument iterate?
+
+**Heuristic:** the alternating backward/forward innovation mechanism is a plausible induction mechanism for any fixed number of SGD steps. Section 19 now supplies the new forward innovation that such an induction would need.
+
+**Not proved:** the corresponding uniform response estimates for all subsequent history families, or a bound on \(K_t\) as a function of \(t\). I am not extrapolating a two-step proof into an arbitrary-fixed-\(t\) theorem.
+
+---
+
+# 7. Learning rates: no finite threshold in the proved classes
+
+For two-step tanh SGD with the linear, logistic, or positive-epsilon probe losses above, **there is no fixed finite learning-rate threshold beyond which HDEPTH starts diverging with depth in the width-first limit**. Every fixed finite rate choice has a finite constant.
+
+That is an exponent statement, not an optimization guarantee. It does not imply a small \(\kappa\), loss decrease, good hyperparameter transfer, or adequacy of a particular finite width.
+
+The explicit full-channel constants are too conservative to serve as useful practical maximum-rate recommendations.
+
+There is a cleaner restricted one-step certificate when \(A\) is frozen:
+\[
+\kappa
+\le
+1+c_0^2
+\left[\frac1{\sqrt{q_0+\varepsilon}}+\eta_B\rho D\right]^2,
+\qquad
+D^2=\frac{e^{c_0^2/(q_0+\varepsilon)}}{q_0+\varepsilon}.
+\tag{42}
+\]
+This gives a sufficient \(\eta_B\) interval for a chosen target \(\kappa\), but it must not be advertised as a certificate for simultaneously trained \(A,B\).
+
+The large-rate numerical checks below actually show substantial growth over the measured depth range. The analytic theorem—not an assumed numerical plateau—is what supplies uniformity.
+
+---
+
+# 8. Float64 checks
+
+All finite runs use true reverse-mode gradients, float64, one CPU thread, \(m=n\), \(q_0=c_0=1\), and RMS epsilon \(0.1\). Standard base rate is \(0.5\). Adam uses actual bias-corrected moments with \((\beta_1,\beta_2)=(0.9,0.999)\) and zero epsilon.
+
+The reported ratios pool numerators and denominators across seeds. These are **untruncated numerical estimates**; no event-\(E\) conditional statistic is claimed.
+
+## Independent two-step recursion versus finite networks
+
+For \(L=16,n=m=512\), seeds \(0,\ldots,31\):
+
+| Full channel | Finite pooled \(\kappa\) | Seed-bootstrap 95% interval | Gaussian recursion, order 20 |
+|---|---:|---:|---:|
+| Total \(0\to2\) | 0.89903 | [0.87535, 0.92270] | 0.88883 |
+| Increment \(1\to2\) | 1.24776 | [1.20420, 1.29090] | 1.25860 |
+
+Bootstrap seed: \(20261012\), with 20,000 resamples.
+
+The order-16 to order-20 change in the predicted incremental ratio was about \(0.0013\). These are floating-point quadrature calculations, not certified integral enclosures.
+
+At \(L=16\), order 16, the recursion produced positive new-innovation variances:
+\[
+\min_\ell \operatorname{Var}(\widehat D_\ell^1\mid\widehat D_\ell^0)
+\approx0.03945,
+\]
+\[
+\min_\ell \operatorname{Var}(\widehat a_\ell^2\mid\widehat a_\ell^0,\widehat a_\ell^1)
+\approx0.01855,
+\]
+\[
+\min_\ell \operatorname{Var}(\widehat F_\ell^2\mid\widehat F_\ell^0,\widehat F_\ell^1)
+\approx0.01057.
+\]
+
+These check the specific innovation mechanism used in the proof.
+
+## Additional real-training checks
+
+| Optimizer | \(n=m=L\) | Seeds | Two-step total | Two-step increment |
+|---|---:|---|---:|---:|
+| SGD | 64 | 0–15 | 0.85518 | 1.39857 |
+| SGD | 128 | 0–15 | 0.87771 | 1.28006 |
+| Adam | 64 | 0–15 | 0.92912 | 1.13405 |
+| Adam | 128 | 0–7 | 0.93925 | 1.16866 |
+
+For genuine logistic-loss SGD at \(n=m=L=64\), seeds \(0,\ldots,15\), the two-step ratios were \(0.96090\) total and \(1.26035\) incremental.
+
+Four-step checks were also completed. At \(n=m=L=128\), SGD gave \(0.85679\) total and \(1.72321\) incremental; Adam gave \(0.83531\) total and \(1.10895\) incremental. **Those four-step results are empirical only.**
+
+At base SGD rate \(5\), the two-step total ratio was \(9.487\) at \(n=L=64\), seeds \(0,\ldots,15\), and \(16.453\) at \(n=L=128\), seeds \(0,\ldots,7\). These do not demonstrate a plateau.
+
+For the paired-loss obstruction, the rescaled \(\beta=1\) contrast
+\[
+\sqrt n\,(\mathbb EF_+-\mathbb EF_-)
+\]
+was approximately
+\[
+0.001002,\ 0.001033,\ 0.001011,\ 0.001022
+\]
+at widths \(32,128,512,1024\), respectively. The first three used seeds \(0,\ldots,255\); width 1024 used seeds \(0,\ldots,31\). The independently differentiated true-loss gradients agreed with the predicted scalar gradient factors to floating-point precision.
+
+Nine implementation tests passed. Exact channel-split residuals, all raw seeds, and both channel conventions are retained in the bundle. None of these tests is a Lean formalization of the analytic proof.
+
+---
+
+## What this changes for the engine
+
+**The width-first, two-step full-channel HDEPTH assumption can now be replaced by an analytic theorem for the stated SGD/tanh/loss class.** The proof uses true gradient histories, allows nearly singular history Grams, includes both grown matrices, and controls the second backward signal uniformly in depth.
+
+**The finite-width joint-ray assumption cannot yet be removed.** It still needs a quantitative transfer certificate, with loss regularity stated correctly. Likewise, an unspecified hybrid *input computation* cannot be identified with the proved channel merely from its name.
+
+The clean separation is now: **a proved two-step width-limit witness, an exact channel/base-point identity, and a separate finite-width Gram-error obligation.**
+</pasted_content id="0bce">
