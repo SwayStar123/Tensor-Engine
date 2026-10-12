@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
+SAMPLE_DTYPE = torch.float32
 
 # input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
 # the correction to the stated map is interpolated linearly, zero at 0 and 1). The correction is convex at
@@ -25,12 +26,17 @@ RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, includi
 # interpolation error is ~1e-4.
 NULL_MAP_GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
 
+# Sampling is deterministic and shape-local.  Keep completed chunks when the map-view cache is cleared so callers
+# exploring different construction orders do not execute the same transform on the same Gaussian pairs again.
+_SAMPLED_CHUNKS: dict[tuple, bytes] = {}
+
 
 class SampledMap:
     """Prefix-stable sample store for a correlation map; statistics belong to :class:`SampledMapView`."""
 
     def __init__(self, direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
                  seed: int = 0, device="cpu"):
+        self.direction = direction
         self.rows, self.cols, self.base, self.device, self.seed = rows, cols, base, device, seed
         self.batched = torch.func.vmap(direction)       # the executed function, per sample (bit-identical)
         self.grid = np.array(NULL_MAP_GRID)
@@ -65,7 +71,7 @@ class SampledMap:
                 remaining = self.chunk_size * 2 * rows * cols
                 while remaining:
                     size = min(remaining, RANDN_SLICE)
-                    yield torch.randn(size, generator=gen, device=self.device)
+                    yield torch.randn(size, generator=gen, device=self.device, dtype=SAMPLE_DTYPE)
                     remaining -= size
 
         draws = iter(stream())
@@ -75,7 +81,7 @@ class SampledMap:
         total = len(chunk_indices) * self.chunk_size
         for start in range(0, total, self.batch_size):
             count = min(self.batch_size, total - start)
-            flat = torch.empty(count * 2 * rows * cols, device=self.device)
+            flat = torch.empty(count * 2 * rows * cols, device=self.device, dtype=SAMPLE_DTYPE)
             filled = 0
             while filled < flat.numel():
                 if offset == pending.numel():
@@ -95,13 +101,21 @@ class SampledMap:
     def _draw_chunk(self, chunk_index: int) -> np.ndarray:
         return self._draw_chunks([chunk_index])[0]
 
+    def _chunk_key(self, chunk_index: int) -> tuple:
+        return self.direction, self.rows, self.cols, self.seed, str(torch.device(self.device)), RANDN_SLICE, chunk_index
+
     def _ensure(self, count: int) -> None:
         while len(self._chunks) * self.chunk_size < count:
             missing = math.ceil((count - len(self._chunks) * self.chunk_size) / self.chunk_size)
             # Concatenate as many independent chunks as fit the memory execution bound and vmap them together.
             at_once = max(1, self.batch_size // self.chunk_size)
             indices = list(range(len(self._chunks), len(self._chunks) + min(missing, at_once)))
-            self._chunks.extend(self._draw_chunks(indices))
+            uncached = [index for index in indices if self._chunk_key(index) not in _SAMPLED_CHUNKS]
+            if uncached:
+                for index, chunk in zip(uncached, self._draw_chunks(uncached)):
+                    _SAMPLED_CHUNKS[self._chunk_key(index)] = chunk.tobytes()
+            self._chunks.extend(np.frombuffer(_SAMPLED_CHUNKS[self._chunk_key(index)], dtype=np.float64)
+                                .reshape(self.chunk_size, len(self.grid)) for index in indices)
 
     def refine(self, error: float, max_samples: int = 50_000) -> "SampledMapView":
         """Return the deterministic prefix required by ``error``; cache growth cannot change the view."""

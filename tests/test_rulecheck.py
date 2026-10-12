@@ -13,6 +13,7 @@ import pytest
 
 from tests import gen_rulecheck_claims as gen
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder
+from tests.rulecheck_collection import collected
 
 MODEL = gen.TARGET.parent / "Model.lean"
 RULECHECK_PROOFS = gen.TARGET.parent.parent / "Proofs" / "RuleCheck"
@@ -140,12 +141,10 @@ needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,
 
 @needs_monitoring
 def test_every_branch_of_a_modelled_rule_is_exercised():
-    from tests import test_rulecheck_differential as differential
-    queries, failed, arms = differential.collected()
+    queries, failed, arms = collected()
     assert not failed, failed
     taken = {arm.key: was_taken for arm, was_taken in arms}
     assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
-    # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
     assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
@@ -161,9 +160,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
 
 @needs_monitoring
 def test_the_gate_catches_a_rule_branch_no_query_reaches():
-    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
-    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
-    that branch unexercised; with one it is exercised."""
+    """The branch gate detects a modelled rule branch absent from the differential queries."""
     from tests import test_rulecheck_differential as differential
     modules, functions = differential.recorder_scope()
 
@@ -174,7 +171,6 @@ def test_the_gate_catches_a_rule_branch_no_query_reaches():
 
     assert taken(("mlp2_relu",))[GROWN_PART] is False
     assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
-
 
 def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_context_was_left_in():
     """Engine bug the differential test found (T14 E): `rules.forward` reads a pretrained weight's grown part through the
