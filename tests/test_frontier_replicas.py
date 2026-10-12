@@ -89,12 +89,13 @@ def test_muon_gradients_do_not_grow_with_the_experts():
 
 
 def test_mhc_mixing_gate_and_out_projections_carry_depth():
-    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections and L^-1/2 into
-    the Sinkhorn mixing's gate and static bias."""
+    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections. The Sinkhorn
+    gate also carries L^-1 because the executed positive-epsilon projection lacks the exact sum needed to annihilate
+    the copy-constant stream."""
     _, r = rules("deepseek_v4", "adam")
     assert r["blocks.0.csa.body.out.wo_b.weight"].init_std.get("depth") == -1
-    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == F(depth="-1/2").get("depth")
-    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == F(depth="-1/2").get("depth")
+    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == -1
+    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == -1
 
 
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():
@@ -115,9 +116,8 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
 
 @pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
 def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
-    """The replicas' first mHC reads n identical copies of the embedding: its read gate (alpha_pre, base_pre) and mixing gate
-    (alpha_res, base_res) are invisible to the loss (`onset.first_block_null`); the shared projection `fn` is not (it also
-    makes the write gate), and no other block's gates are. The class-A rows of `docs/findings_log.md`."""
+    """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
+    positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""
     from tensor_engine.onset import first_block_null
     null = first_block_null(traced(model).graph)
-    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre", "alpha_res", "base_res")}
+    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}

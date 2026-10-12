@@ -1,4 +1,12 @@
 # Done
+- **P0.5 finite Sinkhorn correction (2026-10-12).** Fixed-sum rules expose only exact executed sums. Hyper-residual
+  propagation instead uses the finite kernel's nonnegativity and exact column bound: its operator factor is bounded by
+  the square root of the maximum row sum. Depth transfer explicitly requires row-sum excess `O(1/L)` (hence
+  `iters = Omega(log L)` under geometric convergence); otherwise its depth coefficient is undetermined.
+
+- **P0.5 copy deviations (2026-10-11).** Added graph-derived deviation and centered-gradient propagation; remaining
+  validation and formal gaps are in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

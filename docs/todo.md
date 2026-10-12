@@ -135,11 +135,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
        evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
        slices) and unsupported statistics (`batch_positions`) on the executed path;
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
+     - copy deviations: derive centered gradients for non-affine/non-bilinear ops and match copy axes structurally;
+     - copy onset: follow optimizer state beyond the independently validated first sign/Adam step and add Muon's
+       `copy_power`; later steps remain undetermined because both replicas refute the init-scale closure;
+     - copy analysis: unify `onset._copies` with `copies.flows`, index centered gradients by tensor, and omit flows no
+       rule consumes;
+     - formal coverage: connect `copies` and Sinkhorn's final-axis fixed-sum branch to the Lean rule model;
+       Lean proves only one-matrix contraction, not the evolving deviation channel;
+     - mixing depth rule: derive the assumed depth-uniform lower bound on n*m and the evolving per-block recurrence,
+       prove the L^0 deviation bound in Lean, and measure depth transfer with the required finite-Sinkhorn row-sum
+       excess `O(1/L)` before treating the prediction as established;
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step;
@@ -418,10 +423,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Quantile Balancing / aux-free bias updates in the executor;
     - the granularity axis in the replicas.
   - **Open, mHC:**
-    - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
-      0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
-      blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
-    - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
+    - regenerate the preregistered DeepSeek V4/V4.1 prediction golden on the reference machine after the
+      positive-epsilon mixing correction (`tests/golden/` is intentionally not regenerated here);
+    - the streams' deviation is in the IR (`copies`, 2026-10-11). Open: the second-order (Sinkhorn gate) gradient's layer
+      profile (the engine reads the last layer's, where the collapse makes the gradient deviate fully; earlier layers are
+      L^-1 lower); the raw Sinkhorn-input gradient's L^-0.47 along depth (hypothesis: the normalising consumers leave
+      <g, X> ~ the writes' share); depth transfer with the positive-epsilon mixing gate's L^-1 rule unmeasured;
+    - not expressible through existing primitives: the doubly-stochastic stream update at the stream level (a generic
+      mixing in `residual`'s stream: its depth rules assume an identity mixing; the unrolled composition through `mix`
+      with target dims is expressible and derives as `hyper_residual`, `tests/test_copies.py`);
+    - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary): missing primitive, a
+      carry of a block's tensor into the next block of its stream;
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
     - mixers report diluted transpose-reuse coherence to downstream weights. A readout after a read along the head
@@ -691,9 +703,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - mHC report (`experiments/frontier_mhc_depth.py`): compare "exact" rows with their prediction too (today only
       upper_only rows are checked), use a seed-sd-aware tolerance (a fixed 0.15 flags dB_own +0.25 ± 0.31 as
       exceeded), and explain the early-step mismatch of the exact rows (step 1: d_a_res -1.38 vs -½; agree by 300);
-    - mHC: make the mixing's contraction on the deviation subspace a structural input to the `hyper_stream_deviation`
-      reading (it is `upper_only` today), retest with base_res ≥ 8 I or L ≥ 128, and run depth lr-transfer with and
-      without the mixing's L^-½ (is a lazy mixing harmful?);
+    - mHC: retest the stream deviation (now contracted, `hyper_stream_deviation`) with base_res ≥ 8 I or L ≥ 128, and
+      run depth lr-transfer with the mixing's L^0 (was L^-½);
     - LoRA (P1): tune the width-1024 baselines (copied from 256), B x32 and level x2 at 1024, radius x16 at a lower lr, a
       HyperP-pretrained base, a derivation of A's trained norm, and a B-aware distance for DoG.
     Original list:
