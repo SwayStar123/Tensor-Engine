@@ -9,8 +9,8 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_bridge import param_groups, stream_sides
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import deep_transformer, mlp
-from .torch_models import GPT, Llama
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.model_zoo.torch_models import GPT, Llama
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # engine nGPT optimizer interpretation on a prenorm model

@@ -34,7 +34,7 @@ from tensor_engine.claims import MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIM
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment, _tsteps_layout
 
 D = torch.float64

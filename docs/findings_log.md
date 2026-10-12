@@ -1771,7 +1771,7 @@ Proved (no size hypothesis; exact at every n, K, R; witness on the product Gauss
   every damped / bounded step is at most as coherent as the sign: damping can only dilute. Adam's damped first step has
   a nonnegative coherent mean (the sign of gamma).
 
-Checked (shipped `torch_precond._adam`, first step, float64, 3 seeds; `tests/test_claims_adam_positions.py`):
+Checked (shipped `calculus.Elementwise.execute`, first step, float64, 3 seeds; `tests/test_claims_adam_positions.py`):
 - measured / exact second moment: 0.98-1.01 for independent equal uses (P_eff = 6), independent unequal (P_eff 13-27),
   equally correlated (P_eff = 3) and random mixing (P_eff 42-635), n = 64 and 256.
 - P_eff of equally correlated uses (rho = 0.1) through the coherent mean: K = 2, 8, 32, 128 measured 1.83, 4.74, 7.78, 9.31
@@ -3784,7 +3784,7 @@ Code removed in 3171719 and 6568648 (maintenance pass, 2026-10-04); restore with
 (`torch_precond.ChainOptimizer`, and the `schedule_free` argument of `chain_direction` and of the transform executors.)
 
 Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries
-(`torch_precond.EXECUTORS`, ...). Each is its own commit; the execution golden
+(`calculus.executed_transforms`, ...). Each is its own commit; the execution golden
 (`tests/golden/execution.txt`) moved only where stated.
 
 - **ChainOptimizer's Muon now uses the engine's eps.** `torch_precond.chain_direction("muon")` called

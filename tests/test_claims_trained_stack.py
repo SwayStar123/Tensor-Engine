@@ -22,16 +22,11 @@ from tensor_engine import ADAM, MUON, Assumptions, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 
-from .models import prenorm_mlp_stack
-from .test_claims_trained_deep import ALPHAS, BETAS, D, EPS0, ETA, _Stack, _ms
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from .prenorm_scaffolding import ALPHAS, BETAS, D, EPS0, ETA, PrenormStack, mean_square
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _one_thread():
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(old)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 @functools.lru_cache(maxsize=None)
@@ -120,7 +115,7 @@ def test_muon_and_adam_derivations_agree_on_init_and_branch(alpha):
         assert ra[name].init_std == rm[name].init_std, name
 
 
-class _MuonStack(_Stack):
+class _MuonStack(PrenormStack):
     """`_Stack` trained by the shipped Muon with the engine's Muon learning rates (derived with MUON)."""
 
     def __init__(self, n, L, alpha, seed, eta=0.3):
@@ -150,7 +145,7 @@ def _run(n, L, alpha, seed, steps=3):
     for key in net.W0:
         dW = snaps[-1][key] - snaps[-2][key]
         ops.setdefault(key.rstrip("0123456789"), []).append(float(torch.linalg.matrix_norm(dW, 2)) / net.lr[key.rstrip("0123456789")])
-    return _ms(dec["sL"]), {g: max(v) for g, v in ops.items()}
+    return mean_square(dec["sL"]), {g: max(v) for g, v in ops.items()}
 
 
 @functools.lru_cache(maxsize=None)
@@ -203,7 +198,7 @@ def test_engine_gain_rules_for_the_stack(alpha, ln_depth):
         assert rules[name].init_std == base[name].init_std and rules[name].lr == base[name].lr, name
 
 
-class _GainStack(_Stack):
+class _GainStack(PrenormStack):
     """`_Stack` with a learned gain vector on every norm, trained by Adam with the engine's gain-graph rules."""
 
     def __init__(self, n, L, alpha, seed):
@@ -245,7 +240,7 @@ def _gain_stream_change(n, L, alpha, seeds=4, steps=5):
         net.train(steps)
         with torch.no_grad():
             x1 = net.stream({k: v.detach() for k, v in net.p.items()})
-        out.append(_ms(x1 - x0))
+        out.append(mean_square(x1 - x0))
     return float(np.mean(out))
 
 

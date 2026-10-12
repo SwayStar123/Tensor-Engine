@@ -1,5 +1,5 @@
 """The derived propagation reading against the real computation (todo P0.7.1): two readouts of one hidden state
-(`tests.models.two_heads`), one attached and one reading a stop-gradient copy, measured along width after one step.
+(`tensor_engine.model_zoo.models.two_heads`), one attached and one reading a stop-gradient copy, measured along width after one step.
 
 A reading fixed for every use gets one head wrong: with nothing built through the attached head's transpose (the CLT
 reading, init n^-1/2) its output change grows with width; with the whole change built (init n^-1) the detached head is
@@ -11,7 +11,7 @@ import pytest
 
 from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 pytestmark = pytest.mark.slow
 

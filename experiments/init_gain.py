@@ -23,7 +23,7 @@ from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _objective, _ratios
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 CASES = {
     "gqa": dict(graph=lambda: M.deep_transformer(kv_groups=True), tensor="ln_attn", weights=("W_q", "W_k", "W_v"),

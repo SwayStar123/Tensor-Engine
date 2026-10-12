@@ -19,7 +19,7 @@ statements: the scale is Lipschitz; ε = 0 is covered only by the explicit recur
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "PreNormLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Depth", "TensorEngine.Proofs.PreNormLimit.InitLimit", "TensorEngine.Proofs.PreNormLimit.ExecLimit",
@@ -620,4 +620,4 @@ CLAIMS: tuple[Claim, ...] = (PRENORM_INIT_DEPTH, PRENORM_INIT_LIMIT, PRENORM_T_S
                              PRENORM_STEP_DEPTH_UNIFORM_SCALED, PRENORM_STEP_ALPHA1_UNIFORM_SCALED,
                              PRENORM_INIT_DEPTH_THETA, PRENORM_T_STEPS_EPS0, PRENORM_DEPTH_INCOHERENCE)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

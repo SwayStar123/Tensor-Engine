@@ -168,7 +168,7 @@ lemma posDef_pairing {A : Matrix (Fin m) (Fin m) ℝ} {B : Matrix (Fin n) (Fin n
 
 open scoped MatrixOrder in
 /-- Shampoo's executed damped inverse root, eigenvalues clamped below at ε then raised to -e
-    (`torch_precond._inverse_root`), as the continuous functional calculus: positive definite for ε > 0. -/
+    (`calculus.Kronecker.inverse_root`), as the continuous functional calculus: positive definite for ε > 0. -/
 lemma cfc_damped_root_posDef {p q : ℕ} (G : Matrix (Fin p) (Fin q) ℝ) (hε : 0 < ε) (e : ℝ) :
     (cfc (fun x => (max (x + ε) ε) ^ (-e)) (G * G.transpose)).PosDef := by
   have hsa : IsSelfAdjoint (G * G.transpose) := by

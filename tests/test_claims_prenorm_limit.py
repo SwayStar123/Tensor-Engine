@@ -24,6 +24,8 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.gaussian_quadrature import normal_nodes
+
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, parameterize, torch_ops
 
 D = torch.float64
@@ -394,8 +396,7 @@ def test_engine_rules(alpha):
 
 # ----- init limit and depth ------------------------------------------------------------------------------------------
 
-_GH_X, _GH_W = np.polynomial.hermite_e.hermegauss(80)
-_GH_W = _GH_W / _GH_W.sum()
+_GH_X, _GH_W = normal_nodes(80)
 
 
 def _Fsq(act, x):

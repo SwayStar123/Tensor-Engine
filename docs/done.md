@@ -167,7 +167,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
-  0.957 → 0.348 s on Python 3.14. PyPI release remains open.
+  0.957 → 0.348 s on Python 3.14.
 
 - **P0.10.4 Rules as data (2026-10-07).** Versioned JSON round-trips exact coefficients, reference sizes, and stated
   assumptions. Per-entry assumption provenance remains open.
@@ -251,6 +251,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     an unused `tp/program` parameter), stale generated Axioms headers (f972417), and an mpmath precision leak between
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
+
+- **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
+  finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
+  Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
+  manifold names `StrEnum`s with plain-string, weights-only-safe optimizer state.
 
 ## Verification and theory
 

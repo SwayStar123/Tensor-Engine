@@ -11,7 +11,7 @@ from experiments import xarch_common as X
 from experiments.models.lora import add_lora, load_base
 from experiments.xarch_adamg import AdamG
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.torch_models import GPT
+from tensor_engine.model_zoo.torch_models import GPT
 
 SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
 
