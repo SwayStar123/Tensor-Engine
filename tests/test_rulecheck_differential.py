@@ -399,11 +399,11 @@ def _query(fn: str, fields: dict) -> str:
 
 
 class _Context:
-    """A standalone rule context: the channel, the resolved multiplier, the exact input scale and the assumptions
-    of one call; it records the rule's `require_le` and `emit` calls."""
+    """A standalone rule context: the channel, the resolved multiplier and the assumptions of one call; it records
+    the rule's `require_le` and `emit` calls."""
 
-    def __init__(self, assumptions, channel="shared", factor=None, exact=None):
-        self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
+    def __init__(self, assumptions, channel="shared", factor=None):
+        self.assumptions, self.channel, self._factor = assumptions, channel, factor
         self.requires, self.emits = [], []
 
     def require_le(self, expr, bound, why):
@@ -453,33 +453,36 @@ def _axes(op, *monos) -> list[str]:
 
 
 def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
-    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs. A
+    piecewise scale among the inputs or the outputs raises (`_m`): the Lean model has none."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+    if fn in ("forward", "delta"):
+        fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None), exact=_o(exact))
+        if fn == "delta":
+            fields.update(dxs=_l(dxs))
+    elif fn == "backward":
+        fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
+    else:
+        fields.update(factor=_m(factor))
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
-            ctx = _Context(a, channel, factor if has_factor else None, exact)
-            fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None),
-                          exact=_o(exact))
-            if fn == "forward":
-                with window():
-                    out = impl["forward"](op, xs, p, ctx)
-            else:
-                fields.update(dxs=_l(dxs))
-                with window():
-                    out = impl["delta"](op, xs, dxs, p, ctx)
+            ctx = _Context(a, channel, factor if has_factor else None)
+            with window():
+                out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
-            fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
             with window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            fields.update(factor=_m(factor))
             with window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         expected = ERROR
+    if expected != ERROR:
+        terms, requires, emits = expected
+        _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
     return _query(fn, fields), expected
 
 
