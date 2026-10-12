@@ -1862,6 +1862,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     streams: dict[str, Mono] = {}
+    growth = None
     for _ in range(MAX_STREAM_ITERATIONS):
         grad = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, seeds)
         updated: dict[str, Mono] = {}
@@ -1871,7 +1872,13 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                 updated[stream] = mono_max(values)
         if updated == streams:
             return grad
-        streams = updated
+        # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
+        step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
+        if step is not None and step == growth:
+            ctx.issues.append(f"residual stream gradients grow by {step} per sweep (twice in a row): stopped unconverged "
+                              f"at {updated}")
+            return grad
+        growth, streams = step, updated
     ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
                       f"{streams}")
     return grad
