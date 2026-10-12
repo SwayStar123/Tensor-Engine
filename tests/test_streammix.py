@@ -19,7 +19,7 @@ from tensor_engine.calculus import MUON
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
-from tensor_engine.primitives.hyper_residual import conformance_graph, hyper_residual, hyper_update
+from tensor_engine.primitives.hyper_residual import conformance_graph, hyper_residual, hyper_update, mix_streams
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import sinkhorn, sinkhorn_project
 from tensor_engine.solve import derive, derive_for
@@ -105,25 +105,25 @@ def test_sinkhorn_requires_bounded_logits():
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
 
 
-def test_hyper_residual_needs_a_doubly_stochastic_mixing():
+def test_hyper_residual_needs_a_substochastic_product_bound():
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(ValueError, match="doubly-stochastic"):
+    with pytest.raises(ValueError, match="column-substochastic"):
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
 def test_hyper_residual_derived_multiplier_and_depth_rules():
-    """The derived residual multiplier is CompleteP's L^-1, as for an ordinary residual; the mixing's projection
-    gets its own depth exponents (its change acts on the streams' deviation, which the writes make). With
-    depth-independent inits the mixing's second-order term caps the stream's change (an upper bound)."""
+    """The derived residual multiplier is CompleteP's L^-1, as for an ordinary residual; the mixing's projection gets
+    no depth exponent: its change acts on the streams' deviation only, one block's write (the mixing contracts the
+    earlier blocks', claims.HYPER_STREAM_DEVIATION), which the L^-1 multiplier already makes L^-1."""
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
         assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
-        assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
-        assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
+        assert d.params["W_res"].sigma == Mono.of(width=-1)
+        assert d.params["W_res"].mu == Mono.of(width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
@@ -140,12 +140,15 @@ def test_hyper_residual_matches_a_residual_without_mixing_structure():
 
 
 def test_mixing_change_acts_on_the_deviation():
-    """Streams started as copies (an expand along the stream dim) mark the update `copies`; a stream not started as
-    copies does not, and its mixing change is then bounded by the whole stream."""
+    """Streams started as copies (an expand along the stream dim) are on a copy flow (`copies`): the copies exact, the
+    stream deviating through the per-stream gates; the mixing's change reads that deviation (`ctx.deviation`)."""
+    from tensor_engine import copies
     g = conformance_graph()
-    res = next(op for op in g.ops if op.kind == "hyper_residual")
-    assert res.attrs["copies"] is True
     assert of(g.tensors["copies"].producer).copy_axes(g.tensors["copies"].producer) == (0,)
+    (flow,) = copies.flows(g)
+    assert flow.axis == "n" and "copies" in flow.exact and {"stream", "res"} <= flow.derived - flow.exact
+    d = derive_for(g, ADAM)
+    assert d.deviation[("stream", "n")] == d.factors["res"] + d.forward["C"] + d.forward["W_down"]
 
 
 def test_mixing_parameters_are_ordered_after_the_write():
@@ -188,6 +191,103 @@ def test_doubly_stochastic_mixing_is_a_contraction_and_keeps_copies():
     assert torch.allclose(hyper_update(copies, m, torch.zeros(6, 4), torch.zeros(6, 8)), copies, atol=1e-5)
 
 
+@pytest.mark.parametrize("iters", [1, 2, 5, 20])
+def test_finite_sinkhorn_obeys_schur_bound(iters):
+    torch.manual_seed(10 + iters)
+    m = sinkhorn_project(torch.randn(12, 5, 5) * 2, iters=iters)
+    bound = m.sum(-1).amax(-1).sqrt()
+    assert torch.all(torch.linalg.matrix_norm(m, ord=2) <= bound + 1e-6)
+
+    x = torch.randn(12, 5, 7)
+    x = x - x.mean(-2, keepdim=True)
+    mixed = mix_streams(m, x)
+    centered = mixed - mixed.mean(-2, keepdim=True)
+    ratio = centered.norm(dim=(-2, -1)) / x.norm(dim=(-2, -1))
+    assert torch.all(ratio <= bound + 1e-6)
+
+
+def test_hyper_residual_reports_bounded_logit_contraction():
+    g = conformance_graph()
+    d = derive_for(g, ADAM)
+    assumption = next(a for a in d.stated if a.name == "bounded mixing logits")
+    assert d.issues == []
+    assert assumption == of(g.tensors["B"].producer).mixing_contraction(g.tensors["B"].producer, "n")
+
+
+@pytest.mark.parametrize("iters", [1, 2, 20])
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_finite_sinkhorn_depth_products_have_uniform_operator_bound(iters, eps):
+    torch.manual_seed(123)
+    k = 5
+    product = torch.eye(k, dtype=torch.float64)
+    for depth in range(1, 65):
+        logits = torch.randn(k, k, dtype=torch.float64)
+        matrix = sinkhorn_project(logits, iters=iters, eps=eps)
+        assert (matrix >= 0).all()
+        assert (matrix.sum(0) <= 1 + 1e-12).all()
+        if eps == 0:
+            assert torch.allclose(matrix.sum(0), torch.ones(k, dtype=torch.float64), atol=1e-12, rtol=0)
+        product = matrix @ product
+        assert torch.linalg.matrix_norm(product, ord=1) <= 1 + 1e-10
+        assert torch.linalg.matrix_norm(product, ord=float("inf")) <= k + 1e-10
+        assert torch.linalg.matrix_norm(product, ord=2) <= k ** 0.5 + 1e-10
+        if depth in (1, 2, 8, 64) and eps == 0:
+            assert torch.allclose(product.sum(0), torch.ones(k, dtype=torch.float64), atol=1e-10, rtol=0)
+
+
+def test_minorised_mixing_geometrically_forgets_worst_case_deviation():
+    k, delta, layers = 6, 0.02, 128
+    rate = 1 - k * delta
+    matrix = rate * torch.eye(k, dtype=torch.float64) + delta * torch.ones(k, k, dtype=torch.float64)
+    write = torch.tensor([1.0, -1.0] + [0.0] * (k - 2), dtype=torch.float64)
+    state = write.clone()
+    for depth in range(1, layers + 1):
+        state = matrix.T @ state
+        assert torch.allclose(state.abs().sum(), write.abs().sum() * rate ** depth, atol=1e-12, rtol=0)
+
+    state = torch.zeros_like(write)
+    for _ in range(layers):
+        state = matrix.T @ state + write
+    coefficient = state.abs().sum() / write.abs().sum()
+    assert coefficient <= 1 / (1 - rate)
+    assert coefficient == pytest.approx((1 - rate ** layers) / (1 - rate))
+
+
+def test_positive_epsilon_hyper_residual_is_explicitly_undetermined():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
+    mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing")
+    write = g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write")
+    branch = g.input("branch", (d,), encoding="dense")
+    with pytest.raises(ValueError, match="hyper_residual res.*forward scale is undetermined"):
+        g.hyper_residual(stream, mixing, write, branch, "res")
+
+
+def test_growing_stream_count_is_explicitly_undetermined():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", width=1)
+    stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
+    mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
+    with pytest.raises(ValueError, match=r"hyper_residual res.*sqrt\(k\).*undetermined"):
+        g.hyper_residual(stream, mixing,
+                         g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write"),
+                         g.input("branch", (d,), encoding="dense"), "res")
+
+
+def test_zero_sum_write_does_not_get_a_two_sided_forward_depth_reading():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
+    mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps=0)
+    write = g.input("zero_sum_write", (n,), encoding="dense")
+    with pytest.raises(ValueError, match="zero_sum_write.*non-cancellation.*undetermined"):
+        g.hyper_residual(stream, mixing, write, g.input("branch", (d,), encoding="dense"), "res")
+
+    matrix = torch.full((2, 2), 0.5)
+    assert torch.equal(matrix.T @ torch.tensor([1.0, -1.0]), torch.zeros(2))
+
+
 def test_hyper_update_and_mix_against_einsum():
     torch.manual_seed(2)
     X, M, c, b = torch.randn(2, 3, 4, 5), torch.rand(2, 3, 4, 4), torch.rand(2, 3, 4), torch.randn(2, 3, 5)
@@ -198,6 +298,7 @@ def test_hyper_update_and_mix_against_einsum():
     w = torch.rand(2, 3, 4)
     assert torch.allclose(mix(w, X), torch.einsum("btj,btjd->btd", w, X), atol=1e-6)
     assert torch.allclose(mix_values(w, X, 1, 2.0), 2 * torch.einsum("btj,btjd->btd", w, X), atol=1e-6)
+    assert torch.allclose(mix_values(M, X, 1, n_targets=1), torch.einsum("btjk,btjd->btkd", M, X), atol=1e-6)
     scores = torch.randn(2, 3, 3, 4)                 # (batch, query, key, heads)
     assert torch.allclose(mix_values(w, scores, 1, pairs=True), torch.einsum("bqh,bqkh->bqk", w, scores), atol=1e-6)
     assert torch.allclose(mix(w[:, :, None, :], scores), torch.einsum("bqh,bqkh->bqk", w, scores), atol=1e-6)
@@ -252,7 +353,7 @@ class HyperConnection(nn.Module):
         pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
-        return pre, post, sinkhorn(res)
+        return pre, post, sinkhorn(res, eps=0)
 
 
 class MHCBlock(nn.Module):
@@ -325,8 +426,8 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
     kinds = [op.kind for op in t.graph.ops]
     assert kinds.count("hyper_residual") == 2 and kinds.count("sinkhorn") == 2 and kinds.count("mix") == 3
     assert kinds.count("stream") == 1 and "expand" in kinds and "residual" not in kinds
-    res = [op for op in t.graph.ops if op.kind == "hyper_residual"]
-    assert all(op.attrs["copies"] for op in res)
+    from tensor_engine import copies
+    assert any(f.exact and f.derived - f.exact for f in copies.flows(t.graph))     # the streams: copies, then deviating
     from tensor_engine import roles
     (block,) = roles.blocks(t.graph).values()
     assert block.residuals == 2
@@ -344,13 +445,12 @@ def test_mhc_derives_without_issues(opt):
     # bound in their init and their lr, as for an ordinary pre-norm residual written without a multiplier
     for name in ("h.0.o.weight", "h.0.down.weight"):
         assert r[name].init_std.get("depth") == -1 and r[name].lr.get("depth") == -1, name
-    # the coefficient projection reads the normalised stream into a fixed number of outputs: readout-like (muP's
-    # 1/width init); one matrix for the read, write and mixing coefficients, so the mixing's depth exponents land on
-    # its gate alpha_res and static bias (the mixing's change acts on the streams' deviation, summed over depth)
+    # The coefficient projection reads the normalised stream into a fixed number of outputs: readout-like (muP's
+    # 1/width init). This supported exact-sum projection acts only on the centered stream deviation.
     assert r["h.0.hc_attn.fn.weight"].init_std == n(-1)
-    assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono.of(depth="-1/2")
-    assert d.params["h.0.hc_attn.alpha_res"].mu == Mono.of(depth="-1/2")
-    assert d.params["h.0.hc_mlp.base_res"].mu == Mono.of(depth="-1/2")
+    assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono()
+    assert d.params["h.0.hc_attn.alpha_res"].mu == Mono()
+    assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
 
 

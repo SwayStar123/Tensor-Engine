@@ -15,7 +15,6 @@ later read of the stack, `solve._repeated_reads`, reaching this op through the s
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -57,11 +56,8 @@ class DepthPush(Primitive):
         start = stack_start(op.inputs[0])
         depth = start.attrs["depth"]
         (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
-        # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence (any
-        # other channel, e.g. a noise drawn independently per block, is a random sum)
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment}.get(
-            ctx.channel, Coherence.INDEPENDENT)
-        gains = rules.sum_gains(depth, how, start.attrs.get("dilution", ONE))
+        # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence
+        gains = rules.sum_gains(depth, rules.depth_coherence(ctx.channel, a), start.attrs.get("dilution", ONE))
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
 
     def backward(self, op, xs, g, p, factor, a):

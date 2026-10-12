@@ -299,8 +299,13 @@ def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozense
 
 
 class _SymCtx:
+    deviation_axis = None
+
     def __init__(self, a, channel):
         self.assumptions, self.channel, self.emitted = a, channel, []
+
+    def deviation(self, t, axis):
+        return None
 
     def factor(self, op):
         return _sym("factor")
