@@ -129,6 +129,26 @@ a grid only (the source's Sturm certificate is unchecked), and the Nesterov 0.95
   1 − μ = δm, h log(1/h)/δm → 0 and ρ3 δm √D/B → 0. For the finite quintic, ε_NS ∝ σ B^−½ h^{a/2} when δm = h^a; with
   B ∝ D^b, centring requires a(1 − b) + b > ½.
 
+## Fourth follow-up (external, 2026-10-12): Muon's spectral contract
+
+Unverified; raw text `external/2026-10-12c:staged/results/muon_spectral_contract.txt` (commit 5f8a0494). Checked
+here: N_cov = 8.194 B and S4 = 1.127·10⁻⁴ for Nesterov 0.95, and the γ = 0 row of the threshold table (p = L).
+
+- **Three separate quantities:** the clipped count N5 = Σ min(L r_i, 1) (L = a¹⁰ ≈ 2.35·10⁵, r_i the normalised
+  squared singular values) sets the raw update size; H_U = tr(U C_in Uᵀ) with C_in = E[x xᵀ] the layer-input second
+  moment sets the local maximal-output lr, η ∝ √m /(s_shape √H_U); N_cov and a dependence model set whether the
+  token sum is Gaussian. A failed saturated entry-RMS rule does not imply lr ∝ √n.
+- **Same spectrum, different lr:** a steep covariance on the backward side gives η = Θ(√n), the same covariance on the
+  input side η = Θ(1), with identical update singular values. With both covariance tails summable (rank-ordered
+  exponents α_δ, α_x > 1) the gradient's squared singular values decay as k^−(α_δ + α_x − 1), entry RMS is Θ(1/n),
+  and η stays Θ(1).
+- **Non-identifiability:** marginal covariances of x and δ do not determine N5 (an exact token-type counterexample
+  with isotropic marginals gives rank one); a joint (e.g. independent-factor) model is required.
+- **At B = 10⁵-10⁶, width 10³-10⁴** the independent-factor model is well sampled (N_cov/p ≥ 82) and white noise stays
+  ≳ 87 % saturated; steep spectra (γ ≥ 2) leave the saturated branch below width 10³. Batch does not whiten
+  anisotropy; a coherent mean adds spikes (χ_F = B‖S‖F² /(S2 trC_δ trC_x)).
+- **Depth for a saturated fraction φ:** K ≥ ⌈−log r_⌈φp⌉ /(2 log 3.4445)⌉; per-head blocks keep their own budget.
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
