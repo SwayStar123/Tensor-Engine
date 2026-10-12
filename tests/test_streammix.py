@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.primitives import of
@@ -128,6 +128,34 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+
+
+def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
+    graphs = [conformance_graph(), conformance_graph()]
+    block = roles.blocks(graphs[1])["stream"]
+    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    assert untied.assumptions.depth_tied == ()
+    assert tied.assumptions.depth_tied == ("res",)
+
+    cases = (
+        (untied, rules.Coherence.INDEPENDENT, Mono.of(depth="-1/2")),
+        (tied, rules.Coherence.ALIGNED, Mono()),
+    )
+    for derivation, coherence, expected in cases:
+        op = next(op for op in derivation.graph.ops if op.kind == "hyper_residual")
+        is_tied = rules.stream_depth_tied(op, derivation.assumptions)
+        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        ctx = _Ctx(derivation.assumptions)
+        ctx.channel = rules.Channel.PROP
+        assert of(op).delta(
+            op, [Mono()] * 4, [None, None, None, Mono.of(depth=-1)], None, ctx
+        ) == [expected]
+
+    # A solver-visible consequence of the selected independent/aligned depth reading.
+    assert untied.params["W_pre"].grad == Mono.of(depth=-1)
+    assert tied.params["W_pre"].grad == Mono()
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():

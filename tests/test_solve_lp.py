@@ -189,6 +189,36 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     assert "Fraction(" not in unmet["depth=1, width=1"]
     assert "{'" not in unmet["depth=1, width=1"]
 
+
+def test_couplings_combine_independent_axis_groups(monkeypatch):
+    """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
+    from types import SimpleNamespace
+
+    axes = ["a", "b", "c", "d"]
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        rate = lambda axis: weights.get(axis, F(0))
+        return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, _ = solve._couplings(
+        SimpleNamespace(params={}), [], [variable], [variable], axes,
+        {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    expected = {
+        Mono.of(a=1, c=1),
+        Mono.of(a=1, d=1),
+        Mono.of(b=1, c=1),
+        Mono.of(b=1, d=1),
+    }
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.kind == "min"
+    assert set(envelope.terms) == expected
+
+
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}

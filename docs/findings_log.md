@@ -3,6 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — External one-step support for the full untied PROP channel
+
+The external, unverified calculation in `docs/research/hdepth_one_step.md` proves, width first, that the full propagated
+channel dB_l,P of untied blocks has depth-uniform kappa at one step, with a learning-rate-dependent constant. The grown-B
+piece alone may be Theta(L)-coherent, but grown pieces are O(c²), so they change the constant rather than the exponent;
+the coherent/private provenance split proposed below is therefore unnecessary for the one-step exponent. This supports,
+but does not derive, the engine's stated whole-PROP independent policy. Multistep training and a joint width-depth ray
+remain open, as do the failed preregistered null and coherence for momentum, decay, and stale state.
+
+## 2026-10-12 — Depth coherence validation rejects the unsplit channel model
+
+At the tested settings, own and local sums scale coherently, while the init-Jacobian propagated component scales
+independently and tied propagation is aligned. The grown propagated component becomes coherent, invalidating the
+unsplit PROP prediction in 3/24 P3 and 11/24 P4 cells. P1/P2 fail their preregistered small-N block-sign null; recognizing
+that null's defect after the run does not make those registered tests pass. Therefore P0.7.4 remains open for a
+prospectively specified replacement null and a coherent/private provenance split. The graph structurally derives only
+the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
+derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
+`tensor_engine/assumptions.py`, and todo P0.7.4.
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
@@ -5573,7 +5593,7 @@ which keeps CompleteP/Complete(d)P's rules. With "independent", alpha = 1/2 need
 L^-1/2 LR correction only on stream-writing weights (W_o, W_down, their biases), and no
 block is lazy.
 
-**Test of that prediction** (`experiments/alpha_half_interior.py`, L = 2-32, 10 steps):
+**Test of that prediction** (`experiments/alpha_half_interior.py`, removed 2026-10-12 with the knob it toggled; restore with `git show 04994a1^:experiments/alpha_half_interior.py`; L = 2-32, 10 steps):
 inconclusive. Both rule sets are stable; the engine's variant grows slightly faster
 (stream slope +0.06 vs +0.02 iid; +0.07 vs -0.05 with repeated tokens, where B is more
 coherent), and the interior-feature measure cannot separate the two because the stream's

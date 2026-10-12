@@ -7,15 +7,13 @@ mixes. A fixed shift into a new slot: the executor needs no layer index (it conc
 Each entry is one block's sum, so the stack's scale stays its entries' (a push is required to stay within it). The
 stack's change per step is that of its uniform mixture over the entries (`depth_stack`): this op adds the change of
 the n blocks' sums, each 1/n of the mixture (claims.depthmix_uniform_weights), summed over the blocks as a residual
-sums its branches: a change set directly by a block's own update ("shared") with the depth coherence of the blocks'
-shared direction, one rotated by a block's own random weights ("local") with the local depth coherence, one inherited
-from the stack ("prop") as a random sum. The pushed sum's gradient is the stack's (an entry's: the sum over every
+sums its branches (`rules.depth_coherence`). The pushed sum's gradient is the stack's (an entry's: the sum over every
 later read of the stack, `solve._repeated_reads`, reaching this op through the stream's single gradient).
 """
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence
+from ..assumptions import DEPTH_COHERENCE
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -28,6 +26,7 @@ class DepthPush(Primitive):
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
+    assumes = (DEPTH_COHERENCE,)
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
 
@@ -53,15 +52,12 @@ class DepthPush(Primitive):
         return [stack]
 
     def delta(self, op, xs, dxs, p, ctx):
-        a = ctx.assumptions
         start = stack_start(op.inputs[0])
         depth = start.attrs["depth"]
         (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
-        # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence (any
-        # other channel, e.g. a noise drawn independently per block, is a random sum)
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment}.get(
-            ctx.channel, Coherence.INDEPENDENT)
-        gains = rules.sum_gains(depth, how, start.attrs.get("dilution", ONE))
+        # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence
+        tied = rules.stream_depth_tied(op, ctx.assumptions)
+        gains = rules.sum_gains(depth, rules.depth_coherence(ctx.channel, tied))
         return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
 
     def backward(self, op, xs, g, p, factor, a):
@@ -128,4 +124,3 @@ def depth_push(stack, entry):
     The torch-level function a model calls; the frontend traces it to a depth_push op."""
     import torch
     return torch.cat([stack, entry.unsqueeze(2)], dim=2)
-

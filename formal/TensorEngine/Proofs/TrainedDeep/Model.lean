@@ -36,15 +36,6 @@ def valsHalf : List ChangeVal :=
    (one, some (depth (-1/2)), some (depth (-1/2)), some one),
    (one, none, none, some one), (one, none, none, some one), (width (-1/2), some one, none, some one)]
 
-/-- The alpha = 1/2 parameterization evaluated with the prop channel read coherently: the stream's accumulated change
-    is depth^1/2 (stream and residual output), exceeding their forward scale 1. -/
-def valsHalfAligned : List ChangeVal :=
-  [(one, none, none, none), (one, some one, none, none), (one, none, none, some (depth (1/2))),
-   (one, none, none, some one),
-   (one, some (depth (-1/2)), none, some one), (one, some (depth (-1/2)), none, some one),
-   (one, some (depth (-1/2)), some (depth (-1/2)), some one),
-   (one, none, none, some (depth (1/2))), (one, none, none, some one), (width (-1/2), some one, none, some one)]
-
 theorem evaluate_eq :
     evaluateStreams true (ops "independent") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
       = some (vals, [("stream", some one)], true, 2) := by
@@ -61,10 +52,10 @@ theorem evaluate_aligned_eq :
       = some (vals, [("stream", some one)], true, 2) := by
   decide +kernel
 
-/-- alpha = 1/2: the coherent prop reading gives a stream change depth^1/2. -/
+/-- alpha = 1/2: selecting tied blocks violates the forward stability bound. -/
 theorem evaluate_half_aligned_eq :
     evaluateStreams true (opsHalf "aligned") (inputVals 1) MAX_STREAM_ITERATIONS [] 0
-      = some (valsHalfAligned, [("stream", some (depth (1/2)))], true, 2) := by
+      = none := by
   decide +kernel
 
 end TensorEngine.Rules.PreNorm

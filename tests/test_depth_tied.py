@@ -1,22 +1,22 @@
-"""Depth-tied blocks (engine finding 8): the layers' propagated changes add coherently when every weight of the block is
-shared across depth, and independently otherwise; derived from the graph (`roles.depth_tied_streams`,
-`Assumptions.prop_depth_alignment`), not chosen.
+"""Depth-tied blocks (engine finding 8): the stated depth-coherence policy reads propagated changes as aligned for tied
+blocks and independent otherwise. The tied/untied selector is derived from the graph (`roles.depth_tied_streams`).
 
 Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3 seeds, slopes of the log-log fit along depth):
   response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
-    tied (where the derived reading finds no stable parameterization);
+    tied (where the stated-policy reading finds no stable parameterization);
   (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
   (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (coherent, L); L^-1/2: +0.49 (CLT):
     the near-identical-inputs reading holds while the stream is not dominated by the branches' writes, and is the stated
     assumption of `Derivation.stated` where it fails.
-The coherent readings are derived per stream from the tie: `Assumptions.depth_tied` (the residual ops of tied streams), read by
-`residual.py` (forward bound, propagated and rotated changes) and by `solve._tied_gradient_gains` (the tied weights' gradient).
+`Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
+`solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tests import models as M
+from tests.patching import patch_depth_coherence
 
 HALF = Mono.of(depth="-1/2")
 
@@ -36,16 +36,16 @@ def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
     for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
         d = derive_for(M.deep_transformer(tied_depth=tied), opt, init_independent_of=("depth",))
         assert d.assumptions.depth_tied == expected
-        assert d.assumptions.prop_depth_alignment is None            # the global flag stays a given, never derived
     d = derive_for(M.deep_transformer(tied_depth=True), opt, Assumptions(depth_tied=()), init_independent_of=("depth",))
     assert d.assumptions.depth_tied == ()                             # given: not derived
 
 
-def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave():
-    """The pre-registered `transformer_tied_blocks` case set `prop_depth_alignment='aligned'` by hand on an untied graph;
-    the tie derives the same reading, so the same parameterization."""
-    by_hand = derive_for(M.deep_transformer(), ADAM, Assumptions(prop_depth_alignment="aligned"),
-                         init_independent_of=("depth",))
+def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave(monkeypatch):
+    """The pre-registered `transformer_tied_blocks` case read the prop channel coherently by hand on an untied graph;
+    the structurally derived tied selector chooses the same stated-policy reading, so the same parameterization."""
+    patch_depth_coherence(monkeypatch, prop="aligned")
+    by_hand = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
+    monkeypatch.undo()
     derived = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
     assert {n: (r.sigma, r.mu) for n, r in derived.params.items()} == {n: (r.sigma, r.mu) for n, r in by_hand.params.items()}
     assert derived.delta == by_hand.delta and derived.factors == by_hand.factors
