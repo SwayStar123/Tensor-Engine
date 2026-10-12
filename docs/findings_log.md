@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Adam's batch / duration rule is a two-moment normalisation with three regimes
+
+External, unverified (`docs/research/adam_clock_rule.md`): an exact AdamW change of variables with separate first- and
+second-moment scales gives lr, ε and decay exponents per regime (weak force: the engine's factors; coherent drift:
+lr ∝ √B/D; signal denominator: lr ∝ B/D). No scalar batch correction matches moving v across coordinates, and a fixed
+number of momentum relaxation times cannot forget an early drift phase. Engine rule change: todo P0.10.6.
+
 ## 2026-10-12 — SDE factors fix noise and memory clocks, not the mean force
 
 External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factors fix the noise, EMA and decay clocks
