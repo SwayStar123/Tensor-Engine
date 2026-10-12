@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from tools.affected_tests import select_tests
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def write(root: Path, relative: str, contents: str = "") -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents, encoding="utf-8")
+
+
+def record(repo: Path, output: Path, *pytest_args: str) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment["TENSOR_ENGINE_DEPENDENCY_MAP"] = str(output)
+    environment["PYTHONPATH"] = os.pathsep.join(
+        (str(ROOT), environment.get("PYTHONPATH", ""))
+    )
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "tools.pytest_dependency", "-q", *pytest_args],
+        cwd=repo,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def plugin_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    write(repo, "package/__init__.py")
+    write(repo, "package/leaf.py", "VALUE = 3\n")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "fixture"], cwd=repo, check=True)
+    return repo
+
+
+def commit(repo: Path) -> None:
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "test files"], cwd=repo, check=True)
+
+
+def test_records_collection_runtime_imports_and_computed_reads(
+    plugin_repo: Path, tmp_path: Path
+) -> None:
+    write(plugin_repo, "package/middle.py", "from package import leaf\n")
+    write(plugin_repo, "package/runtime.py")
+    write(plugin_repo, "data/value.txt", "contents\n")
+    write(
+        plugin_repo,
+        "tests/test_dependencies.py",
+        """from importlib import *
+import_module('package.middle')
+
+
+def test_runtime_dependencies():
+    __import__('package.runtime')
+    from pathlib import Path
+    name = 'value' + '.txt'
+    assert (Path('data') / name).read_text() == 'contents\\n'
+""",
+    )
+    output = tmp_path / "dependencies.json"
+    commit(plugin_repo)
+
+    result = record(plugin_repo, output)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(output.read_text())
+    dependencies = set(payload["dependencies"]["tests/test_dependencies.py"])
+    assert {
+        "package/__init__.py",
+        "package/leaf.py",
+        "package/middle.py",
+        "package/runtime.py",
+        "data/value.txt",
+        "tests/test_dependencies.py",
+    } <= dependencies
+
+
+def test_xdist_workers_merge_their_maps(plugin_repo: Path, tmp_path: Path) -> None:
+    write(plugin_repo, "data/one.txt", "one")
+    write(plugin_repo, "data/two.txt", "two")
+    write(plugin_repo, "tests/test_one.py", "def test_one():\n    open('data/one.txt').read()\n")
+    write(plugin_repo, "tests/test_two.py", "def test_two():\n    open('data/two.txt').read()\n")
+    output = tmp_path / "dependencies.json"
+    commit(plugin_repo)
+
+    result = record(plugin_repo, output, "-n", "2", "--dist", "loadfile")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    dependencies = json.loads(output.read_text())["dependencies"]
+    assert "data/one.txt" in dependencies["tests/test_one.py"]
+    assert "data/two.txt" in dependencies["tests/test_two.py"]
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_plugin_runs_on_repository_test(tmp_path: Path) -> None:
+    output = tmp_path / "dependencies.json"
+
+    result = record(ROOT, output, "tests/test_affected_tests.py")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    dependencies = json.loads(output.read_text())["dependencies"]
+    assert "tests/test_affected_tests.py" in dependencies
+    assert "tools/affected_tests.py" in dependencies["tests/test_affected_tests.py"]
+
+
+def test_shared_cached_import_selects_both_and_excludes_caches(
+    plugin_repo: Path, tmp_path: Path
+) -> None:
+    body = "from package.leaf import VALUE\n\ndef test_value():\n    assert VALUE == 3\n"
+    write(plugin_repo, "tests/test_one.py", body)
+    write(plugin_repo, "tests/test_two.py", body)
+    commit(plugin_repo)
+    output = tmp_path / "dependencies.json"
+
+    result = record(plugin_repo, output)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(output.read_text())
+    selected = select_tests(plugin_repo, ["package/leaf.py"], output)
+    assert set(selected) == {"tests/test_one.py", "tests/test_two.py"}
+    recorded = set().union(*map(set, payload["dependencies"].values()))
+    assert not any("__pycache__" in path or path.endswith(".pyc") for path in recorded)
+
+
+def test_partial_run_map_is_refused(plugin_repo: Path, tmp_path: Path) -> None:
+    body = "def test_ok():\n    assert True\n"
+    write(plugin_repo, "tests/test_one.py", body)
+    write(plugin_repo, "tests/test_two.py", body)
+    commit(plugin_repo)
+    output = tmp_path / "dependencies.json"
+
+    result = record(plugin_repo, output, "tests/test_one.py")
+    selected = select_tests(plugin_repo, ["package/leaf.py"], output)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(selected) == {"tests/test_one.py", "tests/test_two.py"}
+    assert all("did not collect" in reason for reason in selected.values())
+
+
+def test_failed_run_map_is_refused(plugin_repo: Path, tmp_path: Path) -> None:
+    write(plugin_repo, "tests/test_one.py", "def test_bad():\n    assert False\n")
+    write(plugin_repo, "tests/test_two.py", "def test_ok():\n    assert True\n")
+    commit(plugin_repo)
+    output = tmp_path / "dependencies.json"
+
+    result = record(plugin_repo, output)
+    selected = select_tests(plugin_repo, ["package/leaf.py"], output)
+
+    assert result.returncode != 0
+    assert json.loads(output.read_text())["exit_status"] != 0
+    assert set(selected) == {"tests/test_one.py", "tests/test_two.py"}
+    assert all("run failed" in reason for reason in selected.values())

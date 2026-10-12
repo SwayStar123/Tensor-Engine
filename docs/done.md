@@ -1,4 +1,7 @@
 # Done
+- **P0.9 affected-test selection (2026-10-12).** Recorded each test file's runtime module closure, executed source and
+  opened tracked inputs; failed, partial and incompatible-revision maps select the full suite.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
