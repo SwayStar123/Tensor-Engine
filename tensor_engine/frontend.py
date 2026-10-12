@@ -444,8 +444,8 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
             try:
-                forward.append(float(linear_effective_positions(x, y.grad)))
-                backward.append(float(linear_effective_positions(y.grad, x)))
+                forward.append(float(linear_effective_positions([(x, y.grad)])))
+                backward.append(float(linear_effective_positions([(y.grad, x)])))
             except ValueError as exc:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
         op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
