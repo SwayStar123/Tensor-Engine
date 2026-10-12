@@ -78,7 +78,7 @@ class Bias(Primitive):
         ctx, p = sc.ctx, op.param
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses())
         rows = ctx.numel(p.shape)
-        uses = sc.uses(op) * ctx.numel(op.output.dims) / rows       # the bias sums its gradient over its copies too
+        uses = sc.uses(xs[0]) * ctx.numel(op.output.dims) / rows    # the bias sums its gradient over its copies too
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,

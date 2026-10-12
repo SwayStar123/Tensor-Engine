@@ -95,20 +95,17 @@ class Attend(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from .softmax import softmax_forward_energy
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses, equicorrelated
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
-        energy = softmax_forward_energy(t, score_rms, mask)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(t, score_rms, value, mask)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
-        graded = isinstance(mask, str)                               # the correlations need the keys' weights
-        overlap = attend_overlap(t, score_rms, mask) if graded and t > 1 else 0.0
-        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across) if graded else None
+        overlap = attend_overlap(t, score_rms, mask) if t > 1 else 0.0
+        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
         def backward(g):
             # claims.ATTEND_BACKWARD_PROBS: dp_qk = Sum_c g_qc v_kc, ms = d g ms(v) per entry; claims.ATTEND_BACKWARD_VALUES:
@@ -119,15 +116,16 @@ class Attend(Primitive):
             # is the keys of every head (`mixed_gaussian`'s anisotropy)
             dprobs = replace(mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)), uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0,
                              rho_across=0.0, share=g.share * overlap, rows_sum_zero=False)
-            if not graded:
-                return (dprobs, mixed_gaussian(g, energy * g.rms ** 2))
             gu = sc.uses_of(g)
             cov = attend_value_covariance(t, score_rms, gu.within, mask)
             diag = np.sqrt(np.diag(cov))
-            within = cov / diag[:, None] / diag[None, :]
-            across_v = min(1.0, gu.across / max(float(np.diag(cov).mean()), 1e-12))
-            return (dprobs, replace(mixed_gaussian(g, float(np.diag(cov).mean()) * g.rms ** 2), rho=float(
-                (within.sum() - np.trace(within)) / (t * (t - 1)) if t > 1 else 0.0), rho_across=across_v,
+            denom = diag[:, None] * diag[None, :]
+            within = np.divide(cov, denom, out=np.zeros_like(cov), where=denom > 0)
+            mean_power = float(np.diag(cov).mean())
+            across_v = min(1.0, gu.across / mean_power) if mean_power > 0 else 0.0
+            keys = len(cov)
+            rho = float((within.sum() - np.trace(within)) / (keys * (keys - 1))) if keys > 1 else 0.0
+            return (dprobs, replace(mixed_gaussian(g, mean_power * g.rms ** 2), rho=rho, rho_across=across_v,
                 uses=Uses(within, across_v), rows_sum_zero=False))
         return StepRule(backward, rho_across=across, uses=out)
 
@@ -158,34 +156,42 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal") -> tuple[np.nd
 
 
 def _rows(seq_len: int, score_rms: float, mask):
-    if not isinstance(mask, str):
-        raise NotImplementedError("attention correlations for a key restriction other than causal / none")
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    visibility = None if isinstance(mask, str) else mask.mask(seq_len)
     rows = []
     for t in range(seq_len):
-        allowed = np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)
+        allowed = (np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)) \
+            if visibility is None else visibility[t]
         keys = int(allowed.sum())
-        rows.append((allowed, energy[t] / keys,
-                     (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0, keys))
+        if not isinstance(mask, str) and mask.sink is not None:
+            from .sink_softmax import visible_weight_moments
+            _, mean, pair = visible_weight_moments(keys, score_rms, mask.sink)
+        else:
+            if keys == 0:
+                raise ValueError("attention visibility has an empty row without a sink")
+            mean = 1.0 / keys
+            pair = (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0
+        rows.append((allowed, energy[t] / keys if keys else 0.0, mean, pair))
     return rows
 
 
 def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
     rows = _rows(seq_len, score_rms, mask)
-    pbar = np.array([allowed / keys for allowed, _, _, keys in rows], dtype=float)
+    pbar = np.array([allowed * mean for allowed, _, mean, _ in rows], dtype=float)
     cov = pbar @ value_corr @ pbar.T
-    for t, (allowed, e2, e11, _) in enumerate(rows):
+    for t, (allowed, e2, _, e11) in enumerate(rows):
         c = value_corr[np.ix_(allowed, allowed)]
         cov[t, t] = e2 * np.trace(c) + e11 * (c.sum() - np.trace(c))
     d = np.sqrt(np.diag(cov))
-    return cov / d[:, None] / d[None, :]
+    denom = d[:, None] * d[None, :]
+    return np.divide(cov, denom, out=np.zeros_like(cov), where=denom > 0)
 
 
 def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
     rows = _rows(seq_len, score_rms, mask)
-    pbar = np.array([allowed / keys for allowed, _, _, keys in rows], dtype=float)
+    pbar = np.array([allowed * mean for allowed, _, mean, _ in rows], dtype=float)
     cov = pbar.T @ (query_corr - np.diag(np.diag(query_corr))) @ pbar
-    for t, (allowed, e2, e11, _) in enumerate(rows):
+    for t, (allowed, e2, _, e11) in enumerate(rows):
         block = np.outer(allowed, allowed).astype(float)
         cov += (e2 - e11) * np.diag(allowed.astype(float)) * query_corr[t, t] + e11 * block * query_corr[t, t]
     return cov
@@ -193,19 +199,40 @@ def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
 
 def attend_overlap(seq_len, score_rms, mask="causal"):
     energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask)
-    cos = overlap / np.sqrt(energy[:, None] * energy[None, :])
+    denom = np.sqrt(energy[:, None] * energy[None, :])
+    cos = np.divide(overlap, denom, out=np.zeros_like(overlap), where=denom > 0)
     return float((cos.sum() - np.trace(cos)) / (seq_len * (seq_len - 1))) if seq_len > 1 else 0.0
+
+
+def _visible_mass_moments(seq_len, score_rms, mask):
+    rows = _rows(seq_len, score_rms, mask)
+    counts = np.array([allowed.sum() for allowed, _, _, _ in rows])
+    mean = np.array([count * row[2] for count, row in zip(counts, rows)])
+    second = np.array([count * row[1] + count * (count - 1) * row[3] for count, row in zip(counts, rows)])
+    joint = np.outer(mean, mean)
+    np.fill_diagonal(joint, second)
+    return mean, joint
 
 
 def attend_out(seq_len, score_rms, value_rms, value_rho, mask="causal"):
     energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask)
-    power = (1 - value_rho) * energy + value_rho
-    cos = ((1 - value_rho) * overlap + value_rho) / np.sqrt(power[:, None] * power[None, :])
+    _, mass_joint = _visible_mass_moments(seq_len, round(score_rms, 3), mask)
+    power = (1 - value_rho) * energy + value_rho * np.diag(mass_joint)
+    covariance = (1 - value_rho) * overlap + value_rho * mass_joint
+    denom = np.sqrt(power[:, None] * power[None, :])
+    # A deterministic zero row has zero correlation, including with itself.
+    cos = np.divide(covariance, denom, out=np.zeros_like(overlap), where=denom > 0)
     rho = float((cos.sum() - np.trace(cos)) / (seq_len * (seq_len - 1))) if seq_len > 1 else 1.0
+    if seq_len == 1 and power[0] == 0:
+        rho = 0.0
     return value_rms * math.sqrt(float(power.mean())), rho
 
 
 def attend_across(seq_len, score_rms, value_rho, mask="causal"):
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
-    power = (1 - value_rho) * energy + value_rho
-    return float((value_rho / np.sqrt(power[:, None] * power[None, :])).mean())
+    mass_mean, mass_joint = _visible_mass_moments(seq_len, round(score_rms, 3), mask)
+    power = (1 - value_rho) * energy + value_rho * np.diag(mass_joint)
+    denom = np.sqrt(power[:, None] * power[None, :])
+    covariance = value_rho * np.outer(mass_mean, mass_mean)
+    correlation = np.divide(covariance, denom, out=np.zeros_like(denom), where=denom > 0)
+    return float(correlation.mean())

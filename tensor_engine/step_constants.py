@@ -99,6 +99,7 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
+    positions: float | None = None       # entries on the position axis per sequence (None: the batch's input length)
 
     @property
     def abs(self) -> float:
@@ -438,6 +439,8 @@ class StepRule:
     rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
     uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    positions: float | None = None       # output positions per sequence; None preserves the first input's count
+    rms: float | None = None             # output RMS when execution metadata refines `predict` (e.g. position counts)
 
 
 @dataclass
@@ -451,9 +454,9 @@ class StepContext:
     loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
 
-    def uses(self, op) -> float:
-        """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * self.seq_len)
+    def uses(self, x: Stat) -> float:
+        """K: uses of a parameter per step, batch times the positions of its activation."""
+        return float(self.batch * (self.seq_len if x.positions is None else x.positions))
 
     def uses_of(self, x: Stat) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
@@ -924,7 +927,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    inputs = {t: input_stats.get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
+    inputs = {t: replace(input_stats.get(t.name, _input_stat(t, sc)), positions=float(seq_len))
+              for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
@@ -945,8 +949,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
+        positions = rule.positions if rule.positions is not None else xs[0].positions
+        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt,
+                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
+                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -971,9 +977,13 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             op, layer, ins = instances[iid]
             g = _total(grads[iid])
             totals.append(g)
+            input_grads = tuple(rules_[iid].backward(g))
+            if len(input_grads) != len(ins):
+                raise ValueError(f"{op.output.name} ({op.kind}): backward rule returned {len(input_grads)} gradients "
+                                 f"for {len(ins)} inputs")
             if g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g)):
+            for i, gi in zip(ins, input_grads, strict=True):
                 if i is not None:
                     grads[i].append(gi)
         return totals[::-1]
@@ -1008,7 +1018,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
-    reported_inputs = {t.name: stat for t, stat in inputs.items()
+    reported_inputs = {t.name: input_stats.get(t.name, stat) for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)

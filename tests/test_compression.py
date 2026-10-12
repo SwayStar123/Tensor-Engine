@@ -251,6 +251,8 @@ def test_keymask_rules_are_the_identity_and_the_selector_gets_nothing():
     assert rules.delta(op, [X, Mono()], [G, Mono()], None, _Ctx()) == [G]
     assert rules.backward(op, [X, Mono()], G, None, None, Assumptions()) == [G]        # nothing for the selector
     assert of(op).backward_zero(op, [False, False], None) == ([False, True], None)
+    with pytest.raises(NotImplementedError, match="top-k.*selector-covariance law"):
+        of(op).first_step(op, [], None, None)
     with pytest.raises(ValueError, match="selector"):
         g.keymask(s, "bad", "window", selector=sel, count=2)
     with pytest.raises(ValueError, match="prefix"):
