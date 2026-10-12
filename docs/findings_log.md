@@ -3,6 +3,32 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Learned-gain coherence across measured depths
+
+Measured with `python -m experiments.prenorm_depth_alpha` (float64 CPU, three seeds). The experiment executes
+`prenorm_mlp_stack(..., gain=True)` through `GraphModel` and `EngineOptimizer`. `engine` uses every engine-derived Adam
+coefficient; `scaled` multiplies only the gain rate by L^-alpha; `frozen` freezes only gains. `pre` evaluates propagated
+changes at pre-step parameters and `post` at post-step parameters. Each cell is κ(L=16)±seed SD / κ(L=256)±seed SD /
+the log-log slope±regression SE fitted over L=16,32,64,128,256 / κ(L=128)/κ(L=16), all at n=128.
+
+| step | channel | alpha | frozen | engine | scaled |
+|---:|---|---:|---|---|---|
+| 1 | pre | 0.5 | 1.007±0.112 / 1.014±0.186 / 0.005±0.023 / 1.10 | 0.999±0.108 / 1.008±0.180 / 0.005±0.022 / 1.10 | 1.004±0.113 / 1.014±0.185 / 0.006±0.022 / 1.10 |
+| 1 | post | 0.5 | 1.135±0.053 / 6.557±1.195 / 0.603±0.062 / 3.01 | 1.391±0.097 / 12.748±3.084 / 0.782±0.051 / 4.44 | 1.225±0.034 / 7.162±1.347 / 0.608±0.058 / 3.08 |
+| 1 | pre | 0.75 | 1.007±0.112 / 1.014±0.186 / 0.005±0.023 / 1.10 | 0.999±0.108 / 1.008±0.180 / 0.005±0.022 / 1.10 | 1.005±0.112 / 1.014±0.186 / 0.006±0.023 / 1.10 |
+| 1 | post | 0.75 | 1.135±0.053 / 6.557±1.195 / 0.603±0.062 / 3.01 | 1.391±0.097 / 12.748±3.084 / 0.782±0.051 / 4.44 | 1.184±0.030 / 6.710±1.233 / 0.596±0.061 / 2.98 |
+| 2 | pre | 0.5 | 1.483±0.048 / 8.281±1.466 / 0.639±0.042 / 3.57 | 1.769±0.228 / 14.702±3.531 / 0.780±0.025 / 5.06 | 1.613±0.104 / 8.959±1.656 / 0.637±0.035 / 3.63 |
+| 2 | post | 0.5 | 2.132±0.109 / 18.782±3.809 / 0.805±0.032 / 5.26 | 2.299±0.426 / 24.222±6.059 / 0.862±0.019 / 6.14 | 2.280±0.271 / 20.241±4.196 / 0.802±0.023 / 5.37 |
+| 2 | pre | 0.75 | 1.483±0.048 / 8.281±1.466 / 0.639±0.042 / 3.57 | 1.769±0.228 / 14.702±3.531 / 0.780±0.025 / 5.06 | 1.555±0.076 / 8.452±1.511 / 0.629±0.040 / 3.52 |
+| 2 | post | 0.75 | 2.132±0.109 / 18.782±3.809 / 0.805±0.032 / 5.26 | 2.299±0.426 / 24.222±6.059 / 0.862±0.019 / 6.14 | 2.219±0.217 / 19.154±3.921 / 0.795±0.028 / 5.21 |
+
+At alpha=1/2 and step 2, the engine arm's finite-range fitted slopes are 0.780±0.025 (pre) and 0.862±0.019
+(post). The corresponding frozen/scaled slopes are 0.639±0.042 / 0.637±0.035 (pre) and 0.805±0.032 /
+0.802±0.023 (post). At L<=n, the engine, frozen and scaled L=128/L=16 ratios are respectively 5.06, 3.57 and
+3.63 (pre), and 6.14, 5.26 and 5.37 (post). The post channel increased in every arm. L=256 exceeds n=128; the
+L<=n ratios separate that portion of the sweep. These finite-range measurements determine neither whether κ=O(1),
+nor an asymptotic exponent, nor which channel corresponds to the external theorem's parameterisation.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
