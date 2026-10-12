@@ -5,17 +5,10 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-12 — SDE factors fix noise and memory clocks, not the mean force
 
-External, unverified (gpt-6-astra-pro; `docs/research/per_group_constants.md`). With the engine's Adam factors
-(lr ∝ √(B/D), 1 − β ∝ B/D, ε ∝ B^−½), the exact rescaling of Adam leaves the force √D·G(θ), which diverges at a fixed
-task wherever G ≠ 0. Common-SDE transfer holds uniformly in the constants only if √D·G and the noise covariance
-converge (noise dominance). Counterexamples (frozen-denominator Adam, scalar quadratic, finite noise): at every fixed
-base rate the terminal risk has no limit as D grows (endpoint phase ≈ D^¼, amplitude e^−κ/2, κ = T(1 − β)); the optimal
-base rate falls as D^−½. A further D^−½ on the base constants gives a gradient-flow-with-momentum ODE limit, uniform
-in the constants with error O(B/D + 1/D), feature learning included. Group-dependent: a two-mode group's corrected
-optimum diverges while a one-mode group's converges; batch transfer depends on each group's signal-to-noise
-χ_g = B G_g²/Σ_gg (exact two-step counterexample to a common batch ratio). Complete(d)P's ε ∝ √(D/B) does give a
-fixed-task limit, but an ε-dominated one (Adam becomes momentum SGD). The engine's `iso-horizon` assumption
-overstated what it preserves; its text is narrowed. The measured γ ≈ 0.36 (P1.7) is not explained by this.
+External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factors fix the noise, EMA and decay clocks
+but leave a rescaled force √D·G. Counterexamples show fixed-task duration transfer of base constants can fail; a
+further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Transfer also needs the rescaled force
+and covariance to converge, possibly per group. `ISO_HORIZON` narrowed; shipped-path validation remains open.
 
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 

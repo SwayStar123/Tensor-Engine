@@ -57,8 +57,12 @@ Unverified transcription of the source's statements (its proofs are not in the r
   can express the target, so the net plays no statistical role.
 
 Duration and batch (second follow-up, same source): see findings 2026-10-12. Under the SDE factors the rescaled force
-√D·G diverges at a fixed task; fixed base rates can have no terminal-risk limit and the optimum falls as D^−½. After a
-further D^−½ the corrected constants converge (error O(B/D + 1/D)), but group by group: two-mode groups can drift. With
+√D·G diverges at a fixed task where G ≠ 0 (frozen-denominator scalar counterexample: fixed base rates have no
+terminal-risk limit, the optimum falls as D^−½; Complete(d)P's ε ∝ √(D/B) instead gives an ε-dominated, momentum-SGD
+limit). After a further D^−½ the dynamics and risk converge uniformly on a compact constant domain (error
+O(B/D + 1/D)), but an optimizer can leave that domain: a two-mode group's corrected optimum diverges while a one-mode
+group's converges. Batch transfer depends on each group's signal-to-noise B G_g²/Σ_gg (an exact two-step example
+breaks a common batch ratio). With
 long momentum the tracking statistic is the filtered response and lagged cross-covariance of the target motion,
 not fresh q/r (fresh q is O(h³)); in the two-layer model a bias/hidden ratio ≈ 112 survives as both constants vanish.
 

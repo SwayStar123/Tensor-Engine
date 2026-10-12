@@ -104,8 +104,9 @@ before they are relied on.
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
   - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
-    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they provably do not: the
-    rescaled force √D·G diverges, and base constants need not converge (findings 2026-10-12). Power Lines fits
+    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
+    have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
+    2026-10-12). Power Lines fits
     $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
     validation remains open (findings 2026-10-10).
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op

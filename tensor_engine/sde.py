@@ -52,10 +52,10 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "Changing batch or token budget fixes total injected noise and every relaxation timescale, including weight "
     "decay, in SDE time, except momentum for updates normalised after their momentum filter, whose beta stays fixed. "
-    "This preserves the update process only while the rescaled mean force sqrt(D) * gradient stays bounded (noise "
-    "dominance); at a fixed task it diverges, the drift horizon grows with D, and the optimal base constants need "
-    "not converge. This treats the update norm and correlations in weight_decay_equilibrium as stationary after "
-    "rescaling.",
+    "The update process (and so the base constants) is preserved only if the rescaled mean force sqrt(D) * gradient "
+    "and the gradient-noise covariance converge along the batch / duration family; a nonzero, D-independent "
+    "gradient makes the force diverge. This treats the update norm and correlations in weight_decay_equilibrium as "
+    "stationary after rescaling.",
 )
 
 
