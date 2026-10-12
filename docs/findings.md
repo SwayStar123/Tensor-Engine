@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Batch Adam cancellation evidence is finite-horizon](findings_log.md#2026-10-12--batch-adam-cancellation-evidence-is-finite-horizon)
+- [Batch Adam feature positivity needs geometric isolation](findings_log.md#2026-10-12--batch-adam-feature-positivity-needs-geometric-isolation)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -54,7 +57,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-10)
+## Current beliefs (summary; updated 2026-10-12)
+
+The six-input batch construction predicts an Adam cancellation, but current executable evidence is finite-horizon;
+the every-step width-limit invariant is not checked. A generic sufficient batch criterion and every-finite-step `B = 1`
+positivity are externally reported, not yet engine theorems.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

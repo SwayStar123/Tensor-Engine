@@ -1,4 +1,12 @@
 # Done
+- **P0.11.6 ReLU dead-row invariant (2026-10-12).** Generated Lean claim `adam_relu_dead_row` proves directly on
+  `Programs.Training.rsA` that, for `B = 1`, every initially inactive ReLU row stays fixed for every finite step and
+  every loss-gradient history. This is one half of a positivity argument; a positive-mass moving event remains open.
+
+- **P0.11.6 batch regression (2026-10-12).** For the six-input ReLU/GELU/SiLU example, a three-step
+  `EngineOptimizer` regression observes the tested-feature residual decreasing across three widths while parameters
+  and a non-orthogonal feature move by order one. The every-step width-limit invariant remains open (`todo.md`).
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
