@@ -16,9 +16,10 @@ Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegener
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable
 
+from .exponents import Mono, mono_max
 from .graph import Graph, Op
 from .primitives import of
 from .primitives.base import ANY
@@ -223,3 +224,109 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph))
     return result.check() if strict else result
+
+
+
+@dataclass
+class Orders:
+    """Width orders step by step (index k - 1 holds step k): each trained parameter's gradient (at theta_{k-1}) and
+    update, each tensor's loss gradient (at theta_{k-1}) and change in step k. The last step is the fixed point: every
+    later step has its orders. None: exactly zero (`onset`). ``steady``: the same quantities at the derivation's own
+    scales, the orders its rules claim."""
+    grad: list[dict[str, Mono | None]]
+    update: list[dict[str, Mono | None]]
+    tensor_grad: list[dict[str, Mono | None]]
+    delta: list[dict[str, Mono | None]]
+    steady: dict[str, dict[str, Mono | None]]
+
+    def at(self, quantity: str, name: str, k: int) -> Mono | None:
+        """The order of ``quantity`` of ``name`` at step k (1-based; past the fixed point, the fixed point's)."""
+        steps = getattr(self, quantity)
+        return steps[min(k, len(steps)) - 1].get(name)
+
+    def first(self, quantity: str, name: str) -> int | None:
+        """The first step from which ``quantity`` of ``name`` has its steady order at every step; None: at no fixed
+        step (the deficit closes only after a number of steps that grows with the width, or never)."""
+        steps, claim = getattr(self, quantity), self.steady[quantity].get(name)
+        if steps[-1].get(name) != claim:
+            return None
+        k = len(steps)
+        while k > 1 and steps[k - 2].get(name) == claim:
+            k -= 1
+        return k
+
+
+def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
+                damping: bool) -> Mono | None:
+    """The order of an update on a gradient of order ``g`` (`calculus`): a step linear in the gradient (SGD) is sized by
+    the run's largest gradient ``peak``; a normalised one is ``mu`` whatever g, unless its damping, which tracks the
+    training-scale gradient ``training``, exceeds g: the step is then linear in g (Adam's g / eps). A step rescaled to
+    the parameter's radius (`Manifold`, normalized) is ``mu`` in every regime."""
+    if g is None:
+        return None
+    degree, damped = optimizer.noise_powers(param, geometry)
+    if degree:
+        return mu + g - peak
+    manifold = optimizer.manifold_for(param, geometry)
+    if damping and damped is not None and (manifold is None or manifold.step != "normalized"):
+        return mu + g - g.max(training)
+    return mu
+
+
+def orders(derivation, optimizer, damping: bool = True, max_steps: int = 16) -> Orders:
+    """The orders of ``derivation`` (under ``optimizer``) step by step, up to the step from which they stop changing.
+
+    The state theta_j is the init plus the updates taken so far: each parameter's accumulated update has the order of
+    its largest step (orders only grow), read with the engine's own rules at the derivation's init scales
+    (`solve.state`); gradients at init are the init-scale ones (`GradientScale.INIT`), later ones the training scale.
+    A use whose output has had no gradient passed none through its weight's transpose, so no part of its input's
+    change is built through it (`Propagation`); otherwise the part has its steady share. Exact zeros are the structural
+    ones (`onset`); an update's order follows from its gradient's (`_step_order`).
+
+    A gradient below its training scale (an activation still at its init scale: a CLT output of a weight initialised
+    below its update's LLN action, as LoRA's A x behind the fixed rank) shrinks a step that grows with the gradient, and
+    such a deficit can carry itself from step to step (the near-saddle of a zero-init parameter): the fixed point then
+    lies below the steady orders, which are reached only after a number of steps growing with the width.
+    ``damping``: False reads an optimizer's damping (Adam's eps) as below every gradient of the run (eps -> 0, as the
+    limit's ``base_eps=None``); True puts it at the training gradient's scale, where the engine's eps rule puts it."""
+    from .assumptions import GradientScale, Propagation
+    from .param_geometry import param_geometry
+    from .solve import state
+    graph = derivation.graph
+    geometry = param_geometry(graph)
+    trained = [p for p, prm in graph.params.items() if prm.trainable]
+    on = onset(graph, (p for p in trained if graph.params[p].zero_init), strict=False)
+    scales, a = derivation.scales, derivation.assumptions
+    prop = a.propagation or Propagation()
+
+    def built_by(k: int, scale: GradientScale):
+        """The assumptions for the changes made by steps 1 .. k."""
+        dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
+        return replace(a, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
+
+    delta, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
+    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
+    steady = {"grad": training, "update": {p: scales[p].mu for p in trained}, "tensor_grad": tensor_grad,
+              "delta": delta}
+    out = Orders([], [], [], [], steady)
+    last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
+    grown: dict[str, Mono | None] = {p: None for p in trained}
+    for k in range(1, max_steps + 1):
+        now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
+        _, tensor_grad, grads = state(derivation, now, built_by(k - 1, GradientScale.INIT if k == 1 else
+                                                                GradientScale.TRAINING))
+        grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
+                                 training[p].max(at_init[p]), damping) for p in trained}
+        step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
+        delta = state(derivation, step, built_by(k, GradientScale.TRAINING))[0]
+        out.grad.append(grads)
+        out.update.append(update)
+        out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
+                                for t, v in tensor_grad.items()})
+        out.delta.append({t: v if on.change[t] is not None and on.change[t] <= k else None for t, v in delta.items()})
+        after = {p: mono_max(m for m in (grown[p], update[p]) if m is not None) for p in trained}
+        if k >= max(2, last) and after == grown:       # step k + 1 reads the state step k read
+            return out
+        grown = after
+    raise RuntimeError(f"orders: no fixed point within {max_steps} steps")
