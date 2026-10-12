@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 piecewise scales (2026-10-12).** Scales are max-of-min envelopes, exact on every ray; LP negative reads use
+  the previous solve's exact scale; degenerate reads (trained scale vanishing on a ray) are issues; desiderata are
+  pruned of dominated alternatives. Findings 2026-10-12; Lean rule-model port open (`todo.md`).
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

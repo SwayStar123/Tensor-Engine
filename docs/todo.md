@@ -477,13 +477,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
-       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
-       Parked 2026-10-11 after eight rounds (branch `w-nondeg`, not merged). Missing: region-wise change scales through
-       negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
-       dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
-       update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit.
+       Piecewise scales: done 2026-10-12 (`docs/done.md`, findings 2026-10-12). Open: port the Lean rule model
+       (`Rules/Exp.lean`, the norm delta and `Sweep` in `Rules/Model.lean`) and its RuleCheck proofs from componentwise
+       monomials to max-of-min envelopes and `saturate`; the differential test disagrees wherever a scale is piecewise.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.

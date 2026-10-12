@@ -3,6 +3,31 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Scales are piecewise monomials
+
+A scale is its exponent on each scaling ray (axes' log-sizes growing at rates w >= 0): a continuous piecewise-linear
+function of w, i.e. a max of mins of monomials (`exponents.Envelope`; a `Mono` where one monomial holds on every ray).
+Exact as Theta at every size, not only asymptotically: products, ratios, powers, sums of positive terms (max, within a
+factor 2) and saturations (min). Upper bounds only: signed sums (`ADD_BOUND`) and unattained claims. Projection to one
+exponent along a ray is always exact; a scale is one monomial exactly where it is linear. Comparisons are decided
+exactly by a linear program over the cone (`witness` returns a ray where they fail).
+
+The monomial engine took the componentwise max: exact on the coordinate rays, an over-estimate inside the cone, and an
+under-estimate once divided by. Per-axis LPs stayed sound for stability (a max of linear functions peaks on the
+axes) but not for ratios, mins or lower bounds. Counterexamples, now exact: normalised routing over scores
+width^-1 + depth^-1 under a bias step width^-1 depth^-1 changes by min(width^-1, depth^-1) (was width^-1 depth^-1); a
+norm over input width^-1 whose bias (init width^-1) moves by depth^-1 changes by min(1, width / depth) (was Theta(1));
+a GELU reading width^-1 + depth^-1 is linearised on the ray width = depth (was passed per axis).
+
+In the LP a min is a disjunction: a row takes x where it is provably the min, else the cap. A forward scale read
+negatively takes the previous solve's exact scale (frozen rows; was a free upper bound for route's normaliser and the
+residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
+of alternatives and desiderata that remove no feasible point.
+
+Derivation golden: 23 of the dump's configurations change, no coefficient. 20 report the attention scores' degenerate
+init read in `issues` (superseded: issues now test the trained scale, which muP scores reach); 3
+(`deep_modern_tied_pos` / adam, hyperp, ngpt) read `grad tokens` as max(n^-1/2, positions^-1/2), not 1.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
