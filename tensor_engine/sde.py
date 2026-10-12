@@ -52,10 +52,11 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "Changing batch or token budget fixes total injected noise and every relaxation timescale, including weight "
     "decay, in SDE time, except momentum for updates normalised after their momentum filter, whose beta stays fixed. "
-    "The update process is preserved only if, along the batch / duration family and at matched normalised time, the "
-    "rescaled mean force sqrt(D) * G(theta) and the per-token gradient covariance Sigma(theta) (minibatch covariance "
-    "Sigma / B) converge; a nonzero, D-independent G makes the force diverge. Transfer of the optimal base constants "
-    "needs, in addition, that the optimum stays in a compact, separated set. This treats the update norm and correlations in weight_decay_equilibrium as "
+    "The update process is preserved only if the rescaled drift field sqrt(D) * G(theta) and the effective batch "
+    "covariance Sigma_B(theta) = B Cov(minibatch gradient | theta) converge locally uniformly on the visited state "
+    "region (with the regularity an SDE limit needs); a nonzero, D-independent G makes the drift diverge. Transfer "
+    "of the optimal base constants needs, in addition, uniform convergence of the objective over a compact constant "
+    "domain and a unique, well-separated limiting minimizer. This treats the update norm and correlations in weight_decay_equilibrium as "
     "stationary after rescaling.",
 )
 

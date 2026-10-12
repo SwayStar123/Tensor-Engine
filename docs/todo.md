@@ -502,13 +502,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
     6. **Duration condition of the SDE rules** (findings 2026-10-12). The batch / duration factors preserve the update
-       process only if each group's rescaled force √D·G(θ) and per-token gradient covariance Σ(θ) (minibatch Σ/B)
-       converge along the family at matched normalised time. Derive from theory the per-group condition and the rule
-       that replaces the factors when it fails (the corrected ODE limit puts a further D^−½ on Adam's base constants);
-       the derivation reports which rule each group uses as a stated assumption. Validation on the shipped path: at
-       s = ¼, ½, 1 and at least three token budgets spaced by 4×, measure per group the RMS of √D·G and the norm of
-       Σ, with 3-seed bootstrap 95% intervals; convergence holds if the between-budget discrepancy shrinks at the
-       predicted rate O(√(B/D)), and is falsified if it does not shrink.
+       process only under the convergence condition stated in `ISO_HORIZON` (rescaled drift √D·G and effective batch
+       covariance B·Cov(ĝ_B), per group). Derive from theory the per-group condition and the rule that replaces the
+       factors when it fails (the corrected ODE limit puts a further D^−½ on Adam's base constants); the derivation
+       reports which rule each group uses as a stated assumption. Validation: a prospective, calibrated protocol on
+       the shipped path (statistic on per-group drift vectors and covariance operators across token budgets, a null
+       and power from simulation, enough seeds for its intervals); matched-time measurements are diagnostics, not the
+       condition.
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
