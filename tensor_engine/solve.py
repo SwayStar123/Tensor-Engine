@@ -1353,6 +1353,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
     envelopes, notes = {}, []
     candidates = [v for v in order if v.kind in ("mu", "alpha")]
     grads = [Var("grad", name) for name in graph.params]
+    unconverged: list[str] = []     # rays whose evaluation's backward did not settle: no gradient sample to read
 
     def solve(w):
         certificate_list = _solve_certificates.get()
@@ -1375,6 +1376,8 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
+        if any(issue.startswith("residual stream gradients") for issue in d.issues):
+            unconverged.append(", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items())))
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
         if certificate_list is not None:
@@ -1446,7 +1449,12 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples:
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
+        if unconverged:
+            notes.append(f"gradients: the backward did not settle on {'; '.join(dict.fromkeys(unconverged))}; "
+                         "product kept")
         for v in tracked:
+            if v.kind == "grad" and unconverged:
+                continue
             if all(samples[ray][v] == product(v, dict(zip(comp, ray))) for ray in samples):
                 continue                                  # the product rule is exact
             env = _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()})
