@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 spatial max pooling (2026-10-13).** Fixed-count max pools have scale rules, user-module conformance and
+  changed-size execution checks; spatial pool layouts execute in the Tensor Programs limit.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.

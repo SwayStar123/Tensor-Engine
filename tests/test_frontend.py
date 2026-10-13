@@ -3712,7 +3712,7 @@ def test_unequal_rank_virtual_broadcast_rejects(check, operation):
 
 
 @pytest.mark.parametrize("adaptive", [False, True])
-def test_max_pool_nonlinear_parity_native_gradient_and_tp_rejection(adaptive):
+def test_max_pool_nonlinear_parity_native_gradient_and_tp_fluctuation(adaptive):
     from tensor_engine.primitives import of
 
     class Model(nn.Module):
@@ -3733,10 +3733,26 @@ def test_max_pool_nonlinear_parity_native_gradient_and_tp_rejection(adaptive):
     output = engine(None, inputs={"x": value})[0][0]
     gradient, = torch.autograd.grad(output.sum(), value)
     torch.testing.assert_close(gradient, torch.tensor([0., 1., 0., 0.]).reshape_as(value))
-    with pytest.raises(NotImplementedError, match="pool.*spatial_pool TP physical layout"):
-        primitive.limit(op, None, [value], 0, op.output.name)
-    with pytest.raises(NotImplementedError, match="pool.*spatial_pool TP physical layout"):
-        primitive.limit_fluctuation(op, None, 0, 0, 1)
+    assert primitive.limit_fluctuation(op, None, 0, 0, 1) == (0, 1)
+
+
+def test_max_pool_check_and_changed_spatial_size():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1)
+            self.pool = nn.MaxPool2d(2)
+
+        def forward(self, x):
+            return self.pool(self.conv(x))
+
+    example = lambda _: (torch.randn(2, 3, 4, 6),)  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"x": "BCHW"}, check=True)
+    model = Model(4).eval()
+    engine, _ = _build_check_graph(traced, model)
+    changed = torch.randn(2, 3, 6, 8)
+    actual = engine(None, inputs={"x": changed})[0][0]
+    torch.testing.assert_close(actual, model(changed))
 
 
 @pytest.mark.parametrize("check", [False, True])

@@ -92,6 +92,26 @@ def test_frontend_conv2d_padding_mode_conformance(padding_mode):
         assert off(checks[axis], 0.3) == []
 
 
+def test_frontend_max_pool_conformance():
+    """A fixed spatial maximum preserves coordinate scale; vary the channel dimension read by the rule."""
+    class MaxPool(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            return torch.nn.functional.max_pool2d(self.conv(x), 2)
+
+    example = lambda _: (torch.randn(2, 3, 6, 6),)  # noqa: E731
+    traced = trace(MaxPool, example, None, {"x": "BCHW"}, axes={"width": (8, 16)}, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        MaxPool, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert off(checks["width"], 0.3) == []
+
+
 def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
     Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the

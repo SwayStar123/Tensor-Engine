@@ -415,20 +415,22 @@ def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
         model.forward(tokens, inputs=inputs)
 
 
-@pytest.mark.parametrize("kind", ["avg", "adaptive_avg", "max", "adaptive_max"])
-@pytest.mark.parametrize("hook", ["limit", "limit_fluctuation"])
-def test_spatial_pool_tp_rejects_physical_layout(kind, hook):
-    from tensor_engine import Graph
-    from tensor_engine.primitives import of
+def test_spatial_pool_tp_physical_layout():
+    from tensor_engine.primitives.spatial_pool import conformance_graph
+    from tensor_engine.tp.program import LimitModel
 
-    graph = Graph()
-    width = graph.dim("width", width=1)
-    x = graph.input("x", width, encoding="dense")
-    config = {"kind": kind, "output_size": 1} if "adaptive" in kind else {"kind": kind, "kernel_size": 2}
-    pooled = graph.spatial_pool(x, "pooled", config, input_shape=("batch", width, 2, 2))
-    op = pooled.producer
-    with pytest.raises(NotImplementedError, match="pooled.*spatial_pool TP physical layout"):
-        if hook == "limit":
-            of(op).limit(op, None, [], None, "pooled")
-        else:
-            of(op).limit_fluctuation(op, None, None, 0, 1)
+    graph = conformance_graph()
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 16, "width": 16, "out": 8}, virtual=2, sample=16)
+    tokens, _, inputs = data(positions=4, dense=16)
+    values = model.forward(tokens, inputs=inputs)
+    source = values[("spatial", 0)]
+    for name, reduce in (("avg_pool", torch.mean), ("max_pool", lambda x, dim: torch.max(x, dim).values)):
+        pooled = values[(name, 0)]
+        assert pooled.axes == ("B", "P", graph.dims["width"])
+        assert pooled.shape == (2, 1, 32)
+        assert pooled.value.terms.keys() == source.value.terms.keys()
+        for exponent, term in source.value.terms.items():
+            expected = reduce(term.coef, dim=1).unsqueeze(1)
+            torch.testing.assert_close(pooled.value.coef(exponent), expected)
