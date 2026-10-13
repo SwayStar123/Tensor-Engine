@@ -214,6 +214,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   values (including infeasible leaves), generated checks use kernel reduction, and every generated search theorem is
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
 
+- **P0.10.5 package check (2026-10-13).** `tools/package_check.py` builds both artifacts from HEAD twice (wheel
+  byte-identical, sdist content-identical), checks they ship exactly the tracked package, and installs each into fresh
+  venvs with and without `[torch]` to run the README workflow. Fixes: torch-facing names without torch name the extra,
+  the sdist no longer ships an unrunnable partial `tests/`, the README is the long description.
+
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14.
 

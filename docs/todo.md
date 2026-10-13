@@ -564,8 +564,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
-       done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
-       extra), then a versioned PyPI release.
+       done, as is the release package check (`tools/package_check.py`; `docs/done.md`). Open: a versioned PyPI
+       release, which needs a license and absolute links in the README (its long description).
     6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
        transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
        scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
