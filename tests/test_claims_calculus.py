@@ -114,8 +114,15 @@ def test_rotated_and_grafted_entries_and_eps(g, fans):
     for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated())):
         graft = Grafted(norm, direction)
         assert graft.entry(g, fi, fo) == _scalar(GRAFT_NORM, norm_entry=norm.entry(g, fi, fo))
-        frob = _scalar(RANK_ONE_FROBENIUS, entry=direction.entry(g, fi, fo), fan_in=fi, fan_out=fo)
-        assert graft.eps(g, fi, fo) == _scalar(ORTHOGONAL_DAMPING, frob=frob)
+        norm_eps = norm.eps(g, fi, fo)
+        direction_eps = direction.eps(g, fi, fo)
+        if norm_eps is None or direction_eps is None or norm_eps == direction_eps:
+            assert graft.eps(g, fi, fo) == (norm_eps if norm_eps is not None else direction_eps)
+        else:
+            with pytest.raises(ValueError, match="incompatible damping exponents"):
+                graft.eps(g, fi, fo)
+    graft = Grafted(Elementwise(), Elementwise())
+    assert graft.eps(g, fi, fo) == Elementwise().eps(g, fi, fo)
 
 
 # ---------------------------------------------------------------- (a) the claims hold for the executed code
@@ -326,9 +333,7 @@ def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
     assert graft.entry(g, fi, fo) == ONE                                 # Adam's entries are exponent 0 (times 2)
     graft = Grafted(Identity(), Orthogonal())
     assert graft.entry(g, fi, fo) == g * 2
-    monkeypatch.undo()
-    _patch(monkeypatch, "ORTHOGONAL_DAMPING", ORTHOGONAL_DAMPING, frob=2)
-    assert graft.eps(g, fi, fo) == (Orthogonal().entry(g, fi, fo) + (fi + fo) / 2) * 2
+    assert graft.eps(g, fi, fo) == Orthogonal().eps(g, fi, fo)
 
 
 # ---------------------------------------------------------------- SOAP's damping (`rotated_damping`)

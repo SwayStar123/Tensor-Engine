@@ -185,7 +185,7 @@ KRONECKER_RANK_ONE = Claim(
                "e = e_left + e_right and lambda's exponent as in `gram_eigenvalue` read for the singular "
                "value ||G||_F (the rule passes lam_power = e * lambda's exponent). Matrix powers are "
                "Mathlib's `cfc`, a mathematical transform, not an executable op. The executed Shampoo accumulates "
-               "L, R as EMAs of G G^T over steps (`stat_beta`), which is rank one only for one example / step: "
+               "L, R as EMAs of G G^T over steps (using the group's beta2), which is rank one only for one example / step: "
                "that the statistics are rank one is the rule's assumption (Qiu et al.), the identity is about "
                "L = G G^T itself."),
     terms=((("entry", F(1)), ("lam_power", F(-1))),),

@@ -77,7 +77,7 @@ def test_published_shape_normalisation_keeps_muons_rank_invariance_actual_does_n
 def test_unit_rms_settings_and_registry():
     assert transform_named("muon_rms") == UnitRMS() and "balanced" in [t.name for t in executed_transforms()]
     assert transform_named("muon_rms", gamma=0.18, momentum=0.9) == UnitRMS(Orthogonal(momentum=0.9), 0.18)
-    assert UnitRMS().vectors() == Elementwise() and UnitRMS().transposed() == UnitRMS()
+    assert UnitRMS().vectors() == Elementwise(memory_class="fixed") and UnitRMS().transposed() == UnitRMS()
     assert not UnitRMS(Elementwise()).executable and UnitRMS(Elementwise(), by="actual").executable
     with pytest.raises(ValueError, match="by="):
         UnitRMS(by="frobenius")
@@ -169,7 +169,7 @@ def test_balanced_rules_flat_with_the_positions_as_rank_cap():
 
 def test_balanced_settings_validation_and_sides():
     assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
-    assert Balanced().vectors() == Elementwise()
+    assert Balanced().vectors() == Elementwise(memory_class="fixed")
     for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
         with pytest.raises(ValueError):
             Balanced(**bad)
