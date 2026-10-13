@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — The α = ½ Adam derivation is not gauge invariant; its default rates make propagated changes coherent
+
+`prenorm_mlp_stack(Mono.of(depth="-1/2"), gain=True)` under Adam gets two rule sets for one network. With depth-
+dependent init allowed (the default) the residual factor goes into W_b's init and the rates are W_a n^−1, W_b L^−½ n^−1,
+gains 1; with `init_independent_of=("depth",)` it stays a multiplier and the rates are W_a, W_b L^−½ n^−1, gains L^−½
+(CompleteP's). Adam's exact storage map (m_B = c m_C, v_B = c² v_C, so η_B = η_C / c) makes these different trainings:
+the default is √L larger on every block group, and W_a and the gains should not depend on where W_b's factor is stored.
+Step-1 post-step propagated κ on the shipped `GraphModel` / `EngineOptimizer` (n = 64, base lr ½, ε 10⁻¹², loss
+softplus(−y), seeds 0 / 1): default 1.45 / 1.59, 3.91 / 2.98, 14.5 / 17.5 at L = 16 / 64 / 256; depth-independent init
+0.9–1.2 throughout. The default's growth matches an external, unverified one-step theorem (κ_L = Θ(L) for these exponents;
+`docs/research/hdepth_one_step.md`, fifth follow-up) and contradicts the incoherent propagated reading the α = ½ rule
+assumes. Two seeds, one step, one width: a measurement, not yet a claim at the three-seed bar.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

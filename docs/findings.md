@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The α = ½ Adam derivation is not gauge invariant; its default rates make propagated changes coherent](findings_log.md#2026-10-13--the-α--½-adam-derivation-is-not-gauge-invariant-its-default-rates-make-propagated-changes-coherent)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -150,8 +151,10 @@ before they are relied on.
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
   - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
+  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1)), proved only for
+    weight-independent histories. Under Adam the default α = ½ derivation is not gauge invariant and its rates make
+    κ grow with L (measured 1.5 → 16 over L = 16 → 256); the depth-independent-init rates (CompleteP's) keep κ ≈ 1
+    (2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified

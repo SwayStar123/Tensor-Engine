@@ -137,10 +137,9 @@ Supersedes the fourth follow-up's "Engine" bullet.
   L^(α−1)/n and pre-LN L^(α−1) rates (`docs/papers/completep.md`).
 - **Source's float64 (n = 64, pooled seeds):** Theorem A instance κ 1.23 / 4.01 / 18.3 / 89.3 at L = 64 / 256 /
   1024 / 4096; a = b = ½: 4.24 / 20.6 / 94.6 at L = 64 / 256 / 1024; boundary rates 0.99 (L = 64), 1.04 (L = 256).
-- **Disagreement with the shipped model:** the engine's own rules for `prenorm_mlp_stack(gain=True)` at α = ½ (ReLU,
-  trained W_a, W_b and gains, final RMS norm, loss softplus(−y), base lr ½, ε 10⁻¹², `GraphModel` + `EngineOptimizer`;
-  branch `w-gainhd`, not yet merged) measure step-1 post κ 0.9–1.2 at n = 64, L = 16 / 64 / 256 (seeds 0, 1).
-  Unresolved: the models still differ (final norm, loss, RMS ε, trained head; todo HDEPTH).
+- **Shipped model (findings 2026-10-13):** the engine's default α = ½ derivation of `prenorm_mlp_stack(gain=True)`
+  gives exactly these exponents and its κ grows (1.5 / 3.4 / 16 at L = 16 / 64 / 256, n = 64, step 1); with depth-
+  independent init it gives the boundary rates and κ ≈ 1.
 - **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
   entrywise error must be O(L^(2α−2))).
 
