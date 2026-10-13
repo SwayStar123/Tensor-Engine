@@ -179,6 +179,13 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
+    "conditionally Gaussian update coherence",
+    "The covariance-based P_eff reading for a sign-like update assumes conditionally Gaussian coordinates. "
+    "For non-Gaussian coordinates covariance can be coherent while the optimizer's action is incoherent; the "
+    "general quantity is the actual-transform optimizer-response fraction.",
+)
+
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
