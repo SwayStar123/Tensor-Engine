@@ -637,8 +637,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
     calls = []
     real = solve._propagate
 
-    def spy(g, scales, ctx, streams):
-        out = real(g, scales, ctx, streams)
+    def spy(g, scales, ctx, streams, *rest):
+        out = real(g, scales, ctx, streams, *rest)
         calls.append((scales, ctx, dict(streams), out))
         return out
 

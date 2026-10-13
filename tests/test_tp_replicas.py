@@ -5,7 +5,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.program import LimitModel
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 

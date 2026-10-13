@@ -25,6 +25,26 @@ Fixed-memory factors require the transform's own centred stationary response, in
 susceptibility; sign response can vanish. Lion direct-gradient, rotating-frame and sphere-retraction terms remain
 undetermined where no such response is stated.
 
+## 2026-10-13 — An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent
+
+`deep_transformer(branch_scale=Mono.of(depth="-1/2"))` derived under Adam with `Assumptions()` keeps the L^−½ multiplier
+and also gives W_o / W_down init L^−½ n^−½, so each branch adds L^−1. Its rates (W_q n^−1, W_o L^−½ n^−1, gains 1) are the α = 1 rules
+in a folded storage. With `init_independent_of=("depth",)` the branch adds L^−½ and the rates are W_q / W_o / W_up / W_down L^−½ n^−1,
+gains L^−½: the CompleteP paper's α = ½ column and the external one-step boundary rates
+(`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
+counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
+
+## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
+
+External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
+stationary update law, not set by the gradient mean and covariance: a zero-mean asymmetric token law gives a strictly
+negative mean Adam update at (0.9, 0.95) where a symmetric law with equal moments gives zero. The engine keeps β fixed
+for transforms normalised after their momentum filter (Muon, Lion, sign), so their batch / duration factors rest on
+each transform's stationary averaged response and integrated covariance, not yet derived; Adam's horizon-scaled
+betas are the slow class. Fixed β1 with 1 − β2 ∝ B/D (hybrid) gives Adam's weak-force factors from the gradient
+mean and covariance alone. The force regime is a task / trajectory statistic, not predictable from structure or the
+initial gradient law. Todo P0.10.6.
+
 ## 2026-10-12 — Adam's batch / duration rule is a two-moment normalisation with three regimes
 
 External; neither derivation nor checks reproduced here (`docs/research/adam_clock_rule.md`). An exact AdamW change of
@@ -107,6 +127,34 @@ and -0.300. The persistent negative slopes need an explanation before this exper
 
 Scale-aware Adam damping makes the checked zero-init adapter steps eps-dominated. Asymmetric TP null resolution remains
 uncalibrated at practical particle counts; sphere dynamics remain unsupported.
+
+## 2026-10-11 — Adam's linear response has a scale absent from the sign regime
+
+For the Gaussian positions model, the unbounded response G/ε has action second moment
+`(S_qq w + 2 γ²)/ε²`. Substituting `γ² = S_qq w/P_eff` isolates a relative coherent term of `1/P_eff`, but leaves
+the overall `w/ε²` factor. Unlike the sign response, this quantity is not invariant under independently rescaling the
+gradient or ε. The linear theorem therefore does not by itself verify the bounded/sign transform exponent. The shipped
+Adam rule assigns ε the gradient exponent, making `w/ε²` exponent zero; rescaling tests cover A, g and ε separately
+and check that conditional cancellation.
+
+## 2026-10-12 — Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness
+
+For growing head dimension, unit-scale initialization conflicts with non-laziness; redefining nondegeneracy as
+`max(init, per-step change) = Theta(1)` makes muP feasible under aligned-change theory. Under the engine's
+aligned-change assumption, the symbolic exponent is zero; finite-step Adam evidence has not established that regime.
+Measured logit-change width slopes (`python -m experiments.attention_desiderata`, defaults: 4 steps, ratios 1-64,
+3 seeds) sit near 0 for SGD and Muon and clearly below 0 for Adam; no calibrated acceptance test exists, so these are
+observations, not confirmations, for every optimizer.
+Unit-init scores make the stream lazy. Growing-head collapse remains outside the desideratum.
+
+## 2026-10-12 — Fixed-rank zero-init onset
+
+`onset.orders` predicts fixed-step transient orders under a stated steady-state propagation-share approximation;
+only its structural-zero onset is exact. TP checks match every parameter and non-stream step row for the minimal LoRA
+graph. The preregistered finite-width test (`prereg/pr9-onset` at `230dd558`) failed for
+Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mistakenly 0 rather than -1/2. Separately
+labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
+shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 

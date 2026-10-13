@@ -12,6 +12,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
 - [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
 - [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
+
+- [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+- [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
@@ -29,6 +32,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
 
 - [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
+
+- [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
+
+- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
+
+- [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
@@ -75,7 +84,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-12)
+## Current beliefs (summary; updated 2026-10-13)
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
@@ -149,15 +158,22 @@ before they are relied on.
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
   - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
+  - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
+    propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is proved only for weight-independent
+    histories.
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
-- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
-  derivations are order independent up to a certified gauge. The full quotient claim remains open.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
+  asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
+  stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
+  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
+  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
+  - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
+    additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.
   - Update-RMS-matched Muon with one shared lr does not transfer across width: the engine wants hidden matrices
     ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, widths 64-256) one shared lr drifts about -0.8 to -1 octave per
     doubling; the engine's rules drift less than 0.5 (0 at 300 steps, -0.31 at 600: not resolved from 0). V4.1 and K3
@@ -184,6 +200,15 @@ before they are relied on.
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
     6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
     range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).
+
+  - The structural-zero onset is exact; `onset.orders` predicts the remaining transient orders under its stated
+    steady-state propagation-share approximation (2026-10-12). With a normalised step every order is the derivation's from
+    step 2 (step-1 output changes n^-1/2); with SGD, or damping above the deficient gradient, never at a fixed step
+    (~½ ln n / ln λ steps). Matches the limit for every parameter and non-stream tensor row; the recorded stream
+    is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
+    width step 1 and the SGD deficit hold, while
+    steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
+    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
@@ -196,9 +221,9 @@ before they are relied on.
     point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
     shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
-  - "Hidden tensors are Theta(1) where a saturating op reads them" and "blocks are not lazy" are constraints
-    (`Assumptions.desiderata`), not an order. For the 11 certified derivations every solve is order independent up to a
-    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
+  - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
+    "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
+    every solve is order independent up to a certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).

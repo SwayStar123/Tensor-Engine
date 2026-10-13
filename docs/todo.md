@@ -16,6 +16,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+1. **An imposed residual scale does not determine the effective branch scale** (findings 2026-10-13). Without
+   `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
+   the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
+   (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
+   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval). Add storage-
+   covariance tests for the optimizer maps in `hdepth_one_step.md`'s sixth follow-up.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -95,13 +102,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
      (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
      MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
-   - a Lean statement for a rank-r CLT bottleneck feeding a zero-init matrix (LoRA's A x with r fixed; the NETSOR⊤
-     development assumes every intermediate has a growing dimension; candidate claim: the width limit of the two-step
-     LoRA program, hand derivation in findings 2026-10-03, T5), and the orders the engine claims for the adapter stack
-     from step 2 (`first_steps` in `provenance.py` handles exact zeros only). Parked 2026-10-10 after two gpt-6.1
-     rounds and one astra round produced only the finite sign-step algebra, with no engine consumer. Missing: an onset
-     theorem for a zero-init parameter behind a rank-r bottleneck (when its gradient first becomes nonzero, as a
-     function of the graph), computed by `first_steps` from that claim;
+   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
+     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
+     checked against every parameter and non-stream tensor row);
+     the representative-stream mismatch remains under P0.5.24. A Lean claim would
+     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
    - TailUI for non-rank-stable programs; the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
@@ -227,8 +232,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           uses share one covariance); the same machinery with stacked uses;
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
-        - the linear regime (unbounded step x / ε) as a Lean theorem (`positions_step_bound` covers |s| ≤ 1; needs
-          Gaussian fourth moments), low priority.
    4. **Limits along axes other than width.** Every Lean limit is a width limit; round 6 (T1) added depth limits for the
       pre-norm stack (below).
       - Template: width limit at a fixed second axis k, then prove the limit object is Θ(k^e) with e the solver's
@@ -241,9 +244,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Open from T1:
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
-          included) after one SGD or first-step Adam step (`docs/research/hdepth_one_step.md`). The engine's HDEPTH
-          stays open: verification, transfer to the finite-width event-truncated statement, two or more steps, the
-          joint ray L ≍ n, and a Lean version.
+          included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
+          block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
+          decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
+          verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
+          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
+          sixth follow-ups), other losses under Adam, the joint ray
+          L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
@@ -251,11 +259,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
           four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
           into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
-          rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
-          engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
-          gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
-          (0, 1] in Lean;
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+          rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
+          `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
@@ -282,12 +288,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules for the 11 excluded kinds (`Primitive.first_step_excluded`): per-tensor position counts in `Stat`
-         (concat, pool, route), Visibility-aware softmax / attend energies (keymask, sink_softmax), an entries axis (depth_*),
-         tied weights, grouped linears; and the 4 excluded transform cases. `step_constants` raises explicit unsupported errors
-         for depth-tied first-step constants (compose the joint cross-layer gradient laws first) and for ops that publish
+      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
+         `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
+         selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
+         marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
+         position count. Pool likewise still
+         needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
+         Other exclusions are route, depth operations, hyper_residual, sinkhorn, delta_rule, tied/grouped parameters
+         and four optimizer transforms, each
+         with its missing joint law stated explicitly. `step_constants` raises explicit unsupported errors for depth-tied first-step constants (compose the
+         joint cross-layer gradient laws first) and for ops that publish
          prediction metadata with an output scale (softmax attention under the unit gauge: carry the executed output scales
          through them) (PR #4 review, 2026-10-06);
+         - **First-step coverage gate (parked 2026-10-12 after rounds 8-9).** Missing: a variant inventory derived from
+           the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
+           exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
       6. the sweep's data law: only a unigram law is modelled, not the context dependence of the targets;
       7. Lean: the Stein / Daleckii-Krein divergence weights (checked against autograd to 1e-14 only), the population gradient,
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
@@ -364,15 +379,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD onset: in the limit the adapter stack's near-saddle onset is ~ln n steps (geometric growth ~x1.65 per step at
-    lr 0.5; about 13 steps at n = 1024); the exponent calculus has no onset for near-zero (n^-1/2) starts. The three
-    observed finite-width trajectories at lr 0.5 are descriptive only; whether onset grows with width is not
-    established (findings 2026-10-12). A calibrated test needs a null model for the width-dependent, discrete/censored
-    crossing-time distribution, including the crossing and censoring procedure. Then add a general onset notion if
-    warranted;
-  - Adam ε at the trained gradient scale dominates a zero-init parameter's first gradient (B's: n^-1/2 smaller).
-    The limit now shows the eps-dominated step; decide whether the engine's eps should instead track the smallest
-    gradient the step must keep sign-like;
+  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
+    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
+    rule tracks the training gradient, so a
+    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
+    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
+    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
+  - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
+    slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
@@ -390,7 +404,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
-  certified gauge for the 11 certified derivations):
+  certified gauge for the 12 certified derivations):
+  - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
+    nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
+    If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
+    (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
+    (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
+    every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
+    threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
@@ -399,12 +420,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - audit claim attainment with reproducible configurations and measured bounds, then refine attainment from
-    per-claim to per-term granularity (`SINKHORN_STEP_DERIVATIVE` is currently marked wholly unattained);
+  - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
+    Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
+    bounds unless witnessed (a 2026-10-12 attempt was reverted);
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
   `delta_rule`, `hyper_residual` and `sinkhorn` are done, `docs/done.md`; findings 2026-10-03 "Frontier
   architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,
@@ -474,7 +494,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
-       Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
@@ -508,9 +527,37 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        stationary response and integrated covariance for fixed-beta post-filter transforms; cover Lion's
        direct-gradient weight, rotating frames and sphere retractions, which remain undetermined; support separate
        component dampings for grafts.
+
+    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
+       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
+       scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
+       `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
+       noise σ scale and the axis range over which that holds. The three regimes in the note
+       are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
+       fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
+       stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
+       susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
+       these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
+       one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
+       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
+       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
+       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
+       second-moment forcing across budgets).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
+    8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
+       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
+       n × n noise: n ≫ 10⁶). `Orthogonal`'s width exponents are the saturated (polar-like) branch: state that as an
+       assumption with its validity range (N5, MP knee p ≈ a¹⁰, N_cov = B S2²/S4). The lr exponent is set by the
+       input-weighted H_U = tr(U C_in Uᵀ), not entry RMS: check whether the engine's Muon lr rule rests on entry RMS or
+       on the output change, and state the joint x / δ model it assumes. External: the current exponent is right iff
+       κ_in = H_U / tr C_in = Θ(1) on the evaluated input law (correction +z/2 for κ_in ∝ n^−z); state that assumption. External (sixth follow-up): the assumption is role-specific (unrotated, separately
+       orthogonalised K is blind to a shared input mean on the fresh law; SwiGLU's down input has mean fraction
+       ≈ 0.70/r_eff at independent init; O reads the attention-output covariance), and the depth factor L^(α−1) needs
+       transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
+       Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
+       obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:

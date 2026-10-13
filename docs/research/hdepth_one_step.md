@@ -1,4 +1,4 @@
-# HDEPTH after one gradient step (external unverified argument, 2026-10-12)
+# HDEPTH after one and two gradient steps (external unverified arguments, 2026-10-12)
 
 Unverified transcription of a gpt-6-astra-pro result (its proofs are not in the repo); numbers are the source's.
 
@@ -40,12 +40,137 @@ analogue containing the grown-A and grown-B pieces; transfer to the engine's dB_
   grown-only 12–53 (n = L ≤ 128), and full κ ≈ 8.8 at base SGD rate 5, L = 64.
 - **Source claims (fixed unscaled Adam ε):** raw hidden changes are O(1/n); the n²-rescaled channel has an
   infinitesimal-SGD limit with the rate-free bound.
-- **Source reports (two steps):** κ 0.86–1.39 at n = L ≤ 128; for SGD it claims stream coordinates and adjoints stay
-  jointly Gaussian and gives the second terminal adjoint's Gram.
+
+## Second follow-up: two SGD steps (same source, unverified; raw text `external/2026-10-12:staged/results/hdepth_two_step.txt`)
+
+- **Source claims (two-step SGD):** in the width-first tanh model with untied Gaussian blocks, fixed positive RMS ε,
+  a positive embedding rate, and a loss gradient nonzero at 0 and bounded away from 0 and ∞ at the first trained output
+  (linear, logistic, positive-ε normalised probe), both the total (0 → 2) and incremental (1 → 2) full-channel Gram
+  ratios are bounded uniformly in depth, for fixed finite nonnegative rate multipliers; no small-rate assumption.
+- **Mechanism (source):** fresh noise in the second backward sweep stops the second embedding update cancelling, which
+  gives fresh forward noise and a per-layer variance floor, so the O(c) drift bound becomes relative.
+- **Not covered:** second-step loss gradients vanishing with depth, Adam's full channel, three or more steps.
+- **Source claims (finite width):** an exact transfer κ_n ≤ (K2 + e)/(1 − d) from relative Gram errors (d diagonal,
+  e total), event-truncated; the depth-uniform error rate it needs is not established. Parameter-snapshot hybrids
+  c B^s [φ(A^r U^2) − φ(A^r U^a)] are covered; a separately recomputed hybrid input adds a channel needing its own
+  bound, and changing the base point has no universal domination (scalar counterexample).
+- **Source claims (joint-ray rate H3 is false as posed):** for two losses with ℓ'(0) = −1 and Lipschitz gradients,
+  ℓ'±(y) = −(1 ± λ min(|y|, 1)), the full-channel Gram contrast is Θ(n^−½), so a 1/n weak-Gram rate fails for
+  at least one; with merely continuous gradients there is no polynomial rate. A correct finite-width statement needs a
+  loss-modulus term E ω(|y_n|). This refutes the route, not joint-ray HDEPTH.
+- **Source claims (Adam):** for real bias-corrected moments and arbitrary histories, |m̂_t|/(√v̂_t + ε) ≤
+  A_t = (Σ_s a_ts²/b_ts)^½, so the grown-B part keeps its extra residual factor c after any fixed number of Adam steps;
+  the full channel through B^0 is not controlled (Adam breaks the Gaussian closure).
+- **Source reports:** two-step κ at L = 16, n = 512 (32 seeds): 0.90 total, 1.25 increment, matching its Gaussian
+  recursion (0.89, 1.26); n = L ≤ 128: SGD 0.86–1.40, Adam 0.93–1.17; four steps empirical only; base rate 5 grows
+  (9.5 → 16.5, no plateau at the tested depths).
+
+## Third follow-up: two actual-Adam steps on a ReLU stack (same source, unverified)
+
+Raw text `external/2026-10-12b:staged/results/hdepth_adam_relu_two_step.txt` (commit aec2d407). Checked here: the indicator-variance identity E Var(1{G1>0} | G0) = arccos(r²)/(2π) and the
+counterexample ratio 1 + (L − 1)2/π.
+
+- **Source claims (two Adam steps, ReLU, width first):** untied pre-norm ReLU stack, loss −y, actual bias-corrected
+  Adam moments (0 ≤ β1 < 1, 0 < β2 < 1), raw epsilons zero or matched positive (mixed allowed), positive embedding
+  rate, no weight decay or learned gains: the total and incremental full trained-weight channels have a depth-uniform
+  Gram-ratio bound with explicit (very conservative) constants, for every fixed finite rate choice.
+- **Mechanism:** no Gaussian closure. The second adjoint is a Gaussian linear part plus bounded univariate BV functions
+  of the initial Gaussian history plus fresh Gaussian noise of uniformly positive variance; the two-step Adam ratio
+  has total variation ≤ 6A2 along any line, so the fresh noise smooths it. ReLU's kink: the weak mean correction is
+  O(c) (bulk delta and old-kink jump terms), the strong gate perturbation O(√c).
+- **Finite width:** inserting the operator-norm event costs ≤ c² H4² √δ_E with δ_E exponentially small (any fixed number
+  of Adam steps); the finite-width-to-limit Gram error is still uncontrolled, so no explicit L ≤ n^γ ray.
+- **Fixed unscaled positive Adam ε, frozen readout:** for the channel from step a to step t (t > a, any fixed t), the
+  width limit is (t − a) times the one-step tangent-SGD channel, so it keeps the bound 1 + c0²/(q0 + ε_RMS) (ε_RMS the
+  RMS-norm epsilon). Feature-learning t > 2 is not proved (multihistory smoothing missing).
+- **Counterexample:** bounded histories and sign-conditioning do not give incoherence (c ζ |G_l| has ratio 1 + (L−1)2/π).
+- **Source reports:** n = m = L ≤ 128, two Adam steps, ε 0 or 0.1: total 0.86–0.94, increment 0.96–1.06; four steps
+  1.16–1.20 (empirical only).
+
+## Fourth follow-up: learned norm gains, decay, finite-width projection error (same source, unverified)
+
+Raw text `external/2026-10-13:staged/results/hdepth_learned_gains.txt` (commit c2f48db9; condensed transcription).
+Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed betas (38).
+
+- **Learned gains break HDEPTH at an order-one gain step:** per-coordinate gains after the RMS norm, one actual Adam
+  step, every group's rate positive (gain rate λ_γ fixed, matrices λc/n), gains staying in [0.5, 1.5]: κ_L = Θ(L) for
+  the full trained channel and E(X_L)² = Θ(√L). The gain's own gradient update makes A's input respond at order one
+  to A's backward query (projection λ_γ(2/π)√(q/(q + ε)), no factor c).
+- **Gain rate ∝ c restores it (one step):** η_γ = λ_γ c with any fixed finite normalised gain / embedding ε and bounded
+  retentions gives a depth-uniform κ bound (explicit, coarse ≈ 5.4·10⁵ in the example). For c = c0 L^−α, ½ ≤ α < 1,
+  a gain rate L^−β with β < 1 − α gives κ_L ≳ L^(1−2β), beyond the allowance L^(2α−1). The effective gain ε is
+  e_γ = n ε_raw / c; the mechanism is Θ(λ_γ/(1 + e_γ)), so the executed response, not the raw lr alone, sets the
+  regime.
+- **Engine (derivation golden, `rules mup None`):** `deep / adam` (residual L^−1, α = 1) gives the norm gains lr 1 =
+  L^(α−1) and ε L^−1 n^−1 (e_γ = Θ(1)), the boundary. `deep_alpha_half / adam` (residual folded into W_o / W_down's
+  L^−½ init) gives the gains lr 1 and ε L^−1 n^−1, so e_γ = L^−½ → 0 and the gain rate is Θ(1): the source's divergent
+  regime, if the parametrisations correspond. Its in-branch matrices (W_q, W_up) also get lr n^−1, not the source's
+  c/n, so the map needs checking before this is called an engine error.
+- **Decay:** decoupled AdamW unrolls to W^t = p_t W⁰ − Σ η_s(Π d_r)R_s; bounded raw-lr-coupled decay on A, B and
+  readout (embedding undecayed) leaves the gain-free two-step width-limit Grams unchanged.
+- **Finite width (H5, one component):** replacing only the transpose-query-projected part of B⁰'s fresh noise is a
+  martingale-difference error with prefix energy (c²/n) Σ E[σ_l² r_l], r_l ≤ t (no factor L). Finite-width
+  conditional means, covariances and inputs remain uncontrolled; no explicit (L, n) region.
+- **Multihistory (H7):** a projection-contraction lemma (safe for singular history Grams) and a conditional-Gaussian
+  score bound reduce t-step HDEPTH to two local estimates: backward-span projections of the channel inputs O(c), and a
+  final-forward noise floor. Neither is proved for the executed network; the gain counterexample violates the first.
+- **Attention:** projection and AdamW bounds survive; the lower bound needs an observable value-feature floor (row-
+  constant logits and equal value rows are invisible) and the head regime. No attention theorem.
+- **Source reports (empirical):** n = 64, L = 256, gain rate 0.5: κ = 4.84 (step 1), 7.54 (step 2); gain rate 0.5/√L
+  with decay 0.1: 1.01, 0.98. Frozen matrices, gains and embedding at 0.5: κ 1.36 / 4.18 / 20.26 at L = 64 / 256 /
+  1024, matching width-limit quadrature 1.37 / 4.11 / 19.12.
+
+## Fifth follow-up: the optimizer-gauge map, G0, boundary rates (same source, unverified)
+
+Raw text `external/2026-10-13b:staged/results/hdepth_g0_gauge.txt` (commit 3f3e19b1; condensed transcription).
+Supersedes the fourth follow-up's "Engine" bullet.
+
+- **Gauge map (exact, finite width, multistep):** storing C = cB scales Adam's state (m_B = c m_C, v_B = c² v_C), so the
+  same training needs η_B = η_C / c, ε_B = c ε_C, decay w_B = c w_C (SGD: η_B = η_C / c²).
+- **G0's rates are outside the restored regime:** stored W_a lr a/n, W_b lr b c/n (c = L^−½), gains
+  lr Θ(1) and gain ε c²/n unfold to matrix multipliers a/c, b/c (√L larger than the earlier theorem's c/n) and a
+  sign-like gain step. Theorem A (one step, width first, ReLU, loss −y, a = b = 10⁻³, gain and embedding rates ½, raw ε
+  c²/n): κ_L = Θ(L) for the full trained channel. Theorem B: fixing only the gain rate (∝ c) still gives Θ(L) with
+  W_a lr ½/n. Neither says every base constant diverges.
+- **Boundary sufficiency (Theorem C, one step, α ∈ [½, 1]):** stored η_A ∝ L^(α−1)/n, η_C ∝ L^−1/n, η_γ ∝ L^(α−1)
+  give κ_L ≤ K L^(2α−1) with K explicit and independent of L, n, α. Under C = L^−α B these are CompleteP's hidden
+  L^(α−1)/n and pre-LN L^(α−1) rates (`docs/papers/completep.md`).
+- **Source's float64 (n = 64, pooled seeds):** Theorem A instance κ 1.23 / 4.01 / 18.3 / 89.3 at L = 64 / 256 /
+  1024 / 4096; a = b = ½: 4.24 / 20.6 / 94.6 at L = 64 / 256 / 1024; boundary rates 0.99 (L = 64), 1.04 (L = 256).
+- **G0 was not the engine's α = ½ rule** (findings 2026-10-13): it was read off `deep_alpha_half / adam`, which is
+  derived without `init_independent_of=("depth",)`; the solver then adds L^−½ to W_o / W_down's init on top of the
+  imposed L^−½ multiplier, an α = 1 network (CompleteP's α = 1 rules in a folded storage, κ ≤ L allowed). With
+  depth-independent init the engine gives the boundary rates above; an unmerged shipped-model measurement of them
+  (branch `w-gainhd`) is pending review.
+- **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
+  entrywise error must be O(L^(2α−2))).
+
+## Sixth follow-up: non-laziness at the boundary rates, Adam's storage covariance (same source, unverified)
+
+Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condensed transcription).
+
+- **Non-lazy (one step, width first, ReLU, loss −y, explicit residual c = c0 L^−α, h = L^(α−1), rates A, B ∝ h/n, gains
+  ∝ h, bounded normalised ε):** split x_L¹ − x_L⁰ = Δe + Σ O_ℓ + Σ P_ℓ exactly (O: own update at the old input, P:
+  propagated). The direct pieces are Θ(1/L) each and coherent (κ_own = Θ(L)), so Σ O_ℓ = Θ(1); the final stream and its
+  normalised features move Θ(1), also with a frozen embedding. At α = ½ the propagated sum is Θ(1) with κ_P = O(1).
+  HDEPTH constrains the propagated channel only.
+- **Maximal direct update:** the source lower-bounds ‖Σ O_ℓ‖ by a sum of per-group terms c·(d_A n η_A + d_B n η_B +
+  d_γ η_γ) with d_A, d_B, d_γ > 0 (its sign argument: every group's descent projection has the same sign), so for
+  uniform schedules and bounded normalised ε, bounded direct movement requires n η_A, n η_B, η_γ = O((Lc)^−1), and at
+  equality each group with a positive base rate contributes: A, B lr L^(α−1)/n, gains L^(α−1), matched ε L^−α/n (stored C = cB: lr 1/(Ln)).
+  These are the engine's depth-independent-init α = ½ rules.
+- **Local linearisation:** for α < 1 each block is linear in its own increment up to O(√h) (summed), not globally lazy;
+  at α = 1 not forced (the CompleteP paper's complete-feature-learning distinction).
+- **Adam storage covariance (exact, every step):** W = sV needs η_V = η_W/|s|, ε_V = |s| ε_W (s² inside the sqrt),
+  decoupled decay w_V = |s| w_W, init σ_V = σ_W/|s|; SGD η/s²; coupled L2 λ s². The linear symmetry group is coordinate
+  scalings and permutations only (dense rotations are not Adam symmetries). Exponent invariants for a compiler test:
+  p+i, p+ℓ, e−p, d−p, ℓ+d (p = exponent of s; i, ℓ, e, d of init, lr, ε, decay).
+- **Source's float64 (n = 64, α = ½, pooled):** final-change mean square 0.83–0.88 at L = 16 … 1024; direct κ 6.9 / 25.8 /
+  102 / 400; propagated κ 1.02–1.05; two steps at L = 256: propagated κ 0.93 (total), 1.13 (increment), numerical only.
 
 ## Open
-- Two or more steps: a depth-uniform relative drift bound through the second backward sweep (would give
-  κ ≤ 4(1 + c0 K)²).
-- The joint ray L ≍ n: a depth-independent weak-Gram estimate |Γ^n − Γ^∞|_ik ≤ (C/n) sqrt(Γ_ii Γ_kk).
+- Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
+  step and at α ≠ ½; other losses for Adam.
+- The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.

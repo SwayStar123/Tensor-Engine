@@ -1,9 +1,9 @@
 /- Non-vacuity witness with a NONZERO training history, part 6 (Muon): the Muon history is nonzero and the earlier
    matrices' steps depend on the readout's init, as for Adam (WitnessHist5), at the same two single-entry draws.
-   The nonzero step comes from the Newton-Schulz spectral identity (`newton_schulz_spectral_identity_holds`): at the
-   single-entry draw every gradient matrix is a positive multiple of e_0 e_0^T, whose executed `Ops.orthogonalise` has
-   entry p^k(r) > 0 (r = σ / (σ + ε) ∈ (0, 1]) at (0, 0), by `Updates.nsPoly_iterate`. -/
+   The nonzero step follows from the general executed rank-one formula: at the single-entry draw every gradient matrix
+   is a positive multiple of e_0 e_0^T, whose direction has positive (0, 0) entry. -/
 import TensorEngine.Proofs.TrainedRules.WitnessHist5
+import TensorEngine.Proofs.StepConstants.Gain
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -22,50 +22,31 @@ theorem orthogonalise_single_pos {m n : ℕ} (hm : 0 < m) (hn : 0 < n) (ks : ℕ
     (σ : ℝ) (hσ : 0 < σ) :
     0 < Ops.orthogonalise ks eps (fun (i : Fin m) (j : Fin n) => if i.val = 0 ∧ j.val = 0 then σ else 0)
       ⟨0, hm⟩ ⟨0, hn⟩ := by
-  let U : Matrix (Fin m) (Fin 1) ℝ := Matrix.of fun i _ => if i.val = 0 then 1 else 0
-  let V : Matrix (Fin n) (Fin 1) ℝ := Matrix.of fun j _ => if j.val = 0 then 1 else 0
-  have hU : U.transpose * U = 1 := by
-    ext a b
-    obtain rfl : a = b := Subsingleton.elim _ _
-    rw [Matrix.one_apply_eq, Matrix.mul_apply, Finset.sum_eq_single (⟨0, hm⟩ : Fin m)]
-    · simp [U]
+  let u : Fin m → ℝ := fun i => if i.val = 0 then 1 else 0
+  let v : Fin n → ℝ := fun j => if j.val = 0 then 1 else 0
+  have hu : ∑ i, u i ^ 2 = 1 := by
+    rw [Finset.sum_eq_single (⟨0, hm⟩ : Fin m)]
+    · simp [u]
     · intro i _ hi
       have : i.val ≠ 0 := fun h => hi (Fin.ext h)
-      simp [U, this]
-    · intro h; exact absurd (Finset.mem_univ _) h
-  have hV : V.transpose * V = 1 := by
-    ext a b
-    obtain rfl : a = b := Subsingleton.elim _ _
-    rw [Matrix.one_apply_eq, Matrix.mul_apply, Finset.sum_eq_single (⟨0, hn⟩ : Fin n)]
-    · simp [V]
-    · intro i _ hi
-      have : i.val ≠ 0 := fun h => hi (Fin.ext h)
-      simp [V, this]
-    · intro h; exact absurd (Finset.mem_univ _) h
-  have key := TensorEngine.newton_schulz_spectral_identity_holds m n 1 ks eps U (fun _ => σ) V hU hV
-  have hg : Matrix.of.symm (U * Matrix.diagonal (fun _ : Fin 1 => σ) * V.transpose)
-      = fun (i : Fin m) (j : Fin n) => if i.val = 0 ∧ j.val = 0 then σ else 0 := by
+      simp [u, this]
+    · simp
+  have hv : ∑ j, v j ^ 2 = 1 := by
+    rw [Finset.sum_eq_single (⟨0, hn⟩ : Fin n)]
+    · simp [v]
+    · intro j _ hj
+      have : j.val ≠ 0 := fun h => hj (Fin.ext h)
+      simp [v, this]
+    · simp
+  have hinput : (fun (i : Fin m) (j : Fin n) => if i.val = 0 ∧ j.val = 0 then σ else 0) =
+      fun i j => σ * u i * v j := by
     funext i j
-    by_cases hi : i.val = 0 <;> by_cases hj : j.val = 0 <;>
-      simp [Matrix.mul_apply, Matrix.diagonal_apply, U, V, hi, hj]
-  rw [hg] at key
-  have h00 := congrArg (fun M : Matrix (Fin m) (Fin n) ℝ => M ⟨0, hm⟩ ⟨0, hn⟩) key
-  have e : (U * Matrix.diagonal (fun _ : Fin 1 => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[ks]
-      (σ / (Real.sqrt (∑ k' : Fin 1, σ ^ 2) + eps))) * V.transpose) ⟨0, hm⟩ ⟨0, hn⟩
-      = (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[ks] (σ / (Real.sqrt (∑ k' : Fin 1, σ ^ 2) + eps)) := by
-    simp [Matrix.mul_apply, Matrix.diagonal_apply, U, V]
-  rw [e] at h00
-  have h1 : Matrix.of (Ops.orthogonalise ks eps fun (i : Fin m) (j : Fin n) => if i.val = 0 ∧ j.val = 0 then σ else 0)
-      ⟨0, hm⟩ ⟨0, hn⟩ = Ops.orthogonalise ks eps (fun (i : Fin m) (j : Fin n) => if i.val = 0 ∧ j.val = 0 then σ else 0)
-      ⟨0, hm⟩ ⟨0, hn⟩ := rfl
-  rw [← h1, h00]
-  have hs : Real.sqrt (∑ k' : Fin 1, σ ^ 2) = σ := by simp [Real.sqrt_sq hσ.le]
-  rw [hs]
+    by_cases hi : i.val = 0 <;> by_cases hj : j.val = 0 <;> simp [u, v, hi, hj]
+  rw [hinput, StepConstants.orthogonalise_rank_one m n ks eps σ u v heps hσ hu hv]
+  simp only [u, v, if_pos, Fin.val_zero, zero_mul, mul_one]
   have hr0 : 0 < σ / (σ + eps) := div_pos hσ (by linarith)
   have hr1 : σ / (σ + eps) ≤ 121 / 100 := by
     rw [div_le_iff₀ (by linarith)]; nlinarith
-  have hP : (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) = Updates.nsPoly := rfl
-  rw [hP]
   obtain ⟨hlo, -⟩ := Updates.nsPoly_iterate hr0.le hr1 ks
   exact lt_of_lt_of_le (lt_min (by positivity) (by norm_num)) hlo
 

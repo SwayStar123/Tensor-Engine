@@ -2,6 +2,7 @@
 no Lean run. The roots cover every claim, a line counts for the best bridge of the roots that use it, and every Lean
 file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
+from tests.lean_runner import failure, lake
 from tools import formalization_map as fm
 import pytest
 
@@ -127,6 +128,8 @@ def test_lean_model_classifier_rejects_types_and_claims_but_follows_predicates(t
         "TE_MODEL_ENTRY": fm.MODEL_ENTRY,
         "TE_MODEL_GROUP": fm.MODEL_BRIDGE,
     }
+    build = lake("build", "TensorEngine")
+    assert build.returncode == 0, failure(build)
     subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")],
                    cwd=fm.FORMAL, env=env, check=True, capture_output=True, text=True)
     found = fm.read_model_roots(dump)
