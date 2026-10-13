@@ -1,7 +1,7 @@
 """Area AdamPositions (tensor_engine/claims/adam_positions.py): Adam / sign updates of a weight used at K > 1 positions.
 
 The Lean theorems are exact for the Gaussian positions model; these tests check, float64 on CPU with the shipped Adam
-direction (`calculus.Elementwise.execute`, the function `calculus.Elementwise.execute` calls):
+direction (`calculus.Elementwise.execute`):
   * the exact second moment E (Sum_j x_qj sign G_j)^2 = n (n - 1) (2/pi) gamma^2/w + n S_qq for general covariances
     (independent, unequal backward signals, equally correlated, random mixing), three seeds, and the mean-square error
     of the average over coordinates (S_qq - mu^2)/n;
