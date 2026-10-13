@@ -1,5 +1,7 @@
 /- Measurability of the embedded program from measurable block nonlinearities (the hypothesis of the exact
    resampling law: no regularity beyond measurability). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.PL
 
 open MeasureTheory ProbabilityTheory

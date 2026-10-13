@@ -11,6 +11,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Corrected frontier replicas move their derived propagation rows](findings_log.md#2026-10-12--corrected-frontier-replicas-move-their-derived-propagation-rows)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
+
+- [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
+- [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
+- [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
+
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
@@ -100,6 +105,9 @@ Activation-correlation quadrature is dimensionless at the input feature scale an
 windows truncate large-RMS laws. Frontier propagation must be re-recorded from the corrected production replicas; the
 original preregistration survives only in commits `558202d`, `a254d77`, and the golden's `old` records.
 
+Every component whose state a composite advances with shared betas must use the same memory class; incompatible
+compositions are errors rather than a clock inferred from only one component.
+
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
 
@@ -129,7 +137,7 @@ before they are relied on.
 - Growing-axis unbind and position indexing reject pending sparse backward rules.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
-  placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+  placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
   retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and

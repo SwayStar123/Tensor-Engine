@@ -10,6 +10,10 @@
    So the rule's max is the scale of the operator, not only an upper bound (for the Z-dot limit: the built part's coherent
    gain is the Stein term, `netsor_yang_zdot`; here the finite-width moment form for the canonical built part).
    From `transpose_reuse_mixed` (the exact second moments) and s^4 <= mu4. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Steps
 
 set_option linter.unusedSimpArgs false

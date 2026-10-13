@@ -3,6 +3,9 @@
    deterministically: ms(P) ≤ e^(4M) |c| / T² for every draw (claims.SOFTMAX_UNIFORM_INIT) while E ms(P) ≥ 1 / T²
    (Cauchy–Schwarz, `ms_prob_ge`), so E[ms(P) Y] ≤ e^(4M) |c| E ms(P) E Y for every nonnegative integrable Y with no
    independence between the weights and Y. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Real
 
 set_option linter.unusedSimpArgs false

@@ -10,6 +10,9 @@
    branches to the start and to each other; the change channels follow from `(a + b)² ≤ 2 (a² + b²)` and the depth sum
    of the channel, whose reading is the hypothesis `hDsum` (the engine's `sum_gains`): coherent L² (any blocks,
    unconditional: `depthSum_coherent`), orthogonal L (`depthSum_orth`), equicorrelated L + ρ L². -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Residual
 
 set_option linter.unusedSimpArgs false

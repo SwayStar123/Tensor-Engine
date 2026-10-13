@@ -16,6 +16,8 @@
    The limit map F is then bounded (|F| ≤ B Ω̄) and globally Lipschitz (constant L Ω̄), Ω̄ = ∫ (1 + ‖w‖)² dμ
    (`outerLim_abs_le`, `outerLim_sub_le`, `outerLim_pl`), so F ∘ g is pseudo-Lipschitz whenever every coordinate
    of g is (`pl_comp_lip`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Limits.Netsor
 

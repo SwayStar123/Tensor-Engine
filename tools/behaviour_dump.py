@@ -77,7 +77,7 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(), TrainingScale("signal")):
+                    for ts in (None, TrainingScale(), TrainingScale(first_moment="signal", second_moment="signal")):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -92,13 +92,16 @@ def derivation() -> str:
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
                   "soapfull": Rotated(True, True, rank="full"),
                   "soapspread": Rotated(True, True, spread=(rules.frac("3/4"), 0)),
-                  "graft": Grafted(Elementwise(), Kronecker(0.25, 0.25))}
+                  "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
     for e in (0, 1, -1):
         for p in (None, 1, 2):
-            for reg in ("noise", "signal"):
-                buf.append(f"sde e={e} p={p} {reg}: {sde.schedule(scale=TrainingScale(reg), update_power=e, eps_power=p)}")
+            for label, scale in (("noise", TrainingScale()),
+                                 ("signal", TrainingScale(first_moment="signal", second_moment="signal"))):
+                damping = None if p is None else (0, p)
+                rendered = sde.schedule(scale=scale, update_power=e, damping_homogeneity=damping)
+                buf.append(f"sde e={e} p={p} {label}: {rendered}")
     buf.append(f"sde legacy: {sde.schedule(True)} {sde.schedule(False)}")
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
@@ -164,7 +167,7 @@ def _mono(d):
     return None if d is None else Mono.from_dict({a: Fraction(p) for a, p in d.items()})
 
 
-RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta")
+RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
 def _write_frozen_rules(frozen) -> None:
@@ -314,8 +317,7 @@ def traced_section() -> list[str]:
         "gpt_tied_free": lambda: trace(lambda w: GPT(w, tied=True), tokens, (32, 64), {"idx": "BT"},
                                        {"lm_head": ("width",)}),
         "gpt_stack": lambda: trace(lambda w: GPT(w, n_layer=1), tokens, (32, 64), {"idx": "BT"}, stacks={"h": "depth"}),
-        # BatchNorm and pooling lack execution.
-        "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False),
+        "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}),
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
@@ -325,11 +327,11 @@ def traced_section() -> list[str]:
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT requires mean-pool execution; ResNet requires BatchNorm execution.
+        # ViT requires mean-pool execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
                              stacks={"blocks": "depth"}, check=False),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
-                                stacks={"blocks": "depth"}, check=False),
+                                stacks={"blocks": "depth"}),
         "lora": lambda: trace(lambda w: lora_gpt(w, 8, n_layer=1, block_size=32, head_dim=32), lora_tokens, (64, 128),
                               {"idx": "BT"}, stacks={"h": "depth"}),
     }
@@ -535,10 +537,10 @@ def optimizer_section() -> list[str]:
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
     # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
-    default_settings = dict(stat_beta=0.99, momentum=0.95, e_left=0.25, e_right=0.25, every=10)
+    default_settings = dict(momentum=0.95, e_left=0.25, e_right=0.25, every=10)
     for kind in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
         for settings, betas in (({}, (0.9, 0.99)),
-                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2, "stat_beta": 0.9},
+                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2},
                                  (0.8, 0.95))):
             torch.manual_seed(0)
             w, w3, b = _params()

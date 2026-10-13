@@ -17,6 +17,9 @@
       is continuous with zero mean square, and the directions are combinations of the inputs);
    5. the inputs of the executed rows are the limit inputs at the rows of step 3 (moment-free inputs), so the
       relation of step 4 holds exactly at every width. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Degenerate.GS
 import TensorEngine.Proofs.Programs.General.X.MPivot

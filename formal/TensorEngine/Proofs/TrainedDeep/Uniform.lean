@@ -3,6 +3,7 @@
    them): E[1_E ms x_l] <= C and E[1_E ms s_l] <= C for all N >= 1 and l <= L(N), the same constant. A corollary of
    the streams' controls `stream_one` (alpha = 1, no orthogonality) and `stream_half` (alpha = 1/2, depth-sum
    hypothesis), in the Gaussian natural form. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Gauss
 
 set_option linter.unusedSimpArgs false

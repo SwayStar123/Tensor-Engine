@@ -14,6 +14,10 @@
 
    `nodeHyp_linear_split` is `nodeHyp_linear_trained` with this decomposition in place of the operator-norm bound on
    the whole change (it IS that theorem for share 0: B = dx, Ee = 0). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.Node
 import TensorEngine.Proofs.TrainedRules.GaussFields
 import TensorEngine.Proofs.Composition3.RectOpNorm

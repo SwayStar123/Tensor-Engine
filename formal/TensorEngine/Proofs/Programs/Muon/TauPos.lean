@@ -6,6 +6,8 @@
    inputs of the transposed and forward uses of W_0 (`mom_q_gram`, `mom_p_gram`). At nonzero pivots (`mu_pivots`)
    they are ℓ ℓᵀ and m mᵀ with ℓ, m the limit Cholesky factors (`chol_identity`), lower triangular, so
    τ*_w = Σ_(t,t') (Σ_s c_s ℓ_st m_st')² ≥ (c_w ℓ_ww m_ww)² > 0 (c_w = 1 + μ ≠ 0, ℓ_ww and m_ww the pivots). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Muon.Final
 import TensorEngine.Proofs.Programs.Muon.TauGen
 

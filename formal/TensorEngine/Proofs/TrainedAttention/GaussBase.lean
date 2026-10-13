@@ -1,5 +1,7 @@
 /- The Gaussian attention witness, part 6: the event E, `Cond` on it, and the pointwise bounds on E that make the
    downstream mean squares integrable (the attention output, the changes of W_o, the residual sum and ln_f). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.TrainedAttention.GaussClt
 import TensorEngine.Proofs.TrainedAttention.Final
 import TensorEngine.Proofs.TrainedRules.Natural

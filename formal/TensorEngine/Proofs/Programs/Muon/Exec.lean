@@ -2,6 +2,8 @@
    the hidden matrix W, μP SGD on U and v. Induction on the steps with the invariant `muInv`: the first layer is
    h1_t, the readout v_t, the momentum buffer is Σ_(s<t) μ^(t−1−s) G_s, and W_t acts as
    W_0 − λ√n Σ_(w<t) A_w (R_w/n) B_wᵀ (`orthogonalise_core`). Every width n ≥ 1, every weight value. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Muon.Rows
 
 open Finset Matrix

@@ -7,6 +7,10 @@
 
    The engine's exponents for the stack under Muon equal those under Adam (`PreNorm.vals` / `valsHalf`: the engine's rules
    scale the Muon steps so that every layer's update is maximal, `tests/test_claims_trained_stack.py` checks the evaluation). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 

@@ -1,5 +1,7 @@
 /- Joint pseudo-Lipschitz regularity of the training program's moment nonlinearity (hypothesis `JointPL ψ` of the master
    theorem), by induction over (step, slot) of `val` in the `Plx` calculus. act, act', ℓ' Lipschitz. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ResidualLimit.RowsStab
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

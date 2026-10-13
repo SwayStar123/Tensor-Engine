@@ -3,6 +3,10 @@
    deterministic one: the block master theorem's deterministic limit does not apply, and `cond_lln` gives the
    conditional limit. Witness: two positions with the deterministic orthogonal inputs of `AttnWitness`, a dense
    query matrix, a key readout W_K (dh x m dh) shared by every head. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.CondLLN
 
 open MeasureTheory ProbabilityTheory Filter Topology

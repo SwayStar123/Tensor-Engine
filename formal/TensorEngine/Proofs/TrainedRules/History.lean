@@ -10,6 +10,9 @@
    the ReLU change keep L² (`memLp_biasChg`, `memLp_reluChg`: 1-Lipschitz). This is exactly what `Mlp2TBase` asks of a
    nonzero history (L² entries and integrable mean squares of every change); nothing here uses independence or the
    Gaussian law. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.OpNorm
 
 set_option linter.unusedSimpArgs false

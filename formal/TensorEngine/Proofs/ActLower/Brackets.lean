@@ -2,6 +2,9 @@
    moment (`Moment.eval`, the integral against Mathlib's `gaussianReal`, of the executed activation or backward map)
    lies in every enclosure `bracketOk` accepts. This is the enclosure lemma a coefficient-checker atom of these kinds
    needs (`Coefficients.atomOk` / `atomOk_sound`, Proofs/Coefficients/{Check,Atoms}.lean). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ActLower.Check
 import TensorEngine.Proofs.Gelu.Gaussian

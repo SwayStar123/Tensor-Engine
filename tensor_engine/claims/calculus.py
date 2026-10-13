@@ -20,7 +20,11 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 AREA = "Calculus"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
 # `Ops.orthogonalise` over ℝ (for the Newton-Schulz band of `spectral_entry_scale`)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus",
+    "TensorEngine.OpsReal.Updates",
+)
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs
@@ -185,7 +189,7 @@ KRONECKER_RANK_ONE = Claim(
                "e = e_left + e_right and lambda's exponent as in `gram_eigenvalue` read for the singular "
                "value ||G||_F (the rule passes lam_power = e * lambda's exponent). Matrix powers are "
                "Mathlib's `cfc`, a mathematical transform, not an executable op. The executed Shampoo accumulates "
-               "L, R as EMAs of G G^T over steps (`stat_beta`), which is rank one only for one example / step: "
+               "L, R as EMAs of G G^T over steps (using the group's beta2), which is rank one only for one example / step: "
                "that the statistics are rank one is the rule's assumption (Qiu et al.), the identity is about "
                "L = G G^T itself."),
     terms=((("entry", F(1)), ("lam_power", F(-1))),),

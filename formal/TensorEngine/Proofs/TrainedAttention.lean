@@ -20,11 +20,14 @@
      event, `Cond` on it, pointwise bounds), `GaussZ` (the attention output is O(1/T): the T embedding columns are
      near-orthogonal), `GaussFwd` (`BaseOnly`), `GaussFinal` (the theorem), `GaussRes` (exact second moments for the
      probability: ⟨h, o⟩ and the scores), `GaussProb` (the probability of the event), `GaussHalf` (where it crosses 1/2). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedAttention
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedAttention.Concentration
 
 open MeasureTheory ProbabilityTheory
+open scoped Classical
 
 namespace TensorEngine
 

@@ -3,6 +3,10 @@
    coordinates at every width, so the head average of a test function is a row average of an iid Gaussian array,
    the master theorem's limit is a Gaussian expectation over one head, and the per-head softmax weight is not
    uniform in the limit. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.Blocks.Heads
 

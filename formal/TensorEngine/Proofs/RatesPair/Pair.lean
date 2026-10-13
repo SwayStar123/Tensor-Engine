@@ -2,6 +2,10 @@
    matrix of a `Cov2` (`covMat`), its Cholesky factor (`cholMat`), the identity gaussK (covMat S) = gauss2 S
    (`gaussK_pair`), the kernel of the two inputs ![x, x'] is `covMat (Rates.kernel2 ..)` (`kernelK_pair`), and the
    smallest-eigenvalue lower bound det/(a + b) of a nondegenerate 2 × 2 covariance (`pairLam`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Final
 
 open MeasureTheory ProbabilityTheory Matrix

@@ -8,6 +8,24 @@
 - **P0 activation correlations (2026-10-12).** `constants.act_corr` uses dimensionless feature-scale quadrature with
   declared kinks; large-scale ReLU matches its arc-cosine kernel to 1e-7 relative error, including near rho = -1.
 
+- **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
+  scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
+  damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
+
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
+
+- **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
+
+- **P0.10.1 BatchNorm modes (2026-10-13).** BatchNorm1d/2d/3d (also on a transposed token layout) trace and check
+  exactly when torch normalises with batch statistics (training mode, or no running statistics); eval mode with
+  running statistics rejects whatever `check`. The CNN / ResNet corpus traces drop `check=False`.
+
+- **P0.10.3 Conv2d padding (2026-10-13).** Reflect, replicate and circular padding trace and execute exactly;
+  fixed spatial padding changes constants but not channel fan exponents, and user-module conformance varies both fans.
+
+- **P0.10.8 Muon width assumptions, partial (2026-10-13).** `Orthogonal` now reports an executable fixed-depth
+  polar-like validity condition and evaluated-input capture; matrix regressions cover spectral and weighted-sample cases.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
@@ -21,8 +39,9 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
-  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend, step-constant, and sampled-walk
+  tests for loadfile distribution; replaced whole-corpus serialization with isolated read-set copies, and vectorized
+  Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
@@ -186,8 +205,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   into their owning primitives.
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
-- **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
-  migration was too large for this machine and remains recorded.
+- **P0.9 L2 (2026-10-07).** Initially gated broad imports behind a shared subset; the 2026-10-13 import-memory work
+  subsequently replaced that subset with focused per-module imports.
 - **P0.9 T8 (2026-10-07).** Reformatted the frozen execution rules with one parameter rule per line, with parsed JSON unchanged.
 
 - **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust
@@ -222,6 +241,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.6 search-certificate hardening (2026-10-09).** Search leaves are bound to the root's exact pin indices and
   values (including infeasible leaves), generated checks use kernel reduction, and every generated search theorem is
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
+
+- **P0.10.5 package check (2026-10-13).** `tools/package_check.py` builds both artifacts from HEAD twice (wheel
+  byte-identical, sdist content-identical), checks they ship exactly the tracked package and that wheel metadata embeds
+  the sdist README, and installs each into fresh venvs. Torch installs run the README workflow; base installs run its
+  marked torch-free derivation. Focused archive, reproducibility and provenance tests cover the release gates.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14.

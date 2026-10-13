@@ -1,6 +1,9 @@
 /- Algebra of one step of the resampled program with transposes (class `FwdThenBwd`): the new coordinate
    computed by the executed op (`Ops.linear` / `Ops.linearT`) on the reconstructed matrix, and how the
    reconstruction changes. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Transpose.ResampleT
 
 open MeasureTheory ProbabilityTheory Finset

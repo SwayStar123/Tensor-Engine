@@ -3,6 +3,9 @@
      forward, then transposed, then forward again: g0 = W 1, g1 = Wᵀ 1, g2 = W x², x² = φ_2(g0, g1) any input).
    * `gia_fails_example`: a program of class FwdThenBwd satisfying `NonDegenerateT` whose limit has a nonzero Ż
      coefficient b*_2 = σ_2 (g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.Special
 
 open MeasureTheory ProbabilityTheory Finset

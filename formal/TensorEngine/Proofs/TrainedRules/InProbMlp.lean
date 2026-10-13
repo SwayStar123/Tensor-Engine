@@ -2,6 +2,7 @@
    T (the conclusion of the trained theorems), T's change tensors agreeing with M's on E, and the integrability of T's
    output change, each channel of the logit change of M has ms at most t C N^(2e) except with probability at most
    1/t + P(E^c) (e the engine's exponent of that channel, when the channel is present). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.InProb
 import TensorEngine.Proofs.TrainedRules.Trunc
 

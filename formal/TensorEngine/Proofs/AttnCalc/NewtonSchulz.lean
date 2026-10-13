@@ -9,6 +9,8 @@
      (121/100)² · #{i : s_i ≠ 0};
    * the normalisation: s_i ≥ t_min (√r s_max + eps) implies s_i ≥ t_min (‖s‖₂ + eps) (the honest condition: it
      depends on σ_max / σ_i and on √rank; normalisation alone guarantees no t_min > 0). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Updates
 
 open Finset Matrix

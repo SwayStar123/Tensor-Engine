@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .calculus import ADAM, MUON, Assignment, Chain, Manifold, Optimizer
+from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
 from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_grouped_matrix, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterize import Gauge, MultiplierFree, UnitInit
@@ -31,13 +31,15 @@ ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere,
 
 # HyperP (ArchScale): vectors and embeddings Adam, hidden matrices MuonH, head AdamH
 # (`docs/papers/hyperp.md:9,40-51`); fan growth is the engine's structural interpretation.
-HYPERP = Assignment([(is_vector, ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
+_FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "fixed_adam")
+
+HYPERP = Assignment([(is_vector, _FIXED_ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
                      (is_matrix, ADAM, SPHERE)], "hyperp")
 # Engine row-sphere interpretation of nGPT's embedding-axis normalization, with raw Adam steps then retraction
 # (`docs/papers/ngpt.md:52-66,70-73`); matrix orientations must be checked separately for exact reproduction.
 NGPT = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "ngpt")
 # Engine interpretation combining HyperP's normalised sphere steps with structural optimizer dispatch.
-SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],
+SYNTHESIS = Assignment([(is_vector, _FIXED_ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],
                        "synthesis")
 
 # Update-RMS-matched Muon (`update_norms.UnitRMS`: 0.2 sqrt(max(n, m)) NS(M)) where both fans grow, AdamW elsewhere,

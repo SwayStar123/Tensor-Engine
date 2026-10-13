@@ -217,7 +217,7 @@ TASKS = {
                 centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}, check=False),  # spatial patch convolution
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
                    {"blocks": "depth"}, "cifar", width=64, depth=8,
-                   centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}, check=False),  # spatial convolutions/BatchNorm
+                   centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
     "lora": Task("lora", lambda w, d: lora_gpt(w, LORA_RANK, n_layer=d, block_size=GPT_SEQ, head_dim=GPT_HEAD),
                  (64, 128), lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "code",
                  loss=lm_loss, classification=False, batch_size=32, width=256, depth=4, pretrained=True,
