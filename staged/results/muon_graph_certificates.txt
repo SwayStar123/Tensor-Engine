@@ -1,0 +1,119 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to Muon follow-up M1 (structural per-role
+capture certificates). Bundle (not available here): REPORT.md, muon_graph_certificates.zip (code, 27 test families, exact
+certificate, numerical results; a certificate-record prototype, not an engine integration). Float64 only.
+
+HEADLINE: the compiler should be a sound, incomplete certificate system indexed by physical optimizer group, forward use,
+evaluated input law and time interval, not a role -> exponent table. (1) Primitive-local identities establish own-frame
+capture, propagate quantitative nullspaces, or prove fresh-law obstructions; they cannot resolve the missing joint
+input/backward law. (2) First-step Muon induces a PSD effective logit kernel per group; residual support plus conditioning
+gives CE depth coherence Theta(L); positivity alone does not. (3) Two scalar recurrences bound historical momentum's leakage
+outside the current input frame, with constants not growing in the step count.
+
+1. MEANING. Delta W = -eta s_n U; C = E[x x^T], t_x = tr C; (1/m) E||Delta W x||^2 = eta^2 s_n^2 H_U/m; at eta0 = sqrt(m)/(s_n
+sqrt t_x) the output RMS is sqrt(kappa_in), kappa_in = H_U/t_x (exact for an empirical law even though U depends on X).
+Finite map (Keller Jordan reference Muon: quintic, Frobenius normalisation, Nesterov; shape multiplier belongs in s_n):
+F = ||Y||_F, v_NS = F/(F + eps_NS), A = 3.4445^5 = 484.876287100183; fivefold scalar composition f: (2/3) t <= f(t) <=
+min(A t, 5/4) on [0,1]; (2) U^T U >= (4/9) Y^T Y/(F + eps_NS)^2, ||U||_op <= 5/4 (quintic maps [1/4, 5/4] into [2/3, 5/4];
+below 1/4 it increases; P(t) <= 3.4445 t). No singular gap. kappa ~ n^-z gives +z/2; an upper bound alone proves only a
+minimum correction.
+
+2. PROCEDURE. Record (physical group, use, law, time scope, premises, conclusion); premises split into derived facts,
+adopted model assumptions, measurements; "symmetric" needs a named joint symmetry action. Steps: propagate forward law,
+frame, mean, symmetry, coordinate facts; propagate reverse aggregate identities and derivative nullspaces; accumulate tied /
+repeated uses in physical coordinates; apply fusion before the optimizer map; transfer only physical-group nullspaces
+through Muon; apply a capture/obstruction theorem or return undetermined; compile depth transport/coherence and finite-step
+conditions separately. Outcomes: certified own-batch (input-frame gap, observed momentum energy in that frame, nonzero
+non-eps-dominated update); certified fresh law under a stated model (same theorem on a declared population frame, or joint
+mean-gradient capture); structurally obstructed (preserved nullspace or attenuation forces kappa -> 0; exact exponent only
+with matching lower bounds); undetermined.
+Rule A (frame capture): C >= c (t_x/r) P_S, ||Y P_S||_F^2 >= b0 ||Y||_F^2, v_NS >= v0 => (3) kappa_in >= 4 c b0 v0^2/(9r).
+At step 1 G = D X^T/N has rows in span(X): b0 = 1 for a single use or a fused group sharing inputs. Exact containment:
+kappa_in >= c ||U||_F^2/r; with matching upper frame bounds (4) kappa_in ~ ||U||_F^2/r (growing frame rank vs update energy).
+Rule B (joint mean dominance): ||mu||^2 >= q0 t_x, Y = b mu^T + R, ||R||_F <= e ||b|| ||mu||, e < 1, eps_NS <= e_NS ||b|| ||mu||
+=> (5) kappa_in >= (4 q0/9)(1-e)^2/(1 + e + e_NS)^2. Population G = E[delta] mu^T + Cov(delta, x): needs independence or a
+mixed-covariance bound; a forward mean alone cannot; momentum adds old mean directions and drift.
+Rule C (null-complement obstruction): U P = 0, on the complement C/t_x <= c+ n^-beta I, ||U||_F^2 = O(n^nu) => (6) kappa_in =
+O(n^(nu - beta)); correction >= (beta - nu)/2; exact with matching lower bounds. Inputs entirely in the nullspace: H_U = 0,
+no lr exponent repairs it.
+Undetermined is necessary: exact-RMS inputs x_0 = sqrt(r n), x_1 = sqrt(q n) eps_1, x_j = sqrt((1-r-q) n/(n-2)) eps_j
+(j >= 2), Rademachers; binary label set by eps_1 or by eps_2 (both balanced, same marginal backward law); rank-one population
+Muon updates (7) kappa_A = f(1)^2 q, kappa_B = f(1)^2 (1-r-q)/(n-2): lr exponents differ by 1/2; only the input-label
+correlation distinguishes them.
+
+3. PRIMITIVE RULES.
+3.1 Linear Z = W X: G_W = D_Z X^T/N, D_X = W^T D_Z (row-support containment). Fixed map B: C -> B C B^T; lower frame transfer
+needs a restricted lower singular bound. RMSNorm Y = D X S (gain D, reciprocal RMS S), g- <= sigma(D) <= g+, s- <= S_ii <= s+:
+(8) frame gap c/r becomes >= (g- s-/(g+ s+))^2 c/r. RMSNorm odd without bias, does not recenter, radial Jacobian null at zero
+eps. Context-constant projection X^T v = c 1 is NOT preserved: with v' = D^-T v, Y^T v' = c diag(S) (constant only if the
+per-token factors agree). LayerNorm also removes the all-ones channel.
+3.2 Attention A = softmax(Q^T K/sqrt(d_h) + mask), Z = V A^T; score adjoint E 1 = 0; (9) D_K = Q E/sqrt(d_h), D_K 1 = 0;
+D_V = D_Z A, D_V 1 = D_Z 1. If X^T v is constant within each context, G_K v = 0 (joint pointwise condition, not E x != 0).
+One-key rows: zero score derivative (Q/K inactive if every row has one key). Rotations: D_kj = R_j^T D_k'j, no pull-through.
+General test: key-postprocessing Jacobian B_j; b v^T is a common-key gauge only if B_j b (v^T x_j) is common across a
+context's keys (per-key normalisation can fail too). Auxiliary key losses / tied uses contribute separately.
+Approximate: X^T v off context constants by e: ||G_K v|| <= (||D_K||_F/sqrt N)(||e||/sqrt N); (10) ||U v|| <= A ||Y v||/(||Y||_F
++ eps_NS): exponent bounds, not all-or-nothing.
+3.3 O: (11) C_O = W_V X A^T A X^T W_V^T/N per head (cross-head blocks kept). A 1 = 1 preserves an exactly shared component;
+x_j = mu + eps_j with independent weight/noise: C_avg = mu mu^T + E[sum a_j^2] C_eps. Own-frame init route: X^T X/d -> Q >= q* I,
+values independent of the conditioned attention: A Q A^T >= q* sigma_min(A)^2 I; causal S tokens, logits bounded by M,
+a_min = e^(-2M)/S: (12) sigma_min(A) >= a_min^S / S^((S-1)/2) (lower triangular, diagonal >= a_min, ||A||_op <= sqrt S,
+determinant). Noncausal identical rows need not be injective; growing heads: a positive fraction of good heads suffices.
+3.4 Gating: h_j = phi(w_g^T x)(w_u^T x), phi(t) - phi(-t) = t, centrally symmetric law: (13) E h_j = (1/2) w_g^T C_x w_u.
+Own-batch frame rule (stronger): independent Gaussian gate/up init, correlation Gram Q: K_gate = Q . K_phi(Q), K_phi(Q) =
+sum a_k^2 Q^(.k) (orthonormal Hermite coefficients); Schur: (14) K_phi(Q) >= a_1^2 Q, K_gate >= a_0^2 Q; a_1 = 1/2; SiLU
+a_0 = E[Z sigmoid(Z)] = 0.2066209641... A finite-input Gram gap propagates through SwiGLU even when the fresh mean fraction is
+O(1/n). (15) P{||K_hat - K_gate||_op > t} <= 9 N^2/(m t^2) (fourth moment <= 9, Frobenius, Markov; |phi(z)| <= |z|). Init
+model only.
+3.5 Residual: C_{x+z} = C_x + C_z + E[x z^T + z x^T]; no marginal lower bound (z = -x); needs a zero/PSD cross term (e.g.
+E[z|x] = 0). Fresh centred Gaussian final branch projection independent of residual and features: cross Gram vanishes,
+Q_new = Q_res + a^2 Q_branch (conditional, init). Embedding: C_onehot = diag(p), trace 1; adjacent dense use C = E diag(p) E^T
+(positions included); fixed dictionary, positive p, nonsingular dictionary Gram: frame certificate. CE: logit residual class
+sum zero -> separately optimised readout has a LEFT gradient nullspace preserved by Muon; zero logits, label/input independence:
+G_R = (uniform - pi) mu_x^T (prior mismatch gives mean dominance; matched prior zero).
+3.6 Fusion/tying first: common left/right nullspaces of the whole Y survive; slice ones generally not: Y = [[1,1],[0,1]]:
+(16) Phi_5(Y)_21 = -0.562591705595... (exact rational certificate). Tied: sum use gradients in physical coordinates; row fusion:
+intersect right nullspaces before the optimizer rule; fused total capture does not bound every slice.
+Composition: forward rules are exact law identities, restricted singular bounds or scoped init theorems; reverse nulls are
+J B = 0 => B* J* r = 0; propagate all paths, accumulate physical gradients, apply (2) and a terminal rule; induction gives
+soundness; unsupported hypotheses -> undetermined.
+
+4. CE DEPTH COHERENCE. Summed CE; stacked logits residual r, zero logits: ||r||^2 = N(1 - 1/C), r perp class-constant
+directions. J_l: group perturbation -> logits; first step G_l = J_l* r, Y_l = c_l G_l; (2/3) I <= R_l <= A I, U_l = t_l G_l R_l;
+(17) d_l = J_l U_l = K_l r, K_l = J_l P_l J_l* >= 0 (any differentiable network at the checkpoint; first step / current gradient;
+old momentum breaks it). (18) if ||P_l r|| >= rho* ||r|| and positive eigenvalues in [a_l, b_l], b_l/a_l <= Q*:
+cos(r, d_l) >= rho* 2 sqrt(Q*)/(1 + Q*) =: c* (lambda^2 <= (a+b) lambda - ab). With d- <= ||d_l|| <= d+: (19) c*^2 (d-/d+)^2 L <=
+C_L <= L (omega = 1). Readout/frame condition: J_l(B) = S_l B X_l, S_l S_l^T = s_l P_contrast, a_X I <= X_l^T X_l <= b_X I:
+effective token matrix condition <= (20) (3A/2)(b_X/a_X), residual support 1: cone for arbitrary labels. Constant-token frame:
+(21) rho^2 = ||pi - uniform||^2/(1 - 1/C) (balanced labels: no gradient through that frame).
+Counterexample (22): zero logits, unit w perp r, even L, b_l = -r_hat/sqrt L + (-1)^l w: equal-sign equal-size scalar Muon
+updates, C_L = L/(L+1) -> 1 (two binary examples with one class-contrast readout realise it; designed, not typical).
+Depth rule: (23) eta_L ~ L^(alpha - (1+omega)/2)/k_L (L^(alpha-1) needs omega = 1, k_L = Theta(1), or omega + 2 tau = 1).
+Witness: ||sum J_l Delta_l|| >= [-sum <G_l, Delta_l>]_+ / ||r||; with ||J_l Delta_l|| <= B_l ||Delta_l||: (24) C_L >=
+(sum descent_l)^2 / (||r||^2 sum B_l^2 ||Delta_l||^2). Otherwise emit an unresolved coherence obligation. Tied-through-depth:
+apply to the sum of use Jacobians. Finite output change needs a secant bound (arXiv 2203.03466).
+
+5. MOMENTUM PERSISTENCE. G_t = D_t X_t^T/N, M_t = mu M_{t-1} + (1-mu) G_t, Y_t = (1-mu) G_t + mu M_t, mu = 0.95; P_t current
+frame projection; q_t = ||D_t||_F/sqrt N, d_t = ||X_t - X_{t-1}||_F/sqrt N (declared column pairing), F_t = ||Y_t||_F;
+Q_0 = R_0 = 0, (25) Q_t = mu Q_{t-1} + (1-mu) q_t, R_t = mu R_{t-1} + mu d_t Q_{t-1}. Theorem: (26) ||Y_t (I - P_t)||_F <= mu R_t;
+with C_t >= c_t (tr C_t/r_t) P_t: (27) kappa_t >= (4 c_t/(9 r_t)) (F_t/(F_t + eps_NS))^2 [1 - (mu R_t/F_t)^2]_+. Proof:
+||G_s (I - P_t)|| <= q_s sum_{k=s+1..t} d_k; EMA expansion gives R_t; current gradient leaks nothing.
+Uniform: q_t <= q_max, d_t <= d_max, F_t >= F_min: mu R_t/F_t <= (mu^2/(1-mu)) q_max d_max/F_min, mu^2/(1-mu) = 18.05 at 0.95;
+if 18.05 q_max d_max/F_min <= l < 1 and r_t <= r*, c_t >= c*, v_NS >= v*: (28) kappa_t >= 4 c* v*^2 (1 - l^2)/(9 r*) for every t.
+Law version: d_t = sqrt(E||x_t - x_{t-1}||^2) under a coupling (W2 bound suffices; paired RMS difference is a cheap upper bound;
+fresh unpaired batches make it inconclusive). Drift alone cannot suffice: L(w) = (w-1)^2/2, w0 = 0, eta = (1 + mu^2/(1+mu))/f(1):
+second Nesterov input exactly zero.
+(29) ||Y_t P_t||^2/||Y_t||^2 >= <Y_t, G_t>^2/(||Y_t||^2 ||G_t||^2) (dot product and two norms). Frame gap propagation:
+sigma_min(X_t/sqrt N) >= sigma_min(X_0/sqrt N) - sum d_j.
+
+6. FLOAT64. CE coherence: six examples, balanced three classes, class-contrast isometric readout, frame eigenvalues in
+[0.5, 1.5], actual quintic updates, seeds 11, 23, 47: C_256/256 in [0.93321, 0.93844]; min common-cone cosine 0.89015-0.90143
+(theorem lower bound 0.0427966). Counterexample C_L = L/(L+1) at every tested even depth through 256.
+Momentum ledger (rank-3 frame rotating in dim 32, 64 steps, seeds 11/23/47; rotation: min actual kappa, min certified bound,
+certified steps per seed): 0.001: 0.75787, 0.148048, 64/64; 0.01: 0.75787, 0.137878, 64/64; 0.06: 0.43381, 0, 24/64.
+Attention autograd verifies the unrotated key nullspace and its failure under rotations; fused QKV key mean component has
+logit tangent ~ 1e-16 (functionally null). Gated frame test Q = 0.7 I + 0.3 11^T, five examples: proved limit bound 0.02988456;
+widths 256 / 1024 / 4096, three seeds: min empirical Gram eigenvalues 0.2079-0.3004.
+
+ENGINE (source): each Muon rule carries three proof fields: capture (law-indexed lower bound on H_U / tr C), persistence
+(historical-frame or drift certificate), depth (transported cone/coherence and secant certificate). "Undetermined" is the
+correct output when the proof cannot close.
