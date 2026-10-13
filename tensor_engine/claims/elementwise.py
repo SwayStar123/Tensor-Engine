@@ -8,7 +8,7 @@ torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
 from ..assumptions import NORM_EPS_DOMINANCE
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
@@ -947,4 +947,4 @@ EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", 
                                    "residual_forward_identity_equal_moments")
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

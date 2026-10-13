@@ -21,7 +21,7 @@ import torch
 from experiments.lora_coord_check import CodeBytes, SEQ
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tests.torch_models import GPT
+from tensor_engine.model_zoo.torch_models import GPT
 
 HEAD, DEPTH = 32, 4
 LR, EPS = 2.0 ** -8, 1e-8

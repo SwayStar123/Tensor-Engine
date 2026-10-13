@@ -112,6 +112,11 @@ class Claim:
         return out
 
 
+def claim_exports(namespace: dict[str, object]) -> list[str]:
+    """Names bound to claims in an area module."""
+    return [name for name, value in namespace.items() if isinstance(value, Claim)]
+
+
 def lean_real(q: Fraction) -> str:
     q = Fraction(q)
     return f"({q.numerator} : ℝ)" if q.denominator == 1 else f"(({q.numerator} : ℝ) / {q.denominator})"

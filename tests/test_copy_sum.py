@@ -17,7 +17,7 @@ import torch
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.tp.program import LimitModel
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.tp_checks import limit_vs_finite
 
 

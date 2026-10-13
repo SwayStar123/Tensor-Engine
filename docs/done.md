@@ -1,7 +1,48 @@
 # Done
+- **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
+  `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
+
+
+- **Learned-gain depth experiment (2026-10-13).** Shipped-path pre/post-κ regression and measurements; interpretation in findings 2026-10-12/13.
+
+- **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
+  (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
+
+- **P0.7.4 rank-one Muon step (2026-10-12).** For every positive matrix shape, proved the shipped Frobenius-normalised,
+  transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
+  and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
+
+- **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
+  three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
+  earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
+
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
+
+
+- **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
+  unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
+  exponent only under the engine's prescribed ε exponent, which tracks the gradient (findings 2026-10-11).
+
+- **P0.10.1 (2026-10-12).** Coefficient-certificate diagnostics distinguish LayerNorm from L2 normalisation.
+
+- **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init. Under the
+  aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
+  `todo.md` (findings 2026-10-12).
+
+- **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
+  their missing laws and position-count gaps explicitly.
+
+- **P0.10.3 layout execution (2026-10-12):** Execute fixed pools and position means, preserve supported feature
+  slicing and splitting across layouts, reject unsupported physical layouts explicitly, share singleton removal,
+  support canonical ID reshapes/views, and match native BatchNorm reductions in executable graph checks.
+
+- **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
+  for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
+  gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
 
 - **P0.8.1 frontier executable ops (2026-10-11).** Added generic Lean/real bridges and differential executables for
   the delta-rule scan (decay, erasure and beta), Sinkhorn projection and hyper-residual mixing; each checks the
@@ -167,7 +208,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
-  0.957 → 0.348 s on Python 3.14. PyPI release remains open.
+  0.957 → 0.348 s on Python 3.14.
 
 - **P0.10.4 Rules as data (2026-10-07).** Versioned JSON round-trips exact coefficients, reference sizes, and stated
   assumptions. Per-entry assumption provenance remains open.
@@ -251,6 +292,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     an unused `tp/program` parameter), stale generated Axioms headers (f972417), and an mpmath precision leak between
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
+
+- **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
+  finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
+  Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
+  manifold names `StrEnum`s with plain-string, weights-only-safe optimizer state.
 
 ## Verification and theory
 
@@ -448,6 +494,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (general primitives and transforms, Lean proofs); replicas in `experiments/models/` that trace along width / depth /
   experts and derive under Adam, Muon, HyperP and the published optimizers; coordinate checks; lr transfer along width
   on the V4 replica; fix: Muon stream gradients and eps no longer grow with the number of experts.
+  - **Calculus follow-up (2026-10-11):** UnitRMS uses each independent stacked block's max fan (the existing executor
+    is correct; a conformance test rejects the flattened fan), and ScoreClip maps per-coordinate factors through
+    flattened projections according to conservative per-primitive coordinate rules, so a scalable operand clips scores
+    with a decoupled shared component without an optimizer-level operation or model case.
 - **Dropout** (2026-10-03):
   - `primitives/dropout.py`;
   - noise channels via `rules.noise_assumptions`;

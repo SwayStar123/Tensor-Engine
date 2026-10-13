@@ -20,7 +20,7 @@ from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
-from tests.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
 LR = {"sgd": 0.5, "adam": 0.02, "muon": 0.02}

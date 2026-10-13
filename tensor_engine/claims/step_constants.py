@@ -45,7 +45,7 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim
+from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
@@ -369,7 +369,10 @@ CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_F
           SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE)
 
 # further Lean theorems whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "StepConstants.orthogonalise_rank_one",
+    "StepConstants.orthogonalise_rank_one_ne_zero",
+)
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

@@ -10,7 +10,7 @@ from tensor_engine.frontend import FrontendError, _MULTIPLIERS, multiplier, trac
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
                                     module_conformance)
-from tests.torch_models import GPT
+from tensor_engine.model_zoo.torch_models import GPT
 
 torch.fx.wrap("multiplier")
 

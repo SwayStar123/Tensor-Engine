@@ -28,7 +28,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.param_geometry import both_fans_grow, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 TUNED_128 = {"adam": -6.7, "muon": -5.5, "shampoo": -6.3, "soap": -8.0, "lion": -9.7, "soap@adam": -7.2}
 

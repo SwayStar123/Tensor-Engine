@@ -8,7 +8,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 def mlp_with_positions():

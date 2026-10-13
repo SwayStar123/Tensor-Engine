@@ -11,7 +11,7 @@ over the widths: b > 0 is a coherent sum whatever the one-step slope looks like 
     python -m experiments.copy_gradient --case copy_sum_frozen --base 32 --steps 0 2 --lr 0.1
 
 ``--case gqa`` is the shared K / V of grouped-query attention; ``copy_sum`` / ``copy_sum_frozen``
-(`tests.models.copy_sum`) a shared value whose r copies meet their own trainable / frozen block of one weight: the mean
+(`tensor_engine.model_zoo.models.copy_sum`) a shared value whose r copies meet their own trainable / frozen block of one weight: the mean
 fraction of the copies' gradient times sqrt(r) is 1 for a CLT sum and grows like sqrt(r) for a common part
 (`provenance.copy_common` derives which).
 """
@@ -26,7 +26,7 @@ from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _objective, _ratios
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 
 def base(d_model: int) -> dict:

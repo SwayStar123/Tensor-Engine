@@ -49,7 +49,7 @@ from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _ratios_of, measure_first_step
-from tests.models import gpt, mlp
+from tensor_engine.model_zoo.models import gpt, mlp
 
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "hyperp": HYPERP}
 CLASSES = (("vector", is_vector), ("lookup", fixed_fan_in), ("readout", fixed_fan_out), ("hidden", both_fans_grow))
@@ -79,7 +79,7 @@ def corpus_bytes() -> torch.Tensor:
 
 
 class Gpt:
-    """The engine-native GPT (`tests.models.gpt`) at one shape under one optimizer: models, input encoding, classes."""
+    """The engine-native GPT (`tensor_engine.model_zoo.models.gpt`) at one shape under one optimizer: models, input encoding, classes."""
 
     def __init__(self, optimizer, vocab, seq, base_width, width):
         self.optimizer, self.vocab, self.seq = optimizer, vocab, seq

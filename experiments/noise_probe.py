@@ -19,7 +19,7 @@ own. It only builds the groups it passes in (copies; the optimizer's groups are 
 * ``euclid``: ``identity`` everywhere. Exact for SGD groups; a PROXY for Muon / MuonH groups (their orthogonalisation is
   not a fixed quadratic metric, so the shipped estimator refuses ``metric='muon'``) and for every other non-Adam transform;
 * ``adam``: P = diag(1 / (sqrt(v_hat) + eps)) from the EngineOptimizer's OWN live second moment: for a group whose
-  transform is Adam, ``opt.state[p]["v"]`` (the key `torch_precond._adam` keeps; a stacked parameter, ``group_ndim`` > 0,
+  transform is Adam, ``opt.state[p]["v"]`` (the key `calculus.Elementwise.execute` keeps; a stacked parameter, ``group_ndim`` > 0,
   keeps one ``state[p]["members"][i]`` per member), bias-corrected by 1 - beta2^t with the matrix's own step count
   ``state["t"]`` and the group's eps, exactly the denominator of the step just executed. Reshaped to the parameter and
   passed as the group's parameter -> diagonal mapping. Muon (and any other non-Adam, non-SGD) groups use ``identity``
@@ -112,7 +112,7 @@ def summarise(e: NoiseScaleEstimate) -> dict:
 
 def live_adam_diagonal(group: dict, p: torch.Tensor, state: dict) -> torch.Tensor | None:
     """P = 1 / (sqrt(v_hat) + eps) of the step the EngineOptimizer just executed on ``p``, from its own state: ``v`` (the
-    key `torch_precond._adam` keeps), bias-corrected by 1 - beta2^t with the matrix's step count ``t``; a stacked
+    key `calculus.Elementwise.execute` keeps), bias-corrected by 1 - beta2^t with the matrix's step count ``t``; a stacked
     parameter keeps one such state per member (``state["members"]``). None while there is no second moment."""
     if "members" in state:
         parts = state["members"]

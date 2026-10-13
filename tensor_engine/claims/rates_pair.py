@@ -29,7 +29,7 @@ see through the same weights) as a deterministic constant at finite width.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "RatesPair"
 LEAN_IMPORTS = ("TensorEngine.Proofs.RatesPair.Defs", "TensorEngine.Proofs.Rates.PairDefs",
@@ -298,4 +298,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

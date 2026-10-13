@@ -10,7 +10,7 @@ from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIA
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
-from .models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
@@ -32,6 +32,37 @@ def test_chains_give_the_classic_closed_forms():
                        "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
                 assert rules[name].eps == eps, (opt.name, name)
+
+
+def test_every_damped_transform_states_its_below_damping_degree():
+    """The transient rule belongs to the transform, including wrappers; Chain resolves matrices and vectors."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    from tensor_engine.update_norms import UnitRMS
+
+    damped = (
+        (Elementwise(), 1),
+        (Elementwise(power=2), 1),
+        (Orthogonal(), 1),
+        (Kronecker(), 1),
+        (Rotated(), 1),
+        (Grafted(Identity(), Orthogonal()), 1),
+        (Grafted(Elementwise(), Orthogonal()), 0),
+        (UnitRMS(Orthogonal(), by="shape"), 1),
+        (UnitRMS(Orthogonal(), by="actual"), 0),
+    )
+    probe = Mono.of(gradient=1)
+    for transform, degree in damped:
+        assert transform.eps(probe, Mono(), Mono()) is not None
+        assert transform.below_damping_degree() == degree, transform
+    for transform in (Identity(), Elementwise(damped=False)):
+        assert transform.eps(probe, Mono(), Mono()) is None
+        assert transform.below_damping_degree() is None
+
+    graph = mlp()
+    geometry = param_geometry(graph)
+    chain = Chain(UnitRMS(Orthogonal(), by="actual"))
+    assert chain.below_damping_degree(graph.params["W_h1"], geometry["W_h1"]) == 0
+    assert chain.below_damping_degree(graph.params["b_h1"], geometry["b_h1"]) == 1
 
 
 def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
@@ -230,7 +261,7 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
 
 
 def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns():
-    """The documented convention (`torch_precond._soap`): at a basis refresh the second moment is kept as it is in the new
+    """The documented convention (`calculus.Rotated.execute`): at a basis refresh the second moment is kept as it is in the new
     basis, so slot k continues the k-th smallest eigenvalue's direction (eigh's order), with no transport of v. Pinned on
     a step after a basis change; a diagonal-preserving transport of v (|Q_new^T Q_old|^2) gives a different update, so
     changing the convention is deliberate: update this test and the docstring."""
@@ -286,7 +317,7 @@ def test_execution_reads_the_transform_from_the_descriptor():
     sign steps (the chain's vector rule), not Adam's."""
     from tensor_engine.calculus import Elementwise, Identity, Kronecker
     from tensor_engine.torch_optim import update_config
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     graph = mlp()
     w, b = graph.params["W_h1"], graph.params["b_h1"]
@@ -476,3 +507,14 @@ def test_assumptions_follow_the_rank_regime():
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
+
+
+def test_manifold_names_are_str_enums():
+    from tensor_engine import Manifold, ManifoldPer, ManifoldStep
+
+    manifold = Manifold("row", "raw")
+    assert manifold.per is ManifoldPer.ROW
+    assert manifold.step is ManifoldStep.RAW
+    assert str(manifold.per) == "row" and str(manifold.step) == "raw"
+    with pytest.raises(ValueError, match="unknown sphere"):
+        Manifold("column", "raw")

@@ -4,7 +4,7 @@ import pytest
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
 from . import references as ref
-from .models import transformer
+from tensor_engine.model_zoo.models import transformer
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 
@@ -28,6 +28,14 @@ def test_attention_scale_is_derived_as_1_over_d():
 
 def test_attention_scale_when_heads_grow_is_constant():
     assert set(derive(transformer(scale_heads=True)).factors.values()) == {Mono()}
+
+
+def test_attention_scale_against_papers():
+    """The logit multiplier when head_dim grows (`transformer()`) and when heads grow, against each paper's claim."""
+    got = {"": derive(transformer()).factors["scores0"], "_HEADS": derive(transformer(scale_heads=True)).factors["scores0"]}
+    for suffix, table in (("", ref.ATTENTION_LOGIT_SCALE), ("_HEADS", ref.ATTENTION_LOGIT_SCALE_HEADS)):
+        for paper, claimed in table.items():
+            assert got[suffix] == claimed, f"{paper}: engine {got[suffix]}, paper {claimed}"
 
 
 def test_attention_scale_without_alignment_is_1_over_sqrt_d():

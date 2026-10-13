@@ -95,7 +95,6 @@ def test_null_calibration_of_the_resolution():
     shifted = gaussian[:100] + 1.0
     assert (statistic(shifted) >= z).double().mean().item() > 0.99
 
-
 def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     """Epoch k tests at level alpha / 2^(k+1) over its budget FIRST_BUDGET GROWTH^k: the levels sum to alpha over any number of
     epochs, so the run's total need not be known; the threshold of a family is that of the epoch that holds it and grows slowly

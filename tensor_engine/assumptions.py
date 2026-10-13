@@ -159,7 +159,19 @@ SIMPLE_GIA_CHECK = Stated(
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "Retained lower-order gradients require separate analysis.",
+    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
+)
+
+BUILT_DERIVATIVE_ORDER = Stated(
+    "built gradients are first order",
+    "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "
+    "derivative along every built path (generic operating point).",
+)
+
+MOMENTUM_NONCANCELLATION = Stated(
+    "momentum numerator noncancellation",
+    "The leading exponent of the filtered gradient numerator is the largest exponent in its history; leading "
+    "coefficients of different steps do not cancel.",
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
@@ -297,10 +309,10 @@ DESIDERATA = ("non_lazy", "nondegenerate")
 NONDEGENERATE = Stated(
     "nondegenerate reads",
     "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
-    "a bounded activation) has init scale Theta(1), so the nonlinearity is neither linearised nor saturated at init. "
-    "Enforced as a lower bound on its exact init scale when one is available (every rule on its path is a single "
-    "term), else on the bound variables of the linear program (a relaxation: the bound variable can sit above the "
-    "scale, so the exact status is checked on the derived point, `Derivation.degenerate`).")
+    "a bounded activation) has trained scale Theta(1) (its init scale or its change per step, whichever is larger), "
+    "so the nonlinearity is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
+    "Enforced as a disjunction over the exact init scale (or its terms) and the change terms (a relaxation where they "
+    "read bound variables; the exact status is checked on the derived point, `Derivation.degenerate`).")
 
 NON_LAZY = Stated(
     "non-lazy tensors",
@@ -365,7 +377,7 @@ class Assumptions:
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
-        (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
+        (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
         enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
         a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize

@@ -7,7 +7,7 @@ from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS
 from tensor_engine.param_geometry import ParamGeometry, both_fans_grow, is_matrix, param_geometry
 
-from . import models as M
+from tensor_engine.model_zoo import models as M
 
 n = Mono.of(width=1)
 ONE = Mono()
