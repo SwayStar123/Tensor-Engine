@@ -95,8 +95,8 @@ structure OpInfo where
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
-    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
-    returns `x` itself). `require_le` and `emit` are the effects of `RuleM`. -/
+    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
+    `ctx.saturate` reads). `require_le` and `emit` are the effects of `RuleM`. -/
 structure Ctx where
   assumptions : Assumptions := {}
   channel : String := "shared"
@@ -527,7 +527,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "norm" then
     let xExact ← need ctx.exact "ctx.exact"
     let gain ← normOutput op p
-    -- the relative change if it is below the saturated bound on every axis, else the saturated bound
+    -- `ctx.saturate(gain + dx - x, gain)`: min(relative change, saturated bound), exact on one axis (on several, the
+    -- saturated bound where they are unordered: an upper bound)
     let change := dx.map fun d =>
       let relative := (gain.add d).sub xExact
       if relative.le gain then relative else gain
