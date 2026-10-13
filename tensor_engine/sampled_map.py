@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
+RHO_BATCH = 4          # amortise transform dispatch without multiplying the largest sample batch excessively
 
 # input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
 # the correction to the stated map is interpolated linearly, zero at 0 and 1). The correction is convex at
@@ -87,8 +88,17 @@ class SampledMap:
             batch = flat.reshape(count, 2, rows, cols)
             a, z = batch[:, 0], batch[:, 1]
             ua = unit(self.batched(a))
-            results.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
-                                    .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
+            correlations = []
+            for first in range(0, len(self.grid), RHO_BATCH):
+                rho_values = self.grid[first:first + RHO_BATCH]
+                rho = torch.as_tensor(rho_values, device=a.device, dtype=a.dtype)
+                noise = torch.as_tensor([math.sqrt(1 - value * value) for value in rho_values],
+                                        device=a.device, dtype=a.dtype)
+                shape = (-1,) + (1,) * a.ndim
+                mixed = rho.reshape(shape) * a.unsqueeze(0) + noise.reshape(shape) * z.unsqueeze(0)
+                transformed = unit(self.batched(mixed.flatten(0, 1))).unflatten(0, (len(rho), count))
+                correlations.append((ua.unsqueeze(0) * transformed).sum(dim=(2, 3)).T.cpu().numpy())
+            results.append(np.concatenate(correlations, axis=1))
         values = np.concatenate(results)
         return list(np.split(values, len(chunk_indices)))
 

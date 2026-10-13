@@ -1,4 +1,7 @@
 # Done
+- **P0.12 sampled-walk runtime (2026-10-13).** Batched correlation-grid transforms and split the remaining files over
+  four minutes for loadfile distribution; the uncached rulecheck derivation cost remains open.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
