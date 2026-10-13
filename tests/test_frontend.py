@@ -3157,6 +3157,51 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
+def test_physical_reshape_infers_runtime_position_extent():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            return y.reshape(x.shape[1], x.shape[0], 1, self.proj.out_features)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 1, 1, 3),), (4, 8), {"x": "BHTF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][0] == "infer"
+
+    model = Model(4)
+    for positions in (1, 3):
+        inputs = (torch.randn(2, positions, 1, 3),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_physical_reshape_keeps_runtime_position_through_convolution():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x).permute(2, 0, 3, 1)
+            return y.reshape(x.shape[2], x.shape[0], x.shape[3], self.conv.out_channels)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 1, 2),), (4, 8), {"x": "BCHW"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][0] == "infer"
+
+    model = Model(4)
+    inputs = (torch.randn(2, 3, 3, 2),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
 @pytest.mark.parametrize("form", ["operator", "torch", "method"])
 def test_rotary_negation_preserves_outputs_and_gradients(form):
     class Rotary(nn.Module):
