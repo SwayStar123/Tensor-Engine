@@ -133,14 +133,14 @@ Supersedes the fourth follow-up's "Engine" bullet.
   c²/n): κ_L = Θ(L) for the full trained channel. Theorem B: fixing only the gain rate (∝ c) still gives Θ(L) with
   W_a lr ½/n. Neither says every base constant diverges.
 - **Boundary sufficiency (Theorem C, one step, α ∈ [½, 1]):** stored η_A ∝ L^(α−1)/n, η_C ∝ L^−1/n, η_γ ∝ L^(α−1)
-  give κ_L ≤ K L^(2α−1) with K explicit and independent of L, n, α. Under C = L^−α B these are CompleteP's hidden
-  L^(α−1)/n and pre-LN L^(α−1) rates (`docs/papers/completep.md`).
+  give κ_L ≤ K L^(2α−1) with K explicit and independent of L, n, α. Under C = L^−α B these are the CompleteP paper's
+  hidden L^(α−1)/n and pre-LN L^(α−1) rates for general α (`docs/papers/completep.md`).
 - **Source's float64 (n = 64, pooled seeds):** Theorem A instance κ 1.23 / 4.01 / 18.3 / 89.3 at L = 64 / 256 /
   1024 / 4096; a = b = ½: 4.24 / 20.6 / 94.6 at L = 64 / 256 / 1024; boundary rates 0.99 (L = 64), 1.04 (L = 256).
-- **Disagreement with the shipped model:** the engine's own rules for `prenorm_mlp_stack(gain=True)` at α = ½ (ReLU,
-  trained W_a, W_b and gains, final RMS norm, loss softplus(−y), base lr ½, ε 10⁻¹², `GraphModel` + `EngineOptimizer`;
-  branch `w-gainhd`, not yet merged) measure step-1 post κ 0.9–1.2 at n = 64, L = 16 / 64 / 256 (seeds 0, 1).
-  Unresolved: the models still differ (final norm, loss, RMS ε, trained head; todo HDEPTH).
+- **Shipped model (findings 2026-10-13, two seeds, unreviewed probe):** the engine's default α = ½ derivation of
+  `prenorm_mlp_stack(gain=True)` gives exactly these exponents; at n = 64, step 1, seeds 0 / 1 its post-step κ was
+  1.45 / 1.59, 3.91 / 2.98, 14.5 / 17.5 at L = 16 / 64 / 256. With depth-independent init (the boundary rates) κ was
+  0.9–1.2. Below the three-seed bar; the reproducible measurement is todo P0.1.
 - **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
   entrywise error must be O(L^(2α−2))).
 

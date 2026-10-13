@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — The α = ½ Adam derivation is not gauge invariant
+
+`prenorm_mlp_stack(Mono.of(depth="-1/2"), gain=True)` under Adam gets two rule sets for one network
+(`parameterize(derive_for(g, ADAM, Assumptions(), init_independent_of=...), ADAM)`). With depth-dependent init allowed
+(the default) the residual factor goes into W_b's init and the learning rates are W_a: n^−1, W_b: L^−½ n^−1, ln: 1; with
+`init_independent_of=("depth",)` it stays a multiplier and they are W_a: L^−½ n^−1, W_b: L^−½ n^−1, ln: L^−½ (the
+paper's α = ½ rules, `docs/papers/completep.md`). Adam's exact storage map (W = cV stored: m_V = c m_W, v_V = c² v_W,
+so η_V = η_W / c) makes these different trainings: W_a and the gains are stored identically in both, and W_b's stored
+rate should be L^−1 n^−1 for the second to match the first. Which rule set is right, and the depth coherence each one
+produces, are open (todo P0.1; a two-seed observation is in `docs/research/hdepth_one_step.md`).
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
