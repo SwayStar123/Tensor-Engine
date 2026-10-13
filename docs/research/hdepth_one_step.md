@@ -127,7 +127,7 @@ Supersedes the fourth follow-up's "Engine" bullet.
 
 - **Gauge map (exact, finite width, multistep):** storing C = cB scales Adam's state (m_B = c m_C, v_B = c² v_C), so the
   same training needs η_B = η_C / c, ε_B = c ε_C, decay w_B = c w_C (SGD: η_B = η_C / c²).
-- **The engine's α = ½ Adam rules are outside the restored regime:** stored W_a lr a/n, W_b lr b c/n (c = L^−½), gains
+- **G0's rates are outside the restored regime:** stored W_a lr a/n, W_b lr b c/n (c = L^−½), gains
   lr Θ(1) and gain ε c²/n unfold to matrix multipliers a/c, b/c (√L larger than the earlier theorem's c/n) and a
   sign-like gain step. Theorem A (one step, width first, ReLU, loss −y, a = b = 10⁻³, gain and embedding rates ½, raw ε
   c²/n): κ_L = Θ(L) for the full trained channel. Theorem B: fixing only the gain rate (∝ c) still gives Θ(L) with
@@ -137,10 +137,11 @@ Supersedes the fourth follow-up's "Engine" bullet.
   L^(α−1)/n and pre-LN L^(α−1) rates (`docs/papers/completep.md`).
 - **Source's float64 (n = 64, pooled seeds):** Theorem A instance κ 1.23 / 4.01 / 18.3 / 89.3 at L = 64 / 256 /
   1024 / 4096; a = b = ½: 4.24 / 20.6 / 94.6 at L = 64 / 256 / 1024; boundary rates 0.99 (L = 64), 1.04 (L = 256).
-- **Disagreement with the shipped model:** the engine's own rules for `prenorm_mlp_stack(gain=True)` at α = ½ (ReLU,
-  trained W_a, W_b and gains, final RMS norm, loss softplus(−y), base lr ½, ε 10⁻¹², `GraphModel` + `EngineOptimizer`;
-  branch `w-gainhd`, not yet merged) measure step-1 post κ 0.9–1.2 at n = 64, L = 16 / 64 / 256 (seeds 0, 1).
-  Unresolved: the models still differ (final norm, loss, RMS ε, trained head; todo HDEPTH).
+- **G0 was not the engine's α = ½ rule** (findings 2026-10-13): it was read off `deep_alpha_half / adam`, which is
+  derived without `init_independent_of=("depth",)`; the solver then adds L^−½ to W_o / W_down's init on top of the
+  imposed L^−½ multiplier, an α = 1 network (CompleteP's α = 1 rules in a folded storage, κ ≤ L allowed). With
+  depth-independent init the engine gives the boundary rates above, and `experiments.prenorm_depth_alpha` (branch
+  `w-gainhd`) measures κ ≈ 1 there, as Theorem C allows.
 - **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
   entrywise error must be O(L^(2α−2))).
 

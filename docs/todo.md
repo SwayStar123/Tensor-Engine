@@ -16,6 +16,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+1. **An imposed residual scale is silently undone** (findings 2026-10-13). Without `init_independent_of=("depth",)` the
+   solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so "α = ½" graphs derive α = 1 networks
+   (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
+   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval).
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -241,9 +246,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains and the engine's α = ½ Adam rates (reconcile the external scalar ReLU counterexample with the shipped
-          stack's κ ≈ 1, `hdepth_one_step.md` fifth follow-up; then compare every α = ½ lr / ε cell with CompleteP's
-          table and record explained disagreements), other losses under Adam, the joint ray
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
+          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
+          α = ½, other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
