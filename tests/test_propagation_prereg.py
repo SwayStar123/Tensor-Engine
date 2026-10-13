@@ -31,21 +31,16 @@ STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient rea
 INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
 V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
 V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
-# under Muon (exact scales, findings 2026-10-12): the router's change is max(n^-1/2, experts^-1/2), Theta(1) as width or
-# the experts grow alone but vanishing where both grow, so its lr couples them: min(n^-1/2, experts^1/2 n^-1), not n^-1
-ROUTER = ("the router's change vanishes where width and the experts grow together: its lr is the envelope "
-          "min(n^-1/2, experts^1/2 n^-1), not n^-1 (exact scales, findings 2026-10-12)")
-V4_ROUTER = [f"blocks.0.{moe}.body.router.weight" for moe in ("moe1", "moe2")]
-V41_ROUTER = [f"{stage}.0.moe.body.router.weight" for stage in ("dec", "enc")]
-K3_ROUTER = [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)]
+# Under Muon the routers of DeepSeek-V4 / V4.1 and Kimi K3 keep n^-1 (exact scales, findings 2026-10-12): the coupled
+# lr min(n^-1/2, experts^1/2 n^-1) is not returned, since at it the residual stream's gradient grows every sweep; at
+# n^-1 the router's change max(n^-1/2, experts^-1/2) vanishes where width and the experts grow together (reported).
 CHANGED = {
     "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
     "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
     "deepseek_v4/adam": {name: INDEXER for name in V4_INDEXER},
-    "deepseek_v4/muon": {**{name: INDEXER for name in V4_INDEXER}, **{name: ROUTER for name in V4_ROUTER}},
+    "deepseek_v4/muon": {name: INDEXER for name in V4_INDEXER},
     "deepseek_v41/adam": {name: INDEXER for name in V41_INDEXER},
-    "deepseek_v41/muon": {**{name: INDEXER for name in V41_INDEXER}, **{name: ROUTER for name in V41_ROUTER}},
-    **{f"{model}/muon": {name: ROUTER for name in K3_ROUTER} for model in ("kimi_k3", "kimi_k3_residual")},
+    "deepseek_v41/muon": {name: INDEXER for name in V41_INDEXER},
 }
 
 
@@ -118,7 +113,12 @@ def test_posthoc_derived_predictions_are_frozen(key):
 POSTHOC_CHANGED = {"moe_granularity": {"W_gate", "W_up"},        # NARROW_EXPERTS
                    "tied_roundtrip": set()}      # the share of W's detached use is 0 (built through the opposite
                                                   # orientation), the old default's reading: nothing changes
-POSTHOC_ROUTER = {"moe_granularity/muon": {"W_router"}}           # ROUTER (granularity grows the experts too)
+# ROUTER: under Muon the router's change vanishes where width and the experts (granularity) grow together, and the
+# evaluation at the coupled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is clean, so it is returned.
+# COUPLED_STREAM: under Adam the narrow experts' coupled down-projection lr makes their change grow where width and
+# granularity grow together unless the stream's own change shrinks there: embed and ln take max(g^-1/2, n^-1/2) (exact
+# evaluation of the old rules: W_gate's change grows as min(g^1/4, n^1/4); findings 2026-10-12).
+POSTHOC_COUPLED = {"moe_granularity/muon": {"W_router"}, "moe_granularity/adam": {"embed", "ln"}}
 
 
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
@@ -126,7 +126,7 @@ def test_posthoc_changes_are_explained(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
     assert {name for name in new if old[name] != new[name]} == (POSTHOC_CHANGED[key.split("/")[0]]
-                                                                 | POSTHOC_ROUTER.get(key, set())), NARROW_EXPERTS
+                                                                 | POSTHOC_COUPLED.get(key, set())), NARROW_EXPERTS
 
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------

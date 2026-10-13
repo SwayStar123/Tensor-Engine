@@ -529,7 +529,10 @@
   },
   "deepseek_v4/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: blocks.0.moe1.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.moe2.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+    ],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -709,7 +712,7 @@
      ],
      "blocks.0.moe1.body.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.moe1.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -769,7 +772,7 @@
      ],
      "blocks.0.moe2.body.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.moe2.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -991,8 +994,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.moe1.norm.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe1.body.router.weight",
       "sigma": "n^-1"
      },
@@ -1013,8 +1016,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.moe2.norm.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe2.body.router.weight",
       "sigma": "n^-1"
      },
@@ -1595,7 +1598,10 @@
   },
   "deepseek_v41/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: enc.0.moe.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: dec.0.moe.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+    ],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1687,7 +1693,7 @@
      ],
      "dec.0.moe.body.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "dec.0.moe.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -1839,7 +1845,7 @@
      ],
      "enc.0.moe.body.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "enc.0.moe.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -1992,8 +1998,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "dec.0.moe.norm.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "dec.0.moe.body.router.weight",
       "sigma": "n^-1"
      },
@@ -2080,8 +2086,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "enc.0.moe.norm.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "enc.0.moe.body.router.weight",
       "sigma": "n^-1"
      },
@@ -3428,7 +3434,12 @@
   },
   "kimi_k3/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: blocks.0.layers.0.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.1.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.2.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.3.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+    ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
       "1",
@@ -3488,7 +3499,7 @@
      ],
      "blocks.0.layers.0.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.0.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -3608,7 +3619,7 @@
      ],
      "blocks.0.layers.1.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.1.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -3728,7 +3739,7 @@
      ],
      "blocks.0.layers.2.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.2.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -3832,7 +3843,7 @@
      ],
      "blocks.0.layers.3.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.3.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -3962,8 +3973,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4017,8 +4028,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4072,8 +4083,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4105,8 +4116,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4788,7 +4799,12 @@
   },
   "kimi_k3_residual/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: blocks.0.layers.0.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.1.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.2.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
+     "degenerate: blocks.0.layers.3.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+    ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
       "1",
@@ -4848,7 +4864,7 @@
      ],
      "blocks.0.layers.0.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.0.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -4960,7 +4976,7 @@
      ],
      "blocks.0.layers.1.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.1.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5072,7 +5088,7 @@
      ],
      "blocks.0.layers.2.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.2.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5168,7 +5184,7 @@
      ],
      "blocks.0.layers.3.moe.router.weight": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) n^-1)"
+      "n^-1"
      ],
      "blocks.0.layers.3.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5286,8 +5302,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5341,8 +5357,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5396,8 +5412,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5429,8 +5445,8 @@
       "grad": "L^-1 experts^(-1/2)",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2))",
+      "mu": "n^-1",
+      "output_delta": "max(experts^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -10072,11 +10088,11 @@
      ],
      "embed": [
       "1",
-      "1"
+      "max(granularity^(-1/2), n^(-1/2))"
      ],
      "ln": [
       "1",
-      "1"
+      "max(granularity^(-1/2), n^(-1/2))"
      ],
      "ln_f": [
       "1",
@@ -10093,7 +10109,7 @@
       "fan_out": "granularity^-1 n",
       "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_gate",
@@ -10104,7 +10120,7 @@
       "fan_out": "experts granularity",
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_router",
@@ -10115,7 +10131,7 @@
       "fan_out": "granularity^-1 n",
       "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_up",
@@ -10149,7 +10165,7 @@
      ],
      "W_router": [
       "n^-1",
-      "min(n^(-1/2), experts^(1/2) granularity^(1/2) n^-1)"
+      "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))"
      ],
      "W_shared_down": [
       "n^(-1/2)",
@@ -10198,8 +10214,8 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
       "input_delta": "1",
-      "mu": "min(n^(-1/2), experts^(1/2) granularity^(1/2) n^-1)",
-      "output_delta": "max(n^(-1/2), experts^(-1/2) granularity^(-1/2))",
+      "mu": "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))",
+      "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
      },

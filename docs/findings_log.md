@@ -29,11 +29,20 @@ evaluated at the rules `derive` returns (its coupled envelopes, not the per-axis
 attention's scores vanish along seq.
 
 Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
-vanishing where both grow; its learning rate is the envelope min(n^-1/2, experts^1/2 n^-1) (MoE block; DeepSeek-V4).
-QK-Clip's factor on a score n^1/2 L^-1 is min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is
-exact on every ray (no aligned-branch assumption). `derive` evaluates the graph at the rules it returns (coupled
-envelopes), so gradients, scales, issues and degenerate reads follow them exactly; the earlier sampled gradient search
-fell back silently to the per-axis product on rays where its backward did not settle.
+vanishing where both grow; per ray its lr is min(n^-1/2, experts^1/2 n^-1). QK-Clip's factor on a score n^1/2 L^-1 is
+min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is exact on every ray. `derive` evaluates the
+graph at the rules it returns, so gradients, scales, issues and degenerate reads follow them exactly (the sampled
+gradient search fell back silently to the per-axis product where its backward did not settle; it is gone).
+
+A coupling envelope is solved on sampled rays, never as a whole: it is returned only if the exact evaluation at it is
+as clean as the per-axis product's, else the product is kept and `coupled` says why. This catches real failures. The
+pre-registered `moe_granularity` / Adam rules (embed lr 1 beside the narrow experts' coupled down-projection lr) are
+unstable inside the cone: W_gate's change grows as min(granularity^1/4, n^1/4); the derivation now shrinks embed / ln
+to max(granularity^-1/2, n^-1/2) there, and its exact evaluation is clean. In DeepSeek-V4 / V4.1 and Kimi K3 under Muon
+the router's envelope lr is not returned: at it the residual-stream gradient grows every sweep on rays where width
+outgrows depth and the experts (the engine's backward, not shown to be real). They keep n^-1, at which the router's
+input vanishes in training where width and the experts grow together, reported as degenerate. The MoE block and
+`moe_granularity` / Muon keep the envelope (clean).
 
 The Lean rule model stays on single power laws and verifies the engine ray by ray: on one ray every scale is one power
 law, and the engine's evaluation read on a ray equals the evaluation of the graph grown along it (tested on derived
@@ -47,13 +56,18 @@ moves below it: discontinuous on the cone. Its symbolic sweep loop cannot settle
 reports it (`Derivation.settled`), and reads propagation shares as the whole change built rather than deriving them from
 it (before, those rounds compounded the unsettled exponents 200-fold and normalisation stalled). Along any ray it is exact.
 
+A scale needing more than 32 monomials raises `ScaleTooComplex` (derivations need at most 10): Kimi K3's share iteration
+over envelope rules built ever larger ones (exponents doubling each round) and stalled for hours; it now falls back to
+the whole change built, reported.
+
 Derivation golden (no coefficient changes, checked with member order canonicalised): `deep_modern_tied_pos`, all five
 optimizers: tensor gradients follow the returned residual multiplier min(L^-1/2, L^-1 positions^1/2) (were the product
 L^-1 n^-1; `grad tokens` max(n^-1/2, positions^-1/2), was 1). Both LoRA presets now derive (master: case-split limit),
 with non-laziness of the frozen base's bias outputs along depth certified unattainable. Pre-registered propagation
-predictions (tests/golden/propagation_preregistered.json): the routers under Muon (DeepSeek-V4, V4.1, Kimi K3,
-K3-residual, moe_granularity), 39 entries: lr n^-1 -> min(n^-1/2, experts^1/2 n^-1), output change 1 ->
-max(n^-1/2, experts^-1/2); listed in the test's CHANGED tables. Execution golden: not regenerated (byte-identical to
+predictions (tests/golden/propagation_preregistered.json): DeepSeek-V4 / V4.1 and Kimi K3 (both) under Muon keep their
+router lr and now report the routers' degenerate reads, their output change printed as max(experts^-1/2, n^-1/2);
+moe_granularity: Muon router lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) (output change 1 at it), Adam embed / ln
+lr max(granularity^-1/2, n^-1/2); explained in the test's tables. The Tensor Programs verdict sections are untouched. Execution golden: not regenerated (byte-identical to
 master's dump on this machine; both differ from the Windows golden in table hashes).
 
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
