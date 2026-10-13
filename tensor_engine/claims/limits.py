@@ -13,7 +13,7 @@ reading is `linear_init_forward`'s coefficients (shared, not copied), composed.
 from __future__ import annotations
 
 from . import linear as _linear
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Limits"
 # definitions the statements are about (the MLP at init, its weight law, the kernel recursion)
@@ -142,4 +142,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

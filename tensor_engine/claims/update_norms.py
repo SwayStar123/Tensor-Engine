@@ -19,7 +19,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 `formal/TensorEngine/Proofs/UpdateNorms.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim
+from .core import F, Claim, claim_exports
 
 AREA = "UpdateNorms"
 
@@ -96,7 +96,7 @@ BALANCED_UNIT_ROWS = Claim(
                "<= tau mean(rho) (rho_i the row norms): the balanced step does not depend on the gradient's scale "
                "(no damping: tau is relative, its eps 1e-20 only guards a division by zero). Exponent reading: "
                "scaling the gradient by N^gamma scales the step by N^(0 gamma). About the mathematical "
-               "normalisations; the executed `torch_precond.balance` is compared with them in "
+               "normalisations; the executed `update_norms.Balanced.balance` is compared with them in "
                "tests/test_update_norms.py."),
     terms=((("grad", F(0)),),),
     lean_identity="""
@@ -214,4 +214,4 @@ CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANC
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

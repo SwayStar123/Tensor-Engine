@@ -38,15 +38,28 @@ def test_no_stale_certificate_files():
 def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
-                     for theorem in ("lex_max", "envelopes_exact", "unique"))
-    expected += ("Solver.TransformerAdam.search_checks", "Solver.PrenormTanhHalfSgd.search_checks")
+    with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
+    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED for theorem in ("lex_max", "unique"))
+    expected += tuple(f"Solver.{name}.envelopes_exact" for name in with_envelopes)
+    expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
-        assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
+        assert (re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,",
+                          proofs) is not None) == (name in with_envelopes)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
+
+
+def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
+    """A universal headline must not become true solely because its generated collection is empty."""
+    proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
+    for name in CERTIFIED:
+        generated = lean_file(name)
+        empty = re.findall(r"def (\w+) : List \w+ := \[\]", generated)
+        for collection in empty:
+            assert not re.search(rf"theorem Solver\.{name}\.[\w]*(?:exact|forall)[\w]*\s*:\s*∀ \w+ ∈ "
+                                 rf"Solver\.{name}\.{collection}\b", proofs, re.IGNORECASE)
 
 
 @pytest.mark.slow
@@ -58,7 +71,7 @@ def test_retained_runtime_searches_are_kernel_checked():
     all_searches = [certificate for _, corpus, _, _ in CERTS.values() for certificate in corpus.certificates
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
-    union_text = lean_file("TransformerAdam")
+    union_text = lean_file("AttentionUnitScoresAdam")
     assert len(searches) == 2
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)

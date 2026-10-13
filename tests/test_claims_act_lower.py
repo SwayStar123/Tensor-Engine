@@ -18,13 +18,15 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.gaussian_quadrature import normal_nodes
+
 from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_KERNEL_POS, ACT_SILU_LOWER,
                                   ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
 from tests.lean_runner import failure, lean_file, requires_lean
-from tests.models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 F = Fraction
 X_SMALL = Mono.of(width=F(-1, 3))
@@ -67,8 +69,8 @@ def _derivative_moment(fn, v):
 def _legacy_gauss_hermite_mean(f):
     """The 120-node Gauss-Hermite rule `constants.gaussian_mean` used before composite Gauss-Legendre replaced it: kept here
     to document the finding below (nodes ~0.29 apart in z at the centre, so a feature of width 1/r < 0.3 is lost)."""
-    nodes, weights = np.polynomial.hermite_e.hermegauss(120)
-    return float(np.dot(weights / weights.sum(), f(nodes)))
+    nodes, weights = normal_nodes(120)
+    return float(np.dot(weights, f(nodes)))
 
 
 # a dense trapezoid grid: accurate also at large variance, where 120-node Gauss-Hermite under-resolves the kinks of

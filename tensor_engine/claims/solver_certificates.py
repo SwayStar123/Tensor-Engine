@@ -784,10 +784,11 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
                "theorem search_checks : searches.all searchCheck = true := by decide +kernel\n\n"
                if rendered_searches else "")
             + f"def certificates : List Certificate := [{labels}]\n\n"
-            + "".join(_lean_envelope(k, env) + "\n" for k, env in enumerate(envelopes))
-            + f"def envelopes : List EnvelopeRule := [{', '.join(f'env{k}' for k in range(len(envelopes)))}]\n\n"
-            "/-- Every envelope rule reproduces its certified solves. -/\n"
-            "theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel\n\n"
+            + ("".join(_lean_envelope(k, env) + "\n" for k, env in enumerate(envelopes))
+               + f"def envelopes : List EnvelopeRule := [{', '.join(f'env{k}' for k in range(len(envelopes)))}]\n\n"
+               "/-- Every envelope rule reproduces its certified solves. -/\n"
+               "theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel\n\n"
+               if envelopes else "")
             + "\n".join(_lean_uniqueness(u) for u in uniqueness) + "\n"
             f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"

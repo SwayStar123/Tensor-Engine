@@ -21,7 +21,7 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from experiments.prodigy import ScaledProdigy
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
 from experiments.position_correlation import DATA, windows
 

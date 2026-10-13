@@ -52,6 +52,9 @@ class Reshape(Primitive):
     def homogeneous(self, op):
         return (0,)
 
+    def coordinate_scale_input(self, op, dims):
+        return 0 if not op.attrs else None
+
     def carried(self, op):
         return op.inputs
 

@@ -5,7 +5,7 @@ Network (float64, CPU): tokens (one-hot, V of them, T positions) -> embed (a tra
 norm with gain -> W_q, W_k, W_v -> per-head scores (`torch_ops.contract`, multiplier kappa) -> `causal_softmax` ->
 `attend` -> W_o -> residual add -> RMS norm with gain -> unembed, trained on the cross-entropy of the LAST position's
 logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive_for` finds (the two variants of
-`tests/models.py::attention_block`: heads growing at fixed head_dim, and a fixed number of heads with head_dim growing).
+`tensor_engine/model_zoo/models.py::attention_block`: heads growing at fixed head_dim, and a fixed number of heads with head_dim growing).
   * `test_claims_registered`, `test_scales_are_the_derived_rules`: the theorems' scales (init, lr, kappa, the forward
     exponents of `Attn.vals` / `AttnHd.vals`) are the engine's derivation;
   * `test_trained_block_has_the_engine_exponents`: the Lean MODEL's channel decomposition of the trained block (hybrid base
@@ -58,7 +58,8 @@ from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_AT
                                   TRAINED_ATTENTION_SCORE_CONSTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import attention_block
+from tensor_engine.model_zoo.models import attention_block
+from .prenorm_scaffolding import loglog_slope, mean_square
 
 D64 = torch.float64
 ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
@@ -66,16 +67,7 @@ EPS_NORM = 1e-6
 SEQ = 8
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _one_thread():
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(old)
-
-
-def _ms(x):
-    return float((x ** 2).mean())
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_claims_registered():
@@ -215,18 +207,13 @@ def _measure(grow, widths, steps=3, seeds=2):
         for seed in range(seeds):
             b = Block(grow, n, seed=seed)
             dec, _ = b.decomposition(b.train(steps))
-            r = {name: _ms(dec[name]) for name in ("h", "xh", "q", "k", "v", "S", "P", "Z", "o", "res", "y", "lg")}
+            r = {name: mean_square(dec[name]) for name in ("h", "xh", "q", "k", "v", "S", "P", "Z", "o", "res", "y", "lg")}
             for name in ("dh", "dxh", "dq", "dk", "dv", "dS", "dP", "dZ", "dO", "dres", "dy", "dlg"):
                 for c in range(3):
-                    r[f"{name}{c}"] = _ms(dec[name][c])
+                    r[f"{name}{c}"] = mean_square(dec[name][c])
             acc.append(r)
         rows[n] = {k: float(np.mean([a[k] for a in acc])) for k in acc[0]}
     return rows
-
-
-def _slope(widths, vals):
-    vals = np.maximum(np.array(vals, dtype=float), 1e-300)
-    return float(np.polyfit(np.log(widths), np.log(vals), 1)[0])
 
 
 @pytest.mark.parametrize("grow", ["heads", "head_dim"])
@@ -238,18 +225,18 @@ def test_trained_block_has_the_engine_exponents(grow):
     tol = 0.35
     forward_e = {"S": FORWARD_E[grow]["S"], "lg": -0.5}
     for name in ("h", "xh", "q", "k", "v", "P", "Z", "o", "res", "y"):
-        assert _slope(widths, [rows[n][name] for n in widths]) <= tol, name       # width exponent 0
+        assert loglog_slope(widths, [rows[n][name] for n in widths]) <= tol, name       # width exponent 0
     for name, e in forward_e.items():
-        assert _slope(widths, [rows[n][name] for n in widths]) <= 2 * e + tol, name
+        assert loglog_slope(widths, [rows[n][name] for n in widths]) <= 2 * e + tol, name
     for name in ("dh", "dxh", "dq", "dk", "dv", "dS", "dP", "dZ", "dO", "dres", "dy", "dlg"):
         for c in range(3):
             vals = [rows[n][f"{name}{c}"] for n in widths]
             if max(vals) > 0:                                                   # the prop channel of a one-block graph is 0
-                assert _slope(widths, vals) <= tol, (name, c)
+                assert loglog_slope(widths, vals) <= tol, (name, c)
     if grow == "head_dim":
         # engine finding 9: the attention part is far below the envelope after three steps (no attainment asserted)
         for name in ("dS1", "dP1"):
-            assert _slope(widths, [rows[n][name] for n in widths]) < -0.5, name
+            assert loglog_slope(widths, [rows[n][name] for n in widths]) < -0.5, name
 
 
 @pytest.mark.parametrize("grow", ["heads", "head_dim"])
@@ -369,7 +356,7 @@ def test_repeated_tokens_break_value_independence():
         for seed in range(6):
             b = Block("head_dim", 256, seed=seed, distinct=distinct)
             dec, _ = b.decomposition([b.W0, b.W0])
-            ratios[distinct].append(_ms(dec["Z"]) / _ms(dec["v"][-1]))
+            ratios[distinct].append(mean_square(dec["Z"]) / mean_square(dec["v"][-1]))
     assert np.mean(ratios[True]) < 3.0 / SEQ
     assert np.mean(ratios[False]) > 0.5
 
@@ -387,7 +374,7 @@ def test_base_point_claims_at_init():
             bound_S = b.kappa ** 2 * b.D * qq * qq
             assert float((dec["S"] ** 2).mean()) <= bound_S
             bound_U = b.hp["unembed"][0] ** 2 * n * 1.0
-            assert _ms(dec["lg"]) <= 4 * bound_U                   # K_U of order 1 (CLT: ms(lg) ~ sU^2 n ms(y))
+            assert mean_square(dec["lg"]) <= 4 * bound_U                   # K_U of order 1 (CLT: ms(lg) ~ sU^2 n ms(y))
 
 
 # ---- round 6: the Gaussian witness -----------------------------------------------------------------------------------

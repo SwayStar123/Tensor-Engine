@@ -167,11 +167,11 @@ def _routed_block(score_scale: Mono) -> Graph:
 
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    The router's input is small at init (`degenerate`) but moves by Theta(1) per step: not linearised in training."""
+    The router's input is small at init but moves by Theta(1) per step: not linearised in training."""
     d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
-    assert d.degenerate() == {"W_router": N * Fraction(-1, 2)} and d.trained("W_router") == ONE
+    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE and d.degenerate() == {}
     assert d.issues == []
 
 

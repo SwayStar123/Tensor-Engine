@@ -7,9 +7,11 @@ order of the width series (the largest exponent with a nonzero term) and its coe
 
 * agree:       TP's leading order is the engine's exponent (a finite nonzero limit after scaling);
 * TP larger:   a nonzero term above the engine's exponent (the quantity blows up relative to it);
-* TP smaller:  no term at or above the engine's exponent (it vanishes relative to it). At a step
-               where an exact zero is forced by structure (e.g. zero-init readout, first step), the
-               report says from which step the engine's order is reached;
+* TP smaller:  no term at or above the engine's exponent (it vanishes relative to it). The report adds the
+               engine's own prediction for that step (`onset.orders`: an exact zero forced by structure, as a
+               zero-init readout's first step, or a gradient still below its training scale): from which step
+               the engine's order is reached, that it is reached at no fixed step, or the order it predicts
+               when the limit's differs;
 * saturation:  the run leaves the domain of a bounded map (a sigmoid whose input grows with the width): the rows up to
                that step are reported, then one row "LIMIT SATURATES" with the op and the growth (the engine's rules
                take the network out of the regime the limit describes);
@@ -24,7 +26,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ..onset import orders
 from ..primitives import of
+from . import BASE_EPS
 from .program import LimitModel, Trace
 from .series import Series
 
@@ -185,22 +189,31 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
                 else:
                     row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
         out.append(row)
-    return _first_steps(out)
+    return out
 
 
-def _first_steps(rows: list[Row]) -> list[Row]:
-    """Annotate per-step quantities that reach the engine's order only from a later step."""
-    by_key: dict[tuple, list[Row]] = {}
+# row quantity -> (`onset.Orders` quantity, the row's step minus the 1-based step of `Orders`)
+STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("tensor_grad", -1)}
+
+
+def _first_steps(rows: list[Row], ahead) -> list[Row]:
+    """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
+    (`onset.orders`): "engine's order from step k" where the limit has the predicted order and the engine predicts
+    its order from step k, else what the engine predicts at this step."""
     for r in rows:
-        by_key.setdefault((r.quantity, r.name), []).append(r)
-    for rs in by_key.values():
-        rs.sort(key=lambda r: r.step)
-        first = next((r.step for r in rs if r.verdict == "agree"), None)
-        if first is None:
+        if r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
-        for r in rs:
-            if r.step < first and r.verdict.startswith("TP smaller"):
-                r.verdict += f"; engine's order from step {first}"
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        predicted = width_exp(ahead.at(quantity, r.name, r.step - shift))
+        first = ahead.first(quantity, r.name)
+        if predicted != r.tp:
+            order = "exactly zero" if predicted is None else f"r^{predicted}"
+            r.verdict += f"; the engine predicts {order} at this step"
+        elif first is None:
+            if predicted is not None:
+                r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+        else:
+            r.verdict += f"; engine's order from step {first + shift}"
     return rows
 
 
@@ -248,10 +261,9 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
             if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
-                later = r.verdict.partition("; ")[2]
                 r.verdict = "agree"
-                r.note = ("at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
-                          + (f" ({later})" if later else ""))
+                r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+    out = _first_steps(out, orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None))
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors

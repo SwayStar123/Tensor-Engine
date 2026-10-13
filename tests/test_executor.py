@@ -105,7 +105,7 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.torch_model import GraphModel, Shape
 
-    from .models import mlp
+    from tensor_engine.model_zoo.models import mlp
     for zero in (True, False):
         g = mlp(2, zero_bias=zero)
         d = derive_for(g, ADAM)
@@ -256,7 +256,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.frontend import trace
     from tensor_engine.tp.finite import finite_trace
-    from .torch_models import GPT
+    from tensor_engine.model_zoo.torch_models import GPT
     t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
     d = derive_for(t.graph, ADAM)
     rules = parameterize(d, ADAM)

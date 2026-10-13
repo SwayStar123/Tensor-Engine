@@ -83,11 +83,6 @@ def lp0 : Certificate where
 
 def certificates : List Certificate := [lp0]
 
-def envelopes : List EnvelopeRule := []
-
-/-- Every envelope rule reproduces its certified solves. -/
-theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
-
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
   [⟨[(6, (-1)), (14, 1)], 0⟩, ⟨[(14, 1), (25, (-1))], 0⟩],  -- 0: b_in's own change is not below its init scale

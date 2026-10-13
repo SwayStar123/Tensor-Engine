@@ -9,7 +9,7 @@ from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 def mlp_with_positions():

@@ -13,8 +13,8 @@ from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
 
-from .hdit import HDiT
-from .torch_models import CNN, GPT, MLP
+from tensor_engine.model_zoo.hdit import HDiT
+from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1592,7 +1592,7 @@ def test_llama_with_fixed_gqa_ratio_is_mup():
     """RMSNorm, RoPE (buffers, feature slicing, concatenation), SwiGLU, GQA with a fixed
     repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor
     for K/V is a constant, below the engine's exponent resolution.)"""
-    from .torch_models import Llama
+    from tensor_engine.model_zoo.torch_models import Llama
     _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
     assert d.issues == [] and d.lazy() == {}
     for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
@@ -1604,7 +1604,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     """Fixed kv heads while query heads grow (repetition factor ~ width): K/V projections map width
     to a fixed size, so they get readout rules (init and lr 1/width). GQA-muP's formula with r ~ n
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
-    from .torch_models import Llama
+    from tensor_engine.model_zoo.torch_models import Llama
     _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
     assert d.issues == [] and d.lazy() == {}
     for name in ("wk", "wv"):

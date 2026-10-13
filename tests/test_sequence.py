@@ -3,7 +3,7 @@ import pytest
 
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
-from .models import attention_block
+from tensor_engine.model_zoo.models import attention_block
 
 T = lambda p: Mono.of(seq=p)  # noqa: E731
 

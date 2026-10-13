@@ -2,7 +2,7 @@
 update, QK-Clip).
 
 (a) the rules compute from the claims: patch a claim, the rule changes;
-(b) the identities hold numerically on the executed torch code (`torch_precond.balance`, `UnitRMS.execute`, the clip
+(b) the identities hold numerically on the executed torch code (`Balanced.balance`, `UnitRMS.execute`, the clip
     rescaling), float64;
 (c) the Lean templates fill without a missing placeholder.
 """
@@ -19,7 +19,7 @@ from tensor_engine.calculus import Orthogonal
 from tensor_engine.claims import update_norms as area
 from tensor_engine.claims.update_norms import (BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, ORTHOGONAL_FULL_RANK_RMS,
                                                QK_CLIP, UNIT_RMS_RESCALE)
-from tensor_engine.torch_precond import balance
+
 from tensor_engine.update_norms import Balanced, UnitRMS, clip_factor
 
 from .patching import patch_claim
@@ -116,28 +116,28 @@ def test_balanced_rank_one_is_a_sign_outer_product():
     G = torch.outer(a, b)
     nb = int((b != 0).sum())
     for k in (3, 5, 11):
-        U = balance(G, tau=0.0, iterations=k) / math.sqrt(13)
+        U = Balanced().balance(G, tau=0.0, iterations=k) / math.sqrt(13)
         assert torch.allclose(U, torch.outer(_sign(a), _sign(b)) / math.sqrt(nb), atol=1e-12), k
         assert torch.allclose(math.sqrt(13) * U @ b, _sign(a) * math.sqrt(13 / nb) * b.abs().sum(), atol=1e-10)
-    one = balance(G, tau=0.0, iterations=1) / math.sqrt(13)            # K = 1: the input's magnitudes kept
+    one = Balanced().balance(G, tau=0.0, iterations=1) / math.sqrt(13)            # K = 1: the input's magnitudes kept
     assert torch.allclose(one, torch.outer(_sign(a), b / b.norm()), atol=1e-12)
-    assert torch.allclose(balance(G * torch.tensor([1.0] * 8 + [0.0], dtype=DT)[:, None], tau=0.0),
-                          balance(torch.outer(a * torch.tensor([1.0] * 8 + [0.0], dtype=DT), b), tau=0.0))
+    assert torch.allclose(Balanced().balance(G * torch.tensor([1.0] * 8 + [0.0], dtype=DT)[:, None], tau=0.0),
+                          Balanced().balance(torch.outer(a * torch.tensor([1.0] * 8 + [0.0], dtype=DT), b), tau=0.0))
     assert BALANCED_RANK_ONE_SIGN.terms == ()
 
 
 def test_balanced_is_a_diagonal_rescaling_with_unit_rows_and_scale_free():
     gen = torch.Generator().manual_seed(3)
     G = torch.randn(20, 3, generator=gen, dtype=DT) @ torch.randn(3, 30, generator=gen, dtype=DT)
-    D = balance(G)
+    D = Balanced().balance(G)
     assert torch.linalg.matrix_rank(D).item() == 3
     assert torch.allclose(D.pow(2).mean(dim=1), torch.ones(20, dtype=DT))          # unit-RMS rows
     ratio = D / G
     assert torch.allclose(ratio, ratio[:, :1] * ratio[:1, :] / ratio[0, 0], rtol=1e-9)   # D = diag(r) G diag(c)
-    assert torch.allclose(balance(1e-3 * G), D) and torch.allclose(balance(7.0 * G), D)
+    assert torch.allclose(Balanced().balance(1e-3 * G), D) and torch.allclose(Balanced().balance(7.0 * G), D)
     G[4] *= 1e-6                                                     # below tau x the mean row norm: zeroed
-    assert balance(G)[4].abs().max().item() == 0.0
-    assert torch.allclose(balance(G, side="out"), balance(G.T).T)
+    assert Balanced().balance(G)[4].abs().max().item() == 0.0
+    assert torch.allclose(Balanced().balance(G, side="out"), Balanced().balance(G.T).T)
 
 
 def test_qk_clip_rescaling_is_exact():

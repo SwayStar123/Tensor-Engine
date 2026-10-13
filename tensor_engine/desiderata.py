@@ -2,7 +2,7 @@
 
 Stability is "scale <= 1" (upper bounds), which leaves rescaling gauges and the residual multiplier against the blocks'
 learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (a tensor an op reads
-through a saturating function has init scale Theta(1)) and non-lazy tensors (no computed tensor's own change is below its
+through a saturating function has trained scale Theta(1)) and non-lazy tensors (no computed tensor's own change is below its
 init scale). A lower bound on a max of terms is a disjunction over the terms (`Desideratum`), so the feasible set is a
 union of polyhedra; `enforce` takes the lexicographic maximum over it by case split, and `solve._solve` keeps the result only
 where the exact check (`violates`) passes. `DesiderataReport` is what a `solve.Derivation` reports about them
@@ -59,23 +59,17 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def degenerate(self) -> dict[str, Mono]:
-        """Tensors read through a saturating op (an op whose rule requires the input to be O(1): it has a Theta(1)
-        scale of its own, below which it is linear and above which it saturates) whose init scale vanishes on some
-        scaling ray: the nonlinearity is linearised at init. Entries: the init scale. Empty for a derived
+        """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose trained scale
+        (`trained`: init scale or change per step, whichever is larger) vanishes on some scaling ray: the
+        nonlinearity is linearised in training there. Entries: the trained scale. Empty for a derived
         parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
         self._structure()
-        return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+        return {t: self.trained(t) for t in self.reads if not ONE.le(self.trained(t))}
 
     def degenerate_issues(self) -> list[str]:
-        """The reads whose trained scale (`trained`: init scale or change per step, whichever is larger) vanishes on
-        some ray, each with such a ray: the op stays in its linear regime throughout training there. (An init scale
-        that vanishes while the change is Theta(1), e.g. muP attention scores, is `degenerate` at init only.)"""
-        self._structure()
+        """`degenerate`, each read with a ray on which its trained scale vanishes."""
         issues = []
-        for t in self.reads:
-            scale = self.trained(t)
-            if ONE.le(scale):
-                continue
+        for t, scale in self.degenerate().items():
             axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
             where = f"along {axis}" if axis is not None else f"on the ray {ray_label(witness(ONE, scale))}"
             issues.append(f"degenerate: {t} vanishes in training {where} (init scale or change {scale}), but the op "
@@ -183,7 +177,8 @@ def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dic
     def at(m: Mono) -> Fraction:
         return m.at(weights)
 
-    if "nondegenerate" in a.desiderata and any(at(d.forward[t]) < 0 for t in reads):
+    if "nondegenerate" in a.desiderata and any(
+            at(d.forward[t]) < 0 and (d.delta[t] is None or at(d.delta[t]) < 0) for t in reads):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

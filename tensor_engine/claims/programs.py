@@ -12,7 +12,7 @@ with a deterministic limit kernel. No rule computes from them and they have no e
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Programs"
 # definitions the statements are about
@@ -1428,7 +1428,7 @@ TRAINING_ADAM_STEP_LIMIT = Claim(
              "network (Tensor Programs IVb, simplest case); backs the engine's Adam rules for it (lr Θ(1) on the "
              "input weights, ε ∝ 1/n for gradients of size 1/n) and the Θ(1) feature change under Adam"),
     statement=("One μP Adam step, in probability as n → ∞, no rate. " + _TRAINING_NET_BASE + " Adam's first step "
-               "(`Programs.Training.adamFirst`, the formula of `torch_precond._adam` at t = 1 with zero initial "
+               "(`Programs.Training.adamFirst`, the formula of `calculus.Elementwise.execute` at t = 1 with zero initial "
                "moments and bias correction) is, for β₁, β₂ ≠ 1, the entrywise sign-like map g / (|g| + ε) "
                "(`adamDir`), which is (1/ε)-Lipschitz for ε > 0. μP in this gauge: learning rate η and epsilon "
                "ε/n on both U and v (the gradients are O(1/n) per entry; ε must scale with them, as the engine "
@@ -1578,7 +1578,7 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
              "moments) on a fixed batch of the one-hidden-layer network, relu included; backs the engine's Adam rules "
              "(lr Θ(1) and ε ∝ 1/n on the input weights) beyond the first step"),
     statement=("T μP Adam steps on a fixed batch, in probability as n → ∞, no rate. " + _TRAINING_NET_BASE + " Executed "
-               "run `Programs.Training.trajA`: the shipped Adam of `torch_precond._adam` entrywise (m ← β₁ m + (1-β₁) g, "
+               "run `Programs.Training.trajA`: the shipped Adam of `calculus.Elementwise.execute` entrywise (m ← β₁ m + (1-β₁) g, "
                "w ← β₂ w + (1-β₂) g², update (m/(1-β₁^t))/(√(w/(1-β₂^t)) + ε/n), `adamUpd`), lr η and epsilon ε/n on "
                "U and v (μP in this gauge), gradient of the mean batch loss; loss gradients `chiHatA`. (1) Exactly, at "
                "every width: after t steps U_i, v_i follow the per-row recursion `rsA` at the realised "
@@ -1738,4 +1738,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

@@ -347,11 +347,6 @@ theorem search_checks : searches.all searchCheck = true := by decide +kernel
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 
-def envelopes : List EnvelopeRule := []
-
-/-- Every envelope rule reproduces its certified solves. -/
-theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
-
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
 ]

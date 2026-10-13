@@ -74,8 +74,11 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     """The transform `EngineOptimizer` runs on this parameter (its ``geometry``) under the engine descriptor
     (unconstrained: the limit has no manifolds; ``momentum`` overrides its own, as `EngineOptimizer`'s), checked to
     have an update rule in the limit (`Transform.limit_rule`)."""
-    if optimizer.manifold_for(param, geometry) is not None:
-        raise NotImplementedError(f"limit of {optimizer.name}: {param.name} is on a manifold")
+    manifold = optimizer.manifold_for(param, geometry)
+    if manifold is not None:
+        raise NotImplementedError(
+            f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
+            f"{manifold.per} sphere with {manifold.step} steps")
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform

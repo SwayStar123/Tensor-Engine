@@ -17,7 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
 
@@ -299,4 +299,4 @@ def _grouped_entries() -> dict:
 ATTAINS_ENTRIES.update(_grouped_entries())
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

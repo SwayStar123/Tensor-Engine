@@ -27,7 +27,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.claims import (ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
                                   STABLE_MASTER_DEGREE)
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 from .test_claims_adam_limit import _prog, _run_exec, _steps, T
 from .tp_helpers import _limit_m
 

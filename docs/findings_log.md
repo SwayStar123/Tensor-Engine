@@ -24,9 +24,9 @@ negatively takes the previous solve's exact scale (frozen rows; was a free upper
 residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
 of alternatives and desiderata that remove no feasible point.
 
-Degenerate reads are issues when the trained scale (init or change) vanishes on a ray at the rules `derive` returns
-(its coupled envelopes, not the per-axis product): the op stays linear in training. muP attention scores vanish at init
-only (uniform attention, still `unmet()["nondegenerate"]`); statically unit-scaled attention's scores vanish along seq.
+Degenerate reads (trained scale, init or change, vanishing on some ray: the op stays linear in training) are issues,
+evaluated at the rules `derive` returns (its coupled envelopes, not the per-axis product). Statically unit-scaled
+attention's scores vanish along seq.
 
 Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
 vanishing where both grow; its learning rate is the envelope min(n^-1/2, experts^1/2 n^-1) (MoE block; DeepSeek-V4).
@@ -41,6 +41,128 @@ frozen base's bias outputs along depth certified unattainable. Pre-registered pr
 (tests/golden/propagation_preregistered.json): only the routers' lrs move, under Muon (DeepSeek-V4, V4.1, Kimi K3,
 K3-residual, moe_granularity), n^-1 -> min(n^-1/2, experts^1/2 n^-1); listed in the test's CHANGED tables. Execution
 golden: unchanged (byte-identical to master's dump on this machine; both differ from the Windows golden in table hashes).
+
+## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
+
+External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
+stationary update law, not set by the gradient mean and covariance: a zero-mean asymmetric token law gives a strictly
+negative mean Adam update at (0.9, 0.95) where a symmetric law with equal moments gives zero. The engine keeps β fixed
+for transforms normalised after their momentum filter (Muon, Lion, sign), so their batch / duration factors rest on
+each transform's stationary averaged response and integrated covariance, not yet derived; Adam's horizon-scaled
+betas are the slow class. Fixed β1 with 1 − β2 ∝ B/D (hybrid) gives Adam's weak-force factors from the gradient
+mean and covariance alone. The force regime is a task / trajectory statistic, not predictable from structure or the
+initial gradient law. Todo P0.10.6.
+
+## 2026-10-12 — Adam's batch / duration rule is a two-moment normalisation with three regimes
+
+External; neither derivation nor checks reproduced here (`docs/research/adam_clock_rule.md`). An exact AdamW change of
+variables with separate first- and second-moment scales gives lr, ε and decay exponents, conditional on convergence of
+the normalised force, noise and second-moment forcing (plus tightness, well-posedness, an identified minimum). Examples:
+weak force gives the engine's factors, coherent drift lr ∝ √B/D, a signal denominator lr ∝ B/D. Source claims: no
+scalar batch correction matches moving v across coordinates; a fixed number of post-transition relaxation times cannot
+forget an early drift phase. Todo P0.10.6 carries these conditions as stated assumptions of a general rule.
+
+## 2026-10-12 — SDE factors fix noise and memory clocks, not the mean force
+
+External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factors fix the noise, EMA and decay clocks
+but leave a rescaled force √D·G. Counterexamples show fixed-task duration transfer of base constants can fail; a
+further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Sufficient for process transfer: convergence of the rescaled drift
+and the effective batch covariance; for optimal-constant transfer, in addition uniform objective / argmin control. `ISO_HORIZON` narrowed; shipped-path validation remains open.
+
+## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
+
+Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
+- SGD adapter onset (lr 0.5, first step whose first residual-block RMS change exceeds 0.25) at widths 64-1024:
+  7/8/9/10/11, 6/7/9/10/12 and 6/8/9/11/11 steps. Per-width early-growth medians fall from 1.72 to 1.54. Width is not
+  an exchangeable treatment, so whether onset grows with width needs a null model for the width-dependent
+  crossing-time distribution.
+- Fixed beta (Muon, width 16, coupled decay, 12 seed pairs): energy ratio 0.680 for batch 4 to 16 and 1.054 for
+  duration 512 to 2048 tokens; the old rule 1 - beta ∝ B/D gives 0.187 and 4.93. Calibrating the shipped detector and a
+  prospectively fixed margin remain open.
+
+## 2026-10-12 — The AttnRes later-step detector lacks a power control
+
+The proposed detector-fire check added a constant to already measured errors, so its zero-variance contrast was true
+by construction rather than measured through the model. It has been removed. The later-step result has no control that
+injects a known violation into the executed graph at steps 5/20/50, so neither the raw counts nor the paired-null
+harness establish the detector's power at those operating points.
+
+## 2026-10-11 — Stacked transforms use block geometry; clipping follows retained score coordinates
+
+For a full-rank orthogonalized r x c update, squared RMS is min(r,c)/(rc) = 1/max(r,c). UnitRMS therefore uses
+gamma sqrt(max(r,c)) on each independent transform domain. A per-head stack is a collection of those domains, not one
+matrix with the head count folded into its rows; the shipped optimizer already split the blocks correctly. A direct
+executor conformance test rejects the flattened scale.
+
+ScoreClip may scale a score independently by coordinate when a parameter's independent output slices retain those
+coordinates through a size-preserving reshape. An expanded coordinate is only a copy and is not independently
+scalable. Thus, for an MLA-style key concatenating per-head NoPE features with a shared expanded RoPE feature, the
+flattened per-head query projection takes the full clipping factor while the shared key remains unchanged. This is a
+consequence of homogeneous graph structure, with no architecture or parameter-name case.
+
+## 2026-10-11 — The AttnRes later-step counts are uncalibrated
+
+The later-step AttnRes slopes below reused the initialization tolerance without measuring its null at steps 5/20/50.
+They therefore do not establish an optimizer-dependent effect, and the 41/40/29 counts are descriptive raw results,
+not calibrated detections. A paired three-seed harness now compares the no-multiplier graph with the same graph using
+the engine-derived depth multiplier at each optimizer and step, subtracting the matched finite-depth bias and using a
+95% paired t interval; an injected +1 exponent checks that every detector can fire. The full CPU run did not complete
+within the available budget, so the result remains explicitly uncalibrated and open.
+
+## 2026-10-11 — AttnRes depth drift is optimizer-dependent, not solely an init transient
+
+The shipped `GraphModel` K3 DepthMix conformance case measured the individual updates at training steps 5, 20 and
+50 on CPU at depths 2/4/8 (three seeds, deterministic fresh batches, batch 4 × 16 positions). The existing calibrated
+conformance threshold is |slope − prediction| > 0.3; the engine predicts depth exponent 0.
+
+| optimizer | step 5 | step 20 | step 50 |
+|---|---:|---:|---:|
+| Adam | 41 / 41 whitelisted changes off, +0.34..+1.16 | 40 / 41, +0.41..+0.99 | 29 / 41, +0.31..+0.77 |
+| Muon | 41 / 41, +0.46..+1.17 | 41 / 41, +0.60..+1.25 | 41 / 41, +0.43..+1.06 |
+
+Adam approaches conformance only partially; Muon clears none. Thus the old “init transient” explanation is rejected.
+Twelve Adam checks clear by step 50, but none can be removed from the shared whitelist because every one remains off
+under Muon at the same operating point. Deriving the optimizer-dependent trained-depth change remains open; no engine
+rule was changed from these measurements.
+
+## 2026-10-12 — Four-step TP residuals scale with depth
+
+For `run("adam", None, [1, 2, 4, 8, 16], steps=4, virtual=8, sample=32)`, the engine predicts depth slope 0.
+Seeds 0, 1, and 2 measured `res_attn` slopes -0.142, -0.089, and -0.156 and `res_mlp` slopes -0.300, -0.252,
+and -0.300. The persistent negative slopes need an explanation before this experiment can validate the prediction.
+
+## 2026-10-11 — TP adapter steps and unsupported dynamics
+
+Scale-aware Adam damping makes the checked zero-init adapter steps eps-dominated. Asymmetric TP null resolution remains
+uncalibrated at practical particle counts; sphere dynamics remain unsupported.
+
+## 2026-10-11 — Adam's linear response has a scale absent from the sign regime
+
+For the Gaussian positions model, the unbounded response G/ε has action second moment
+`(S_qq w + 2 γ²)/ε²`. Substituting `γ² = S_qq w/P_eff` isolates a relative coherent term of `1/P_eff`, but leaves
+the overall `w/ε²` factor. Unlike the sign response, this quantity is not invariant under independently rescaling the
+gradient or ε. The linear theorem therefore does not by itself verify the bounded/sign transform exponent. The shipped
+Adam rule assigns ε the gradient exponent, making `w/ε²` exponent zero; rescaling tests cover A, g and ε separately
+and check that conditional cancellation.
+
+## 2026-10-12 — Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness
+
+For growing head dimension, unit-scale initialization conflicts with non-laziness; redefining nondegeneracy as
+`max(init, per-step change) = Theta(1)` makes muP feasible under aligned-change theory. Under the engine's
+aligned-change assumption, the symbolic exponent is zero; finite-step Adam evidence has not established that regime.
+Measured logit-change width slopes (`python -m experiments.attention_desiderata`, defaults: 4 steps, ratios 1-64,
+3 seeds) sit near 0 for SGD and Muon and clearly below 0 for Adam; no calibrated acceptance test exists, so these are
+observations, not confirmations, for every optimizer.
+Unit-init scores make the stream lazy. Growing-head collapse remains outside the desideratum.
+
+## 2026-10-12 — Fixed-rank zero-init onset
+
+`onset.orders` predicts fixed-step transient orders under a stated steady-state propagation-share approximation;
+only its structural-zero onset is exact. TP checks match every parameter and non-stream step row for the minimal LoRA
+graph. The preregistered finite-width test (`prereg/pr9-onset` at `230dd558`) failed for
+Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mistakenly 0 rather than -1/2. Separately
+labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
+shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
@@ -1779,7 +1901,7 @@ Proved (no size hypothesis; exact at every n, K, R; witness on the product Gauss
   every damped / bounded step is at most as coherent as the sign: damping can only dilute. Adam's damped first step has
   a nonnegative coherent mean (the sign of gamma).
 
-Checked (shipped `torch_precond._adam`, first step, float64, 3 seeds; `tests/test_claims_adam_positions.py`):
+Checked (shipped `calculus.Elementwise.execute`, first step, float64, 3 seeds; `tests/test_claims_adam_positions.py`):
 - measured / exact second moment: 0.98-1.01 for independent equal uses (P_eff = 6), independent unequal (P_eff 13-27),
   equally correlated (P_eff = 3) and random mixing (P_eff 42-635), n = 64 and 256.
 - P_eff of equally correlated uses (rho = 0.1) through the coherent mean: K = 2, 8, 32, 128 measured 1.83, 4.74, 7.78, 9.31
@@ -3792,7 +3914,7 @@ Code removed in 3171719 and 6568648 (maintenance pass, 2026-10-04); restore with
 (`torch_precond.ChainOptimizer`, and the `schedule_free` argument of `chain_direction` and of the transform executors.)
 
 Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries
-(`torch_precond.EXECUTORS`, ...). Each is its own commit; the execution golden
+(`calculus.executed_transforms`, ...). Each is its own commit; the execution golden
 (`tests/golden/execution.txt`) moved only where stated.
 
 - **ChainOptimizer's Muon now uses the engine's eps.** `torch_precond.chain_direction("muon")` called

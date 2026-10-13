@@ -19,7 +19,7 @@ from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
-from tests.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tools.solver_certificates import CERTIFIED, analyses, certificates, uniqueness
 
 F = Fraction
@@ -261,7 +261,7 @@ def test_every_witness_is_exact():
     """A choice's witness is a point of S; it is also an exact solution (`solve.evaluate`: stable, and no desideratum
     violated that the engine's point meets): on the pure order's choices of the models the anomalies study, and on the choice
     that remains with the desiderata (a dropout MLP with a pinned SP init: mu[W_h1] against sigma[W_in])."""
-    from tests.models import dropout_mlp
+    from tensor_engine.model_zoo.models import dropout_mlp
     off = Assumptions(desiderata=())
     reports = [derive_for(deep_transformer(), ADAM, off, init_independent_of=("depth",)),
                derive_for(deep_transformer(stream="normalized"), ADAM, off, init_independent_of=("depth",)),

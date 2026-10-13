@@ -3,7 +3,7 @@
 The claims validate the composition of the per-layer forward rule (`linear_init_forward`) through depth; no rule
 computes from them. Tests:
   * the GP claim's exponent reading IS linear_init_forward's (same coefficients, shared object), and the engine's
-    derived init scales for tests/models.py mlp graphs are the composed reading: GP init (sigma + factor =
+    derived init scales for tensor_engine/model_zoo/models.py mlp graphs are the composed reading: GP init (sigma + factor =
     -fan_in/2) on every hidden layer, activations Θ(1) at every depth;
   * the claim's coefficients drive the engine's linear forward rule (monkeypatch of LINEAR_INIT_FORWARD);
   * numerics, float64 on CPU with the executed torch ops: the finite-width identity of `mlp_layer_concentration`
@@ -22,7 +22,7 @@ from tensor_engine import Mono, derive, rules, torch_ops
 from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMIT, MLP_LAYER_CONCENTRATION,
                                   NETSOR_MASTER_THEOREM)
 from tensor_engine.graph import Graph
-from tests.models import mlp
+from tensor_engine.model_zoo.models import mlp
 from tests.patching import patch_claim
 from tests.quadrature import gauss_avg
 
@@ -67,7 +67,7 @@ def _hidden_linears(g):
 
 
 def test_engine_init_scales_of_mlps_match_the_limit():
-    """The engine's derived init (sigma, factor) of every non-readout linear of tests/models.py mlp graphs is the
+    """The engine's derived init (sigma, factor) of every non-readout linear of tensor_engine/model_zoo/models.py mlp graphs is the
     GP init of the theorem, the forward exponents are linear_init_forward's reading, and the activations are
     Θ(1) (width-independent) at every depth, as the limit q_l (an n-independent constant) says."""
     for depth in (1, 2, 3, 5, 8):
