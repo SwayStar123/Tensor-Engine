@@ -2,6 +2,11 @@
 - **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
   TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
 
+- **P0.10.3 runtime position layout (2026-10-13).** Convolution, spatial pools, constant-bound position slicing,
+  position concatenation, flattening and block pooling transform runtime extent expressions, including through
+  subsequent reshapes; encoded integer inputs retain that lineage through their GraphModel inputs. Runtime-derived
+  slice bounds and unsupported runtime position splits reject.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
@@ -578,7 +583,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;
-  the probe avoids a use-by-use covariance matrix. Coherence laws remain declared graph inputs (todo P0.7.3).
+  the probe avoids a use-by-use covariance matrix. Explicit zero-coherence states contribute zero before state
+  averaging. The optimizer-response probe reports the exact row-aggregated squared uncentered cosine of actual
+  updates. Coherence laws remain declared graph inputs (todo P0.7.3).
 
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains

@@ -69,9 +69,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. Parked 2026-10-10 after four gpt-6-astra rounds
-       (groundwork merged; round 4 reached only a fixed-signal coherent-component bound). Missing first lemma: a lower
-       bound on E|Σ_k p_k do_k x_kᵀ| for Gaussian x_k with the softmax weights p_k they induce (no fixed-signal
-       hypothesis), relative to the diluted gain;
+       (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an
+       explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
+       Calibrate checkpoint `f_hat` against its null on three seeds;
 
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
@@ -528,9 +528,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
-       Keyword tuple inputs, canonical ID reshapes/views and recorded reduction-layout guards are done
+       Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
+       reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
-       feature-reduction output dimensions, physical layout propagation through remaining primitives,
+       feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
+       (unfold, padding, interpolation and transposed convolution),
        noncanonical reduction layout support,
        growing-count scaling rules,
        concatenation over physical axes,
@@ -544,6 +546,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
        (a fixed per-channel affine map), noncanonical position selection,
        runtime-ID comparison execution,
+       runtime-variable execution after splitting a position axis or merging it with a non-position axis
+       (need executable redistribution rules),
+       runtime-derived position selectors (need executable selector expressions),
+       runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` / sparse gradients, and MultiheadAttention

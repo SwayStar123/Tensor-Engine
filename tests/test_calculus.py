@@ -4,8 +4,9 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                       SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+                                       VANISHING_Z_DOT)
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -379,19 +380,22 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
                                         POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    assert Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
-    assert Elementwise(power=2).assumes == ()
-    assert Elementwise(damped=False).assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
+    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, *orthogonal)
-    assert transforms(ADAM) == ()
-    assert transforms(LION) == (POST_FILTER_NORMALISATION_FIXED_BETA,)
-    assert transforms(Chain(Kronecker())) == ()
+    assert transforms(MUON) == (
+        *orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_FIXED_BETA, *orthogonal)
+    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_FIXED_BETA)
+    assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
