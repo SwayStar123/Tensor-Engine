@@ -1,4 +1,5 @@
-"""Onset ("Theta(1) from step k"): which tensors, gradients and updates are identically zero at each step.
+"""Onset ("Theta(1) from step k"): which tensors, gradients and updates are identically zero at each step, and
+(`orders`) their width orders step by step until they reach the derivation's steady orders.
 
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at optimizer step k
@@ -16,17 +17,33 @@ Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegener
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable
 
+from .assumptions import GradientScale, Propagation, Stated
+from .exponents import Mono, mono_max
 from .graph import Graph, Op
+from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import ANY
-from .solve import DerivationError
+from .solve import DerivationError, state
 
 
 class DegenerateInit(DerivationError):
     """Some parameters never receive a nonzero gradient: the initialisation is an exact saddle for them."""
+
+
+TRANSIENT_PROPAGATION = Stated(
+    "steady-state transient propagation",
+    "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
+    "structural zeros are computed exactly.",
+)
+
+LOGARITHMIC_ONSET = Stated(
+    "linearised logarithmic onset",
+    "An onset after a number of steps growing with width is inferred by linearising the near-saddle recurrence; "
+    "its growth factor is not derived.",
+)
 
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
@@ -223,3 +240,114 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph))
     return result.check() if strict else result
+
+
+@dataclass
+class Orders:
+    """Transient orders; list index k - 1 holds step k, and the last step is the fixed point."""
+    grad: list[dict[str, Mono | None]]
+    update: list[dict[str, Mono | None]]
+    tensor_grad: list[dict[str, Mono | None]]
+    delta: list[dict[str, Mono | None]]
+    steady: dict[str, dict[str, Mono | None]]
+    stated: tuple[Stated, ...]
+
+    def at(self, quantity: str, name: str, k: int) -> Mono | None:
+        """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
+        steps = getattr(self, quantity)
+        if k < 1 or name not in steps[0]:
+            raise ValueError(f"no step {k} of {quantity} {name}")
+        return steps[min(k, len(steps)) - 1][name]
+
+    def first(self, quantity: str, name: str) -> int | None:
+        """The first step from which ``quantity`` of ``name`` has its steady order; None: at no fixed step (exactly zero
+        for good, or a deficit that closes only after a number of steps growing with the width)."""
+        steps, claim = getattr(self, quantity), self.steady[quantity][name]
+        if steps[-1][name] != claim:
+            return None
+        k = len(steps)
+        while k > 1 and steps[k - 2][name] == claim:
+            k -= 1
+        return k
+
+
+def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
+                damping: bool) -> Mono | None:
+    if g is None:
+        return None
+    degree = optimizer.noise_powers(param, geometry)[0]
+    damped = optimizer.below_damping_degree(param, geometry)
+    # Below the training-scale damping, measure the transform's stated homogeneity from that scale.
+    if damping and damped is not None and g != g.max(training):
+        return mu + (g - g.max(training)) * damped
+    return mu + (g - peak) * degree
+
+
+def orders(derivation, optimizer, damping: bool = True) -> Orders:
+    """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale."""
+    graph = derivation.graph
+    geometry = param_geometry(graph)
+    trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
+    on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
+    scales, a = derivation.scales, derivation.assumptions
+    prop = a.propagation or Propagation()
+
+    def built_by(k: int, scale: GradientScale):
+        """The assumptions for the changes made by steps 1 .. k."""
+        dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
+        return replace(a, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
+
+    change, tensor_grad, training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
+    at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2]
+    steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
+              "tensor_grad": tensor_grad, "delta": change}
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION,))
+    last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
+    fixed_start = max(1, last)
+    round_limit = len(graph.tensors) + len(trained)
+    grown: dict[str, Mono | None] = {p: None for p in trained}
+    k = 1
+    while True:
+        now = {p: replace(s, mu=grown[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
+        scale = GradientScale.INIT if k == 1 else GradientScale.TRAINING
+        _, tensor_grad, grads = state(derivation, now, built_by(k - 1, scale))
+        grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
+                                 training[p].max(at_init[p]), damping) for p in trained}
+        step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
+        change = state(derivation, step, built_by(k, GradientScale.TRAINING))[0]
+        out.grad.append(grads)
+        out.update.append(update)
+        out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
+                                for t, v in tensor_grad.items()})
+        out.delta.append({t: v if on.change[t] is not None and on.change[t] <= k else None for t, v in change.items()})
+        after = {p: mono_max(m for m in (grown[p], update[p]) if m is not None) for p in trained}
+        for p, value in after.items():
+            bound = steady["update"][p]
+            if value is not None and bound is not None and not value.le(bound):
+                excess = sorted(axis for axis in value.axes | bound.axes if value.get(axis) > bound.get(axis))
+                raise RuntimeError(
+                    f"orders: transient update order for parameter {p} exceeds its steady bound "
+                    f"on {', '.join(excess)}: {value} > {bound}"
+                )
+        if k > fixed_start:
+            if after == grown:                        # step k + 1 reads the state step k read
+                deficit = any(
+                    claim is not None and steps[-1][name] is not None
+                    and steps[-1][name].get("width") < claim.get("width")
+                    for quantity, claims in steady.items()
+                    for name, claim in claims.items()
+                    for steps in (getattr(out, quantity),)
+                )
+                if deficit:
+                    out.stated += (LOGARITHMIC_ONSET,)
+                return out
+            # Bellman-Ford stabilises within one round per quantity unless the finite max-plus graph has a positive cycle.
+            if k >= fixed_start + round_limit:
+                changing = [f"update {p}" for p in trained if after[p] != grown[p]]
+                raise RuntimeError(
+                    f"orders: max-plus recurrence did not reach a fixed point within {round_limit} rounds; "
+                    f"changing quantities: {', '.join(changing)}"
+                )
+        grown = after
+        k += 1

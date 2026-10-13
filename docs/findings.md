@@ -34,6 +34,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
 
 - [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
+
+- [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
+
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -202,6 +205,15 @@ before they are relied on.
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
     6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
     range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).
+
+  - The structural-zero onset is exact; `onset.orders` predicts the remaining transient orders under its stated
+    steady-state propagation-share approximation (2026-10-12). With a normalised step every order is the derivation's from
+    step 2 (step-1 output changes n^-1/2); with SGD, or damping above the deficient gradient, never at a fixed step
+    (~½ ln n / ln λ steps). Matches the limit for every parameter and non-stream tensor row; the recorded stream
+    is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
+    width step 1 and the SGD deficit hold, while
+    steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
+    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the

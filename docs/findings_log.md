@@ -136,6 +136,15 @@ Measured logit-change width slopes (`python -m experiments.attention_desiderata`
 observations, not confirmations, for every optimizer.
 Unit-init scores make the stream lazy. Growing-head collapse remains outside the desideratum.
 
+## 2026-10-12 — Fixed-rank zero-init onset
+
+`onset.orders` predicts fixed-step transient orders under a stated steady-state propagation-share approximation;
+only its structural-zero onset is exact. TP checks match every parameter and non-stream step row for the minimal LoRA
+graph. The preregistered finite-width test (`prereg/pr9-onset` at `230dd558`) failed for
+Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mistakenly 0 rather than -1/2. Separately
+labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
+shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

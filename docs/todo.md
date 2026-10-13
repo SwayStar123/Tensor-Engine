@@ -95,13 +95,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
      (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
      MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
-   - a Lean statement for a rank-r CLT bottleneck feeding a zero-init matrix (LoRA's A x with r fixed; the NETSOR⊤
-     development assumes every intermediate has a growing dimension; candidate claim: the width limit of the two-step
-     LoRA program, hand derivation in findings 2026-10-03, T5), and the orders the engine claims for the adapter stack
-     from step 2 (`first_steps` in `provenance.py` handles exact zeros only). Parked 2026-10-10 after two gpt-6.1
-     rounds and one astra round produced only the finite sign-step algebra, with no engine consumer. Missing: an onset
-     theorem for a zero-init parameter behind a rank-r bottleneck (when its gradient first becomes nonzero, as a
-     function of the graph), computed by `first_steps` from that claim;
+   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
+     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
+     checked against every parameter and non-stream tensor row);
+     the representative-stream mismatch remains under P0.5.24. A Lean claim would
+     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
    - TailUI for non-rank-stable programs; the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
@@ -382,15 +380,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD onset: in the limit the adapter stack's near-saddle onset is ~ln n steps (geometric growth ~x1.65 per step at
-    lr 0.5; about 13 steps at n = 1024); the exponent calculus has no onset for near-zero (n^-1/2) starts. The three
-    observed finite-width trajectories at lr 0.5 are descriptive only; whether onset grows with width is not
-    established (findings 2026-10-12). A calibrated test needs a null model for the width-dependent, discrete/censored
-    crossing-time distribution, including the crossing and censoring procedure. Then add a general onset notion if
-    warranted;
-  - Adam ε at the trained gradient scale dominates a zero-init parameter's first gradient (B's: n^-1/2 smaller).
-    The limit now shows the eps-dominated step; decide whether the engine's eps should instead track the smallest
-    gradient the step must keep sign-like;
+  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
+    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
+    rule tracks the training gradient, so a
+    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
+    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
+    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
+  - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
+    slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
