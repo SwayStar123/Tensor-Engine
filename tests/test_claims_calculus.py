@@ -505,6 +505,70 @@ def test_executed_newton_schulz_orbit_and_band():
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 
+def test_one_large_singular_value_does_not_make_the_update_polar_like():
+    from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial,
+                                             spectrum_status)
+    gain = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+    linear_crossover = gain ** -1
+    tail = linear_crossover / 100
+    normalised = torch.full((32,), tail, dtype=torch.float64)
+    normalised[0] = math.sqrt(1 - 31 * tail ** 2)
+    assert normalised.max() > linear_crossover
+    mapped = torch.tensor([newton_schulz_polynomial(float(t)) for t in normalised])
+    assert 17 / 25 <= mapped[0] <= 121 / 100
+    assert torch.all(mapped[1:] < 0.02)
+    assert mapped.square().sum() < 2
+    status = spectrum_status(normalised.numpy())
+    assert not status.polar_like
+    assert status.mapped_fraction == pytest.approx(1 / 32)
+
+
+def test_marchenko_pastur_knee_and_nesterov_effective_sample_range():
+    import numpy as np
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise, spectrum_status
+    a, k = NEWTON_SCHULZ[0], NEWTON_SCHULZ_STEPS
+    knee = a ** (2 * k)
+    below, above = knee / 100, knee * 100
+    q = 0.5
+    lo, hi = (1 - math.sqrt(q)) ** 2, (1 + math.sqrt(q)) ** 2
+    theta = np.linspace(0, math.pi, 10001)
+    lam = lo + (hi - lo) * (1 - np.cos(theta)) / 2
+    density = np.sqrt((hi - lam) * (lam - lo)) / (2 * math.pi * q * lam)
+    weights = density * (hi - lo) * np.sin(theta) / 2
+    below_status = spectrum_status(np.sqrt(lam / below), weights)
+    above_status = spectrum_status(np.sqrt(lam / above), weights)
+    assert below_status.mapped_fraction > 0.99
+    assert below_status.effective_rank_fraction > 0.85
+    assert above_status.mapped_fraction < 0.01
+    assert below_status.effective_rank_fraction > above_status.effective_rank_fraction + 0.15
+
+    mu, length, width = 0.95, 32, 64
+    token_weights = torch.empty(length, dtype=torch.float64)
+    token_weights[0] = 1 + mu
+    token_weights[1:] = -mu ** torch.arange(2, length + 1, dtype=torch.float64)
+    effective_per_batch = token_weights.square().sum().square() / token_weights.pow(4).sum()
+    generator = torch.Generator().manual_seed(7)
+
+    def mapped_status(batch):
+        w = token_weights.repeat(batch)
+        left = torch.randn(batch * length, width, generator=generator, dtype=torch.float64)
+        right = torch.randn(batch * length, width, generator=generator, dtype=torch.float64)
+        gradient = left.T @ (w[:, None] * right)
+        singular = torch.linalg.svdvals(gradient)
+        status = spectrum_status((singular / singular.square().sum().sqrt()).numpy())
+        mapped = orthogonalise(gradient)
+        mapped_singular = torch.linalg.svdvals(mapped)
+        effective = mapped_singular.square().sum().square() / mapped_singular.pow(4).sum() / width
+        return status, float(effective)
+
+    (token_limited, token_effective), (well_sampled, sampled_effective) = mapped_status(1), mapped_status(16)
+    assert effective_per_batch < width < 16 * effective_per_batch
+    assert token_limited.mapped_fraction <= 0.55
+    assert token_effective < 0.55
+    assert well_sampled.mapped_fraction > 0.9
+    assert sampled_effective > 0.8
+
+
 def test_executed_soap_first_step_counts_rotated_entries():
     """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`torch_precond.chain_direction('soap')`, its own
     eigenbases) has ||S||_F^2 = sum Phi(R)^2 <= #{R != 0}, R = QL^T G QR. For a rank-r G with distinct nonzero singular

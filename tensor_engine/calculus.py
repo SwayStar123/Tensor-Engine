@@ -45,6 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -471,10 +472,8 @@ class Elementwise(Transform):
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
-    "An orthogonalised update (Muon) has a flat singular spectrum over its rank r = min(R, fan_in, fan_out): unit "
-    "singular values. The executed Newton-Schulz map gives them in [0.68, 1.21] only for normalised singular values "
-    ">= 0.0028; a decaying gradient spectrum leaves many far below 1, so the effective rank is set by the spectrum's "
-    "decay, not by min(R, fans) (findings 2026-10-02).")
+    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
+    "sets the effective rank by its decay (findings 2026-10-02).")
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
@@ -493,6 +492,25 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
+
+_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
+ORTHOGONAL_SATURATED_BRANCH = Stated(
+    "orthogonal saturated Newton-Schulz branch",
+    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
+    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
+    "rank-r spectrum "
+    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
+    "certify the minimum singular value.")
+ORTHOGONAL_INPUT_CAPTURE = Stated(
+    "orthogonal input-covariance capture",
+    "Condition on the update-time history that fixes the executed update U, and draw the evaluation-time input x "
+    "from its conditional law. Define C_in = E[x x^T | history] and "
+    "H_U = E[||U x||^2 | history] = tr(U C_in U^T). "
+    "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
+    "not either marginal scale or the update's entry RMS. If kappa_in ~ n^-z, output action is proportional to "
+    "lr^2 kappa_in, so the learning-rate width exponent receives +z/2. The graph does not determine this joint "
+    "alignment and capture, so it is stated rather than inferred from a parameter role.")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -530,7 +548,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (FLAT_SPECTRUM,)  # one singular value is trivially flat
+        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
     def variants(cls):
