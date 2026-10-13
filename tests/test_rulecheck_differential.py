@@ -596,15 +596,19 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
-    graph = args[0]
+    owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
 
-    def along_graph(rates):
-        key = tuple(sorted(rates.items()))
+    def along(op, rates):
+        """Op's graph grown along ``rates``, op's copy in it, and op's graph."""
+        graph = owner[id(op)]
+        key = id(graph), tuple(sorted(rates.items()))
         if key not in grown:
             g = graph.along(rates)
             grown[key] = g, dict(zip(map(id, graph.ops), g.ops))
-        return grown[key]
+            owner.update({id(o): g for o in g.ops})
+        g, ops = grown[key]
+        return g, ops[id(op)], graph
 
     def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked):
         try:
@@ -612,8 +616,8 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         except _Piecewise:
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()))):
-                h, ops = along_graph(rates)
-                calls.append(_call(real, fn, ops[id(op)], [_along(x, rates) for x in xs],
+                h, hop, graph = along(op, rates)
+                calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
                                    [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                    _along(factor, rates), _along(exact, rates),
                                    solve._along_assumptions(a, rates, graph, h), channel))
@@ -686,8 +690,8 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
                          *((live.sigma, live.mu, live.grown) if live else ()))
             for rates in _rays(axes):
-                h, ops = along_graph(rates)
-                delta_terms_query(ops[id(op)], [_along(x, rates) for x in xs],
+                h, hop, graph = along(op, rates)
+                delta_terms_query(hop, [_along(x, rates) for x in xs],
                                   {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
                                    for t in op.inputs},
                                   _along_param(live, rates), _along_param(frozen, rates),
