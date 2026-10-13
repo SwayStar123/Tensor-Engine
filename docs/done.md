@@ -5,6 +5,12 @@
 
 - **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
 
+- **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
+  `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
+
+
+- **Learned-gain depth experiment (2026-10-13).** Shipped-path pre/post-κ regression and measurements; interpretation in findings 2026-10-12/13.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 
@@ -12,9 +18,8 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
-  rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
-  Remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
+  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
@@ -128,6 +133,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   joint-law lower bound recorded in `docs/todo.md`.
 
 ## Maintenance
+
+- **P0.7.4 depth-assumption provenance (2026-10-13).** Derivations state the depth-coherence policy only when an op
+  reads a growing depth sum; fixed-depth graphs no longer overstate that dependency.
+
+- **P0.7.4 policy/structure boundary (2026-10-12).** The graph-derived tied/untied selector is regression-tested for
+  depth-push and hyper-residual graphs; the selected whole-channel PROP reading is documented and Lean-checked only as
+  a stated conditional policy. An external, unverified width-first proof supports the full untied PROP channel at one
+  step; grown terms affect its constant, not its exponent. Multistep and joint-ray validation remain open in `todo.md`.
 
 - **P0.7.4 (2026-10-10):** audited gradient-history search and corrected shared-parameter control; see
   [findings](findings_log.md#2026-10-10--hdepth-shared-control-correction).

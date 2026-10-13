@@ -9,8 +9,8 @@ slope along depth of |change of the final stream| / |change of the stream's inpu
 
     python -m experiments.tied_blocks [--seeds 3] [--base-depth 2]
 
-`Assumptions.prop_depth_alignment` is then derived (`roles.depth_tied_streams`): aligned for the tied graph, independent for
-the untied one.
+The prop channel's depth coherence is then derived (`rules.depth_coherence`, `roles.depth_tied_streams`): aligned for the tied
+graph, independent for the untied one.
 
 The other two sums over depth that a tie makes coherent, measured the same way (L = 2 .. 32, executor, init):
   (a) the forward sum of the branches: RMS of (final stream - stream input) at branch multiplier L^-alpha,
@@ -37,13 +37,14 @@ DEPTHS = (2, 4, 8, 16, 32)
 
 
 def derived(alpha: str, tied: bool):
-    """The prop depth alignment the engine derives for the graph, and whether a stable parameterization exists with it."""
+    """The residuals the engine derives as depth-tied (their prop channel coherent), and whether a stable
+    parameterization exists."""
     graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
     try:
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
-        return d.assumptions.prop_depth_alignment, "stable parameterization exists"
+        return d.assumptions.depth_tied, "stable parameterization exists"
     except DerivationError as e:
-        return roles.depth_tied_streams(graph) and "aligned", f"none: {str(e).split(': ')[-1]}"
+        return tuple(roles.depth_tied_residuals(graph)), f"none: {str(e).split(': ')[-1]}"
 
 
 def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):

@@ -877,16 +877,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
+         ' policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x1'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
+         ' policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '

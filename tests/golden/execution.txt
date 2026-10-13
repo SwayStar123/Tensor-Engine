@@ -1,5 +1,5 @@
 === traced mlp
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f32: 1
   dim n32: n
   dim f10: 1
@@ -29,7 +29,7 @@
   init head.bias: normal 0.08889138698577881
   init head.weight: normal 0.09940542280673981
 === traced gpt
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f64: 1
   dim n32: n
   dim f32: 1
@@ -158,7 +158,7 @@
   init wpe.weight: normal 0.9678322672843933
   init wte.weight: normal 1.0192768573760986
 === traced gpt_tied_free
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f64: 1
   dim n32: n
   dim f32: 1
@@ -285,7 +285,7 @@
   init wpe.weight: normal 0.9678322672843933
   init wte.weight: normal 1.0192768573760986
 === traced gpt_stack
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f64: 1
   dim n32: n
   dim f32: 1
@@ -332,7 +332,7 @@
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias 
-  op residual (h.stream, h.0.c_proj.bias) -> add_1[n32] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op residual (h.stream, h.0.c_proj.bias) -> add_1[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
   op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias 
   op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
@@ -340,7 +340,7 @@
   op act (h.0.c_fc.bias) -> gelu[n128] param=None fn=gelu
   op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias 
-  op residual (add_1, h.0.c_out.bias) -> add_2[n32] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op residual (add_1, h.0.c_out.bias) -> add_2[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_2) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32)
   op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias 
   op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
@@ -366,7 +366,7 @@
   init wpe.weight: normal 0.9678322672843933
   init wte.weight: normal 1.0192768573760986
 === traced cnn
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim n32: n
   dim f9: 1
@@ -413,7 +413,7 @@
   init fc.bias: normal 0.06993672251701355
   init fc.weight: normal 0.07077223062515259
 === traced llama_gqa
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f64: 1
   dim n32: n
   dim n2: n
@@ -545,7 +545,7 @@
   init out.weight: normal 0.10151589661836624
   init tok.weight: normal 1.0192768573760986
 === traced llama
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f64: 1
   dim n32: n
   dim n2: n
@@ -677,7 +677,7 @@
   init out.weight: normal 0.10151979327201843
   init tok.weight: normal 1.0192768573760986
 === traced hdit
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim f1: 1
   dim n16: n
@@ -966,7 +966,7 @@
   init up.0.ff.norm.linear.weight: const 0.0
   init up.0.ff.up_proj.weight: normal 0.10242464393377304
 === traced hdit_stacks
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim f1: 1
   dim n16: n
@@ -1082,7 +1082,7 @@
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', 16, 16, Dim(name='n32', size=n)) source_batch_axis=0
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (down.stream, down.0.attn.out_proj.weight) -> add_4[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=down.stream
+  op residual (down.stream, down.0.attn.out_proj.weight) -> add_4[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream
   op norm (add_4) -> rms_norm_1[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.ff.norm.linear.weight) -> getitem_27[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
@@ -1094,7 +1094,7 @@
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
   op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_4, down.0.ff.down_proj.weight) -> add_6[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=down.stream
+  op residual (add_4, down.0.ff.down_proj.weight) -> add_6[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', 8, 2, 8, 2, Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', 8, 8, Dim(name='n128', size=n)) source_batch_axis=0
@@ -1141,7 +1141,7 @@
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None physical_shape=('batch', 8, 8, Dim(name='n64', size=n)) source_batch_axis=0
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (mid.stream, mid.0.attn.out_proj.weight) -> add_10[n64] param=None depth=depth_mid dilution=1 factor=1 free_axes=None normalized=False stream=mid.stream
+  op residual (mid.stream, mid.0.attn.out_proj.weight) -> add_10[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream
   op norm (add_10) -> rms_norm_3[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.ff.norm.linear.weight) -> getitem_55[n64] param=None physical_shape=('batch', 1, 1, Dim(name='n64', size=n)) source_batch_axis=0
@@ -1153,7 +1153,7 @@
   op act (getitem_57) -> gelu_2[n192] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192] param=None 
   op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_10, mid.0.ff.down_proj.weight) -> add_12[n64] param=None depth=depth_mid dilution=1 factor=1 free_axes=None normalized=False stream=mid.stream
+  op residual (add_10, mid.0.ff.down_proj.weight) -> add_12[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream
   op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', 8, 8, Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
@@ -1201,7 +1201,7 @@
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', 16, 16, Dim(name='n32', size=n)) source_batch_axis=0
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (up.stream, up.0.attn.out_proj.weight) -> add_16[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=up.stream
+  op residual (up.stream, up.0.attn.out_proj.weight) -> add_16[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream
   op norm (add_16) -> rms_norm_5[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.ff.norm.linear.weight) -> getitem_83[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
@@ -1213,7 +1213,7 @@
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
   op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_16, up.0.ff.down_proj.weight) -> add_18[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=up.stream
+  op residual (add_16, up.0.ff.down_proj.weight) -> add_18[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream
   op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (patch_out.proj.weight) -> reshape_18[f2,f2,f3] param=None physical_shape=('batch', 16, 16, Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='f3', size=1)) source_batch_axis=0
@@ -1258,7 +1258,7 @@
   init up.0.ff.norm.linear.weight: const 0.0
   init up.0.ff.up_proj.weight: normal 0.10242464393377304
 === traced hdit_axes
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim f1: 1
   dim n16: width_outer
@@ -1549,7 +1549,7 @@
   init up.0.ff.norm.linear.weight: const 0.0
   init up.0.ff.up_proj.weight: normal 0.10242464393377304
 === traced vit
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim n64: n
   dim f16: 1
@@ -1603,7 +1603,7 @@
   op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
   op linear (view_3) -> blocks.0.proj.weight[n64] param=blocks.0.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (blocks.0.proj.weight) -> blocks.0.proj.bias[n64] param=blocks.0.proj.bias 
-  op residual (blocks.stream, blocks.0.proj.bias) -> add_1[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op residual (blocks.stream, blocks.0.proj.bias) -> add_1[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
   op norm (add_1) -> blocks.0.ln_2.weight[n64] param=blocks.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64)
   op bias (blocks.0.ln_2.weight) -> blocks.0.ln_2.bias[n64] param=blocks.0.ln_2.bias 
   op linear (blocks.0.ln_2.bias) -> blocks.0.fc1.weight[n256] param=blocks.0.fc1.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1611,7 +1611,7 @@
   op act (blocks.0.fc1.bias) -> gelu[n256] param=None fn=gelu
   op linear (gelu) -> blocks.0.fc2.weight[n64] param=blocks.0.fc2.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (blocks.0.fc2.weight) -> blocks.0.fc2.bias[n64] param=blocks.0.fc2.bias 
-  op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
   op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64)
   op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
   op position_mean (ln_f.bias) -> mean[n64] param=None keepdim=False mean_axes=(1,) reduced_dims=(1,)
@@ -1641,7 +1641,7 @@
   init patch_embed.weight: normal 0.08284475654363632
   init pos_embed.weight: normal 1.0000766515731812
 === traced resnet
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f3: 1
   dim n16: n
   dim f9: 1
@@ -1671,7 +1671,7 @@
   op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias channel_axis=1
   op act (blocks.0.bn2.bias) -> relu_1[n16] param=None fn=relu
   op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
   op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
   op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1
   op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
@@ -1695,7 +1695,7 @@
   init head.weight: normal 0.14535190165042877
   init stem.weight: normal 0.1110449954867363
 === traced lora
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim f256: 1
   dim n64: n
   dim f32: 1
@@ -1752,7 +1752,7 @@
   op linear (view_3) -> h.0.c_proj.A.weight[f8] param=h.0.c_proj.A.weight factor=1 free_axes=None positions=1 transpose=False
   op linear (h.0.c_proj.A.weight) -> h.0.c_proj.B.weight[n64] param=h.0.c_proj.B.weight factor=1 free_axes=None positions=1 transpose=False
   op add (h.0.c_proj.base.bias, h.0.c_proj.B.weight) -> add_2[n64] param=None 
-  op residual (h.stream, add_2) -> add_3[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op residual (h.stream, add_2) -> add_3[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_3) -> h.0.ln_2.weight[n64] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64)
   op linear (h.0.ln_2.weight) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (h.0.c_fc.base.weight) -> h.0.c_fc.base.bias[n256] param=h.0.c_fc.base.bias 
@@ -1765,7 +1765,7 @@
   op linear (gelu) -> h.0.c_out.A.weight[f8] param=h.0.c_out.A.weight factor=1 free_axes=None positions=1 transpose=False
   op linear (h.0.c_out.A.weight) -> h.0.c_out.B.weight[n64] param=h.0.c_out.B.weight factor=1 free_axes=None positions=1 transpose=False
   op add (h.0.c_out.base.bias, h.0.c_out.B.weight) -> add_5[n64] param=None 
-  op residual (add_3, add_5) -> add_6[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op residual (add_3, add_5) -> add_6[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_6) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64)
   op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
   loss ['lm_head.weight'] unit []
@@ -1840,7 +1840,7 @@
   ln_f.bias -> ln_f.bias
   lm_head.weight -> lm_head.weight
 === graph deep_modern
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim vocab: 1
   dim d_model: n
   dim heads: n
@@ -1876,14 +1876,14 @@
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
-  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_mlp) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False
   op act (W_gate) -> gate[d_ff] param=None fn=silu
   op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
   op mul (gate, W_up) -> act[d_ff] param=None 
   op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
-  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
   loss ['unembed'] unit []
@@ -3209,7 +3209,7 @@
   param ln_f__0 sum=32.0925487279892 abs=32.0925487279892
   param unembed__0 sum=1.9555743093515048 abs=104.73560554954747
 === graph deep_pos_bias
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim vocab: 1
   dim d_model: n
   dim heads: 1
@@ -3253,14 +3253,14 @@
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
   op bias (W_o) -> b_o[d_model] param=b_o 
-  op residual (stream, b_o) -> res_attn[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (stream, b_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
   op bias (W_up) -> b_up[d_ff] param=b_up 
   op act (b_up) -> act[d_ff] param=None fn=gelu
   op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
   op bias (W_down) -> b_down[d_model] param=b_down 
-  op residual (res_attn, b_down) -> res_mlp[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (res_attn, b_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
   loss ['unembed'] unit []
@@ -4914,7 +4914,7 @@
   param ln_f__0 sum=31.71742820739746 abs=31.71742820739746
   param unembed__0 sum=-8.658262846980506 abs=103.01819669590259
 === graph deep_normalized
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim vocab: 1
   dim d_model: n
   dim heads: n
@@ -4951,14 +4951,14 @@
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
   op norm (W_o) -> res_attn_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
-  op residual (stream, res_attn_norm) -> res_attn[d_model] param=step_attn depth=L dilution=1 factor=1 free_axes=None normalized=True stream=stream
+  op residual (stream, res_attn_norm) -> res_attn[d_model] param=step_attn depth=L factor=1 free_axes=None normalized=True stream=stream
   op linear (res_attn) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False
   op act (W_gate) -> gate[d_ff] param=None fn=silu
   op linear (res_attn) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
   op mul (gate, W_up) -> act[d_ff] param=None 
   op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
   op norm (W_down) -> res_mlp_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
-  op residual (res_attn, res_mlp_norm) -> res_mlp[d_model] param=step_mlp depth=L dilution=1 factor=1 free_axes=None normalized=True stream=stream
+  op residual (res_attn, res_mlp_norm) -> res_mlp[d_model] param=step_mlp depth=L factor=1 free_axes=None normalized=True stream=stream
   op linear (res_mlp) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
   op gain (unembed) -> logit_scale[vocab] param=logit_scale 
   loss ['logit_scale'] unit []
@@ -6288,7 +6288,7 @@
   param unembed__0 sum=1.9503497048135614 abs=104.6998728915496
   param logit_scale__0 sum=31.630623698234558 abs=31.630623698234558
 === graph deep_tied
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim vocab: 1
   dim d_model: n
   dim heads: n
@@ -6320,12 +6320,12 @@
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
-  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
   op act (W_up) -> act[d_ff] param=None fn=gelu
   op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
-  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L dilution=1 factor=None free_axes=None normalized=False stream=stream
+  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
   op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
   op linear (ln_f) -> unembed[vocab] param=embed factor=None free_axes=('width',) positions=1 transpose=True
   loss ['unembed'] unit []
@@ -7507,7 +7507,7 @@
   param W_down__2 sum=-0.7964809598051943 abs=206.5192938519176
   param ln_f__0 sum=32.327240228652954 abs=32.327240228652954
 === graph mlp
-  axes seq=1 positions=1 depth_dilution=1
+  axes seq=1 positions=1
   dim in: 1
   dim hidden: n
   dim out: 1
@@ -7809,7 +7809,7 @@
   param W_out__0 sum=-1.7078908287803642 abs=25.869989732804243
   param b_out__0 sum=0.11968077160418034 abs=0.23957464657723904
 === graph attn_unit
-  axes seq=seq positions=1 depth_dilution=1
+  axes seq=seq positions=1
   dim vocab: 1
   dim d_model: n
   dim heads: n

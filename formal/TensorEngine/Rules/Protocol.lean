@@ -42,7 +42,7 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
-     depth (opt), dilution (opt), normalized,
+     depth (opt), normalized,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
@@ -50,7 +50,7 @@
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
-     aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
+     aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
      the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None).
@@ -149,8 +149,6 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
-           propDepthAlignment := str f "pda" "independent",
            valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -163,7 +161,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
-           depth := ← opt f "depth", dilution := ← opt f "dilution",
+           depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",

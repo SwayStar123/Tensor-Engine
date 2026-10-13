@@ -36,8 +36,8 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
 
 EQUICORRELATED_SUM = Claim(
     name="equicorrelated_sum",
-    used_by=("rules.sum_gains and rules._effective_count (the coherence K_eff of every sum: aligned, independent, "
-             "diluted by a graph quantity, or a fraction beta: K_eff = K^beta)"),
+    used_by=("rules.sum_gains and rules._effective_count (the coherence K_eff of every sum: aligned, independent "
+             "or a fraction beta: K_eff = K^beta)"),
     statement=("Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average "
                "second moment v (sum_j E[X_j^2] = K v) and average off-diagonal product c (sum_{i != j} "
                "E[X_i X_j] = K (K - 1) c; relative correlation c / v) have, exactly, E[(sum_j X_j)^2] = "
@@ -53,8 +53,7 @@ EQUICORRELATED_SUM = Claim(
                "correlation) and c >= 0 (an anti-correlated sum can cancel below K). Aligned terms (c = 1 = "
                "K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to "
                "exactly K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives "
-               "within a factor 2: only these two cases are covered. 'diluted' (K_eff = a graph quantity such "
-               "as P_eff or the depth dilution) and a fraction beta (K_eff = K^beta) are values of c the rule "
+               "within a factor 2: only these two cases are covered. A fraction beta (K_eff = K^beta) is a value of c the rule "
                "assumes; the identity holds for every c, the choice of c is the rule's assumption. The "
                "constants' routing (the rule reading aligned_fraction / independent_fraction from this claim) "
                "is a consistency check, not a derivation of c."),

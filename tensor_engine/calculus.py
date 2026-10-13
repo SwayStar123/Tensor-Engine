@@ -622,7 +622,6 @@ class Orthogonal(Transform):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     spectral = True
-
     @property
     def name(self):
         return "muon"
