@@ -4,7 +4,7 @@ from tensor_engine.provenance import (change_coherence, coherence_disagreements,
                                       init_provenance,
                                       odd_product, par_merge, par_mul, update_structures)
 
-from .models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
 from .tp_models import attention_graph, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 

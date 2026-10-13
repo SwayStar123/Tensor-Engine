@@ -1,7 +1,7 @@
 /- One μP Adam step of the one-hidden-layer network (Tensor Programs IVb in its simplest case), in probability.
 
    Adam's first step is entrywise sign-like: u = g / (|g| + ε) (`adamFirst_eq`, the shipped formula of
-   `torch_precond._adam` at t = 1). μP in the gauge of `Training/Defs.lean` (readout multiplier 1/n): learning
+   `calculus.Elementwise.execute` at t = 1). μP in the gauge of `Training/Defs.lean` (readout multiplier 1/n): learning
    rate η and epsilon ε/n on both U and v (the gradients are O(1/n) per entry, so ε must scale like them for
    the limit to stay sign-like but smooth). Then every updated quantity is a row function of the row and χ:
    * `adamU_hid`, `adam_out_eq`: exactly, h̄'_i = h̄_i + adamFeat(χ, row i) and f' = (1/n) Σ_i adamMap(χ, row i);

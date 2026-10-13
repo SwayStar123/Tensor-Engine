@@ -392,7 +392,7 @@ def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     """HDiT's AdaRMSNorm projections read the conditioning vector, not the stream: written inside the block, they
     are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block."""
-    from .models import hdit_graph
+    from tensor_engine.model_zoo.models import hdit_graph
     g = hdit_graph()
     enc = roles.blocks(g)["enc"]
     names = {op.output.name for op in enc.ops}

@@ -16,7 +16,8 @@ from tensor_engine.claims import (ADAM_FIRST_STEP_PAIRING, AREAS, BATCH_GRADIENT
                                   GRAFTED_PAIRING, KRONECKER_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
                                   NEWTON_SCHULZ_BAND, ORTHOGONAL_PAIRING, ROTATED_PAIRING, SGD_PAIRING,
                                   SIGN_PAIRING, ZERO_GRADIENT_FIXED_POINT)
-from tensor_engine.torch_precond import KINDS, _inverse_root, chain_direction, orthogonalise
+from tensor_engine.calculus import Kronecker
+from tensor_engine.torch_precond import KINDS, chain_direction, orthogonalise
 
 DT = torch.float64
 PAIRING = AREAS["Pairing"]
@@ -172,7 +173,7 @@ def test_executed_shampoo_pairing():
     for G in (_randn(6, 4, seed=52), a @ b, torch.outer(a[:, 0], b[0])):
         for e_left, e_right, eps in ((0.25, 0.25, 1e-3), (0.5, 0.5, 0.1), (0.25, 0.5, 2.0)):
             PL, PR = _clamped_root(G @ G.T, e_left, eps), _clamped_root(G.T @ G, e_right, eps)
-            assert torch.allclose(_inverse_root(G @ G.T, e_left, eps), PL, rtol=1e-9, atol=1e-12)
+            assert torch.allclose(Kronecker.inverse_root(G @ G.T, e_left, eps), PL, rtol=1e-9, atol=1e-12)
             assert (torch.linalg.eigvalsh(PL) > 0).all() and (torch.linalg.eigvalsh(PR) > 0).all()
             u = _step1("shampoo", G, eps=eps, e_left=e_left, e_right=e_right)
             assert torch.allclose(u, PL @ G @ PR, rtol=1e-8, atol=1e-12)

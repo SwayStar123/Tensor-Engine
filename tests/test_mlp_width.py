@@ -6,7 +6,7 @@ from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
 from . import references as ref
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias", "b_h1": "bias"}
 

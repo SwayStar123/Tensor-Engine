@@ -97,28 +97,42 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
 
 
+def test_sampled_walk_is_bitwise_stable_when_its_cache_grows():
+    """A sampled walk is an immutable prefix when later callers request more precision."""
+    shapes = ((16, 24), (24, 16), (20, 20))
+    sampled_map._NULL_MAPS.clear()
+    for shape in shapes:
+        transform = transform_named("muon")
+        source = sampled_map.null_correlation_map(transform, *shape)
+        result = walk.noise_walk(*shape, group("muon"), WINDOWS)
+        count = len(source.values)
+        source.refine(walk.WALK_MAP_ERROR / 2)
+        assert len(source.values) > count
+        assert walk.noise_walk(*shape, group("muon"), WINDOWS) == result
+
+
+@pytest.mark.slow
 def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
-    """A shape's sampled correlation map is a fixed seeded prefix, not a cache-history-dependent estimate."""
+    """A shape's production walk is independent of sampler construction history."""
     shapes = ((16, 24), (24, 16), (20, 20))
 
     def run(order):
         sampled_map._NULL_MAPS.clear()
         results = {}
-        for shape in order:
-            transform = transform_named("muon")
-            source = sampled_map.null_correlation_map(transform, *shape)
-            source.refine(walk.WALK_MAP_ERROR / 2)
-            results[shape] = walk.noise_walk(*shape, group("muon"), WINDOWS)
-            count = len(source.values)
-            source.refine(walk.WALK_MAP_ERROR / 4)
-            assert len(source.values) > count
-            assert walk.noise_walk(*shape, group("muon"), WINDOWS) == results[shape]
+        for rows, cols in order:
+            torch.randn(rows * cols + 1)
+            results[rows, cols] = walk.noise_walk(rows, cols, group("muon"), WINDOWS)
         return results
 
-    sampled_map._NULL_MAPS.clear()
-    baseline = {shape: walk.noise_walk(*shape, group("muon"), WINDOWS) for shape in shapes}
+    torch.manual_seed(0)
+    baseline = run(shapes)
     for order in permutations(shapes):
-        assert run(order) == baseline
+        if order == shapes:
+            continue
+        torch.manual_seed(len(order))
+        result = run(order)
+        for shape in shapes:
+            assert result[shape] == baseline[shape]
 
 
 def test_raw_steps_are_not_derived():

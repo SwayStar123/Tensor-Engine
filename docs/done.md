@@ -1,10 +1,35 @@
 # Done
+- **Test runtime, bounded desiderata replay (2026-10-12).** A certified case-split limit now stops enforcement instead
+  of queuing the same search without its bound; both LoRA smoke derivations complete without bypassing the limit.
+
+- **Test runtime, exponent arithmetic (2026-10-12).** Linear tuple merges replaced repeated set/dict rebuilding in derivation arithmetic.
+
+- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
+  rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
+  Remaining work: P0.12.
+
+- **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
+  three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
+  earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
+
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
+
+
+- **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
+  unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
+  exponent only under the engine's prescribed ε exponent, which tracks the gradient (findings 2026-10-11).
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
 
-- **P0.8.1 partial (2026-10-10).** Added grouped/shortconv/sink-softmax models and conditional parameter-gradient
-  proofs; corrected dense backward hypotheses. Remaining proofs and engine links: `docs/todo.md`.
+- **P0.8.1 frontier executable ops (2026-10-11).** Added generic Lean/real bridges and differential executables for
+  the delta-rule scan (decay, erasure and beta), Sinkhorn projection and hyper-residual mixing; each checks the
+  canonical shipped `torch_ops` path. Registrations, tape callbacks, experiments and tests use that path directly;
+  the hyper-residual differential covers every index of a multi-axis leading shape.
+
+- **P0.8.1 (2026-10-10/11).** Added Lean rule models for grouped, shortconv, sink_softmax, four frontier primitives
+  and six activations, attribute witnesses, protocol-consumption gates and transform/stream mutation checks.
+  Soundness proofs, cross-owner attribute coverage and engine links remain open (`todo.md`).
 
 - **P0.11.6 Adam first-step feature positivity (2026-10-10).** Proved a positive executed self-input feature-change
   limit for fixed-fan-in one-hidden-layer μP. ReLU, exact GELU and SiLU discharge the derivative-support condition;
@@ -161,7 +186,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
-  0.957 → 0.348 s on Python 3.14. PyPI release remains open.
+  0.957 → 0.348 s on Python 3.14.
 
 - **P0.10.4 Rules as data (2026-10-07).** Versioned JSON round-trips exact coefficients, reference sizes, and stated
   assumptions. Per-entry assumption provenance remains open.
@@ -245,6 +270,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     an unused `tp/program` parameter), stale generated Axioms headers (f972417), and an mpmath precision leak between
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
+
+- **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
+  finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
+  Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
+  manifold names `StrEnum`s with plain-string, weights-only-safe optimizer state.
 
 ## Verification and theory
 
@@ -442,6 +472,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (general primitives and transforms, Lean proofs); replicas in `experiments/models/` that trace along width / depth /
   experts and derive under Adam, Muon, HyperP and the published optimizers; coordinate checks; lr transfer along width
   on the V4 replica; fix: Muon stream gradients and eps no longer grow with the number of experts.
+  - **Calculus follow-up (2026-10-11):** UnitRMS uses each independent stacked block's max fan (the existing executor
+    is correct; a conformance test rejects the flattened fan), and ScoreClip maps per-coordinate factors through
+    flattened projections according to conservative per-primitive coordinate rules, so a scalable operand clips scores
+    with a decoupled shared component without an optimizer-level operation or model case.
 - **Dropout** (2026-10-03):
   - `primitives/dropout.py`;
   - noise channels via `rules.noise_assumptions`;

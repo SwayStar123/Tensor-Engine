@@ -38,38 +38,38 @@ theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : L
       first | exact ⟨hx, hy⟩ | exact hx | exact hy | (intro N hN; simp [hx N hN]) | (intro N hN; simp [hy N hN]) | skip
   · simp [claimSum, termProd, ADD_BOUND, Q]
 
-/-- `delta` of an activation: claims.ACT_LIPSCHITZ, ms(act(x + d) - act(x)) ≤ c² ms(d). -/
+/-- `delta` of an activation: claims.ACT_LIPSCHITZ (claims.ACT_SOFTPLUS_LIPSCHITZ for softplus),
+    ms(act(x + d) - act(x)) ≤ c² ms(d). -/
 theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : OptScale A r qx dx) (h0 : Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qx N) : UpperSum A r qz ts := by
-  cases dx with
-  | none =>
-    simp [delta, hk, nth, need, Claim.present, Claim.exponent, ACT_LIPSCHITZ] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upperSum_nil_of_zero fun N hN => by simpa [show qx N = 0 from hx N hN] using hid N hN
-  | some d =>
-    have heq : ∃ s1, (ACT_LIPSCHITZ.present [("dx", some d)]).run s1 = .ok (ts, s') := by
+  have heq : ∃ s1, ((if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_LIPSCHITZ
+      else ACT_LIPSCHITZ).present [("dx", dx)]).run s1 = .ok (ts, s') := by
+    cases dx with
+    | none => exact ⟨s, by simpa [delta, hk, nth, need] using h⟩
+    | some d =>
       by_cases hb : BOUNDED_INPUT.contains op.fn = true
       · have hb' : op.fn ∈ BOUNDED_INPUT := by simpa using hb
         have : (delta op (x :: xr) (some d :: dr) p ctx).run s
-            = (requireLe d Exp.one >>= fun _ => ACT_LIPSCHITZ.present [("dx", some d)]).run s := by
+            = (requireLe d Exp.one >>= fun _ => (if ["softplus", "sqrt_softplus"].contains op.fn
+                then ACT_SOFTPLUS_LIPSCHITZ else ACT_LIPSCHITZ).present [("dx", some d)]).run s := by
           simp [delta, hk, nth, need, bounded, hb']
         rw [this] at h
         obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
         exact ⟨s1, h1⟩
-      · have : (delta op (x :: xr) (some d :: dr) p ctx).run s = (ACT_LIPSCHITZ.present [("dx", some d)]).run s := by
-          simp at hb
-          simp [delta, hk, nth, need, bounded, hb]
-        exact ⟨s, this ▸ h⟩
-    obtain ⟨s1, h1⟩ := heq
-    let Q : String → ℝ → ℝ := fun _ => qx
-    refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    · simp [ACT_LIPSCHITZ, Q]; exact h0
-    · simp [ACT_LIPSCHITZ, Scaled, lookupE, Q]; exact hx
-    · simp [ACT_LIPSCHITZ]
-    · simp [claimSum, termProd, ACT_LIPSCHITZ, Q]
+      · simp at hb
+        exact ⟨s, by simpa [delta, hk, nth, need, bounded, hb] using h⟩
+  obtain ⟨s1, h1⟩ := heq
+  let Q : String → ℝ → ℝ := fun _ => qx
+  split at h1 <;>
+  · refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
+    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, Q]; exact h0
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, Scaled, lookupE, Q, OptScale] at hx ⊢; exact hx
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
+      intro N hN; simp [hx N hN]
+    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, Q]
 
 /-- `delta` of a bias: claims.ADD_BOUND, the change of x + b is dx + db (one step of the bias: `qmu`). -/
 theorem delta_bias_sound (op : OpInfo) (hk : op.kind = "bias") (x : Exp) (xr : List Exp) (dx : Option Exp)

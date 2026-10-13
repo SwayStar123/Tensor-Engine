@@ -30,7 +30,7 @@ from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.assumptions import Propagation
 from tensor_engine.exponents import ONE
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 F = Fraction
 OFF = Assumptions(desiderata=())

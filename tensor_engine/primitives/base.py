@@ -136,6 +136,10 @@ class Primitive:
         score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
         return ()
 
+    def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
+        """Input whose independent ``dims`` scales remain independent at the output; default: none."""
+        return None
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise

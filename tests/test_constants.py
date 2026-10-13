@@ -7,13 +7,15 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.gaussian_quadrature import normal_nodes
+
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 
 def test_attention_math_is_owned_by_its_primitives():
@@ -99,8 +101,7 @@ ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
 def _legacy_act_rms(fn, input_rms):
     """The 120-node Gauss-Hermite act_rms that composite Gauss-Legendre replaced (kept to compare)."""
     from tensor_engine.constants import ACTIVATIONS
-    nodes, weights = np.polynomial.hermite_e.hermegauss(120)
-    weights = weights / weights.sum()
+    nodes, weights = normal_nodes(120)
     return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
 
 

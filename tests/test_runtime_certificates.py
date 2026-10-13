@@ -8,7 +8,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 
 def mlp_with_positions():
@@ -133,6 +133,28 @@ def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
     monkeypatch.setattr(solver, "_verify_returned_envelopes", corrupt)
     with pytest.raises(DerivationError, match="gradient evaluation"):
         derive_for(mlp_with_positions(), ADAM)
+
+
+def test_gradient_evaluation_cache_is_an_immutable_snapshot(monkeypatch):
+    original = solver._verify_returned_envelopes
+
+    def inspect_cache(derivation, certificates):
+        certificate = next(c for c in certificates if c.samples)
+        name = next(iter(certificate.samples))
+        evaluator = solver._gradient_evaluators.get()[id(certificate)]
+        expected = evaluator(name, certificate.point)
+        cache = evaluator.__kwdefaults__["cache"]
+        snapshot = cache[tuple(certificate.point)]
+
+        assert isinstance(snapshot, tuple)
+        assert all(isinstance(item, tuple) and isinstance(item[1], Fraction) for item in snapshot)
+        certificate.samples[name] += 1
+        assert evaluator(name, certificate.point) == expected
+        certificate.samples[name] = expected
+        return original(derivation, certificates)
+
+    monkeypatch.setattr(solver, "_verify_returned_envelopes", inspect_cache)
+    derive_for(mlp_with_positions(), ADAM)
 
 
 def test_infeasibility_certificate_cannot_substitute_its_own_pin():

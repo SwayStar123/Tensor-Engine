@@ -21,7 +21,7 @@ computes from them; they validate reading a hidden layer's scale as a determinis
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Rates"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
@@ -199,4 +199,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

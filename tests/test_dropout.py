@@ -20,7 +20,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import dropout as dropout_op
 from tensor_engine.validate import measure_noise, measure_noise_layers
 
-from .models import dropout_mlp, dropout_stack
+from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 HALF = Fraction(1, 2)
 
@@ -457,7 +457,7 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     """No rule of its own: DROPOUT_NOISE on the probabilities (relative size rho: noise = p's scale, seq^-1), the attend's
     independent sum over the keys (x seq^1/2) and the trained output scale 1: noise ratio seq^-1/2 at the attention
     output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
-    from .models import dropout_attention
+    from tensor_engine.model_zoo.models import dropout_attention
     d = derive_for(dropout_attention(), ADAM)
     assert d.issues == []
     assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
@@ -471,7 +471,7 @@ def test_attention_probability_noise_conformance_along_the_sequence():
     """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
     keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; the measured signal falls a
     little slower, the values of nearby positions being correlated: `Assumptions.value_independence`)."""
-    from .models import dropout_attention
+    from tensor_engine.model_zoo.models import dropout_attention
     g = dropout_attention(p=0.2)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
@@ -493,7 +493,7 @@ def test_attention_probability_noise_conformance_along_the_sequence():
 def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit):
     from tensor_engine import UnitInit
     from tensor_engine.step_constants import step_constants
-    from .models import dropout_attention
+    from tensor_engine.model_zoo.models import dropout_attention
 
     graph = dropout_attention()
     d = derive_for(graph, ADAM)

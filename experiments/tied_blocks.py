@@ -30,7 +30,7 @@ from tensor_engine import ADAM, Mono, derive_for, parameterize, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _inputs, _ratios
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 BASE = {"vocab": 64, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 128}
 DEPTHS = (2, 4, 8, 16, 32)

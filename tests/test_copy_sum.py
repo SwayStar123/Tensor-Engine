@@ -7,7 +7,9 @@ independent mean-zero, so the sum is CLT whatever is trainable. Checked against 
 graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
 (`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
 """
+import pickle
 from fractions import Fraction
+from functools import cache
 
 import numpy as np
 import pytest
@@ -16,7 +18,7 @@ import torch
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
 from tensor_engine.tp.program import LimitModel
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.tp_checks import limit_vs_finite
 
 
@@ -52,18 +54,36 @@ def _limit(trainable, optimizer, lr, virtual):
     return cmp.rows[(1, ("grad V", 0))]
 
 
-def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
-    """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
+@cache
+def _series_bytes(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     graph = M.copy_sum(trainable, grow_slot)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
                        base_eps=None).train(tokens, targets, 2)
-    return trace.grads[1][("V", 0)], trace.resolution
+    return pickle.dumps((trace.grads[1][("V", 0)], trace.resolution))
+
+
+def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
+    """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
+    return pickle.loads(_series_bytes(trainable, optimizer, lr, virtual, seed, grow_slot))
 
 
 def _rms(series, e):
     return float(series.terms[Fraction(e)].coef.pow(2).mean().sqrt()) if Fraction(e) in series.terms else 0.0
+
+
+@pytest.mark.slow
+def test_cached_series_results_are_mutation_isolated():
+    first_series, first_resolution = _series(True, SGD, 0.5, 16)
+    first_series.terms.clear()
+    first_resolution.floors["poison"] = 1.0
+
+    second_series, second_resolution = _series(True, SGD, 0.5, 16)
+    assert second_series.terms
+    assert "poison" not in second_resolution.floors
+    assert first_series is not second_series
+    assert first_resolution is not second_resolution
 
 
 @pytest.mark.slow

@@ -27,7 +27,7 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import Optimizer, group_transform, with_settings
+from .calculus import ManifoldPer, ManifoldStep, Optimizer, group_transform, with_settings
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
@@ -67,7 +67,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
-    return {**config, "sphere": True, "per": manifold.per, "step": manifold.step}
+    return {**config, "sphere": True, "per": manifold.per.value, "step": manifold.step.value}
 
 
 class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
@@ -223,6 +223,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if "kind" in group:
             raise ValueError(f"param group {group.get('name', '')!r} has a 'kind' (the removed ChainOptimizer's key); "
                              "groups carry a 'transform' (or name it by 'direction')")
+        group = dict(group)
+        if "per" in group:
+            group["per"] = ManifoldPer(group["per"]).value
+        if "step" in group:
+            group["step"] = ManifoldStep(group["step"]).value
         super().add_param_group(group)
         group = self.param_groups[-1]
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])

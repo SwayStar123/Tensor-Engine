@@ -5,7 +5,7 @@ import pytest
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, derive, parameterize
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 

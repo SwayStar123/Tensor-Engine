@@ -568,7 +568,7 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     from tensor_engine.geometry import PRESETS
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import _angle
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     g = PRESETS["hyperp"]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, g.optimizer, init_independent_of=("depth",))

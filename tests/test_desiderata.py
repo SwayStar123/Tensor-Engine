@@ -14,7 +14,7 @@ from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
-from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -105,7 +105,7 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     (larger learning rates) and keeps it because it satisfies the desiderata exactly. Measured along the width
     (`tests/test_dropout.py::test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata`, 3 seeds):
     the features' relative change falls like width^-0.45 (pure) and stays at width^+0.07 (default)."""
-    from tests.models import dropout_mlp
+    from tensor_engine.model_zoo.models import dropout_mlp
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)
     assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {} and on.enforced == ("width",)
@@ -178,6 +178,27 @@ def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,) * 4)
         with pytest.raises(ValueError, match="infeasibility witness"):
             solve._certify_branches(*solve._branch_requests.get()[0])
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
+def test_case_split_limit_does_not_request_an_uncapped_replay(monkeypatch):
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+
+    def exhaust(*args):
+        raise solve.CaseSplitLimitError("the case split is too large")
+
+    monkeypatch.setattr(solve, "_enforce", exhaust)
+    try:
+        with pytest.raises(solve.CaseSplitLimitError, match="too large"):
+            solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,))
+        assert certificates == []
+        assert solve._branch_requests.get() == []
     finally:
         solve._branch_requests.reset(request_token)
         solve._solve_certificates.reset(token)

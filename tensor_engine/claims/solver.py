@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Solver.lean`; pro
 `formal/TensorEngine/Proofs/Solver.lean`; the checker in `formal/TensorEngine/Proofs/Solver/Check.lean`."""
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Solver"
 # Lean modules the generated statements import: the certificate data types and the executable checker
@@ -126,4 +126,4 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
     )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

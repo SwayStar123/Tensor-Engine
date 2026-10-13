@@ -25,7 +25,8 @@ from tensor_engine.tp.compare import compare
 
 from experiments.models.frontier import REPLICAS
 
-OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
+OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON,
+              **{name: preset.optimizer for name, preset in PRESETS.items() if name not in ("mup", "unit")}}
 
 
 @functools.cache
@@ -48,7 +49,8 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
             p.zero_init = False
     d = derive_for(graph, opt)
     at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
-    rules = parameterize(d, opt, PRESETS["mup"].gauge)
+    gauge = PRESETS[optimizer].gauge if optimizer in PRESETS else PRESETS["mup"].gauge
+    rules = parameterize(d, opt, gauge)
     base = {name: t.base_sizes[name] for name in graph.dims}
     streams = roles.blocks(graph)
     gen = torch.Generator().manual_seed(seed)
