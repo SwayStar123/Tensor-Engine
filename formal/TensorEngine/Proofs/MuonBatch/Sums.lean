@@ -1,5 +1,5 @@
 /- Sums over the pseudo-columns p = w B + a of a batch of B samples per step. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 set_option linter.deprecated false
 

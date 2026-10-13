@@ -1,6 +1,6 @@
 /- Truncated expectations: integrating a pointwise bound that holds on an event E (the trained theorems' operator-norm
    event). Only the bounding functions need to be integrable. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open MeasureTheory
 

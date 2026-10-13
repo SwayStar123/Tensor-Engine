@@ -5,7 +5,7 @@
 
    The gap between the Float definitions (executed) and these ℝ ones is only the scalar instance:
    the same definition, with Float arithmetic rounded and ℝ arithmetic exact. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Ops
 
 open Finset

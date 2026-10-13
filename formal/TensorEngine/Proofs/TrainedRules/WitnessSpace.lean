@@ -1,7 +1,7 @@
 /- Non-vacuity witness, part 1: a probability space of independent standard Gaussians indexed by a finite type, with
    the facts the trained theorems read about it: the coordinates are measurable, standard Gaussian, independent, in
    L², and any two functions that depend on disjoint sets of coordinates are independent. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Elementwise
 
 set_option linter.unusedSimpArgs false

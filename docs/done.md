@@ -1,4 +1,6 @@
 # Done
+- **Lean import memory (2026-10-13).** Replaced all 120 direct `Mathlib` umbrella imports with the shared focused subset. Source-graph counts (including Mathlib dependencies) fell from 8,530 modules at both the median and maximum to 3,481 at the median and 3,486 at the maximum.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

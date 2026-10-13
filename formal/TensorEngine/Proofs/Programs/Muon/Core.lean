@@ -7,7 +7,7 @@
    norm is √tr(Cᵀ AᵀA C BᵀB). With the width factors made explicit (`orthogonalise_core`): the executed
    `Ops.orthogonalise steps (ε0/√n)` of A C Bᵀ/(n√n) is A R Bᵀ/n with R a function of the NORMALISED Gram matrices
    AᵀA/n, BᵀB/n only — scalar moments. Exact, every n ≥ 1. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.OpsReal.Updates
 
 open Matrix Finset

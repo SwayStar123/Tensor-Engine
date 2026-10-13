@@ -7,7 +7,7 @@
    * `adam_shift_lower`: the same for Adam's first step d = -k eta psi(g), g = k F'(s) u, psi(g) = g / (|g| + eps) (eta >= 0,
      eps >= 0): -u G >= eta (|g| - eps) - |u| S2 (k eta)^2 / 2.
    They are pointwise inequalities; their expectation over independent s and u (Gaussian) is the certificate's derivation. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Coefficients.Readout
 
 open Set

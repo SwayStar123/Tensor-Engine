@@ -1,7 +1,7 @@
 /- Chi-square lower tail (area TrainedAttention, the Gaussian witness): for n independent standard Gaussians
    P(Σ Z_i² ≤ n/2) ≤ (e^(1/4)/√2)^n ≈ 0.908^n (Chernoff with E exp(-Z²/2) = 1/√2). This is the probability bound of the
    embedding's norm-input lower-bound event (the embedding output at a position is a Gaussian column). -/
-import Mathlib
+import TensorEngine.MathSubset
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

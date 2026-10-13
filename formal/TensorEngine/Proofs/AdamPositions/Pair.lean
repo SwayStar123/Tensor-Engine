@@ -4,7 +4,7 @@
    inputs at one input coordinate). For a, b ∈ ℝ^R write ⟨a, Z⟩ = Σ_l a_l Z_l (`lin`). With G = ⟨a, Z⟩ the summed
    gradient entry (a = Aᵀ g: the K positions' backward signals g_k through the mixing A of the inputs
    x_k = ⟨A_k, Z⟩) and X = ⟨b, Z⟩ the test input: E[X s(G)] = (⟨a, b⟩ / |a|²) E[G s(G)] for every bounded measurable s. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.AdamPositions.Defs
 

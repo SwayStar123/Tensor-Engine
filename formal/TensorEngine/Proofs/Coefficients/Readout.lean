@@ -6,7 +6,7 @@
      same with a function A of an independent factor entering g (Fubini over A);
    * `adam_step_lower`: the Adam first step ψ(g) = g / (|g| + ε) has g ψ(g) >= |g| - ε, `adam_step_half`: |ψ(g)| >= 1/2 where
      |g| >= ε and g ≠ 0. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open MeasureTheory ProbabilityTheory Set
 

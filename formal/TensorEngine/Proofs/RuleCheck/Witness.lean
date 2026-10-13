@@ -6,7 +6,7 @@
    of the coordinates in a finite set S is independent of a function of those in a disjoint set T
    (`indep_of_dep`). These are the claims' own hypotheses (orthogonal entries of a given second moment, independence
    of a row of a weight matrix from the layers before it) for Rademacher weights. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

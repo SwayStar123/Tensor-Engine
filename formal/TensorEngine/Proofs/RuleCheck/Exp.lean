@@ -5,7 +5,7 @@
    `val A r e = Σ_{a ∈ A} e.get a * r a` over a finite set A of axes (any A containing the axes in play; the lemmas
    hold for every A). Everything is proved from `get_build` (the coordinates of a canonical vector), never from the
    list structure. -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Rules.Model
 
 namespace TensorEngine.Rules

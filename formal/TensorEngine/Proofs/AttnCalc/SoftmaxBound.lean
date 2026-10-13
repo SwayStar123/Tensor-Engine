@@ -7,7 +7,7 @@
    * Σ dS² ≤ 8 (1 - p_j)² Σ v² for every key j (a saturated row, one key carrying 1 - r, has derivative O(r))
    * top key j (p_k ≤ p_j): Σ dS² ≤ 32 (p_j (1 - p_j))² Σ v², and v = e_j gives Σ dS² ≥ (p_j (1 - p_j))²:
      the worst-case gain of the softmax derivative is Θ(p_max (1 - p_max)) for any scores. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open Finset
 

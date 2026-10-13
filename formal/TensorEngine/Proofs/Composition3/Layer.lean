@@ -10,7 +10,7 @@
    * `act_sq_of_flip`: an activation with act(z)² + act(-z)² = c z² (relu: c = 1; leaky relu: 1 + slope²;
      identity / abs: 2) has E act(H)² = (c / 2) E H² for a pre-activation H whose sign flip preserves the law of
      act(H)². -/
-import Mathlib
+import TensorEngine.MathSubset
 import TensorEngine.Proofs.Composition.Lemmas
 
 open MeasureTheory ProbabilityTheory

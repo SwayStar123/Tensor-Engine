@@ -2,7 +2,7 @@
    e^{-u} ≤ 1 - u + u²/2, u ≥ 0): if Y_i ≥ 0 are independent with E Y_i = v_i and E Y_i² ≤ κ v_i², then for t ≥ 0
        P(Σ Y_i ≤ Σ v_i - t) ≤ exp(-t² / (2 κ Σ v_i²)).
    For Y_i = X_i² with X_i ~ N(0, v_i): E Y² = 3 v², so κ = 3: the confinement statistic's lower tail. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open MeasureTheory ProbabilityTheory Real
 

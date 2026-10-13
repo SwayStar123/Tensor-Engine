@@ -8,7 +8,7 @@
      (QL sign x)(QR sign y)ᵀ with ‖S‖_F² = #{x ≠ 0} · #{y ≠ 0} (the two sides' counts multiply), and it acts on
      the example's input b as S b = (QL sign x) Σ_l |y_l|;
    * one-sided (left rotation only) on a rank-one G with the eigenbasis: S = (a/|a|) sign(b)ᵀ, ‖S‖_F² = #{b ≠ 0}. -/
-import Mathlib
+import TensorEngine.MathSubset
 
 open Finset Matrix
 
