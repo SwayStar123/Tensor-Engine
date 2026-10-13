@@ -19,8 +19,8 @@ from tests.patching import patch_claim
 F = Fraction
 ONE = Mono()
 SIZES = (Mono.of(width=1), Mono.of(depth=1), Mono.of(seq=1), Mono.of(width=1, depth=F(1, 2)))
-DILUTIONS = (ONE, Mono.of(seq=1), Mono.of(width=F(1, 2)))
-HOWS = ("aligned", "independent", "diluted", "1/2", "3/4", "0", "1")
+EFFECTIVE = (ONE, Mono.of(seq=1), Mono.of(width=F(1, 2)))
+HOWS = ("aligned", "independent", "1/2", "3/4", "0", "1")
 
 
 def _with_terms(claim, terms):
@@ -48,19 +48,19 @@ def test_equicorrelated_terms_are_the_coherence_reading():
     assert EQUICORRELATED_SUM.coef(1, "size") == SUM_OF_MEAN_PLUS_NOISE.coef(1, "size") == F(1, 2)
     assert EQUICORRELATED_SUM.value("aligned_fraction") == 0
     assert EQUICORRELATED_SUM.value("independent_fraction") == 1
-    for size, eff in itertools.product(SIZES, DILUTIONS + SIZES):
+    for size, eff in itertools.product(SIZES, EFFECTIVE + SIZES):
         assert (EQUICORRELATED_SUM.exponent(size=size, effective=eff)
                 == SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-eff / 2, noise=ONE))
 
 
-@pytest.mark.parametrize("size,dilution,how", list(itertools.product(SIZES, DILUTIONS, HOWS)))
-def test_sum_gains_is_the_equicorrelated_reading(size, dilution, how):
-    eff = rules._effective_count(size, how, dilution)
+@pytest.mark.parametrize("size,how", list(itertools.product(SIZES, HOWS)))
+def test_sum_gains_is_the_equicorrelated_reading(size, how):
+    eff = rules._effective_count(size, how)
     named = {"aligned": size * EQUICORRELATED_SUM.value("aligned_fraction"),
-             "independent": size * EQUICORRELATED_SUM.value("independent_fraction"), "diluted": dilution}
+             "independent": size * EQUICORRELATED_SUM.value("independent_fraction")}
     expected = named[how] if how in named else size * F(how)
     assert eff == expected
-    assert rules.sum_gains(size, how, dilution) == rules._prune(EQUICORRELATED_SUM.exponent(size=size, effective=eff))
+    assert rules.sum_gains(size, how) == rules._prune(EQUICORRELATED_SUM.exponent(size=size, effective=eff))
 
 
 def test_aligned_and_independent_sums():
@@ -116,10 +116,10 @@ def test_equicorrelated_bounds_and_special_cases():
 
 # needs rule integration
 def test_sum_gains_comes_from_the_equicorrelated_claim(monkeypatch):
-    size, dilution = Mono.of(depth=1), Mono.of(seq=1)
+    size = Mono.of(depth=1)
     changed = _with_terms(EQUICORRELATED_SUM, ((("size", F(1)), ("effective", F(-1, 4))), (("size", F(1, 2)),)))
     patch_claim(monkeypatch, rules, "EQUICORRELATED_SUM", changed)
-    assert rules.sum_gains(size, "diluted", dilution) == [size - dilution / 4, size / 2]
+    assert rules.sum_gains(size, "1/2") == [size - size / 8]          # 1 - 1/8 against the CLT term's 1/2
     assert rules.sum_gains(size, "independent") == [size * F(3, 4)]
 
 
