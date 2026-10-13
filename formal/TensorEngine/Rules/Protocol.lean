@@ -46,7 +46,7 @@
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -164,7 +164,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
            depth := ← opt f "depth", dilution := ← opt f "dilution",
-           block := ← opt f "block", summed := ← opt f "summed",
+           block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",

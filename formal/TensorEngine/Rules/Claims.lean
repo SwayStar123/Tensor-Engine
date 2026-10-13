@@ -213,7 +213,7 @@ def HYPER_DEPTH_BOUND : Claim :=
 
 /-- `hyper_stream_deviation` -/
 def HYPER_STREAM_DEVIATION : Claim :=
-  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+  { name := "hyper_stream_deviation", terms := [], constants := [] }
 
 /-- `hyper_stream_forward` -/
 def HYPER_STREAM_FORWARD : Claim :=
