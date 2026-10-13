@@ -264,6 +264,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
+
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
+          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
+          α = ½, other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
           recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
