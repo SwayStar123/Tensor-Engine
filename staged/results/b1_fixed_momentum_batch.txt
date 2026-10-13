@@ -1,0 +1,130 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to B1 (batch-size and duration rules for
+fixed-momentum, post-filter-normalised optimizers: Muon, Lion, momentum sign). Bundle (not available here):
+B1_technical_note.md, B1_analysis_and_float64_checks.zip (derivations, executable checks, raw results, exact-rational
+exponent-balance module compile_exponents.py). Numerical results are coefficient checks and small stochastic experiments,
+not a transformer optimal-lr sweep.
+
+MAIN: fixed momentum admits a square-root batch rule for all three executed optimizers in a centred, stable, weak-noise
+regime; Muon's finite quintic does not change that exponent. Qualifications: (1) noise dominance does not imply centred
+updates (an asymmetric zero-mean law gives a nonzero stationary mean update in all three); (2) batch invariance does not
+determine duration scaling (eta ~ sqrt(B/D) preserves a diffusion budget; a D-independent trajectory also needs a
+weak-force scaling); (3) horizon-scaled momentum gives a different limit with eta ~ B/D (not Adam's sqrt(B/D)).
+
+1. STATIONARY RESPONSE. h = B/D, tau = k h, theta_{k+1} = (1 - eta lambda) theta_k - eta U_k (U incl. Muon shape factor;
+lambda LR-coupled decoupled wd). Frozen theta: b_B = E_pi U_0, Gamma_B = sum_{j in Z} Cov_pi(U_0, U_j) (integrated, not
+one-step); general state-dependent noise needs a homogenisation-corrector condition (sec. 8).
+(1) v_B = eta b_B/h, Q_B = eta^2 Gamma_B/h, Lambda_B = eta lambda/h (from (1/N) Var(sum U) -> Gamma_B, absolute covariance
+summability). Necessary frozen-coefficient matching; with additive leading noise and weak force they give the SDE.
+(2) b_B = B^alpha D^delta b_bar, Gamma_B = B^gamma D^zeta Gamma_bar, eta ~ B^p D^q: p = 1 - alpha = (1 - gamma)/2,
+q = -1 - delta = -(1 + zeta)/2; equivalently 2 alpha - gamma = 1, 2 delta - zeta = -1; otherwise no scalar lr exponent.
+Direction / shape changes: scalar norms insufficient. Multiple groups: Q = (1/h) diag(eta_g) Gamma diag(eta_g) (cross blocks).
+(3) wd: lambda = Lambda h/eta (exact finite-step lambda = (1 - e^(-Lambda h))/eta; Euler error bound
+Lambda^2 h/(2(1 - Lambda h))). Per-step shrinkage eta lambda must not get lambda's exponents.
+
+2. RULES (fixed network shape). Centred weak noise, fixed fast memory, stable response and integrated covariance: eta
+sqrt(B/D) (diffusion-budget convention), lambda sqrt(B/D), betas fixed. Signal-dominated, fixed memory tracking the force:
+eta B/D, lambda 1, betas fixed. Horizon-memory post-filter normalisation: eta B/D, lambda 1, relevant gaps ~ B/D.
+Asymmetric/uncentred or crossover: no universal monomial; enforce eta lambda/h = Lambda; memory class explicit.
+Trajectory-transfer rules, not loss-optimal-lr theorems.
+(4) centred degree-zero weak noise: b_B = sqrt(B) J A(theta) + o, Gamma_B ~ Gamma_0. eta = c(D) sqrt(B) fixes B; nothing
+selects c(D). eta = l sqrt(B/D): v = l sqrt(D) J A, Q = l^2 Gamma_0 (fixes diffusion, not force). Weak-force family
+(5) A_D = a/sqrt(D) gives (6) d theta = -[l J a + Lambda theta] d tau + l Gamma_0^(1/2) dW. Scaling the loss by D^-1/2 does
+not impose (5) (scales noise too). Fixed A, deterministic weak-noise progress: eta ~ sqrt(B)/D (diffusion ~ 1/D).
+Probability: g_B = A + (1/B) sum zeta_i = A + B^-1/2 xi_B; xi_B's law depends on B. Explicit results: independent
+Gaussian token/step noise; non-Gaussian needs centring, stable response expansion, uniform stationary functional CLT,
+mixing; cumulant claims need moments (arXiv 1808.02378 route). Width/depth claims need uniform certificates; no nonzero
+B, D init exponent follows.
+
+3. FILTERS (DC gain one). Momentum sign w_j = (1-mu) mu^j. Lion (update-before-state ordering): w_0 = 1 - beta1,
+w_j = beta1 (1 - beta2) beta2^(j-1). Muon: Y_k = (1+mu) G_k + sum_{j>=1} mu^(j+1) G_{k-j}, H = (1-mu) Y: w_0 = 1 - mu^2,
+w_j = (1-mu) mu^(j+1). S_l = sum w_j^l. (filter: S2, N_mean/B = 1/S2, N_cov/B, mean lag) momentum sign .95: 0.02564103,
+39.0000, 19.5128, 19; Lion (.9, .99): 0.01407035, 71.0714, 1.97646, 90; Muon Nesterov .95: 0.03039103, 32.9045, 8.19374,
+18.05. Lion's long memory does not imply large N_cov.
+(7) Var H = sigma^2 S2/B; skew(H) = skew(zeta) S3/(sqrt(B) S2^(3/2)); excess(H) = excess(zeta)/N_cov; N_cov = B S2^2/S4,
+N3 = B S2^3/S3^2 >= N_cov. Neither establishes Gaussianity, density at zero, spectral concentration or autocorrelation.
+Sign coordinate SNR r = sqrt(B) A/(sigma sqrt(S2)); Gaussian (8) b(r) = 2 Phi(r) - 1; (9) |b(r) - sqrt(2/pi) r| <=
+sqrt(2/pi) |r|^3/6 (so |r| <= sqrt(6 delta) certifies relative error delta of the linear mean response, not covariance);
+(10) |b(r) - sign r| <= sqrt(2/pi) e^(-r^2/2)/|r| (non-Gaussian finite variance: 2/r^2). Aggregate SNR does not make every
+coordinate signal-dominated.
+(11) zero force: Gamma_0 = 1 + (4/pi) sum_{k>=1} arcsin rho_k; momentum sign 27.11150334, Lion 45.92699386.
+(12) C_r(rho) = (2/pi) int_0^{arcsin rho} exp[-r^2/(1 + sin t)] dt, Gamma(r) = 1 - b(r)^2 + 2 sum C_r(rho_k).
+Crossover: p_drift = 1 - r phi(r)/(2 Phi(r) - 1), p_diffusion = 1/2 - (1/2) d log Gamma/d log B; at r = 1: momentum sign
+0.645563 / 0.892716, Lion 0.645563 / 0.955104: one lr cannot satisfy both; differing r_i rotate the averaged update.
+(13) symmetric non-Gaussian density p, p(0) > 0, |p''| <= M: |E sign(Z + a) - 2 p(0) a| <= M |a|^3/3.
+
+4. MUON (executed NS5). (14) F_{c eps}(c Y) = F_eps(Y): degree zero (zero or scaled eps) whether saturated or in the linear
+region; linear quintic gives a^5 Y/||Y||_F, not SGD. q_NS = ||Y||_op/||Y||_F, a = 3.4445: for q_NS <= a^-5,
+0 <= 1 - f5(t)/(a^5 t) <= C5 t^2; (15) a^5 = 484.876287100183, C5 = (|b|/a) sum_{j=0..4} a^(2j) = 29998.1365954;
+(16) ||F(Y) - a^5 Y/||Y||_F||_F <= a^5 C5 q_NS^2; sufficient q_NS <= min(a^-5, sqrt(delta/C5)). q_NS alone cannot establish
+polar-like behaviour. K = min(a^5, (5/4) sqrt(r*)): ||F|| <= K, <Y, F(Y)> >= (2/3)||Y||_F (finite-NS bounds; arXiv
+2609.39595). Gaussian Z, d = rows x cols, R = ||Z||_F: D_v E F(Z + v)|_0 = kappa I, kappa = E<F(Z), Z>/d;
+(17) 2 E R/(3d) <= kappa <= a^5 E R/d, E R = sqrt2 Gamma((d+1)/2)/Gamma(d/2); (18) ||E F(Z + v) - kappa v||_F <= (K/sqrt6)
+||v||_F^3 (oddness, H3, E H3^2 = 6). v = sqrt(B) A/(sigma sqrt S2) (isotropic); sufficient ||v||^2 <= delta sqrt6 kappa/K.
+(19) Gamma_0 = gamma I, kappa^2/S2 <= gamma <= E||F(Z)||_F^2/(d S2) (linear chaos kappa Z; higher chaos nonnegative;
+rho^l <= rho). (17)-(19) establish the centred weak-noise square-root rule for actual NS5.
+Strong signal: b_B = F(A) + O(1/B), (20) Gamma_B = (1/B) DF(A) Sigma DF(A)^T + o(1/B) (no S2: DC gain one); eta ~ B also
+matches angular diffusion at fixed D; eta ~ B/D: diffusion O(1/D), deterministic duration limit.
+
+5. ASYMMETRIC COUNTEREXAMPLE. X = -1 w.p. 1 - p, (1-p)/p w.p. p (mean zero; scale to variance one). H = -1 + (1/p) sum
+w_j I_j; (21) P(H >= 0) <= K p + sum_{j>=K} w_j, E sign H <= 2(K p + sum_{j>=K} w_j) - 1. p = 1e-4, K = 500 (proved upper
+bound / float64 mean): momentum sign -0.900000 / -0.974869; Lion -0.888054 / -0.908607; scalar NS5 Muon -0.626793 /
+-0.679078 (F(y) = f5(1) sign y, f5(1) = 0.6964364094697522; embeds in a rank-one direction). Symmetric Gaussian with same
+mean/variance gives zero. (22) centring tolerance b_{0,B} = o(sqrt(B/D)); if |b_{0,B}| <= C/sqrt(B) then unwanted drift
+<= C sqrt(D)/B: sqrt(D) << B << D suffices; N_cov alone does not supply the approximation theorem. Dependent symmetric
+noise can give zero susceptibility: xi_k = (Z_k - mu Z_{k-1})/(1-mu), filtered noise exactly Z_k, E sign(A + B^-1/2 Z) = 0
+for |A| sqrt(B) < 1 (also Lion, scalar Muon via inverse filters; violates independent-step noise).
+
+6. SLOW MOMENTUM. beta = e^(-kappa h); A_D = a/sqrt(D), z = sqrt(D) m: (23) dz = kappa(a(theta) - z) d tau + kappa Sigma^(1/2)
+dW, d theta = -l F(z) d tau - Lambda theta d tau, eta = l h, lambda = Lambda/l (Lindeberg, well-posed). Finite-variation
+parameter path, not the fast-memory diffusion. Muon m = (1-mu) M: (1-mu) Y = (1-mu) G + mu m; 1 - mu = O(h) leaves NS5 of z.
+Lion: 1 - beta2 ~ h, 1 - beta1 = o(sqrt h) suffices (both ~ h works; beta1 fixed with beta2 slow is another hybrid, not
+covered). Strong fixed force: dm/dt = kappa(A - m), dtheta/dt = -l F(m) - Lambda theta, eta ~ h.
+Vs slow Adam: m = O(D^-1/2), sqrt(v) = O(B^-1/2): normalised update O(sqrt h), eta = O(sqrt h); post-filter normalisation
+removes momentum amplitude, update O(1), eta = O(h).
+Muon eps (raw M storage): fixed mu noise-dominated B^-1/2; fixed mu fixed signal 1; slow mu weak force B^-1 D^(1/2); slow mu
+fixed signal B^-1 D. (24) eps_raw = eps_bar/(sqrt(D)(1-mu)) ~ eps_bar sqrt(D)/(kappa B); EMA storage eps_bar/sqrt(D). Zero
+or uniformly negligible eps needs no exponent; fixed positive eps cannot be assumed negligible for large B. eps-dominated
+linear region F ~ a^5 Y/eps is degree one (different rule). Lion and sign have no eps.
+
+7. FIXED-BETA ADAM AND 0.36. Fixed betas, eps ~ B^-1/2: same covariance/oddness, batch exponent 1/2 under a common law and
+fast-state CLT. a_j = (1-beta1) beta1^j, d_j = (1-beta2) beta2^j, r = sqrt(sum d_j g_j^2): J = E 1/(r+eps) - sum a_j d_j
+E g_j^2/(r (r+eps)^2); (25) J >= beta1 E 1/(r+eps) >= beta1/(1+eps) > 0. beta1^2 < beta2: |U|^2 <= (1-beta1)^2/((1-beta2)
+(1 - beta1^2/beta2)); (.9, .95): |U| <= 1.164965. Float64 eps = .1: J = 0.896055 vs bound 0.818182.
+Crossover does not move the trajectory exponent toward 0.36 (Gaussian sign/Lion p_drift in [1/2, 1)). Loss-optimal lr
+differs: quadratic, (26) eta* = A E U/(H E U^2); for momentum sign, Lion, scalar NS5 Muon E U^2 is constant in r so
+(27) p_one-step-optimum = r phi(r)/(2 Phi(r) - 1) = 0.36 at r = 0.9777579859 (0.35443745 at r = 1): exact one-step,
+not a full-training theorem. Fixed-beta Adam stationary-start quadratic: optimum elasticity 0.35246 (block bootstrap
+[0.35092, 0.35390]), numerical only. Compatible with an optimality effect, not established for the GPT run.
+(28) trajectory-preserving eta ~ B^0.36 would need b_B ~ B^0.64, Gamma_B ~ B^0.28 with stable shapes (falsifiable).
+
+8. GENERALISATION. Complete executed update homogeneous of degree q (incl. state and eps gauge), centred weak noise:
+b_B ~ B^((1-q)/2) J A, Gamma_B ~ B^-q Gamma_0; (29) p_B = (1+q)/2; with A_D = a/sqrt(D): (30) eta ~ B^((1+q)/2) D^-1/2,
+lambda ~ B^((1-q)/2) D^-1/2. Degree zero sqrt(B); degree one B. Centring, susceptibility, covariance stability, memory
+separation, tensor shape remain separate requirements. compile_exponents.py: exact-rational balance layer with rejection
+conditions (not a full compiler).
+Corrector warning: x_{k+1} = x_k (1 + sqrt(h) Z_{k+1}), E Z_k Z_{k+j} = rho^|j| Markov signs: frozen mean zero,
+Gamma_Z = (1+rho)/(1-rho), log x_n = (n/2) log(1-h) + atanh(sqrt h) sum Z -> -t/2 + sqrt(Gamma_Z) W; (31) dx =
+(rho/(1-rho)) x dt + sqrt(Gamma_Z) x dW: nonzero Ito drift despite zero frozen response. Compiler status needed:
+corrector_zero / corrector_computed / not_certified (sec. 2 theorem uses theta-independent leading noise: corrector zero).
+
+9. MEASUREMENT. Two independent equal microbatches g1, g2: g_bar = (g1+g2)/2, Delta = (g1-g2)/2, Cov g_bar = Cov Delta =
+Sigma/B, (32) E(||g_bar||^2 - ||Delta||^2) = ||A||^2 (coordinatewise for signs, matrix directions for Muon; correlated tokens
+are not independent samples). Shadow copies of the optimizer state at several aggregation sizes at checkpoints: b_B,
+b_{0,B}, paired small-force response; Muon: NS5 on the full matrix before projecting. Gamma_B from block means / lag window
+(not one pass). Certificate: filtered SNR, centring tolerance (22), stable response/covariance, local stationarity over the
+filter memory; N_cov supporting only; Muon also eps_NS/||Y||_F, ||Y||_op/||Y||_F, smaller singular-value gains.
+Fixed-token predictions (fixed architecture, init, tokens, data, schedule in tau; B via aggregation; sweep lr; scale wd,
+eps): centred weak noise 1/2; signal-dominated 1; horizon-memory post-normalised 1; crossover/uncentred none.
+Float64 (B in {1, 4, 16, 64}, executed recursions, drift-matching lr exponent from stationary responses): momentum sign
+0.501190; Lion 0.497902; actual 4x4 NS5 Muon 0.496514; fixed-beta Adam (noise-scaled eps) 0.500025 (prediction 0.5;
+coefficient transfer, not tuned optima). Rectangular NS5 vs singular-value polynomial max discrepancy 5.0e-15; Muon eps
+gauge 3.8e-15; 4x4 Gaussian Muon kappa = 0.390697 (MC SE 0.000453); Muon integrated covariance block estimate 5.5279 (SE
+~0.9849) within bounds [5.0227, 7.2412]; strong-signal B Gamma_00 stable over B = 16384, 65536, 262144; inverse-filter
+flat responses identical at forces -.5, 0, .5 to 4.5e-16. Longer-horizon scalar weak-force and slow-momentum path checks
+supported the limits; shorter runs showed finite-horizon discrepancies (notably Lion), kept in the logs.
+
+COMPILER DECISION (source): emit sqrt(B/D) for fixed-momentum Muon, Lion, momentum sign only with a centred, stable
+weak-response certificate and an explicit duration convention; emit B/D for certified signal-dominated transfer or a
+separately selected horizon-memory post-normalised limit; in crossover / asymmetric noise solve the measured
+response/covariance balance or report that no scalar rule is certified. Homogeneity proposes an exponent; stationary
+response, integrated covariance and memory/corrector conditions decide validity.
