@@ -16,10 +16,12 @@ The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
 tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
 sweeps that solve's own run gave (its last `_propagate` call).
-The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...);
-a copy whose shifted scales make a rule's result piecewise (`exponents.Envelope`, e.g. a norm's saturation of unordered
-scales) is left out, as is a derivation with a piecewise scale: the Lean model has no piecewise scales (docs/todo.md
-P0.10.1).
+The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
+The Lean model's scales are single power laws; the engine's are piecewise (`exponents.Envelope`). On one ray every scale
+is one power law, and the engine's evaluation read on a ray is the evaluation of the graph grown along it
+(`tests/test_piecewise.py`). So a call (or a sweep) with a piecewise scale among its inputs or results is compared along
+rays (`_rays`): made again on `Graph.along(ray)`. A Lean-defined sweep (`sweep_builtin`) whose engine scales are
+piecewise is checked as a bound: its componentwise values are at least the engine's on every ray.
 Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
 or by both raising.
 
@@ -52,7 +54,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import total_size
+from tensor_engine.graph import along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
@@ -359,9 +361,13 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
 
+class _Piecewise(Exception):
+    """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
+
+
 def _m(m: Mono) -> str:
     if isinstance(m, Envelope):
-        raise NotImplementedError(f"the Lean rule model has no piecewise scales ({m}; docs/todo.md P0.10.1)")
+        raise _Piecewise(str(m))
     return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
 
 
@@ -521,14 +527,14 @@ def _axes(op, *monos) -> list[str]:
         sizes += [op.param.fan_in, op.param.fan_out]
     attrs = [v for v in op.attrs.values() if isinstance(v, Mono)]
     for m in [*monos, *sizes, *attrs]:
-        if isinstance(m, Mono):
+        if isinstance(m, (Mono, Envelope)):
             found |= m.axes
     return sorted(found)
 
 
 def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs. A
-    piecewise scale among the inputs or the outputs raises (`_m`): the Lean model has none."""
+    piecewise scale among the inputs or the outputs raises `_Piecewise`."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
@@ -560,31 +566,78 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
     return _query(fn, fields), expected
 
 
+def _rays(axes) -> list[dict[str, Fraction]]:
+    """The rays a piecewise query is compared on: each axis, each pair at rates 1:1, 1:2 and 2:1, all at once."""
+    one = Fraction(1)
+    pairs = [{a: x, b: y} for i, a in enumerate(axes) for b in axes[i + 1:]
+             for x, y in ((one, one), (one, 2 * one), (2 * one, one))]
+    return [{a: one} for a in axes] + pairs + ([{a: one for a in axes}] if len(axes) > 2 else [])
+
+
+def _along(m, rates):
+    return None if m is None else along_scale(m, rates)
+
+
+def _along_param(p, rates):
+    return None if p is None else rules.ParamScales(*(_along(m, rates) for m in (p.sigma, p.mu, p.grown)))
+
+
+def _along_args(args, rates):
+    """An evaluation's arguments on the graph grown along ``rates`` (`Graph.along`): every scale one power law."""
+    graph, scales, assumptions, factors = args
+    g = graph.along(rates)
+    return (g, {name: _along_param(s, rates) for name, s in scales.items()},
+            solve._along_assumptions(assumptions, rates, graph, g),
+            None if factors is None else {name: _along(m, rates) for name, m in factors.items()})
+
+
 def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
-    scale shifted at random) to ``queries`` (query -> expected answer)."""
+    scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
+    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    graph = args[0]
+    grown: dict = {}
+
+    def along_graph(rates):
+        key = tuple(sorted(rates.items()))
+        if key not in grown:
+            g = graph.along(rates)
+            grown[key] = g, dict(zip(map(id, graph.ops), g.ops))
+        return grown[key]
+
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked):
+        try:
+            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel)]
+        except _Piecewise:
+            calls = []
+            for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()))):
+                h, ops = along_graph(rates)
+                calls.append(_call(real, fn, ops[id(op)], [_along(x, rates) for x in xs],
+                                   [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                                   _along(factor, rates), _along(exact, rates),
+                                   solve._along_assumptions(a, rates, graph, h), channel))
+        for q, expected in calls:
+            if checked:
+                assert expected != ERROR, q
+                assert queries.setdefault(q, expected) == expected, q
+            else:
+                queries.setdefault(q, expected)
+        return calls
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
-        q, expected = _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel)
-        assert expected != ERROR, q
-        assert queries.setdefault(q, expected) == expected, q
+        (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
         for _ in range(variants):
             sh = lambda m: _shift(m, rng, axes)       # noqa: E731
             ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
             sxs = [sh(x) for x in xs]
-            try:
-                q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
-                                    sxs[0] if exact is not None else None, a, channel)
-            except NotImplementedError:       # the shift made a scale piecewise: not in the Lean model (module doc)
-                continue
-            queries.setdefault(q, expected)
+            record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor), sxs[0] if exact is not None else None,
+                   a, channel, checked=False)
         if p is not None:
             # the op's weight absent: the rules must still agree, by the same result or by both raising
-            q, expected = _call(real, fn, op, xs, dxs, g, None, factor, exact, a, channel)
-            queries.setdefault(q, expected)
+            record(fn, op, xs, dxs, g, None, factor, exact, a, channel, checked=False)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -611,19 +664,35 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
 
     real_terms = solve._delta_terms
 
-    def delta_terms(op, xs, change, live, frozen, ctx):
-        out = real_terms(op, xs, change, live, frozen, ctx)
+    def delta_terms_query(op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
-        replay = solve._EvalContext(ctx.assumptions, ctx.factors)
+        replay = solve._EvalContext(a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
-                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
+        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
+                  "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "xs": _l(xs)}
         for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
             fields[key] = _l([change[t][c] for t in op.inputs])
         terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"])
+        _l([m for m in terms if m is not None])
         q = _query("delta_terms", fields)
         assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
+
+    def delta_terms(op, xs, change, live, frozen, ctx):
+        out = real_terms(op, xs, change, live, frozen, ctx)
+        try:
+            delta_terms_query(op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
+        except _Piecewise:
+            axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
+                         *((live.sigma, live.mu, live.grown) if live else ()))
+            for rates in _rays(axes):
+                h, ops = along_graph(rates)
+                delta_terms_query(ops[id(op)], [_along(x, rates) for x in xs],
+                                  {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
+                                   for t in op.inputs},
+                                  _along_param(live, rates), _along_param(frozen, rates),
+                                  solve._along_assumptions(ctx.assumptions, rates, graph, h),
+                                  {name: _along(m, rates) for name, m in ctx.factors.items()})
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
@@ -638,9 +707,10 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         solve._delta_terms = real_terms
 
 
-def _sweep_query(args) -> tuple[str, tuple]:
+def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
-    call recorded; the last one is the result), its convergence and the streams it ends with."""
+    call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
+    tensor's forward scale and change per channel instead."""
     graph = args[0]
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
         derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
@@ -661,6 +731,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
         solve._propagate = real
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
+    if values_only:
+        return [[fwd[t]] + [change[t][c] for c in solve.CHANNELS] for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
@@ -680,6 +752,18 @@ def _sweep_query(args) -> tuple[str, tuple]:
     vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
     streams = "|".join(f"{_name(k)}>{_o(v)}" for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+
+
+def _sweep_queries(args) -> list[tuple[str, tuple]]:
+    """`_sweep_query` of the evaluation, or of its projection on each ray (`_rays`) over the axes of its piecewise
+    scales."""
+    try:
+        return [_sweep_query(args)]
+    except _Piecewise:
+        d = solve._evaluated(*args)
+        axes = sorted({a for kind in (d.forward, d.delta) for v in kind.values() if isinstance(v, Envelope)
+                       for a in v.axes})
+        return [_sweep_query(_along_args(args, rates)) for rates in _rays(axes)]
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -770,17 +854,14 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
             for oname, opt in OPTS.items():
                 if oname not in SLOW.get(gname, OPTS) or (oname in RANK_OPTS and gname not in RANKED):
                     continue
-                found: dict = {}
                 try:
                     args = _final_evaluation(make(), opt, a)
-                    _record(args, found)
-                    q, expected = _sweep_query(args)
-                except (solve.DerivationError, NotImplementedError) as e:
+                except solve.DerivationError as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
-                for query, answer in found.items():
-                    queries.setdefault(query, answer)
-                assert queries.setdefault(q, expected) == expected, q
+                _record(args, queries)
+                for q, expected in _sweep_queries(args):
+                    assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
         mixed = next(op.output for op in graph.ops if op.kind == "mix")
@@ -830,16 +911,17 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     if not builtin:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
+    # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
     def builtin(name: str, args) -> None:
-        """A sweep the Lean model also defines; one whose scales are piecewise is left out (module doc)."""
+        """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
+        (on its own multi-axis graph) bound them on every ray: checked as that bound (exactness is the `sweep`
+        queries' along rays, on the same derivation in the corpus)."""
         try:
             _, expected = _sweep_query(args)
-        except NotImplementedError as error:
-            failed.append(f"sweep_builtin {name}: {error}")
-            return
+        except _Piecewise:
+            expected = ("sweep_bound", _sweep_query(args, values_only=True))
         queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
 
-    # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
     cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
     builtin("mlp2_relu_adam", _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
     builtin("attn_plain_adam", _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
@@ -933,12 +1015,22 @@ def test_the_gate_catches_a_rule_branch_no_query_reaches():
     assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
 
 
+def _bounds(answer: str, values: list) -> bool:
+    """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
+    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields.get("vals", "-").split(";")]
+    return len(lean) == len(values) and all(
+        len(l) == len(v) and all((a is None) == (b is None) and (a is None or b.le(a)) for a, b in zip(l, v))
+        for l, v in zip(lean, values))
+
+
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
             for q, ans in zip(lines, _run_lean(lines))
             if (not ans.startswith("error") if queries[q] == ERROR
                 else ans != queries[q][1] if queries[q][0] == "sweep"
+                else not _bounds(ans, queries[q][1]) if queries[q][0] == "sweep_bound"
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
 
 

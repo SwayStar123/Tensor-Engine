@@ -229,7 +229,8 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
 
 def mono_min(items: Iterable[Scale]) -> Scale | None:
     """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
-    each partial result in normal form."""
+    each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up
+    to 2^k); the engine's scales have a few."""
     items = list(items)
     if not items:
         return None

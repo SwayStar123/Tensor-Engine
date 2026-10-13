@@ -31,16 +31,24 @@ attention's scores vanish along seq.
 Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
 vanishing where both grow; its learning rate is the envelope min(n^-1/2, experts^1/2 n^-1) (MoE block; DeepSeek-V4).
 QK-Clip's factor on a score n^1/2 L^-1 is min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is
-exact on every ray (no aligned-branch assumption). Cost: such couplings run the multi-ray search (the DeepSeek-V4
-gradient test 78 s -> 16 min). On some sampled rays the residual stream's gradient grows by one power per sweep (a
-block backward gain > 1, observed, not proved): reported, and those rays give no gradient samples.
+exact on every ray (no aligned-branch assumption). `derive` evaluates the graph at the rules it returns (coupled
+envelopes), so gradients, scales, issues and degenerate reads follow them exactly; the earlier sampled gradient search
+fell back silently to the per-axis product on rays where its backward did not settle.
 
-Derivation golden: 3 lines change, no coefficient: `deep_modern_tied_pos` / adam, hyperp, ngpt read `grad tokens` as
-max(n^-1/2, positions^-1/2), not 1. Both LoRA presets now derive (master: case-split limit), with non-laziness of the
-frozen base's bias outputs along depth certified unattainable. Pre-registered propagation predictions
-(tests/golden/propagation_preregistered.json): only the routers' lrs move, under Muon (DeepSeek-V4, V4.1, Kimi K3,
-K3-residual, moe_granularity), n^-1 -> min(n^-1/2, experts^1/2 n^-1); listed in the test's CHANGED tables. Execution
-golden: unchanged (byte-identical to master's dump on this machine; both differ from the Windows golden in table hashes).
+The Lean rule model stays on single power laws and verifies the engine ray by ray: on one ray every scale is one power
+law, and the engine's evaluation read on a ray equals the evaluation of the graph grown along it (tested on derived
+couplings, routing, the norm and the interior GELU). The differential test compares a piecewise call along rays; the one
+Lean-defined example whose engine scales are piecewise (rank-capped Muon, max(n^-1/2, positions^-1/2)) is checked as a
+bound: its componentwise values (a true theorem, now not tight) bound the engine's on every ray.
+
+Derivation golden (no coefficient changes, checked with member order canonicalised): `deep_modern_tied_pos`, all five
+optimizers: tensor gradients follow the returned residual multiplier min(L^-1/2, L^-1 positions^1/2) (were the product
+L^-1 n^-1; `grad tokens` max(n^-1/2, positions^-1/2), was 1). Both LoRA presets now derive (master: case-split limit),
+with non-laziness of the frozen base's bias outputs along depth certified unattainable. Pre-registered propagation
+predictions (tests/golden/propagation_preregistered.json): the routers under Muon (DeepSeek-V4, V4.1, Kimi K3,
+K3-residual, moe_granularity), 39 entries: lr n^-1 -> min(n^-1/2, experts^1/2 n^-1), output change 1 ->
+max(n^-1/2, experts^-1/2); listed in the test's CHANGED tables. Execution golden: not regenerated (byte-identical to
+master's dump on this machine; both differ from the Windows golden in table hashes).
 
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 

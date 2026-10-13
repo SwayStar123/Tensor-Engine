@@ -82,7 +82,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-12)
 
-Scales are piecewise monomials (max of mins over the cone of scaling rays), exact on every ray; the Lean rule model still reads componentwise maxima.
+Scales are piecewise monomials (max of mins over the cone of scaling rays), exact on every ray; `derive` reports everything at the rules it returns; the Lean rule model (single power laws) verifies them ray by ray.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

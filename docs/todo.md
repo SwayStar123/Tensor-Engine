@@ -492,13 +492,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Piecewise scales: done 2026-10-12 (`docs/done.md`, findings 2026-10-12). Open: port the Lean rule model
-       (`Rules/Exp.lean`, the norm delta and `Sweep` in `Rules/Model.lean`) and its RuleCheck proofs from componentwise
-       monomials to max-of-min envelopes and `saturate`; the differential test skips derivations with piecewise scales.
-       Also open: the coupling search's cost on routed models (DeepSeek-V4 16 min); whether the residual-gradient growth
-       on sampled rays of routed replicas is real (backward gain > 1) or a reading of the aligned training-scale sums;
-       the rule-check corpus (`tests/test_rulecheck*.py`, branch recorder over every corpus derivation) no longer
-       finishes within 2 h on a 4-core machine.
+       Piecewise scales: done 2026-10-12 (`docs/done.md`, findings 2026-10-12; Lean verifies them ray by ray). Open:
+       (a) a divisor's forward scale is read as exact; it is only an upper bound where an unattained claim is on its
+       path (`normalized_residual_forward`): require attainment or state it; (b) the frozen-row fixed point is not
+       shown to be the lexicographic maximum or start-independent; (c) `saturate` picks the cap for every axis when
+       x <= cap fails on any ray (sound, possibly not maximal on the other axes); (d) desiderata pruning is argued in
+       Python, not in the solver certificates; (e) residual-gradient growth per sweep (seen on sampled rays of routed
+       replicas): real backward gain > 1, or a reading of the aligned training-scale sums?
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.

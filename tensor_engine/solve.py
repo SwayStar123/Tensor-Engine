@@ -259,13 +259,9 @@ class _LPContext(_Channels):
         self.frozen, self.used_known = frozen, used
 
     def sound(self, expr):
-        """``expr`` as an upper bound. The LP's scales are upper-bound variables (a tensor's forward scale F, its
-        trained scale T, its changes D / S / N), which bound a term only where the term grows with them; a term that
-        reads a forward or trained scale negatively (divides by it) takes that tensor's exact forward scale from the
-        previous solve instead (unit at first; `derive` iterates to the fixed point, and the rows are `Frozen`). A
-        change has no lower bound in the LP: a term reading one negatively is an error, never a silent relaxation.
-        Forward scales read positively and given in ``exact`` (exact affine expressions, `_build`'s desiderata) are
-        read as those."""
+        """``expr`` as an upper bound. A forward or trained scale read negatively takes the previous solve's forward
+        scale (`derive` iterates to the fixed point; the rows are `Frozen`); a change read negatively is an error. A
+        forward scale read positively is its ``exact`` affine form where given (`_build`'s desiderata)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)

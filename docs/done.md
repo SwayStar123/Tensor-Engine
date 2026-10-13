@@ -1,7 +1,8 @@
 # Done
 - **P0.10.1 piecewise scales (2026-10-12).** Scales are max-of-min envelopes, exact on every ray; LP negative reads use
   the previous solve's exact scale; degenerate reads (trained scale vanishing on a ray) are issues; desiderata are
-  pruned of dominated alternatives. Findings 2026-10-12; Lean rule-model port open (`todo.md`).
+  pruned of dominated alternatives; `derive` evaluates at the rules it returns; the Lean differential compares
+  piecewise calls along rays. Findings 2026-10-12; open items in `todo.md` P0.10.1.
 
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
