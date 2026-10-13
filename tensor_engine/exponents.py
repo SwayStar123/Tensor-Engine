@@ -25,6 +25,8 @@ from functools import lru_cache, reduce
 from math import gcd, lcm
 from typing import Iterable, Mapping, Union
 
+from .errors import ScaleTooComplex
+
 Number = Union[int, Fraction, str]
 
 # Short names used when printing exponents.
@@ -265,9 +267,21 @@ def _key(m: Mono):
     return m.powers
 
 
+# The most monomials a scale's max-of-mins form may hold before it is reported too complex (`ScaleTooComplex`): every
+# derivation of the behaviour dump and the routed blocks needs at most 10. Fixed points over the cone can need
+# unboundedly many pieces (a sweep count that varies with the ray), which this bounds instead of iterating them.
+MAX_MONOMIALS = 32
+
+
 def _normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
-    return _normal_form(_sorted(groups))
+    groups = _sorted(groups)
+    size = sum(map(len, groups))
+    if size > MAX_MONOMIALS:
+        raise ScaleTooComplex(f"a scale of {size} monomials in {len(groups)} groups (more than {MAX_MONOMIALS}): its "
+                              "pieces are not tractable as one piecewise power law; along a ray (`Graph.along`) "
+                              "every scale is one power law")
+    return _normal_form(groups)
 
 
 @lru_cache(maxsize=1 << 16)

@@ -65,7 +65,7 @@ from . import primitives, rules
 from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
-from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
+from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
@@ -1075,16 +1075,27 @@ MAX_FIXED_POINT_ITERATIONS = 10
 
 
 def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
-    """``d`` with every evaluated quantity (scales, gradients, issues, degenerate reads) taken at the rules it returns:
-    its solves evaluated the product of the per-axis solutions, which differs where the coupling pass returned an
-    envelope (a learning rate or multiplier larger on some rays)."""
+    """``d`` with every evaluated quantity (scales, gradients, issues, degenerate reads) taken at the rules it returns.
+    Its solves evaluated the product of the per-axis solutions; the coupling pass's envelopes (a learning rate or
+    multiplier larger on some rays) were each solved on sampled rays, not evaluated as a whole: they are returned only
+    if the exact evaluation at them is as clean as the product's, else the product is kept and `coupled` says why."""
     mus = {name: r.mu for name, r in d.params.items()}
     if any(isinstance(m, Envelope) for m in [*mus.values(), *d.factors.values()]):
         scales = {name: s if s.mu is None else replace(s, mu=mus[name], grown=mus[name])
                   for name, s in d.scales.items()}
-        returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
-        for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "scales", "evaluated_factors"):
-            setattr(d, name, getattr(returned, name))
+        try:
+            returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
+            failed = [] if returned.settled and (d.issues or not returned.issues) else returned.issues
+        except ScaleTooComplex as error:
+            failed = [str(error)]
+        if failed:
+            for name, r in d.params.items():
+                r.mu = d.scales[name].mu
+            d.factors = dict(d.evaluated_factors)
+            d.coupled.append(f"coupled rules not returned (the per-axis product kept): evaluated at them, {failed[0]}")
+        else:
+            for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "scales", "evaluated_factors"):
+                setattr(d, name, getattr(returned, name))
     d.issues.extend(d.degenerate_issues())
     return d
 
@@ -1565,28 +1576,43 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     seen = []
     trail = []
     weight = Fraction(1)
+    why, derivation = None, None
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
-        derivation = step(replace(assumptions, propagation=shares))
-        if not derivation.settled:
-            break                                # shares read off an unsettled evaluation would be meaningless
-        derived = derive_propagation(derivation)
-        if derived == shares:
-            return derivation
-        if derived in seen and weight == 1:      # revisiting a state: oscillating
-            weight = Fraction(1, 2)
-            trail = []                           # the damped iterates start here
-        seen.append(shares)
-        trail.append(shares)
-        if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, and check it
-            limit = extrapolate_propagation(trail)
-            if limit is not None:
-                derivation = step(replace(assumptions, propagation=limit))
-                if derive_propagation(derivation) == limit:
-                    return derivation
+        try:
+            derivation = step(replace(assumptions, propagation=shares))
+        except ScaleTooComplex as error:
+            if shares == Propagation():
+                raise
+            why = f"are not derived ({error})"
+            break
+        if not derivation.settled:               # shares read off an unsettled evaluation would be meaningless
+            if shares == Propagation():
+                why = "are not derived: the residual streams did not settle"
+                break
+            shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
+            continue
+        try:
+            derived = derive_propagation(derivation)
+            if derived == shares:
+                return derivation
+            if derived in seen and weight == 1:      # revisiting a state: oscillating
+                weight = Fraction(1, 2)
+                trail = []                           # the damped iterates start here
+            seen.append(shares)
+            trail.append(shares)
+            if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, check it
+                limit = extrapolate_propagation(trail)
+                if limit is not None:
+                    derivation = step(replace(assumptions, propagation=limit))
+                    if derive_propagation(derivation) == limit:
+                        return derivation
+        except ScaleTooComplex as error:
+            why = f"are not derived ({error})"
+            break
         shares = damp_propagation(shares, derived, weight)
-    why = ("are not derived: the residual streams did not settle" if not derivation.settled
-           else f"did not settle ({shares})")
-    if shares != Propagation():
+    if why is None:
+        why = f"did not settle ({shares})"
+    if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = step(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
                              "operator-norm bound)")
