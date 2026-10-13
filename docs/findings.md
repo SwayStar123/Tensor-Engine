@@ -92,8 +92,6 @@ explicitly unsupported by the TP limit.
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.
 
-## Current beliefs (summary; updated 2026-10-12)
-
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
