@@ -1,4 +1,13 @@
 # Done
+- **Frontier execution and replicas (2026-10-11).** Added frozen-table hash routing, persistent Quantile Balancing and
+  explicit-scale aux-free bias state; expert granularity in the MoE replicas, RoPE/inverse RoPE, and a structural K3
+  Muon preset. Discrete routing rejects fractional and boolean tables and token IDs. Replica scaling axes are limited
+  to dimensions that change each model. The historical propagation preregistration retains its frozen definitions; a
+  separate post-hoc snapshot covers the corrected replicas.
+
+- **P0 activation correlations (2026-10-12).** `constants.act_corr` uses dimensionless feature-scale quadrature with
+  declared kinks; large-scale ReLU matches its arc-cosine kernel to 1e-7 relative error, including near rho = -1.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

@@ -11,6 +11,7 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
+import hashlib
 import json
 from pathlib import Path
 
@@ -22,6 +23,19 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
+FRONTIER_POSTHOC_PATH = Path(__file__).parent / "frontier_propagation_snapshot.json"
+
+
+def frozen_frontier_graph(model: str):
+    import torch
+
+    from tensor_engine.frontend import trace
+    from tests.preregistered_frontier_models import REPLICAS
+    rep = REPLICAS[model]
+    torch.manual_seed(0)
+    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+                 axes=rep.trace_axes, check=False).graph
+
 
 # the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
 # the value maps what changed (a parameter's init scale) to the explanation.
@@ -57,8 +71,19 @@ def test_derived_predictions_are_frozen(key):
         from tensor_engine import Assumptions
         got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
     else:
-        got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
+        got = P.snapshot(frozen_frontier_graph(name), P.OPTIMIZERS[opt], None, ())
     assert got == DERIVED[key]["engine"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("key", sorted(json.loads(FRONTIER_POSTHOC_PATH.read_text())))
+def test_corrected_frontier_predictions_are_frozen_posthoc(key):
+    """The corrected replicas retain propagation coverage independently of the historical preregistration fixture."""
+    expected = json.loads(FRONTIER_POSTHOC_PATH.read_text())[key]
+    name, opt, axes = key.split("/")
+    got = P.snapshot(P.frontier_graph(name, tuple(axes.split("-"))), P.OPTIMIZERS[opt], None, ())
+    encoded = json.dumps(got, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(encoded).hexdigest() == expected
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))

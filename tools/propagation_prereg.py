@@ -2,10 +2,8 @@
 tests/golden/propagation_preregistered.json.
 
     python tools/propagation_prereg.py old      # BEFORE the reading is derived: both Assumptions.delta_propagation readings
-    python tools/propagation_prereg.py old-frontier  # redo the frontier entries of "old" (old engine only)
     python tools/propagation_prereg.py old-posthoc  # the cases found after the rule changed (old engine only; post hoc)
     python tools/propagation_prereg.py derived-posthoc
-    python tools/propagation_prereg.py derived-frontier  # the frontier entries of "derived" only
     python tools/propagation_prereg.py derived  # the derived reading (adds the "derived" section; "old" is never touched)
 
 "old" is the pre-registration (committed before any rule changed, so git holds its date). It records for each case x
@@ -85,22 +83,6 @@ def old() -> dict:
             out[f"{case.name}/{opt}"] = entry
             PARTIAL.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
             print(f"{case.name}/{opt}  {time.time() - t0:.0f}s", flush=True)
-    out.update(old_frontier())
-    return out
-
-
-def old_frontier() -> dict:
-    """The frontier replicas under both readings (derived without an init-independence requirement, as
-    `tests/test_frontier_replicas.py` does)."""
-    out = {}
-    for model in P.FRONTIER:
-        for opt in ("adam", "muon"):
-            entry = {"why": f"frontier replica {model}", "readings": {}}
-            for reading in ("spectral", "independent"):
-                entry["readings"][reading] = {"engine": P.snapshot(P.frontier_graph(model), P.OPTIMIZERS[opt],
-                                                                   derived_assumptions(P.Case("", None, ""), reading), ())}
-            out[f"{model}/{opt}"] = entry
-            print(f"{model}/{opt}", flush=True)
     return out
 
 
@@ -116,7 +98,6 @@ def derived() -> dict:
                 entry["measured_width_slopes"] = measured(case, opt)
             out[f"{case.name}/{opt}"] = entry
             print(f"{case.name}/{opt}", flush=True)
-    out.update(derived_frontier())
     return out
 
 
@@ -139,15 +120,6 @@ def derived_posthoc() -> dict:
             for case in P.POSTHOC for opt in POSTHOC_OPTIMIZERS}
 
 
-def derived_frontier() -> dict:
-    out = {}
-    for model in P.FRONTIER:
-        for opt in ("adam", "muon"):
-            out[f"{model}/{opt}"] = {"engine": P.snapshot(P.frontier_graph(model), P.OPTIMIZERS[opt], None, ())}
-            print(f"{model}/{opt}", flush=True)
-    return out
-
-
 def main() -> None:
     mode = sys.argv[1]
     data = json.loads(PATH.read_text()) if PATH.exists() else {}
@@ -155,16 +127,10 @@ def main() -> None:
         if "old" in data:
             raise SystemExit("the pre-registration exists; it is never overwritten (restore it from git to redo it)")
         data["old"] = old()
-    elif mode == "old-frontier":
-        # the first pre-registration derived the replicas with the test graphs' depth-independence requirement, under which
-        # no reading is feasible for three of them (errors recorded); this redoes only those entries, on the old engine
-        data["old"].update(old_frontier())
     elif mode == "old-posthoc":
         data["old_posthoc"] = old_posthoc()
     elif mode == "derived-posthoc":
         data["derived_posthoc"] = derived_posthoc()
-    elif mode == "derived-frontier":
-        data["derived"].update(derived_frontier())
     elif mode == "derived":
         data["derived"] = derived()
     else:

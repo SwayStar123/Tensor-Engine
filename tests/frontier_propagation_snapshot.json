@@ -1,0 +1,10 @@
+{
+ "deepseek_v4/adam/depth-granularity": "306311f412f66c1be159b61c4cfb03edf50918da42cbe487f7586ccb15a182a9",
+ "deepseek_v4/adam/depth-width": "11a9608153bdc3dc67abaf32601a63a1f3d9fe44ca64ff2680d053ea42fac31e",
+ "deepseek_v41/adam/depth-granularity": "fc5a26624c7183e7126405c2f79a6d63c4d7f63112ea7c3e1cf92dfe1ada659f",
+ "deepseek_v41/adam/depth-width": "a56832937214c81744136c6bf5fbd577f75449b71339f161dbac0e9f874ee1c2",
+ "kimi_k3/adam/depth-granularity": "212c19a1b3c3bcf25e72022a662ab784aed1c5dbb44b2741f953c415a157e0ac",
+ "kimi_k3/adam/depth-width": "62092bf5a2d87306311abfc5fae52125897dc50b18963180b2c94720e16c7c1d",
+ "kimi_k3_residual/adam/depth-granularity": "20df154186683019644131d9c89a2204f1bfdae05e872f28a7edda5007b66327",
+ "kimi_k3_residual/adam/depth-width": "9e6ab02c32475db68d7ca13b4e455f648645fee91bf69a3e917018a048ed26f2"
+}
