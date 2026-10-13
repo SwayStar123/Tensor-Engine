@@ -187,6 +187,10 @@ def EQUICORRELATED_SUM : Claim :=
 def EXPAND_FORWARD : Claim :=
   { name := "expand_forward", terms := [[("x", (1 : Rat))]], constants := [] }
 
+/-- `fixed_sum_annihilation` -/
+def FIXED_SUM_ANNIHILATION : Claim :=
+  { name := "fixed_sum_annihilation", terms := [[("change", (1 : Rat)), ("deviation", (1 : Rat))]], constants := [] }
+
 /-- `flat_update_action` -/
 def FLAT_UPDATE_ACTION : Claim :=
   { name := "flat_update_action", terms := [[("update", (1 : Rat)), ("fan_in", (1 : Rat)), ("rank", (-1 / 2 : Rat)), ("x", (1 : Rat))], [("update", (1 : Rat)), ("fan_in", (1 : Rat)), ("cap", (-1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
@@ -213,7 +217,7 @@ def HYPER_DEPTH_BOUND : Claim :=
 
 /-- `hyper_stream_deviation` -/
 def HYPER_STREAM_DEVIATION : Claim :=
-  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+  { name := "hyper_stream_deviation", terms := [], constants := [] }
 
 /-- `hyper_stream_forward` -/
 def HYPER_STREAM_FORWARD : Claim :=

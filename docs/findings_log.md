@@ -55,6 +55,17 @@ gains L^−½: the CompleteP paper's α = ½ column and the external one-step bo
 (`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
 counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
 
+## 2026-10-12 — Centered copy flow, Sinkhorn bounds, and transformed onset
+
+Finite nonnegative Sinkhorn products have a depth-uniform upper norm bound; matching lower and centered-deviation
+orders require zero epsilon and structural survival. Primitive-specific centered backward rules cover affine and
+bilinear ops, activations, and RMS normalisation; deterministic copy-indexed parameters remain exact until differing
+updates, whose first transformed onset is reported.
+
+Provenance: `python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl`; the
+conformance graph and DeepSeek replicas matched the initial orders and V4.1's first-step deficit but refuted the
+predicted step-2 closure, leaving later onset undetermined.
+
 ## 2026-10-12 — Damped first steps: review correction
 
 At fixed step, the second-moment exponent is the largest observed gradient exponent, subject to momentum

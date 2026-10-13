@@ -42,11 +42,11 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
-     depth (opt), dilution (opt), normalized,
+     depth (opt), dilution (opt), normalized, fixed_mixing_sum, mixing_contraction,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's trained deviation along that axis).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -164,7 +164,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
            depth := ← opt f "depth", dilution := ← opt f "dilution",
-           block := ← opt f "block", summed := ← opt f "summed",
+           block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",
@@ -173,15 +173,18 @@ def opInfo (f : Fields) : Except String OpInfo := do
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
            erase := bool f "erase", scalarDecay := bool f "scalar_decay", copies := bool f "copies",
-           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size" }
+           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
+           fixedMixingSum := bool f "fixed_mixing_sum", mixingContraction := bool f "mixing_contraction" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
   return some { sigma := ← opt f "sigma", mu := ← opt f "mu", grown := ← opt f "grown" }
 
 def context (f : Fields) : Except String Ctx := do
+  let deviationAxis := str f "deviation_axis" "-"
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
-           exact := ← opt f "exact" }
+           exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
+           deviation := ← opt f "deviation" }
 
 def showOpt : Option Exp → String
   | some e => e.toStr

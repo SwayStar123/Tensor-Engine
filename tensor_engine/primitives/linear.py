@@ -31,6 +31,7 @@ def summed_side(op) -> tuple:
 class Linear(Primitive):
     kind = "linear"
     equivariant = True
+    affine = True
     output_factor = True
     applies_matrix = True
 

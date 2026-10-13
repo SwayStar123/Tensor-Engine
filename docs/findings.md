@@ -11,6 +11,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+- [Centered copy flow, Sinkhorn bounds, and transformed onset](findings_log.md#2026-10-12--centered-copy-flow-sinkhorn-bounds-and-transformed-onset)
+
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 
 
@@ -241,6 +243,7 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC copy flow:** first-step and Sinkhorn results are indexed in findings 2026-10-12; later onset remains undetermined.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
@@ -263,9 +266,6 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
-  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
-  bound is attained for a near-identity mixing is untested (inconclusive run).
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
@@ -278,6 +278,11 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
+- mHC's mixing lr L^-½ (a lazy upper bound, 2026-10-06). For the default positive-epsilon projection the engine now
+  assigns the learned residual mixing gate L^-1 initialization because its change acts on the full stream. Finite
+  Sinkhorn products have a depth-uniform `sqrt(k)` upper bound without iteration scaling. Positive epsilon or
+  unbounded logit ranges provide no geometric copy-deviation bound. Regardless of epsilon, the forward scale is
+  undetermined without structural survival. Depth transfer is unmeasured.
 
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.

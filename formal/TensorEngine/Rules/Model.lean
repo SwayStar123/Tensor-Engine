@@ -70,6 +70,7 @@ structure OpInfo where
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
+  targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
   support : Option Exp := none       -- grouped: active routed blocks
@@ -93,6 +94,8 @@ structure OpInfo where
   copies : Bool := false             -- hyper_residual: streams started as copies
   streamSize : Option Exp := none    -- hyper_residual: number of streams
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
+  fixedMixingSum : Bool := false     -- hyper_residual: mixing changes have zero column sum
+  mixingContraction : Bool := false  -- hyper_residual: deviation channel has geometric memory
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -102,6 +105,8 @@ structure Ctx where
   channel : String := "shared"
   factor : Option Exp := none
   exact : Option Exp := none
+  deviationAxis : String := ""
+  deviation : Option Exp := none
 
 /-- Digits to a natural number (`none`: empty or a non-digit); structural, so the kernel evaluates it. -/
 def parseNatChars : List Char → Option Nat
@@ -567,6 +572,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let branchChange ← nth dxs 1 "dxs[1]"
     let how ← match ctx.channel with
       | "shared" => pure a.depthAlignment
+      | "deviation" => pure a.depthAlignment    -- the copies' deviation, caused by the updates
       | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
       | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
@@ -613,8 +619,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
-      a.localDepthAlignment else "independent"
+    let how := if ctx.channel == "shared" || ctx.channel == "deviation" then a.depthAlignment
+      else if ctx.channel == "local" then a.localDepthAlignment else "independent"
     let gains ← sumGains depth how (op.dilution.getD Exp.one)
     let entry ← nth dxs 1 "dxs[1]"
     return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
@@ -711,22 +717,38 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dMixing ← nth dxs 1 "d_mixing"
     let dWrite ← nth dxs 2 "d_write"
     let dBranch ← nth dxs 3 "d_branch"
+    let factor ← ctxFactor ctx
+    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
+    if ctx.channel == "deviation" && ctx.deviationAxis != "" && op.mixingContraction then
+      let mut terms := match dStream with | some d => [d] | none => []
+      terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch factor)
+      let actedOn := if op.fixedMixingSum then dStream.toList else [some stream, dStream].filterMap id
+      for dev in actedOn do
+        if op.fixedMixingSum then
+          let mixed ← FIXED_SUM_ANNIHILATION.present [("change", dMixing), ("deviation", some dev)]
+          terms := terms ++ mixed.map (·.add sources)
+        else if let some dm := dMixing then terms := terms ++ [dm.add dev |>.add sources]
+      return terms
     let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
       a.localDepthAlignment else "independent"
     let depth ← need op.depth "attrs[depth]"
     let overDepth ← sumGains depth how (op.dilution.getD Exp.one)
-    let factor ← ctxFactor ctx
-    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
     let mut terms ← match dStream with
       | some d => DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", d)]
       | none => pure []
     for gain in overDepth do
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
-    let deviation ← HYPER_STREAM_DEVIATION.present [("start", if op.copies then none else some stream),
-      ("factor", some factor), ("depth", some depth), ("write", some write), ("branch", some branch)]
+    let deviation ← if op.fixedMixingSum && ctx.deviationAxis != "" then
+        pure (ctx.deviation.toList)
+      else if op.fixedMixingSum then HYPER_STREAM_DEVIATION.present [("start", if op.copies then none else some stream),
+        ("factor", some factor), ("depth", some depth), ("write", some write), ("branch", some branch)]
+      else pure ([some stream, dStream].filterMap id)
     for gain in overDepth do
       for dev in deviation do
-        terms := terms ++ (← productDelta none dMixing (some dev) dStream (gain.add sources))
+        if op.fixedMixingSum then
+          let mixed ← FIXED_SUM_ANNIHILATION.present [("change", dMixing), ("deviation", some dev)]
+          terms := terms ++ mixed.map (fun t => (t.add gain).add sources)
+        else if let some dm := dMixing then terms := terms ++ [(((dm.add dev).add gain).add sources)]
     return terms
   throw s!"NotImplementedError {kind}"
 
@@ -901,9 +923,11 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dWeights ← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
       ("mean", (← nth xs 1 "xs[1]").add common), ("noise", ← nth xs 1 "xs[1]"),
       ("factor", ← need factor "factor")]
+    -- summed over the target dims: aligned in training, independent terms at init
+    let targets ← alignedGain (op.targets.getD Exp.one) (if training then "aligned" else "independent")
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
-    return [Exp.maxList dWeights, Exp.maxList dValues]
+    return [Exp.maxList dWeights, Exp.maxList (dValues.map (·.add targets))]
   if kind == "shortconv" then
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"

@@ -1,4 +1,9 @@
 # Done
+
+- **P0.5 copy-aware mHC rules, first step (2026-10-12).** Centered copy propagation for the listed primitives,
+  finite-Sinkhorn bounds, an explicit positive-epsilon full-stream rejection, and Lean differential coverage of the
+  fixed-sum deviation rule; later onset, optimizer state after step one, and depth validation remain in todo P0.5.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

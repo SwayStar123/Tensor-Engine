@@ -1,6 +1,7 @@
-"""mix: a data-dependent weighted sum over one dim, y[..., *rest] = scale * sum_i w[..., i] x[..., i, *rest].
+"""mix: a data-dependent weighted sum over one dim, y[..., *targets, *rest] = scale * sum_i w[..., i, *targets] x[..., i, *rest].
 
-The weights are an activation with the summed dims only (one weight per position and term), the values carry the
+The weights are an activation with the summed dims (one weight per position and term), optionally followed by target
+dims (one weighted sum per target: y_k = sum_i w_ik x_i, e.g. mixing n streams into n streams); the values carry the
 summed dims followed by the rest. Uses: reading a multi-stream residual (mHC's A X, the output head's collapse of the
 streams), a head sum with learned per-position weights (the lightning indexer's I = sum_h w_h ReLU(q_h . k)), any
 gated mixture of a fixed number of candidate vectors. With ``keys`` the values are per (query, key) pair of positions
@@ -20,7 +21,8 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
-from ..claims import COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP
+from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
+                      WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from .base import ALL, SCALE, Primitive, passes
@@ -39,15 +41,16 @@ GRADIENT_INDEPENDENCE = Stated(
     "the two are correlated, which the aligned (training) reading takes as complete alignment")
 
 
-def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False):
-    """The executed weighted sum: w (B, T, *over), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk, *over,
-    *rest) with w broadcast over the keys -> (B, T[, Tk], *rest)."""
+def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
+    """The executed weighted sum: w (B, T, *over, *targets), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk,
+    *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest)."""
     if pairs:
         w = w.unsqueeze(2)
-    extra = x.dim() - w.dim()
+    lead = w.dim() - n_targets - n_over
+    extra = x.dim() - lead - n_over                           # the values' rest dims
     w = w.reshape(*w.shape, *([1] * extra))
-    summed = tuple(range(w.dim() - extra - n_over, w.dim() - extra))
-    return (w * x).sum(dim=summed) * factor
+    x = x.reshape(*x.shape[:lead + n_over], *([1] * n_targets), *x.shape[lead + n_over:])
+    return (w * x).sum(dim=tuple(range(lead, lead + n_over))) * factor
 
 
 def mix(weights, values):
@@ -61,10 +64,12 @@ def mix(weights, values):
 
 class Mix(Primitive):
     kind = "mix"
+    equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
     output_factor = True
 
-    claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP")
+    claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP",
+              "FIXED_SUM_ANNIHILATION")
     # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     builders = ("mix",)
@@ -72,23 +77,29 @@ class Mix(Primitive):
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
             scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, keys: Mono | None = None) -> Tensor:
-        """``scale * sum_i weights[i] * values[i, ...]`` over ``over`` (the weights' dims, a prefix of the values').
-        ``keys``: the values are per (query, key) pair of positions (keys of them) while the weights are per query
-        position (default None: both per position). ``scale=None``: a free multiplier for the engine to derive,
-        varying only along ``free_axes``."""
+        """``scale * sum_i weights[i, *targets] * values[i, ...]`` over ``over`` (a prefix of the weights' dims, whose
+        rest are the targets, and of the values'). ``keys``: the values are per (query, key) pair of positions (keys of
+        them) while the weights are per query position (default None: both per position). ``scale=None``: a free
+        multiplier for the engine to derive, varying only along ``free_axes``."""
         over = as_dims(over)
-        if weights.dims != over:
-            raise ValueError(f"mix {name}: the weights' dims {weights.dims} must be the summed dims {over}")
+        if weights.dims[:len(over)] != over:
+            raise ValueError(f"mix {name}: the summed dims {over} must prefix the weights' dims {weights.dims}")
         if values.dims[:len(over)] != over:
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
-        return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
-                         free_axes=free_axes, keys=keys)
+        targets = weights.dims[len(over):]
+        if targets and keys is not None:
+            raise ValueError(f"mix {name}: target dims and pair values together are not supported")
+        return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
+                         targets=targets, factor=scale, free_axes=free_axes, keys=keys)
 
     def invariance(self, op, out, copies):
-        """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: a change of the weights
-        rescales the output, so read up to a rescaling the weights do not matter."""
-        identical = SCALE in out and {d.name for d in op.attrs["over"]} <= set(copies[1])
-        return [ALL if identical else passes(out), passes(out)]
+        """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
+        rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
+        weights whose sums over the summed dim stay fixed (a doubly-stochastic producer) the output does not depend on
+        them at all."""
+        identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
+        null = identical and (_fixed_sums(op) or (SCALE in out and not op.attrs.get("targets")))
+        return [ALL if null else passes(out), passes(out)]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -99,9 +110,15 @@ class Mix(Primitive):
         return claim.exponent(size=total_size(op.attrs["over"]), weight=xs[0], x=xs[1], factor=ctx.factor(op))
 
     def delta(self, op, xs, dxs, p, ctx):
-        # learned changes of the weights or values are aligned with what they mix (activation_alignment)
+        # learned changes of the weights or values are aligned with what they mix (activation_alignment); a change of
+        # weights whose sums over the summed dim stay fixed acts on the values' deviation only
+        # (claims.FIXED_SUM_ANNIHILATION)
         gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+        seen = _seen(op, dxs, ctx)
+        if seen is None:
+            return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+        return rules._product_delta(xs[0], None, xs[1], dxs[1], gain) + [
+            t + gain for v in seen for t in rules._present(FIXED_SUM_ANNIHILATION, change=dxs[0], deviation=v)]
 
     def backward(self, op, xs, g, p, factor, a):
         # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
@@ -111,9 +128,47 @@ class Mix(Primitive):
         common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
                                                   factor=factor)
-        # values: dx_ir = s w_i g_r, exactly (claims.WEIGHTED_SUM_VJP)
-        d_values = WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)
+        # values: dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
+        # independent terms at init
+        targets = rules.aligned_gain(total_size(op.attrs.get("targets", ())),
+                                     Coherence.ALIGNED if training else Coherence.INDEPENDENT)
+        d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """The weights' gradient <g_k, x_i> is centered along a copy axis only through the values' deviation where the
+        axis is summed (i) and the output gradient's centered part where it is a target (k): first order for a read,
+        second order for a mixing of copies into copies (claims.COEFFICIENT_GRADIENT on them). Values that are copies
+        along the summed dims make a read sum_i w_i x_mean + sum_i w_i dev_i: a change of its weights moves it along
+        itself (a rescaling) and through the deviation, so a read the loss sees only up to a rescaling (`SCALE` among
+        the output's invariances, a normalisation's input) gives the weights only that centered part (zero for exact
+        copies). The values' gradient s sum_k w_ik g_k deviates as the weights do and passes the gradient's."""
+        from .. import copies
+        grads = self.backward(op, xs, g, p, factor, a)
+        cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
+        over = {d.name for d in op.attrs["over"]}
+        targets = {d.name for d in op.attrs.get("targets", ())}
+        count = _summed(op)
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        for axis in sym.axes[0]:
+            grad = sym.centered.get(axis) if axis in targets else g
+            dev = sym.devs[1].get(axis) if axis in over else xs[1]
+            cen[0][axis] = None if grad is None or dev is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
+        if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
+            found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
+            grads[0] = mono_max(found) if found else None
+        fixed = _fixed_sum_axes(op)
+        for axis in over & sym.axes[1]:
+            # sum_k w_ik g_k: the weights' deviation on the gradient's mean, unless their sums over the targets stay
+            # fixed (claims.FIXED_SUM_ANNIHILATION), and the gradient's centered part through the weights
+            dev = None if axis in fixed and axis in targets else sym.devs[0].get(axis)
+            part = sym.centered.get(axis) if axis in targets else None
+            terms = ([] if dev is None else [grads[1] + dev - xs[0]]) + (
+                [] if part is None else [self.backward(op, xs, part, p, factor, a)[1]])
+            cen[1][axis] = mono_max(terms) if terms else None
+        return grads, cen
 
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates
@@ -161,8 +216,8 @@ class Mix(Primitive):
         values = xs[1]
         if "values_order" in op.attrs:
             values = values.permute(op.attrs["values_order"])
-        return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op),
-                          pairs=op.attrs.get("keys") is not None)
+        return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
+                          n_targets=len(op.attrs.get("targets", ())))
 
     def predict(self, op, xs, ctx):
         """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
@@ -175,6 +230,8 @@ class Mix(Primitive):
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+        if op.attrs.get("targets"):
+            raise NotImplementedError("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
         s = sc.ctx.factor(op)
         n = sc.ctx.numel(op.attrs["over"])
@@ -251,6 +308,32 @@ class Mix(Primitive):
         return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
                                        ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+
+
+def _seen(op, dxs: list, ctx) -> list | None:
+    """What a change of the weights acts on when their sums over the summed dim stay fixed (a doubly-stochastic producer)
+    and the values carry that dim as a copy axis: the values' deviation along it (in `Channel.DEVIATION` along that
+    axis, the deviation propagated; else the trained one, `ctx.deviation`); None: the values themselves."""
+    values = op.inputs[1]
+    over = op.attrs["over"]
+    if len(over) != 1 or not _fixed_sums(op):
+        return None
+    if ctx.channel == rules.Channel.DEVIATION:
+        return rules._keep(dxs[1]) if ctx.deviation_axis == over[0].name else None
+    return ctx.deviation(values, over[0].name)
+
+
+def _fixed_sums(op) -> bool:
+    """Whether the weights' sums over the mixed-away axes are fixed."""
+    over = {d.name for d in op.attrs.get("over", ())}
+    return len(over) == 1 and over <= _fixed_sum_axes(op)
+
+
+def _fixed_sum_axes(op) -> frozenset[str]:
+    """The weight producer's exactly fixed sum axes."""
+    from . import of
+    producer = op.inputs[0].producer
+    return frozenset() if producer is None else of(producer).fixed_sums(producer)
 
 
 def _summed(op) -> Mono:

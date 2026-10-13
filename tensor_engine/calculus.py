@@ -194,6 +194,11 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+    def copy_power(self, first: bool) -> Fraction:
+        """beta: two gradients a relative distance eps apart (copies, `copies.onset`) give steps a relative distance
+        eps^beta apart, from the step's correlation map at 1 (1 - f(1 - d) ~ d^beta); ``first``: the first step."""
+        raise NotImplementedError(f"{self.name}: the distance of its steps for close gradients is not stated")
+
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
         raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
@@ -294,6 +299,9 @@ class Identity(Transform):
     @property
     def name(self):
         return "sgd"
+
+    def copy_power(self, first):
+        return Fraction(1)                  # linear
 
     def entry(self, g, fi, fo):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
@@ -449,6 +457,11 @@ class Elementwise(Transform):
         if self.damped:
             return _ema_filter(betas)
         return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
+
+    def copy_power(self, first):
+        # a sign step (Lion's, and Adam's first at eps -> 0): f = (2/pi) arcsin, 1 - f(1 - d) ~ (2/pi) sqrt(2 d); Adam's
+        # later steps are linear in the gradient given its second moment (`_linear_map`)
+        return Fraction(1, 2) if first or not self.damped else Fraction(1)
 
     def correlation_map(self, rows, cols):
         self._executed()
