@@ -253,7 +253,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
+          inside the depth recursion (external, `hdepth_one_step.md` eighth follow-up: proved for fixed head count,
+          globally in a prefix-maximum norm; false for growing heads at fixed head size, Λ ≳ log n; formalize the fixed-head
+          bounds, then decide the engine's growing-head attention rules): causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
           the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
           changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the

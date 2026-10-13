@@ -168,6 +168,39 @@ Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condens
 - **Source's float64 (n = 64, α = ½, pooled):** final-change mean square 0.83–0.88 at L = 16 … 1024; direct κ 6.9 / 25.8 /
   102 / 400; propagated κ 1.02–1.05; two steps at L = 256: propagated κ 0.93 (total), 1.13 (increment), numerical only.
 
+## Seventh follow-up: two steps with learned gains (same source, unverified)
+
+Raw text `external/2026-10-13f:staged/results/hdepth_h2_two_step.txt` (condensed transcription).
+
+- **Not closed.** No unconditional two-step theorem and no counterexample. Numerically (α = ½, n = 64–128,
+  L = 64–1024, eight seeds, rate constants 0.2) the step-2 propagated coherence is 0.91–1.06 and the direct channel
+  stays coherent (κ_O ≈ 0.4 L); α = ¾ and 1 give 2.2 and 22 at L = 1024.
+- **Proved:** bias-corrected Adam's t-step response is bounded by an explicit C_s for any gradient history, so every
+  own update is O(1/L) at these rates; an exact decomposition of the step-2 propagated change on the executed history
+  into reused-forward, backward-correction, Adam-increment and fresh-Gaussian-innovation parts, with the innovation's
+  conditional covariance an explicit activation-history Schur complement (checked to 0.3%); a conditional bound
+  κ_P ≤ (2 + 2M²/(c0² ν)) L^(2α−1) and a finite-width version for n ≳ t + log(L/δ).
+- **Missing:** a depth-uniform lower bound ν on the fresh innovation energy (the new hidden difference outside the old
+  activation span), the step-2 backward-projection bound (‖Proj ΔU‖ = O(h + c)), a temporal Gram lower bound, and a
+  lower bound keeping the direct channel coherent at step 2.
+
+## Eighth follow-up: the attention sublayer's bounds (same source, unverified)
+
+Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condensed transcription).
+
+- **Proved for fixed head count:** the four bounds of the depth recursion (forward F, own changes U0 / U1, propagated
+  Lipschitz Λ) for causal pre-norm attention, with explicit constants independent of n, L and T, globally in the input
+  (RMSNorm with ε_R > 0 is globally Lipschitz; softmax is globally 1-Lipschitz from ∞-norm to 1-norm), in a
+  prefix-maximum norm (a bound in the query position's own movement is false). Bias-corrected Adam's history-free
+  update bound and the quintic's invariant interval [0, 1.21] keep the operator-norm envelopes for any fixed number of
+  steps; the own-change telescope over O, V, Q, K, gains is exact.
+- **Depth:** at α = 1 the recursion closes without a smallness condition. At α = ½ it needs propagated coherence at
+  every partial depth and position, or the weaker input-normalised Gram bound λ_max(B) ≤ B0 (a designed example has
+  κ = Θ(L) but λ_max ≤ 1/8); the one-step Gaussian-attention coherence is not proved (measured ≤ 2.04).
+- **Growing head count at fixed head size is different:** at Gaussian init the propagated Lipschitz constant grows at
+  least like log n (one of n heads has an extreme value difference), with or without QK-norm; normalising values per
+  head as well gives constants uniform in n, H, d, T and L.
+
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
   step and at α ≠ ½; other losses for Adam.
