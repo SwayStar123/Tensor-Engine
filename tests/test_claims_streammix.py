@@ -18,7 +18,8 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
-                                            DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
+                                            DOUBLY_STOCHASTIC_CONTRACTION, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
+                                            HYPER_STREAM_DEVIATION,
                                             HYPER_STREAM_FORWARD, SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE,
                                             WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -37,10 +38,15 @@ def _with_terms(claim, terms):
 
 class _Ctx:
     channel = rules.Channel.SHARED
+    deviation_axis = None
 
     def __init__(self, assumptions=Assumptions()):
         self.assumptions = assumptions
         self.required = []
+        self.devs = {}
+
+    def deviation(self, t, axis):
+        return [self.devs[t]] if t in self.devs else None
 
     def factor(self, op):
         return FACTOR
@@ -53,7 +59,7 @@ class _Ctx:
 
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
-    assert len({c.name for c in CLAIMS}) == len(CLAIMS) == 12
+    assert len({c.name for c in CLAIMS}) == len(CLAIMS) == 13
 
 
 def test_weighted_sum_readings():
@@ -69,7 +75,9 @@ def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_STREAM_FORWARD.exponent(stream=s, factor=k, depth=d, write=c, branch=b) == [s, k + d / 2 + c + b]
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
-    assert HYPER_STREAM_DEVIATION.terms[1] == HYPER_STREAM_FORWARD.terms[1]     # the writes' share, the same
+    assert HYPER_STREAM_DEVIATION.terms == ()
+    assert HYPER_STREAM_DEVIATION.lean_scaling is None
+    assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
     assert DOUBLY_STOCHASTIC_CONTRACTION.exponent(x=X) == [X]
@@ -252,39 +260,45 @@ def test_hyper_residual_drives_rule(monkeypatch):
     op = _op(g, "hyper_residual")
     depth = op.attrs["depth"]
     stream, mixing, write, branch = Mono(), Mono(), Mono(), X
-    patch_claim(monkeypatch, rules, "HYPER_STREAM_FORWARD", _with_terms(
-        HYPER_STREAM_FORWARD, ((("stream", F(2)),), HYPER_STREAM_FORWARD.terms[1])))
     patch_claim(monkeypatch, rules, "HYPER_DEPTH_BOUND", _with_terms(
         HYPER_DEPTH_BOUND, ((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)),
                              ("stream", F(-1))),)))
     ctx = _Ctx()
-    assert rules.forward(op, [G, mixing, write, branch], None, ctx) == [G * 2]
+    assert rules.forward(op, [G, mixing, write, branch], None, ctx) == [G]
     assert ctx.required == [FACTOR + depth + branch - G]
-    patch_claim(monkeypatch, rules, "DOUBLY_STOCHASTIC_CONTRACTION", _with_terms(
-        DOUBLY_STOCHASTIC_CONTRACTION, ((("x", F(3)),),)))
-    assert rules.backward(op, [stream, mixing, write, branch], G, None, FACTOR, Assumptions())[0] == G * 3
+    # The executed finite kernel carries its separately stated operator bound rather than the
+    # doubly-stochastic contraction claim.
+    assert rules.backward(op, [stream, mixing, write, branch], G, None, FACTOR, Assumptions())[0] == G
     terms = rules.delta(op, [stream, mixing, write, branch], [X, None, None, None], None, ctx)
-    assert terms == [X * 3]
-    # the mixing's change acts on the streams' deviation (copies: the writes only), read from
-    # claims.HYPER_STREAM_DEVIATION; summed coherently over depth in the shared channel (n fixed: no gain over it)
-    dm = Mono.of(width=-1)
-    before = rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx)
-    assert before == [dm + FACTOR + depth / 2 + write + branch + depth]
-    patch_claim(monkeypatch, rules, "HYPER_STREAM_DEVIATION", _with_terms(
-        HYPER_STREAM_DEVIATION, (HYPER_STREAM_DEVIATION.terms[0], ((("branch", F(1)),)))))
-    assert rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx) == [dm + branch + depth]
+    assert terms == [X]
+    # the mixing's change acts on the trained stream's deviation (`copies`, ctx.deviation) through
+    # claims.FIXED_SUM_ANNIHILATION, summed coherently over depth in the shared channel (n fixed: no gain over it)
+    dm, dev = Mono.of(width=-1), Mono.of(depth=-1)
+    ctx.devs = {op.inputs[0]: dev}
+    assert rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx) == [dm + dev + depth]
+    patch_claim(monkeypatch, rules, "FIXED_SUM_ANNIHILATION", _with_terms(
+        FIXED_SUM_ANNIHILATION, ((("change", F(1)), ("deviation", F(2))),)))
+    assert rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx) == [dm + dev * 2 + depth]
+    # the deviation along the streams: one block's write, not summed over depth
+    ctx.channel, ctx.deviation_axis = rules.Channel.DEVIATION, op.inputs[0].dims[0].name
+    dc = Mono.of(width=F(-1, 2))
+    assert rules.delta(op, [stream, mixing, write, branch], [None, None, dc, None], None, ctx) == [FACTOR + dc + branch]
+    assert rules.delta(op, [stream, mixing, write, branch], [X, None, None, None], None, ctx) == [X]
 
 
 def test_rules_read_these_claims():
     from tensor_engine.primitives import PRIMITIVES
     used = set(PRIMITIVES["mix"].claims) | set(PRIMITIVES["sinkhorn"].claims) | set(PRIMITIVES["hyper_residual"].claims)
-    assert used == {c.name.upper() for c in CLAIMS} - {"DOUBLY_STOCHASTIC_PRODUCT", "DOUBLY_STOCHASTIC_MEAN"}
+    assert used == {c.name.upper() for c in CLAIMS} - {
+        "DOUBLY_STOCHASTIC_CONTRACTION", "DOUBLY_STOCHASTIC_PRODUCT", "DOUBLY_STOCHASTIC_MEAN",
+        "HYPER_STREAM_FORWARD", "HYPER_STREAM_DEVIATION",
+    }
 
 
 def test_attains_entries_name_known_claims():
     from tensor_engine.claims import CLAIMS as ALL
     for (kind, direction, source, term, role), value in ATTAINS_ENTRIES.items():
-        assert source in ALL and 0 <= term < len(ALL[source].terms)
+        assert source == "passthrough" or source in ALL and 0 <= term < len(ALL[source].terms)
         how, _, detail = value.partition(":")
         assert how in ("exact", "lower", "upper_only")
 

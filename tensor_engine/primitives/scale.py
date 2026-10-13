@@ -11,6 +11,7 @@ from .base import POSITION, Primitive, passes
 class Scale(Primitive):
     kind = "scale"
     equivariant = True
+    affine = True
     output_factor = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
@@ -40,6 +41,11 @@ class Scale(Primitive):
 
     def homogeneous(self, op):
         return (0,)
+
+    def noncancelling(self, op):
+        from . import of
+        producer = op.inputs[0].producer
+        return producer is not None and of(producer).noncancelling(producer)
 
     def carried(self, op):
         return op.inputs
