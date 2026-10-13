@@ -5,6 +5,9 @@
   exactly when torch normalises with batch statistics (training mode, or no running statistics); eval mode with
   running statistics rejects whatever `check`. The CNN / ResNet corpus traces drop `check=False`.
 
+- **P0.10.3 Conv2d padding (2026-10-13).** Reflect, replicate and circular padding trace and execute exactly;
+  fixed spatial padding changes constants but not channel fan exponents, and user-module conformance varies both fans.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
