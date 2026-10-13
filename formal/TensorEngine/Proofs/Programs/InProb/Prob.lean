@@ -1,6 +1,8 @@
 /- Convergence in probability toolbox for width-indexed random reals under `matsLaw M n` (bad sets measured by the
    outer measure, as in the master theorems): `ToZero` (→ 0 in probability), its algebra with `Stab.BddInProb`
    (bounded in probability), and the link with `Stab.MsToZero`. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

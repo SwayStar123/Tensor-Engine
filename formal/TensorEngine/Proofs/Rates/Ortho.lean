@@ -2,6 +2,9 @@
    of a standard Gaussian in ℝ² for the Gram matrix of (u, u') (`map_pair`). Proof: an orthonormal pair (e1, e2)
    with u = √a e1 and u' = (c/√a) e1 + √(b − c²/a) e2 (Gram–Schmidt, with the degenerate cases), and the
    rotation invariance of the standard Gaussian (`Programs.map_linear_orthonormal`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Rates.PairDefs
 

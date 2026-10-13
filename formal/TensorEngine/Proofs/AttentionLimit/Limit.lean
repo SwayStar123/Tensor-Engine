@@ -1,6 +1,9 @@
 /- The limits: the attention program converges (`attn_limit`), the executed network's outputs, scores, attention
    weights and backward signals along T SGD steps converge to the limit moments, and at initialisation the limit
    scores are 0 so the limit attention is uniform over the causal window (`attn_init_uniform`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Init
 import TensorEngine.Proofs.AttentionLimit.FormsPl
 

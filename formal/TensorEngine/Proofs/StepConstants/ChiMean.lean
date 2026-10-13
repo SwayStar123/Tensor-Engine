@@ -4,6 +4,13 @@
    measure (`pi_gaussian_withDensity`); in polar coordinates (Mathlib's `integral_fun_norm_addHaar`) the mean of h(||x||) is
    a constant C times the radial integral of y^(K-1) h(y) exp(-y^2/2); the constant is fixed by total mass 1 (h = 1), and
    the two radial integrals are Gamma integrals (`integral_rpow_mul_exp_neg_mul_rpow`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Constructions.HaarToSphere
+import Mathlib.MeasureTheory.Integral.Gamma
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamPositions.Defs
 
 open MeasureTheory ProbabilityTheory ENNReal

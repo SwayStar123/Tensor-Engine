@@ -2,6 +2,10 @@
    ⟨h_a, h_b⟩_n of their Gram matrix (`cross_mse`, by polarization through the one-input layer
    `Rates.cross_bound`) and the average of an ℓ¹-Lipschitz test function of the K pre-activations of one unit
    (`test_mse`, `layer_entry` with B = 0). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Depth
 import TensorEngine.Proofs.Rates.L1
 

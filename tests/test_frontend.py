@@ -1,6 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import math
-from contextlib import nullcontext
 from dataclasses import replace
 
 import pytest
@@ -247,17 +246,54 @@ def test_sym_size_on_physical_layout_is_metadata_only():
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
 
-def test_batch_norm_training_statistics_execute_exactly():
-    """BatchNorm2d uses per-channel batch and spatial statistics (torch/nn/modules/batchnorm.py:378)."""
+BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.BatchNorm1d, (5,), "BCT"),
+               "1d_transposed": (nn.BatchNorm1d, (5,), "BTF"), "2d": (nn.BatchNorm2d, (3, 3), "BCHW"),
+               "3d": (nn.BatchNorm3d, (2, 3, 3), "BCDHW")}     # norm, position sizes, input layout
+
+
+@pytest.mark.parametrize("case", BATCH_NORMS)
+@pytest.mark.parametrize("training", [True, False])
+@pytest.mark.parametrize("statistics", ["tracked", "untracked", "removed"])
+def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
+    """Torch normalises with batch statistics in training mode or without running statistics, and applies the
+    running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
+    second rejects whether or not the graph is checked."""
+    norm, positions, layout = BATCH_NORMS[case]
+
     class BatchNorm(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.norm = nn.BatchNorm2d(width, track_running_stats=False)
+            self.norm = norm(width, track_running_stats=statistics != "untracked")
+            nn.init.normal_(self.norm.weight)
+            nn.init.normal_(self.norm.bias)
+            if statistics == "tracked":
+                self.norm.running_mean.normal_()
+                self.norm.running_var.uniform_(0.5, 2.0)
+            if statistics == "removed":
+                self.norm.running_mean = self.norm.running_var = None
+            self.train(training)
 
         def forward(self, x):
-            return self.norm(x)
+            return self.norm(x.transpose(1, 2)).transpose(1, 2) if layout == "BTF" else self.norm(x)
 
-    trace(BatchNorm, lambda m: (torch.randn(2, m.norm.num_features, 4, 4),), (8, 16), {"x": "BCHW"})
+    def example(model):
+        width = model.norm.num_features
+        return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
+
+    if not training and statistics == "tracked":
+        for check in (True, False):
+            with pytest.raises(FrontendError, match=f"{norm.__name__} in eval mode applies its running statistics"):
+                trace(BatchNorm, example, (8, 16), {"x": layout}, check=check)
+        return
+    traced = trace(BatchNorm, example, (8, 16), {"x": layout})
+    model = BatchNorm(8)
+    _assert_traced_input_gradient(traced, model, example(model))
+
+
+def test_batch_norm_statistics_must_agree_between_builds():
+    build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
+    with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
+        trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"}, check=False)
 
 
 def test_batch_norm_native_reduction_matches_through_residual_stack():
@@ -1419,14 +1455,6 @@ def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, mo
         trace(Pool, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
 
 
-def test_batchnorm_channel_layout_check_modes():
-    for check in (False, True):
-        for training in (False, True):
-            with pytest.raises(FrontendError, match="BatchNorm in eval") if not training else nullcontext():
-                trace(lambda width: CNN(width).train(training), lambda _: (torch.randn(2, 3, 8, 8),),
-                      (8, 16), {"x": "BCHW"}, check=check)
-
-
 class MeanPooled(nn.Module):
     def __init__(self, width: int):
         super().__init__()
@@ -2262,20 +2290,19 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     assert convolution.attrs["spatial"] == expected
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("padding_mode", "reflect", "padding_mode='reflect' is not supported"),
-])
-def test_conv2d_rejects_unsupported_options_before_check(option, value, message):
+@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
+def test_conv2d_nonzero_padding_modes_execute(padding_mode):
     class Convolution(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.conv = nn.Conv2d(3, width, 3, padding=1, **{option: value})
+            self.conv = nn.Conv2d(3, width, 3, padding=1, padding_mode=padding_mode)
 
         def forward(self, x):
             return self.conv(x)
 
-    with pytest.raises(FrontendError, match=message):
-        trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=False)
+    traced = trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=True)
+    convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
+    assert convolution.attrs["spatial"]["padding_mode"] == padding_mode
 
 
 def test_conv2d_string_padding_executes():

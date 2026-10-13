@@ -10,7 +10,7 @@ engine graph sees only feature axes (positions are implicit).
 Engine parameter names are the torch parameter names, so derived rules turn directly into
 optimizer param groups and a re-initialisation (`Traced.param_groups`, `Traced.init_`).
 
-Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm2d,
+Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm1d-3d,
 activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
 adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
 products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
@@ -34,11 +34,11 @@ residual adds inside a stack become residual ops on that stack's stream (at the 
 uses), and every block's parameters map to the representative block's rules.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
-norm whose statistics are per channel over batch x positions (same scale rules as a feature norm); pools and
-position means require a pooled count that does not change between builds; a parameter used directly as an
-activation (a position table, a CLS token) is an embedding of the ids indexing it. A parameter with
-requires_grad=False is frozen (`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing
-and is left out of the graph.
+norm whose statistics are per channel over batch x positions (same scale rules as a feature norm; in eval mode
+with running statistics it is a fixed per-channel affine map and rejects); pools and position means require a
+pooled count that does not change between builds; a parameter used directly as an activation (a position table,
+a CLS token) is an embedding of the ids indexing it. A parameter with requires_grad=False is frozen
+(`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing and is left out of the graph.
 """
 from __future__ import annotations
 
@@ -55,6 +55,7 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.modules.batchnorm import _BatchNorm
 from torch.nn.utils import parametrize
 
 from . import torch_ops as ops
@@ -1371,7 +1372,7 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Flatten, nn.MultiheadAttention, nn.BatchNorm2d,
+            if not linear and not isinstance(module, (nn.Conv2d, nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         op = n1.op
@@ -1555,13 +1556,14 @@ class _Builder:
                 y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
                 y.producer.attrs["physical_identity"] = True
             convolution = grouped.producer if mod.groups != 1 else y.producer
-            if mod.padding_mode != "zeros":
-                raise FrontendError(f"{path}: nn.Conv2d padding_mode={mod.padding_mode!r} is not supported")
             spatial = {"kernel_size": tuple(mod.kernel_size)}
             if tuple(mod.stride) != (1, 1):
                 spatial["stride"] = tuple(mod.stride)
-            if mod.padding != (0, 0):
+            if mod.padding != (0, 0) and mod.padding_mode == "zeros":
                 spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
+            if mod.padding_mode != "zeros":
+                spatial["padding_mode"] = mod.padding_mode
+                spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
             if tuple(mod.dilation) != (1, 1):
                 spatial["dilation"] = tuple(mod.dilation)
             if mod.groups != 1:
@@ -1572,18 +1574,25 @@ class _Builder:
                 y.producer.attrs["channel_axis"] = 1
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
             return Value(y, axes, physical_axes=[axis.role for axis in axes])
-        if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, nn.BatchNorm2d)):
+        if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, _BatchNorm)):
             stats = "features"
-            if isinstance(mod, nn.BatchNorm2d):
-                # each channel normalised over the batch and the positions: the same scale rules as a feature
-                # norm (`Graph.norm` stats); in eval mode with running statistics it is a fixed affine map instead
-                if not mod.training and mod.track_running_stats:
-                    raise FrontendError(f"{path}: BatchNorm in eval mode (running statistics) is not a normalisation; "
-                                        "trace the model in training mode")
+            batch_norm = isinstance(mod, _BatchNorm)
+            if batch_norm:
+                # each channel normalised over the batch and the positions: the same scale rules as a feature norm
+                # (`Graph.norm` stats) when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
+                batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
+                                    for m in self.modules}
+                if len(batch_statistics) != 1:
+                    raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
+                if not batch_statistics.pop():
+                    raise FrontendError(f"{path}: {type(mod).__name__} in eval mode applies its running statistics, "
+                                        "a fixed per-channel affine map the frontend does not represent; trace the "
+                                        "model in training mode")
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
-                    raise FrontendError(f"{path}: BatchNorm2d over an input whose channel axis is not its one "
-                                        "feature axis")
+                    raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
+                                        "one feature axis")
                 over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
+                channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
             else:
                 count = len(mod.normalized_shape)
                 if any(len(modules[path].normalized_shape) != count for modules in self.modules):
@@ -1595,19 +1604,19 @@ class _Builder:
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
-            kind = "layer" if isinstance(mod, (nn.LayerNorm, nn.BatchNorm2d)) else "rms"
+            kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
             eps = mod.eps
             default_eps = eps is None
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
             y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over, stats=stats,
                             kind=kind, eps=eps, default_eps=default_eps)
-            if isinstance(mod, nn.BatchNorm2d):
-                y.producer.attrs["channel_axis"] = 1
+            if batch_norm:
+                y.producer.attrs["channel_axis"] = channel
             if getattr(mod, "bias", None) is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
-                if isinstance(mod, nn.BatchNorm2d):
-                    y.producer.attrs["channel_axis"] = 1
+                if batch_norm:
+                    y.producer.attrs["channel_axis"] = channel
             return replace(x, tensor=y)
         if type(mod) in ACTIVATION_MODULES:
             return replace(x, tensor=self.g.act(x.tensor, ACTIVATION_MODULES[type(mod)], n.name))
@@ -1644,7 +1653,8 @@ class _Builder:
         if option("need_weights", 4, True):
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires need_weights=False")
         if option("key_padding_mask", 3, None) is not None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is not supported")
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
+                                "its visible-key scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
         if attn_mask is not None:

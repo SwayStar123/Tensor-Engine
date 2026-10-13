@@ -4,6 +4,10 @@
    projection of the hidden gradient act(g1)). The class-level adjoint identity (`class_zdot_limit`) gives the limit of
    the transposed output as dO/dI = d times the limit of the mean of act(g1) g1, i.e. d E[xi act(xi)]
    = d E[act'(xi)] (Stein): the Z-dot coefficient is the dimension-class ratio d times the Stein coefficient E act'. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.ClassZdot
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.Moe

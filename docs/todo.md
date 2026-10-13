@@ -20,8 +20,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
    the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
    (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
-   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval). Add storage-
-   covariance tests for the optimizer maps in `hdepth_one_step.md`'s sixth follow-up.
+   explicitly, and derive `deep_alpha_half` as α = ½. Add storage-covariance tests for the optimizer maps in
+   `hdepth_one_step.md`'s sixth follow-up. Normalised streams: the reported infeasibility stays open; verify the
+   external candidate rates and effective branch scale (ninth follow-up), including its transport hypothesis for MLP blocks.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -270,30 +271,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           sixth follow-ups), other losses under Adam, the joint ray
 
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
-          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
-          α = ½, other losses under Adam, the joint ray
+          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
+          sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
           recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
           (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
-          (external: Λ ≳ log n at fixed head size) and α = ½ propagated coherence for attention remain open;
+          (external: Λ ≳ log n at fixed head size) remain open. α = ½ attention coherence (external, tenth follow-up):
+          the changing Q/K/V/O and gains contribute an O(1/L) input-normalised Gram pathwise; what remains is the
+          initial map on the actual moved inputs, ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
-
-
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
-          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
-          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
-          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
-          rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
-          engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
-          gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
-          (0, 1] in Lean;
           mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
@@ -382,8 +371,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    was not done.
    - Waits for cloud T13 / T14 (they own those files):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
-     - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in
-       `formal/TensorEngine/BroadMathlibImports.txt` to `TensorEngine.MathSubset` or focused Mathlib imports;
      - LC3: Coefficients' per-file controls;
    - Needs a decision or theory:
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
@@ -475,8 +462,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
       the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
       `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Decide first how
-      the engine represents that coefficient (undetermined field vs a sound upper bound) and how callers consume it;
+      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation and bound for the whole
+      executed map (`torch_ops.sinkhorn`, ending on an ε-regularised column step); the external bound (eleventh
+      follow-up, unverified) needs an exact final column step;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
@@ -527,7 +515,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm running statistics, exact feature slices, and indexed parameter views. Unsupported physical
+       exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
@@ -556,11 +544,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
-       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
+       (a fixed per-channel affine map), noncanonical position selection,
        runtime-ID comparison execution,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
+       embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
@@ -569,6 +558,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Two-moment batch / duration rule.** Transform-owned memory classes and wrapper resolution are done. Open:
        prospective shipped-path validation; fixed-memory response/covariance (including Lion, rotating frames, and
        sphere retractions); independent per-component graft damping scalars. See `docs/research/adam_clock_rule.md`.
+
+       done, as is the non-uploading release package check (`tools/package_check.py`; `docs/done.md`). Open: a
+       separately authorized versioned PyPI release, which needs a license and absolute README links.
+    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
+       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
+       scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
+       `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
+       noise σ scale and the axis range over which that holds. The three regimes in the note
+       are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
+       fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
+       stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
+       susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
+       these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
+       one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
+       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
+       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
+       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
+       second-moment forcing across budgets).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -637,9 +644,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     generated claim rebuilds ~350 modules and a rule-model edit ~230 because every claim feeds the rule model that
     ~230 proofs import; splitting hubs or claim files moved declarations without reducing either count. A real
     reduction needs proofs to depend on the claims they use rather than on the whole rule model.
-
-12. **Test runtime follow-up.** Profile and reduce the remaining uncached rulecheck corpus build and sampled-walk
-    refinement without caching mutable objects or replacing call-history probes with expected results.
 
 ## P1 — the lr-free recipe
 

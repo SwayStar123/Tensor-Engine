@@ -36,20 +36,27 @@ __all__ = [
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
 
+# public name -> (module, attribute); attribute None means the module itself
 _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "FrontendError": ("frontend", "FrontendError"),
-         "EngineOptimizer": ("torch_optim", "EngineOptimizer")}
-_LAZY["linear_effective_positions"] = ("probes", "linear_effective_positions")
+         "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
+         "linear_effective_positions": ("probes", "linear_effective_positions"),
+         "codegen": ("codegen", None), "validate": ("validate", None)}
 
 
 def __getattr__(name):
     """Load optional torch-facing public modules and names on first access."""
-    if name in ("codegen", "validate"):
-        value = import_module(f".{name}", __name__)
-    elif name in _LAZY:
-        module, attribute = _LAZY[name]
-        value = getattr(import_module(f".{module}", __name__), attribute)
-    else:
+    if name not in _LAZY:
         raise AttributeError(name)
+    module, attribute = _LAZY[name]
+    try:
+        value = import_module(f".{module}", __name__)
+    except ModuleNotFoundError as error:
+        if error.name != "torch":
+            raise
+        raise ModuleNotFoundError(f"tensor_engine.{name} needs torch: pip install 'tensor-engine[torch]'",
+                                  name="torch") from error
+    if attribute is not None:
+        value = getattr(value, attribute)
     globals()[name] = value
     return value

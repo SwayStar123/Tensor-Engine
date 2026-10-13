@@ -7,6 +7,10 @@
    (`contract_vjp`, `causalSoftmax_vjp`, `attend_vjp`: the derivative of t ↦ <dOut, op(x + t dx)> at 0 is
    <backward(dOut), dx>), and the softmax map is the row's Jacobian-vector product
    (`causalSoftmaxRow_hasDerivAt`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums

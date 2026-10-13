@@ -9,6 +9,9 @@
    Proof of the upgrade: f = f ∘ clip_R + (f − f ∘ clip_R). The first is Lipschitz, hence degree 1 (hypothesis);
    the second lives in the tail beyond R of ‖u‖^(p+1) (`tail_bound`): empirically by TailUI, and under the limit
    row map because ‖Z‖^(p+1) is integrable (dominated convergence). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.StableDegree.Transfer
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 

@@ -2,6 +2,8 @@
    (`MsStab`, `AvgStab`), and its moment nonlinearity is jointly pseudo-Lipschitz (`JointPL`): the hypotheses of the
    NETSOR⊤+ master theorem for stable nonlinearities (`netsorGenM_master_frozen`). By induction over (step, slot) of
    `val`; act, act' Lipschitz, act' bounded, ℓ' continuous (stability) / Lipschitz (joint regularity). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ResidualLimit.Prog
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

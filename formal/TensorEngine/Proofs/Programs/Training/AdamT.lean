@@ -6,6 +6,10 @@
      update (m/c₁)/(N/√c₂ + ε) Lipschitz in the loss gradients (`LPS.ratio`), although √ is not.
    * `adamT_limit_of_rule`, `adamT_limit` (φ' Lipschitz), `adamT_limit_jump` (relu-type φ', no-atom
      hypothesis): χ_p → χ̊_p = `thetaStarA p`; the output and the feature change after t steps converge. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Batch
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

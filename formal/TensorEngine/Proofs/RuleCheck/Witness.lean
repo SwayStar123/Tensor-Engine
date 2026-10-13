@@ -6,7 +6,15 @@
    of the coordinates in a finite set S is independent of a function of those in a disjoint set T
    (`indep_of_dep`). These are the claims' own hypotheses (orthogonal entries of a given second moment, independence
    of a row of a weight matrix from the layers before it) for Rademacher weights. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.ProbabilityMassFunction.Integrals
+import Mathlib.Probability.Distributions.Uniform
+import Mathlib.Basic.Real.Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

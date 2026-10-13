@@ -22,6 +22,9 @@
    scale is Θ(ms v), not ms v / T
    (`tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence`); a seq-growing witness would
    have to give up one of the two. -/
+import Mathlib.Tactic.NormNum.RealSqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Natural
 
 set_option linter.unusedSimpArgs false

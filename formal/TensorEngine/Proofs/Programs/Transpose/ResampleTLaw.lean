@@ -1,5 +1,8 @@
 /- Part (I) with transposes, the induction: the fibre step and the exact resampling law `resampleT_law`
    (class `FwdThenBwd`, every n). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Transpose.AlgebraT
 
 open MeasureTheory ProbabilityTheory Finset

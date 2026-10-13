@@ -9,6 +9,9 @@
    * `LocPoly T F θ0`: F(θ, ·) measurable, and near θ0 (pd ≤ 1) both |F| and its Lipschitz constant in θ are
      bounded by C (1 + ‖r‖)^q. Closed under rows of polynomial growth, coordinates θ s (s < T), +, −, ×,
      constants and composition with Lipschitz functions (`LocPoly.add` ...); `lln_locPoly` is the LLN. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.ParamLLN
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

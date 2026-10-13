@@ -9,6 +9,10 @@
    program's own coefficients (softmax weights, loss derivatives of output moments) are nonlinear in the moments and the
    flip is not an exact symmetry of the program. `momStar_eq_lim_frozen`: the limit moment of tag a is the limit of
    (1/n) Σ_i ev_F(pa a m*)_i ev_F(pb a m*)_i. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.ExecGen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

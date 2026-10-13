@@ -1,5 +1,11 @@
 /- The infinite-width (Gaussian-process) limit of an MLP at init: one layer step (conditioning on the
    previous layers through the product structure of the weight law) and the induction over depth. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Order
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology

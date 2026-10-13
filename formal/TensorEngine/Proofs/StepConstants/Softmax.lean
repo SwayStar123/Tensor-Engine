@@ -1,4 +1,7 @@
 /- The softmax backward map's second moment for uncorrelated weight gradients (`softmax_backward_second_moment`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.Sums
 import TensorEngine.OpsReal.Attention

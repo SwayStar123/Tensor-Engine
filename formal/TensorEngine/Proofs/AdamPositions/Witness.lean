@@ -1,7 +1,19 @@
 /- Non-vacuity of the positions model: for every number n of input coordinates and every noise dimension R there is a
    probability space carrying independent N(0, 1) variables Z_jl with the hypotheses of the positions theorems
    (`StdNoise (Z j)` for every j and independence of the vectors across j). -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Independence.InfinitePi
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.General
 import TensorEngine.Proofs.AdamPositions.Linear

@@ -7,6 +7,7 @@
    first w + 1 steps (`mom_q_gram`, `mom_p_gram`). At nonzero pivots (`mu_pivots`) they are ℓ ℓᵀ and m mᵀ with ℓ, m the
    limit Cholesky factors, lower triangular, so τ*_w = Σ_(t,t') (Σ_s c_s ℓ_st m_st')² ≥ (c_last ℓ_last,last
    m_last,last)² > 0 (c_last = (1 + μ)/B ≠ 0). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Gram
 
 set_option linter.deprecated false

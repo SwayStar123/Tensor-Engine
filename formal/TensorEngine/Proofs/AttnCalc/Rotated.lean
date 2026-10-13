@@ -8,7 +8,19 @@
      (QL sign x)(QR sign y)ᵀ with ‖S‖_F² = #{x ≠ 0} · #{y ≠ 0} (the two sides' counts multiply), and it acts on
      the example's input b as S b = (QL sign x) Σ_l |y_l|;
    * one-sided (left rotation only) on a rank-one G with the eigenbasis: S = (a/|a|) sign(b)ᵀ, ‖S‖_F² = #{b ≠ 0}. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Sign.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Data.Finset.Basic
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.LinearAlgebra.Matrix.DotProduct
+import Mathlib.Basic.Real.Sign
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
 
 open Finset Matrix
 

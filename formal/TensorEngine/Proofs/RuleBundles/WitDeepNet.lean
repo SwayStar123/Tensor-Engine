@@ -8,6 +8,9 @@
    product bounds, the coherent / orthogonal depth-sum readings with the engine's `Deep.ods`) are satisfiable together
    on a growing depth ray. Zero training history: it does not show that a trained network meets the independence or
    orthogonality hypotheses. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.WitDeepData
 
 set_option linter.unusedSimpArgs false

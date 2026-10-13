@@ -6,6 +6,8 @@
    no atom at 0 (`LocReg.step`: |1[F > 0] − 1[F₀ > 0]| ≤ 1[|F₀| ≤ D_j] → 0 a.e.), hence under the evaluation of a
    piecewise expression whose kinks have no atom (`LocReg.eval`). The law of large numbers with a random parameter
    holds for LocReg functions (`RegLLN.lean`). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.Kernel

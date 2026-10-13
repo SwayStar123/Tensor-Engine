@@ -5,6 +5,7 @@
    ms(h2_t − h2_0), growth ‖u‖²) converges to its expectation under the limit rows. Here: every degree-p average
    converges if and only if the (p+1)-th powers of the selected executed quantities are empirically uniformly
    integrable (`adam_net_avg_degree`); the limit row map's coordinates are pseudo-Lipschitz (`limit_row_pl`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.StableDegree.Upgrade
 import TensorEngine.Proofs.Programs.Adam.Limit
 

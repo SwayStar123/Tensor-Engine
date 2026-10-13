@@ -3,6 +3,7 @@
    scaling the hidden layers), with the parameterization `solve.derive_for` finds for Adam under the default
    assumptions (sign-like updates). `tests/test_rulecheck_differential.py` checks that this graph's evaluation
    (`rulecheck`'s `sweep_builtin name=mlp2_relu_adam`) equals solve's own on the derived network. Lean core only. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules

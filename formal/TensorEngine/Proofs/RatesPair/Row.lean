@@ -3,6 +3,9 @@
    covariance (`IsGaussian.ext_covarianceBilinDual`); no dimension condition (d < K is allowed: the law is then
    degenerate). Consequence: the exact mean-square error of an average over the n iid rows of an n × d Gaussian
    matrix (`row_avg_exact`), the K-input version of `Rates.pair_inner`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Defs
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Rates.PairLayer

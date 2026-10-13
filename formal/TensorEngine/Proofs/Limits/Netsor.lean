@@ -1,6 +1,10 @@
 /- Master theorem for NETSOR programs in which every matrix is used once (no transposes): averages of a
    pseudo-Lipschitz function of the G-vars' coordinates converge in probability to its expectation under
    independent Gaussians with the recursively computed variances. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.MLP
 
 open MeasureTheory ProbabilityTheory Filter Topology

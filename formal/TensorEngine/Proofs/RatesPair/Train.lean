@@ -1,6 +1,10 @@
 /- A rate for one μP SGD step of the one-hidden-layer network of `Programs.Training` (the quantitative form of
    `Training.outAfter_limit`): the main theorem `outAfter_rate` and `out_init_rate`; the lemmas (iid averages, the
    global Lipschitz bound in χ, the envelopes) are in `TrainAux.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.TrainAux
 
 open MeasureTheory ProbabilityTheory Finset

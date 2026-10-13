@@ -14,6 +14,10 @@
    Not covered: a nontrivial training history for the layer's own update (its G and ΔW are zero, as in the other witnesses),
    and a built part whose share is exactly the model's (the instance has the share the model reads; the theorem needs only
    the upper bound). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.SplitNode
 
 set_option linter.unusedSimpArgs false

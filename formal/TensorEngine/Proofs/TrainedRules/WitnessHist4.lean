@@ -3,6 +3,8 @@
    (`Ops.orthogonalise` of the frozen backprop gradient matrices, ks Newton-Schulz steps, any ε ≥ 0) with the learning
    rates whose flat entry scale (1.21 η)² min(n, m) / (m n) has the model's scales:
    η = c √N (W_in: 1), c (W_h1: N^-1/2), c / √N (W_out: N^-1). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessHist3
 
 set_option linter.unusedSimpArgs false

@@ -1,6 +1,8 @@
 /- One executed Muon step on a batch (continuation of `Exec.lean`): the Nesterov input is A diag(c) Bᵀ/(n√n) over the
    columns of all steps ≤ t, so Muon's direction is A (R_t/n) Bᵀ (`orthogonalise_core`, K = (t + 1) B columns), and
    the invariant `muInv` is preserved; after t ≤ T steps the executed network is the program (`muState_out`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Exec
 
 set_option linter.deprecated false
