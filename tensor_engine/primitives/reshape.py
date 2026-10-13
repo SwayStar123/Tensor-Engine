@@ -125,6 +125,8 @@ class Reshape(Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
+        if "physical_shape" in op.attrs:
+            return model.tape.linear_map(xs[0], lambda value: value, model.act_axes(op.output.dims), name)
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

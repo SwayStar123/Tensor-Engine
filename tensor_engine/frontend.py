@@ -2625,7 +2625,8 @@ class _Builder:
                                                        self.dim(*self.sizes(node.args[0], k)).size
                                                        if axis.role == "pos" else
                                                        self.dim(*self.sizes(node.args[0], k))
-                                                       for k, axis in enumerate(x.axes)))
+                                                       for k, axis in enumerate(x.axes)),
+                                     input_sizes=self.shapes(node.args[0])[0])
         physical_axes = None if x.physical_axes is None else list(x.physical_axes)
         return Value(output, x.axes[:2] + [Axis("pos") for _ in spatial], physical_axes=physical_axes)
 
