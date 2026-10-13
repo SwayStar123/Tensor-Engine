@@ -3,6 +3,34 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — Frontier propagation movement predates the master merge
+
+The eight Adam/Muon frontier records were already moved on the branch before master was merged: commit `40898d0`
+added the production replicas' expert-granularity axis and routed-linear fan rule, and `0fdd3de` recorded the result.
+Thus master depth-coherence commit `87183a2` did not cause these differences. In DeepSeek V4's two MoEs, V4.1's
+encoder and decoder MoEs, and all four MoE layers of both Kimi K3 variants, `w_gate` and `w_up`/`w_in` gain an
+initialisation factor g^-1/2 and `w_down`/`w_out` gains g^1/2, where g is expert granularity. The preregistration's
+exact explanation map now names every moved contraction.
+
+## 2026-10-12 — Corrected frontier replicas move their derived propagation rows
+
+Adding the published granularity axis changes routed-expert exponents because expert count and top-k grow while each
+expert narrows. Adding DeepSeek's RoPE is exponent-neutral, but changes the recorded contraction graph. The propagation
+test now traces `experiments.models.frontier.REPLICAS`; the original preregistration remains only in commits `558202d`,
+`a254d77`, and the snapshot's `old` records. Re-recorded rows (all eight model / optimizer keys of deepseek_v4,
+deepseek_v41, kimi_k3, kimi_k3_residual under Adam and Muon; nothing else moved): every routed expert's input
+matrices (w_gate, w_up / w_in) gain init granularity^−½ (n^−½ → granularity^−½ n^−½, lr unchanged), its output
+matrix gains granularity^½ (lr min(granularity^½ n^−½, granularity n^−1), times L^−1 on DeepSeek), the router's
+fan-out becomes experts·granularity, and the expert input matrices now appear as their own uses (fan-out
+granularity^−1 n). No attention or RoPE row moved.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
 ## 2026-10-12 — Composite transforms require one memory clock
 
 Every stateful component advanced with a composite transform's shared betas must declare the same memory class.

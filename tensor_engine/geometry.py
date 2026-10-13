@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
-from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_matrix, is_vector
+from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_grouped_matrix, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterize import Gauge, MultiplierFree, UnitInit
 
@@ -53,6 +53,10 @@ MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(
 DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.18)), None),
                            (fixed_fan_in, Chain(Balanced(side="out")), None),
                            (fixed_fan_out, Chain(Balanced(side="in")), None)], "deepseek_v41")
+# K3 applies update-RMS-matched Muon to every matrix and weight decay rather than a sphere
+# (`docs/papers/kimi_k3.md:36-41`). Grouped Q/K/V blocks are dispatched before ordinary matrices.
+KIMI_K3 = Assignment([(is_vector, ADAM, None), (is_grouped_matrix, Chain(UnitRMS(gamma=0.2)), None),
+                      (is_matrix, Chain(UnitRMS(gamma=0.2)), None)], "kimi_k3")
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,7 @@ PRESETS = {
     "mup": Geometry("mup", ADAM),
     "unit": Geometry("unit", ADAM, gauge=UnitInit()),
     "hyperp": Geometry("hyperp", HYPERP),
+    "kimi_k3": Geometry("kimi_k3", KIMI_K3),
     # Engine nGPT interpretation; normalized stream.
     "ngpt": Geometry("ngpt", NGPT, stream="normalized"),
     # Engine synthesis: nGPT stream + HyperP sphere steps + unit gauge; not a paper prescription.

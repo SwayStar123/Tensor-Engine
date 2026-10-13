@@ -238,7 +238,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
-        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
+        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`).
+          Its integration and current rejection are both in `tensor_engine/frontend.py`, which is under separate
+          ownership; change that integration point when available rather than shipping an alternate tracing path;
         - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
           explicit assumptions; shape counts and finite-size probes do not determine them;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
@@ -449,9 +451,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;
-    - hash routing (selection by a frozen token table);
-    - Quantile Balancing / aux-free bias updates in the executor;
-    - the granularity axis in the replicas.
   - **Open, mHC:**
     - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
       0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
@@ -474,7 +473,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, compression:**
     - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
       V3.2 used a KL;
-    - RoPE (and V4's inverse RoPE on the output) is not in the replicas.
   - **Open, AttnRes (DepthMix):**
     - calibrate selected per-step depth changes at steps 5/20/50 for Adam and Muon with the paired three-seed
       finite-depth null harness, including a known violation injected into the executed model as a power control at
@@ -482,15 +480,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       run may an optimizer-dependent conclusion be drawn or the trained-depth changes be derived;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
-    - a conformance case for tensors read by every block, as a primitive-independent regression.
+    - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
+      AttnRes coverage is owned by `depth_push`, so it does not provide that independent regression.
   - **Open, calculus:**
+    - K3's per-head UnitRMS constant (block vs full-matrix max fan, a factor 1.31 in K3);
+    - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
     - a `geometry` preset for K3 (Muon on every matrix incl. per-head blocks, by an assignment predicate on
       `Param.group_dims`);
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
-    - the pre-existing kinds without a conformance case of their own (`tests/test_conformance.py`
-      `WITHOUT_OWN_CASE`).
+    - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
+      dimensions and attributes read by its rule rather than reuse a shared full-model graph;
   - **Validation:**
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
@@ -617,11 +618,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
-
-12. **Test runtime follow-up.** Reduce the sampled-walk and uncached rulecheck corpus costs (no caching of mutable
-    objects); re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch
-    `impl3-leanimp-1629b`): ~230 proofs import the whole rule model; a real reduction needs proofs to depend only on
-    the claims they use.
 
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;

@@ -223,10 +223,12 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
-# Kinds measured only through the reference models above or not at all yet (`docs/todo.md`: give each a case).
-# Every primitive added since has a case of its own, which this test requires.
-WITHOUT_OWN_CASE = {"act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp", "linear",
-                    "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream"}
+# Covered only inside shared reference graphs: none yet isolates the kind while varying every
+# dimension or attribute read by its rule (`docs/todo.md`).
+WITHOUT_OWN_CASE = {
+    "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
+    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
+}
 
 
 def test_every_new_primitive_has_a_conformance_case():
