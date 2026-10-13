@@ -3,6 +3,50 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — Four-step TP depth slopes were a particle artifact and a layer-average transient
+
+The negative slopes of 2026-10-12 (`experiments/tp_depth.py`, Adam, steps 4, virtual 8, L = 1..16) are not an engine
+error: the executed network has depth order zero. Two measurement effects add up.
+
+- **Particle artifact.** The limit's Gaussian conditioning and Z-dot regressions are fitted in-sample over the
+  particles. After four steps at virtual 8 each matrix's bases span 0.75 of its 128 particles (`Trace.fill`, new).
+  The spurious part is independent per block: it decorrelates the block contributions and inflates the per-step change,
+  most at small L, since block-independent noise averages down along the stream. At L = 4, step 4, `res_attn`:
+  0.0437 / 0.0235 / 0.0209 / 0.0219 / 0.0211 at virtual 8 / 32 / 64 / 128 / 256 (fill 0.75 / 0.19 / 0.09 / 0.05 /
+  0.02); float64 `GraphModel` + `EngineOptimizer` at the same rules: 0.0205 (r = 64). Virtual-8 slopes over L = 1..16
+  match the executed network at step 1 and drift with the fill: `res_attn` -0.03, -0.08, -0.10, -0.13 at steps 1-4.
+  Gram ratio κ/2L of the 2L block contributions at L = 16, step 4: 0.07 at virtual 8, 0.375 executed.
+- **Layer-average transient.** The statistic is the RMS over layers. A stream whose blocks add coherent changes carries
+  the factor √((L+1)(2L+1)/6L²) of the layer positions. Executed `res_mlp` / final-stream change at L = 1, 2, 4, 8, 16,
+  32, 256: 1, 0.78, 0.68, 0.63, 0.61, 0.60, 0.59; the factor is 1, 0.79, 0.68, 0.63, 0.60, 0.59, 0.58. The slope is
+  -0.19 over L = 1..16 at every step, in the network itself.
+
+Slopes over L = 1..16, step 4, mean ± SD over 3 seeds:
+
+| run | `res_attn` | `res_mlp` | final stream |
+|---|---:|---:|---:|
+| limit, virtual 8 (reported) | -0.13 ± 0.03 | -0.28 ± 0.03 | -0.10 ± 0.03 |
+| limit, virtual 128 (fill 0.05) | -0.06 ± 0.01 | -0.21 ± 0.01 | -0.03 ± 0.01 |
+| executed, float64, r = 16 | -0.04 ± 0.03 | -0.19 ± 0.02 | -0.02 ± 0.02 |
+
+At virtual 128 the limit matches the executed network within 6% at every depth.
+
+Over L = 32..256 (executed, float64, r = 16, 3 seeds) the slopes are `res_attn` -0.007, `res_mlp` -0.015 and final
+stream -0.005. Their two-sided permutation p-values (depth labels permuted within each seed) are 0.48, 0.14 and
+0.56. The same test fires on `res_mlp` over L = 1..16 (p = 1e-4, its floor). The slopes are the same at steps 1-4. Block
+contributions stay coherent (κ/2L → 0.35 by L = 64), as the stated "depth coherence policy" assumes for own changes.
+No engine rule or stated assumption changes.
+
+`experiments/tp_depth.py` now prints the fill and a last-layer (fixed relative depth) reading. It adds within-seed
+permutation p-values against the engine's exponent and `--finite R` for the executed network.
+
+Open:
+- The calculator reports its in-sample error (`Trace.fill`, not in `compare` rows); it does not correct or bound it.
+- `res_attn`'s small-L shape in the executed network (up from L = 1 to 2, down to 16, flat from 32) is described, not
+  derived.
+- Checked only Adam at base lr 0.02 with the engine's ε (ε-dominated here: updates ~7% of a sign step), for four steps.
+- Other multi-step limit runs at virtual 8 (`tp_frontier_check` defaults) have unknown fill.
+
 ## 2026-10-13 — The public bisection reproduces both engine depth-rule arms
 
 `python -m experiments.prenorm_depth_alpha --external-bisection --n 64 --seeds 8` runs the shipped `GraphModel` /

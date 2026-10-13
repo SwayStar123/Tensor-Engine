@@ -1,4 +1,7 @@
 # Done
+- **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
+  (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

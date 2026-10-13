@@ -124,6 +124,44 @@ def test_gaussian_matrix_matches_random_matrices():
         assert abs(f - lim[k]) < 0.05 * abs(lim[k]) + 0.02, (k, f, lim[k])
 
 
+def test_gaussian_fill_is_the_basis_span_over_the_particles():
+    """Each side's conditioning basis and Z-dot regression basis count against that side's particles; here the
+    forward regression (4 controls + 20 transpose leaves over 40 particles) is the fullest."""
+    g = torch.Generator().manual_seed(0)
+    m = GaussianMatrix("W", 40, 400, 10.0, g)
+    m.apply(torch.randn(40, 4, generator=g, dtype=torch.float64), {})
+    assert m.fill == 4 / 40
+    m.apply_t(torch.randn(400, 20, generator=g, dtype=torch.float64), {})
+    assert m.fill == 4 / 40                         # the transpose basis: 20 of 400
+    m.apply(torch.randn(40, 1, generator=g, dtype=torch.float64), {})
+    assert m.fill == 24 / 40
+    t = GaussianMatrix("V", 400, 40, 0.1, g)
+    t.apply_t(torch.randn(40, 6, generator=g, dtype=torch.float64), {})
+    assert t.fill == 6 / 40                         # the transpose side: 6 of its 40 particles
+
+
+@pytest.mark.slow
+def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
+    """At a small fill the limit's step-4 residual changes are the executed network's (seed spread about 3% on each
+    side)."""
+    g = deep_transformer()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    tokens, targets = _tf_data()
+    ratios = {"depth": 4.0}
+    lims = [LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
+                       seed=s).train(tokens, targets, 4) for s in range(2)]
+    fins = [finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
+                         base_depth={"stream": 1}, base_lr=0.02, seed=s) for s in range(3)]
+    assert all(0 < tr.fill < 0.1 for tr in lims)
+    for name in ("res_attn", "res_mlp"):
+        keys = [(name, layer) for layer in range(4)]
+        lim = math.sqrt(sum((tr.values[4][k] - tr.values[3][k]).value_rms(16) ** 2 for tr in lims for k in keys)
+                        / (2 * 4))
+        fin = math.sqrt(sum(rms(f["values"][4][k] - f["values"][3][k]) ** 2 for f in fins for k in keys) / (3 * 4))
+        assert abs(fin / lim - 1) < 0.08, (name, fin, lim)
+
+
 def test_muon_core_is_newton_schulz_on_the_span():
     torch.manual_seed(0)
     d = torch.randn(2000, 4, dtype=torch.float64) @ torch.randn(4, 4, dtype=torch.float64)
