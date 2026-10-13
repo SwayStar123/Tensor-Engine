@@ -1,4 +1,9 @@
 # Done
+
+- **P0.5 copy-aware mHC rules, first step (2026-10-12).** Centered copy propagation for the listed primitives and
+  finite-Sinkhorn bounds; later onset, optimizer state after step one, the Lean connection and depth validation remain
+  in todo P0.5.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 

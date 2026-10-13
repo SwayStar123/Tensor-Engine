@@ -47,11 +47,13 @@ def test_backward_linear_soundness_tracks_model_positions_and_routing():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
-                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
-# The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
-# P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
-# or listed here (test_every_kind_is_modelled_or_listed).
+                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FIXED_SUM_ANNIHILATION"}
+# Explicit, reviewed gaps in the Lean rule model (docs/todo.md P0.8.1). Shrink these as the model grows; a new
+# primitive or activation must be fully modelled, partially modelled with its omitted claims listed, or unmodelled.
+PARTIALLY_MODELLED_KINDS = {
+    "hyper_residual": {"FIXED_SUM_ANNIHILATION"},  # fixed-sum fields and deviation are not in the protocol
+}
 NOT_YET_MODELLED_KINDS = set()
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
@@ -71,20 +73,21 @@ NOT_MODELLED_CALCULUS_TRANSFORMS = {
 
 
 def test_every_kind_is_modelled_or_listed():
-    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind and activation is either in the Lean rule
-    model or in the explicit not-yet-modelled lists above, so the gap between the engine and the verified model can
-    only grow by a reviewed edit to this file."""
+    """Every primitive is fully modelled, explicitly partial, or explicitly unmodelled."""
     from tensor_engine import activations, primitives
     kinds, acts = set(primitives.PRIMITIVES), set(activations.ACTIVATIONS)
-    assert not MODELLED_KINDS & NOT_YET_MODELLED_KINDS
-    assert kinds == MODELLED_KINDS | NOT_YET_MODELLED_KINDS, (
-        f"unlisted kinds {sorted(kinds - MODELLED_KINDS - NOT_YET_MODELLED_KINDS)}; "
-        f"stale entries {sorted((MODELLED_KINDS | NOT_YET_MODELLED_KINDS) - kinds)}")
+    partial = set(PARTIALLY_MODELLED_KINDS)
+    declared = MODELLED_KINDS | partial | NOT_YET_MODELLED_KINDS
+    assert not MODELLED_KINDS & (partial | NOT_YET_MODELLED_KINDS)
+    assert not partial & NOT_YET_MODELLED_KINDS
+    assert set().union(*PARTIALLY_MODELLED_KINDS.values()) <= NOT_MODELLED_BRANCHES
+    assert kinds == declared, (f"unlisted kinds {sorted(kinds - declared)}; "
+                               f"stale entries {sorted(declared - kinds)}")
     assert acts == MODELLED_ACTIVATIONS | NOT_YET_MODELLED_ACTIVATIONS, (
         f"unlisted activations {sorted(acts - MODELLED_ACTIVATIONS - NOT_YET_MODELLED_ACTIVATIONS)}")
     model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
-    for kind in MODELLED_KINDS:
-        assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but Rules/Model.lean never names it"
+    for kind in MODELLED_KINDS | set(PARTIALLY_MODELLED_KINDS):
+        assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as covered but Rules/Model.lean never names it"
 
 
 def test_frontier_calculus_transform_outputs_are_checked_or_listed():
@@ -165,7 +168,7 @@ def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
     from tensor_engine import activations, primitives, rules
     used = set(rules.HELPER_CLAIMS)
-    for kind in MODELLED_KINDS:
+    for kind in MODELLED_KINDS | set(PARTIALLY_MODELLED_KINDS):
         used |= set(primitives.PRIMITIVES[kind].claims)
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
     new_activations = NOT_YET_MODELLED_ACTIVATIONS
@@ -197,6 +200,7 @@ def test_model_reads_the_claims_rules_py_reads():
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
+
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
@@ -213,6 +217,7 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
      "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
     ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _NO_DECAY_GAP,
+
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

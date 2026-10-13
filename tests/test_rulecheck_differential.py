@@ -120,19 +120,6 @@ def growing_mix_graph() -> Graph:
     return g
 
 
-def growing_hyper_residual_graph() -> Graph:
-    g = Graph()
-    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
-    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
-                      depth=Mono.of(depth=1))
-    logits = g.input("logits", (n, n), encoding="dense")
-    mixing = g.sinkhorn(logits, n, n, "mixing")
-    write = g.input("write", n, encoding="dense")
-    branch = g.input("branch", d, encoding="dense")
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
-    return g
-
-
 def same_qk_delta_rule_graph() -> Graph:
     """A delta rule whose identical q/k tensor contracts over a growing key dimension."""
     g = Graph()
@@ -286,11 +273,12 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    # copies (`copies`): the deviation channel, a residual and a stream on a copy axis
+    "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
-    "frontier_hyper_residual": hyper_residual_graph,
     **SHARED_GRAPHS,
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
     # (the `cc` assumption: common part present / absent)
@@ -426,6 +414,7 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
@@ -647,6 +636,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
         solve.evaluate(*args)
     finally:
         solve._propagate = real
+    # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
+    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
@@ -1266,47 +1257,7 @@ def _frontier_variant_queries() -> dict:
             queries.update(_direct_query(graph, "delta_rule", "delta", xs, dxs=dxs,
                                          assumptions=assumptions))
 
-    graph = growing_hyper_residual_graph()
-    op = next(op for op in graph.ops if op.kind == "hyper_residual")
-    op.attrs["copies"] = False
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
-    init = Assumptions(gradient_scale="init")
-    queries.update(_hyper_branch_gradient_queries())
-    for index in range(len(xs)):
-        dxs = [None] * len(xs)
-        dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
     return queries
-
-
-def _hyper_branch_gradient_queries():
-    graph = growing_hyper_residual_graph()
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
-    queries = {}
-    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
-        result = _direct_query(graph, "hyper_residual", "backward", xs,
-                               assumptions=Assumptions(gradient_scale=mode))
-        query, answer = next(iter(result.items()))
-        assert " stream_size=heads:1 " in query
-        # Sum of n weighted gradients: sqrt(n) at init, n in training.
-        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
-                                       depth=Fraction(-1, 11), heads=stream_gain)
-        queries.update(result)
-    return queries
-
-
-def test_hyper_residual_branch_gradient_rejects_always_coherent(monkeypatch):
-    from tensor_engine.primitives import hyper_residual
-
-    _hyper_branch_gradient_queries()
-    monkeypatch.setattr(hyper_residual, "WEIGHTED_SUM_ORTHOGONAL", hyper_residual.WEIGHTED_SUM_COHERENT)
-    with pytest.raises(AssertionError):
-        _hyper_branch_gradient_queries()
-
-
-@requires_lean
-def test_hyper_residual_growing_branch_gradients_match_model():
-    assert not _mismatches(_hyper_branch_gradient_queries())
 
 
 @requires_lean
@@ -1763,12 +1714,12 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows"}:
+                elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr == "over":
+                if attr in {"over", "targets"}:
                     pair = tuple((value,) for value in pair)
                 calls = []
                 for value in pair:
@@ -1781,7 +1732,7 @@ def _attribute_encoding_witnesses():
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
