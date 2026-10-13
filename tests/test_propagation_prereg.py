@@ -22,7 +22,6 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
-
 # the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
 # the value maps what changed (a parameter's init scale) to the explanation.
 STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "

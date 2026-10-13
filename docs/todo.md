@@ -217,7 +217,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
-        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
+        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`).
+          Its integration and current rejection are both in `tensor_engine/frontend.py`, which is under separate
+          ownership; change that integration point when available rather than shipping an alternate tracing path;
         - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
           explicit assumptions; shape counts and finite-size probes do not determine them;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
@@ -414,9 +416,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;
-    - hash routing (selection by a frozen token table);
-    - Quantile Balancing / aux-free bias updates in the executor;
-    - the granularity axis in the replicas.
   - **Open, mHC:**
     - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
       0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
@@ -434,33 +433,29 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, compression:**
     - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
       V3.2 used a KL;
-    - RoPE (and V4's inverse RoPE on the output) is not in the replicas.
   - **Open, AttnRes (DepthMix):**
     - depth conformance at init does not conform in the K3 configuration. Per-step changes measure L^+0.5..+1.1 after
       one step and 55 of 152 checks are whitelisted. Verify the "init transient" by measuring at later steps;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
-    - a conformance case for tensors read by every block, as a primitive-independent regression.
+    - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
+      AttnRes coverage is owned by `depth_push`, so it does not provide that independent regression.
   - **Open, calculus:**
     - K3's per-head UnitRMS constant (block vs full-matrix max fan, a factor 1.31 in K3);
-    - a `geometry` preset for K3 (Muon on every matrix incl. per-head blocks, by an assignment predicate on
-      `Param.group_dims`);
     - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
-    - the pre-existing kinds without a conformance case of their own (`tests/test_conformance.py`
-      `WITHOUT_OWN_CASE`).
+    - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
+      dimensions and attributes read by its rule rather than reuse a shared full-model graph;
   - **Validation:**
+    - re-record the eight derived frontier propagation rows against `experiments.models.frontier.REPLICAS` and list
+      every moved contraction in the 2026-10-12 finding; the full-axis generator exceeded 20 minutes before one row;
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
       global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
     - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) should be rechecked with the
       positions as an axis (P_eff ∝ width).
-- `constants.act_corr` (2-D trapezoid on [−8, 8], 801 points per axis) at large input_rms with rho ≠ 0 was not
-  examined; the separable case rho = 0 agrees with the 1-D rule to 1e-14 up to r = 30 and to 1e-7 at r = 100. Same fix
-  as for `gaussian_mean` / `act_rms` (done 2026-10-03, T4, `docs/done.md`): panels at the feature scale.
-
 10. **A library for arbitrary architectures** (2026-10-06; the current focus). The user's path is: trace a model,
     get its coefficients, tune the O(1) base constants on a small model themselves, transfer. The engine's job ends
     at correct coefficients plus a statement of what they assume; tuning is the user's. Today the path works for

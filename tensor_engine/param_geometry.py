@@ -46,6 +46,7 @@ class ParamGeometry:
     vector: bool = False
     lookup_only: bool = False
     uses: Mono = ONE
+    grouped: bool = False
 
     @property
     def read_fan_in(self) -> Mono:
@@ -79,7 +80,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and any(is_lookup_input(t) for t in op.inputs))
     return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
-                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE))
+                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE),
+                                bool(p.group_dims))
             for name, p in graph.params.items()}
 
 
@@ -91,6 +93,11 @@ def is_vector(g: ParamGeometry) -> bool:
 
 def is_matrix(g: ParamGeometry) -> bool:
     return not g.vector
+
+
+def is_grouped_matrix(g: ParamGeometry) -> bool:
+    """A stack whose members are separately interpreted as matrices by the optimizer."""
+    return not g.vector and g.grouped
 
 
 def both_fans_grow(g: ParamGeometry) -> bool:

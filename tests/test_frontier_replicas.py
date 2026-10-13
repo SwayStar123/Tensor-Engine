@@ -36,13 +36,13 @@ def rules(model, optimizer):
 
 
 @pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
-def test_replica_runs_and_traces_along_width_depth_and_experts(model):
+def test_moe_replica_runs_and_traces_along_each_axis(model):
     rep = REPLICAS[model]
     net = rep.build(**rep.defaults)
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -52,8 +52,20 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(rep.trace_axes) == {"width", "depth"}
+    assert set(t.bases) == {"width"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
+
+
+@pytest.mark.parametrize("model", sorted(REPLICAS))
+def test_every_advertised_replica_axis_changes_the_model(model):
+    rep = REPLICAS[model]
+    baseline = {name: tuple(param.shape) for name, param in rep.build(**rep.defaults).named_parameters()}
+    for axis, values in rep.trace_axes.items():
+        changed_value = next(value for value in values if value != rep.defaults[axis])
+        sizes = {**rep.defaults, axis: changed_value}
+        changed = {name: tuple(param.shape) for name, param in rep.build(**sizes).named_parameters()}
+        assert changed != baseline, f"{model} axis {axis} does not change its parameter structure"
 
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
@@ -111,6 +123,39 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
     assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
     _, r = rules("kimi_k3_residual", "muon")
     assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1
+
+
+def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
+    moe = model.blocks[0].moe1.body
+    assert moe.w_gate.shape == (8, 16, 64)
+    assert moe.shared_gate.weight.shape == (32, 64)
+    assert moe.shared_up.weight.shape == (32, 64)
+    assert moe.shared_down.weight.shape == (64, 32)
+    assert moe.k == 4
+    graph = traced("deepseek_v4").graph
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    assert route_op.inputs[0].dims[-1].size.get("granularity") == 1
+    for name in ("shared_gate.weight", "shared_up.weight", "shared_down.weight"):
+        param = graph.params[f"blocks.0.moe1.body.{name}"]
+        assert all(dim.size.get("granularity") == 0 for dim in param.out_dims + param.in_dims)
+
+
+def test_deepseek_attention_traces_rope_and_inverse_output_rope():
+    ropes = [op for op in traced("deepseek_v4").graph.ops if op.kind == "rope"]
+    assert ropes
+    assert any(op.attrs.get("inverse") for op in ropes)
+
+
+def test_kimi_geometry_assigns_grouped_and_dense_matrices_to_muon():
+    from tensor_engine.param_geometry import param_geometry
+    graph = traced("kimi_k3").graph
+    geometry = param_geometry(graph)
+    optimizer = PRESETS["kimi_k3"].optimizer
+    structure = lambda name: optimizer.structure_for(graph.params[name], geometry[name])  # noqa: E731
+    assert structure("blocks.0.layers.0.mixer.wq") == "flat"
+    assert structure("blocks.0.layers.0.mixer.o_proj.weight") == "flat"
+    assert structure("blocks.0.layers.0.mixer.A") == "sign"
 
 
 @pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
