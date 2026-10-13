@@ -1,0 +1,96 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to B2 (fixed-beta Adam: stationary law,
+centring and batch / duration rules under asymmetric token noise). Bundle (not available here): proofs_and_constants.md,
+adam_b2_analysis_and_checks.zip.
+
+MAIN. Fixed-beta Adam is not centred under zero-mean asymmetric noise: b_{0,B} = -(kappa3/sqrt B) C_skew(beta1, beta2, e)
++ O(1/B), C_skew > 0, kappa3 the standardised token third cumulant, e = eps sqrt(B)/sigma. Slow second-moment memory
+suppresses the bias by another factor h = B/D: b_0 = -(kappa3/(2(1+e)^2 sqrt B)) (1-beta1)(1-beta2)/(1-beta1 beta2) + remainder.
+Fixed betas generically need B >> sqrt(D); hybrid and slow-both do not. Qualifications: the D exponent needs the force
+scaling A_D = sigma a/sqrt(D); horizon-scale momentum keeps an OU momentum state (lr exponent still 1/2, finite-horizon
+parameter process not Brownian).
+
+1. STATIONARY LAW. Z = zeta/sigma, kappa3 = E Z^3, X_B = B^-1/2 sum Z_i, u = A sqrt(B)/sigma, e = eps sqrt(B)/sigma.
+p_k = (1-beta1) beta1^k, q_k = (1-beta2) beta2^k; M = sum p_k X_{-k}, Q = sum q_k X_{-k}^2, S = sum q_k X_{-k};
+(1) U(u) = (M + u)/(sqrt(Q + 2uS + u^2) + e) (eps outside sqrt; bias corrections vanish in the stationary limit, not over a
+finite horizon). (2) beta1^2 < beta2: |U| <= K, K^2 = (1-beta1)^2/((1-beta2)(1 - beta1^2/beta2)) (includes e = 0).
+
+2. FIXED BETAS. (3) C_skew = -(1/6) sum p_k E[(G_k^4 - 3 G_k^2)/(sqrt(Q_G) + e)], Q_G = sum q_k G_k^2; (4) with
+w_e(t) = 1/sqrt(pi t) - e erfcx(e sqrt t), P(t) = prod (1 + 2 t q_k)^(-1/2): C_skew = int_0^inf w_e(t) t P(t) sum p_k q_k/(1+2tq_k)^2 dt
+> 0 (positive token skew gives a negative mean update). Remainder (finite fourth moment mu4, mu3 = E|Z|^3): p* = beta2^8,
+a* = p* sqrt(2pi)/4, B0 = ceil([4 max(mu3, 2 sqrt(2/pi))/p*]^2); W_{s,d} = [a*^2 (1-beta2)]^-s (1 + s p*^-d/(8-s)); C_r = 3(4r)^r,
+S_r = (1-beta2)^(r/2)/(1 - beta2^(r/2)), gamma1 = sqrt(2/pi), gamma3 = 2 gamma1; R4 = K C4 W_{2,1} S4 ((mu4+3)/24 + |kappa3| gamma1/6)
++ K C6 W_{3,2} S3^2 |kappa3| (mu3 + gamma3)/36; (5) for B >= B0: |b_{0,B} + kappa3 C_skew/sqrt B| <= R4/B. No density / nonlattice
+assumption (covers centred Bernoulli). Proof: Berry-Esseen small-ball bounds for replacement histories (E Q_minus^-s <= W_{s,d});
+derivative bounds of F(y) = <a,y>/(||y|| + e) in weighted coordinates (|d^r F| <= C_r K prod sqrt(q) Q^(-r/2)); Lindeberg token
+replacement; Gaussian integration by parts; Laplace representation (sqrt v + e)^-1 = int w_e(t) e^(-tv) dt and
+E[(G^4 - 3G^2) e^(-tQ_G)] = -(6 t q_k/(1+2tq_k)^2) P(t). Constants are audit-grade, not practical.
+
+3. RESPONSE AND COVARIANCE. (6) J_G = sum p_k E[G_k^2/(sqrt(Q_G) + e)] = int w_e P sum p_k/(1+2tq_k) dt; (7) J_G >= max(beta1, 2/pi)/(1+e).
+(8) |b_B(u) - b_{0,B} - J_G u| <= E1 |u|/sqrt B + E2 u^2, E1 = K C4 W_{2,1} S3 (mu3 + gamma3)/6, E2 = K C2 W_{1,0}/2 (around the biased mean).
+(9) Gamma_B = Gamma_G + O(log B / B) (U_0 U_j even: no B^-1/2 term); |Cov(U_0, U_j)| <= D*^2 rho^|j|, rho = sqrt(beta2),
+D* = C1 K sqrt(2 W_{1,1}); (10) |Gamma_B - Gamma_G| <= (2N+1) C_cov/B + 4 D*^2 rho^(N+1)/(1-rho). (11) Gamma_G >= J_G^2 > 0 (first
+Gaussian chaos). Gamma_B(u) -> Gamma_G as u -> 0.
+
+4. FIXED-BETA RULE. A_D = sigma a/sqrt(D), u = a sqrt h, eta = eta0 sqrt h: eta b_B/h = eta0 J_G a + eta0 b_{0,B}/sqrt h + o(1),
+eta^2 Gamma_B/h -> eta0^2 Gamma_G. (12) centring certificate C_skew |kappa3| sqrt(D)/B + R4 sqrt(D)/B^(3/2) -> 0; fixed law with
+kappa3 != 0: B >> sqrt(D); at B ~ c sqrt(D) a finite extra drift -eta0 kappa3 C_skew/c. (13) force offset A* ~ sigma kappa3
+C_skew/(J_G B). Outside centring do not change the lr exponent (bias exponent -1/2, Gamma exponent 0: 2a - g = -1): emit a
+biased-drift model, an incompatibility result, or require a centring modification. kappa3 = 0 is not sufficient: token values
+-2/sqrt3, 1/sqrt3, 3/sqrt3 w.p. .4, .5, .1 (mean 0, variance 1, kappa3 = 0), B = 1, beta1 = 0, beta2 = 0.001, e = 0: b0 > 0.196
+(update within 0.004 of sign X, E sign X = 0.2); under the fourth-moment theorem D = o(B^3) suffices (not sharp); exact
+central symmetry gives b0 = 0.
+
+5. HYBRID AND SLOW-BOTH. r = 1 - beta1, delta = 1 - beta2; mu = E X^3 = kappa3/sqrt B, chi = E X^4 - 1, nu5 = E[|X|(X^2-1)^2];
+R = r delta/(1 - beta1 beta2), T = r delta^2/(1 - beta1 beta2^2), Q2 = delta/(2 - delta); L_s inverse-moment bounds of V after
+removing up to two innovations. (14) b0 = -mu R/(2(1+e)^2) + E, (15) |E| <= (3/4)|mu| R sqrt(chi Q2)(1 + sqrt L5) + (3/8) nu5 L_{5/2} T.
+Proof: V = T_k + q_k (X_k^2 - 1), E T_k = 1; E[X_k f(V)] = q_k mu E f'(T_k) + O(q_k^2), f'(1) = -1/(2(1+e)^2); overlap sum p_k q_k = R;
+|f''| <= (3/4) v^(-5/2), Var T_k <= chi Q2. Bias is controlled by overlap of numerator memory with individual denominator
+contributions. Inverse moments follow from moment bounds for small delta (Paley-Zygmund: P(X^2 >= 1/2) >= 1/(4 M4)); the
+covariance theorem uses bounded 16th moments and inverse moments to order 12 (not minimal).
+Hybrid (r fixed, delta = k2 h): (16) b0 = -(kappa3 k2/(2(1+e)^2)) h/sqrt B + O(|kappa3| h^(3/2)/sqrt B + h^2); b0/sqrt h =
+-kappa3 k2/(2(1+e)^2 sqrt D) + o(1): no B >> sqrt(D) needed. Slow-both (r = k1 h, delta = k2 h): R ~ k1 k2 h/(k1 + k2);
+(17) b0 = -(kappa3 k1 k2/(2(k1+k2)(1+e)^2)) h/sqrt B + ...; k2 < 2 k1 keeps beta1^2 < beta2.
+(18) both: J -> 1/(1+e), Gamma -> 1/(1+e)^2; (19) |sqrt Gamma - 1/(1+e)| <= E_delta = O(sqrt delta) via martingale projections
+sum ||P_0[U_k - M_k/(1+e)]||_2 (long-run covariance, not one-step).
+
+6. SLOW MOMENTUM. Hybrid: d theta = -(eta0 a/(1+e)) ds - (eta0/(1+e)) dW. Slow-both, P = sqrt(D) m/sigma: (20) dP = k1(a - P) ds +
+k1 dW, d theta = -(eta0 P/(1+e)) ds (integrated OU); (21) stationary zero force Var(theta_T - theta_0) = (eta0^2/(1+e)^2)[T - (1 -
+e^(-k1 T))/k1]; Brownian with Gamma would give eta0^2 T/(1+e)^2 (wrong over the horizon): Var(U) = O(h), tau_corr = O(1/h),
+Gamma = O(1). Adam still needs eta ~ sqrt h. Bias correction is separate: first update X/(|X| + e) regardless of betas; slow
+momentum keeps the factor 1 - e^(-k1 s) in (20); changing variance needs the slow v state and its correction.
+Exponents (A_D = sigma a/sqrt D, e fixed; decay (1 - eta lambda) theta): fixed with centring certified: eta B^(1/2) D^(-1/2), raw
+eps B^(-1/2), lambda B^(1/2) D^(-1/2), gaps constant; hybrid: same, 1 - beta2 ~ B/D; slow-both (augmented state retained): same,
+both gaps ~ B/D. Agrees with the classical Adam SDE batch rule (arXiv 2205.10287), which is not a fixed-beta theorem.
+
+7. EPSILON. Adam is exactly invariant under (g, eps) -> (cg, c eps); the crossover is a change of e = eps sqrt(B)/sigma. Fixed
+betas, Gaussian weak force: diffusion matching eta ~ sqrt(h)/sqrt(Gamma_G(e)); drift matching also needs (22) J_G(e)/sqrt(Gamma_G(e))
+fixed, which need not hold: no exact scalar lr adjustment in general. e -> inf: U = (M + u)/e + o(1/e), J ~ 1/e, Gamma ~ 1/e^2;
+(23) eta ~ e sqrt h = eps B/(sigma sqrt D), lambda ~ sigma/(eps sqrt D): fixed raw eps gives batch lr exponent 1. Centring b0 =
+o(h/eta) = o(sqrt(h)/e); C_skew(e) ~ e^-2; (24) |kappa3| sqrt(D)/(e B) -> 0; fixed eps: D = o(B^3). Not for force comparable to
+noise (arXiv 2402.18824).
+
+8. DIAGNOSTIC. Halves g1, g2: a = (g1+g2)/2, d = (g1-g2)/2, s_B = sigma/sqrt B; E a = A, E d^2 = s_B^2; d is symmetric but
+E[d^2 (a - A)] = kappa3 s_B^3/sqrt B; with an independent pair a': (25) T = d^2 (a - a')/s_B^3, E T = kappa3/sqrt B; sixth
+moments <= M6: E T^2 <= 4 M6; (26) P(|T_bar - kappa3/sqrt B| > r) <= 4 M6/(N r^2); (27) fixed-beta certificate C_skew(|T_bar| + r) +
+R4/B <= tau sqrt h. Weak-force certificate: P(|a_bar - A| > r_A s_B) <= 1/(N r_A^2); force bound at scale s_B sqrt h needs
+N >~ 1/h = D/B (unavoidable: Gaussian mean testing). Shadow-Adam zero-force replay with a Hoeffding certificate in the note.
+Frozen parameters or a drift bound during the window.
+
+9. FLOAT64 (~4M retained updates per stationary configuration, actual bias-corrected recursions, raw units g = X/sqrt B,
+eps = e/sqrt B, exact zero-mean control variate). beta1 = .5, beta2 = .8, e = .1: C_skew ~ 0.04347686, J_G ~ 0.84781423.
+Bernoulli p = .1 (kappa3 = 8/3), exponential (kappa3 = 2); (law, B, prediction, measured +- SE): Bern 1, -0.115938, -0.194279 +- 0.000216;
+16, -0.028985, -0.029692 +- 0.000082; 64, -0.014492, -0.014479 +- 0.000083; 256, -0.007246, -0.007307 +- 0.000086; Exp 1, -0.086954,
+-0.083258 +- 0.000118; 16, -0.021738, -0.021652 +- 0.000088; 64, -0.010869, -0.010834 +- 0.000087; 256, -0.005435, -0.005319 +- 0.000082.
+Gaussian J_MC = 0.847492 +- 0.000312, Gamma_MC = 0.7402 +- 0.0070 (bound J_G^2 = 0.718789).
+Slow v, Bernoulli, B = 1 (class, h, prediction, measured): hybrid beta1 = .5, .01, -0.010910, -0.010946 +- 0.000040; .002, -0.002199,
+-0.002197 +- 0.000018; slow beta1 = beta2 = 1 - h, .01, -0.005537, -0.005738 +- 0.000043; .002, -0.001103, -0.001118 +- 0.000017.
+Gamma at h = .002: hybrid 0.8299 +- 0.0077, slow-both 0.8375 +- 0.0062 (prediction 0.826446).
+Slow momentum k1 = k2 = 1, T = 1, e = .1: integrated-OU 0.304033; Brownian 0.826446; actual Adam h = .002, 12000 replicates
+0.301398 +- 0.003891. Zero-kappa3 counterexample with actual Adam: 0.20009 +- 0.00070 (bound 0.196).
+
+10. COMPILER. Fixed betas, weak force, centring and law-shape bounds pass: square-root row. Non-negligible stationary bias:
+biased-drift model or UNCERTIFIED_CENTERING (no silent lr repair). Slow v with moment bounds: hybrid/slow row with the
+overlap bias bound. Horizon-scale m: AUGMENTED_STATE_REQUIRED. Changing eps ratio: check J/sqrt(Gamma). Missing tail,
+temporal-independence or nonstationarity bounds: uncertified regime. Vector covariance shape change: reject trace-only scalar
+matching (Gamma_G >= J R J^T for correlation R). Cross-fitting (numerator and denominator from independent noise streams)
+centres exactly at zero force; it changes the optimizer and its diffusion constant.
