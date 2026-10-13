@@ -12,6 +12,14 @@ gains L^−½: the CompleteP paper's α = ½ column and the external one-step bo
 (`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
 counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
 
+## 2026-10-12 — Damped first steps: review correction
+
+At fixed step, the second-moment exponent is the largest observed gradient exponent, subject to momentum
+non-cancellation. Attention/qk-norm measurements support only the checked eps-dominated configurations; tied `k_norm`
+and V4 remain unresolved. Run `python experiments/damping_regime.py --case CASE`.
+
+The criteria were recorded after the results and are therefore descriptive, not preregistered confirmation.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

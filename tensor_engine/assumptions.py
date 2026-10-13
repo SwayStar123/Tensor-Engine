@@ -159,7 +159,19 @@ SIMPLE_GIA_CHECK = Stated(
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "Retained lower-order gradients require separate analysis.",
+    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
+)
+
+BUILT_DERIVATIVE_ORDER = Stated(
+    "built gradients are first order",
+    "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "
+    "derivative along every built path (generic operating point).",
+)
+
+MOMENTUM_NONCANCELLATION = Stated(
+    "momentum numerator noncancellation",
+    "The leading exponent of the filtered gradient numerator is the largest exponent in its history; leading "
+    "coefficients of different steps do not cancel.",
 )
 
 
