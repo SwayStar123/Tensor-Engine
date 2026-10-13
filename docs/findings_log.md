@@ -46,6 +46,15 @@ the log-log slope±regression SE fitted over L=16,32,64,128,256 / κ(L=128)/κ(L
 
 At step 2 and alpha=1/2, every L=128/L=16 ratio is 1.04--1.13; at alpha=3/4 and the derived alpha=1 control, every arm's post channel increased. L=256 exceeds n=128, so the L=128/L=16 column isolates the L<=n portion. These measurements determine neither asymptotic boundedness nor which channel corresponds to the external theorem's parameterisation.
 
+## 2026-10-13 — An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent
+
+`deep_transformer(branch_scale=Mono.of(depth="-1/2"))` derived under Adam with `Assumptions()` keeps the L^−½ multiplier
+and also gives W_o / W_down init L^−½ n^−½, so each branch adds L^−1. Its rates (W_q n^−1, W_o L^−½ n^−1, gains 1) are the α = 1 rules
+in a folded storage. With `init_independent_of=("depth",)` the branch adds L^−½ and the rates are W_q / W_o / W_up / W_down L^−½ n^−1,
+gains L^−½: the CompleteP paper's α = ½ column and the external one-step boundary rates
+(`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
+counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
@@ -148,6 +157,25 @@ the overall `w/ε²` factor. Unlike the sign response, this quantity is not inva
 gradient or ε. The linear theorem therefore does not by itself verify the bounded/sign transform exponent. The shipped
 Adam rule assigns ε the gradient exponent, making `w/ε²` exponent zero; rescaling tests cover A, g and ε separately
 and check that conditional cancellation.
+
+## 2026-10-12 — Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness
+
+For growing head dimension, unit-scale initialization conflicts with non-laziness; redefining nondegeneracy as
+`max(init, per-step change) = Theta(1)` makes muP feasible under aligned-change theory. Under the engine's
+aligned-change assumption, the symbolic exponent is zero; finite-step Adam evidence has not established that regime.
+Measured logit-change width slopes (`python -m experiments.attention_desiderata`, defaults: 4 steps, ratios 1-64,
+3 seeds) sit near 0 for SGD and Muon and clearly below 0 for Adam; no calibrated acceptance test exists, so these are
+observations, not confirmations, for every optimizer.
+Unit-init scores make the stream lazy. Growing-head collapse remains outside the desideratum.
+
+## 2026-10-12 — Fixed-rank zero-init onset
+
+`onset.orders` predicts fixed-step transient orders under a stated steady-state propagation-share approximation;
+only its structural-zero onset is exact. TP checks match every parameter and non-stream step row for the minimal LoRA
+graph. The preregistered finite-width test (`prereg/pr9-onset` at `230dd558`) failed for
+Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mistakenly 0 rather than -1/2. Separately
+labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
+shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 

@@ -319,8 +319,9 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (11 derivations, 51 solves, `decide +kernel`; the new one is
-  `PrenormTanhHalfSgd`, an enforced solve with imposed alpha = 1/2 under SGD); `envelope_certificate_identity_holds` restated over
+  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
+  enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
   `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
   What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
@@ -1026,8 +1027,8 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   family): the width limit of the two-step LoRA program (u0 Gaussian, B_1 = −lr sign(g u0), d = Bᵀ g, A_2 step sign structure) and its first two steps' adapter
   output (hand derivation in findings: Θ(n^(1/2-s-b)) at step 1, Θ(n^(1-a-b)) at step 2); the existing NETSOR-transpose development assumes every intermediate has a
   growing dimension.
-- [ ] The orders the engine claims for the adapter stack from step 2 (not step 1) are an engine property the Lean statements do not carry (`first_steps` in
-  `provenance.py` handles exact zeros only).
+- [ ] The adapter stack's per-step orders are now an engine computation (`onset.orders`, used by `first_steps`; findings 2026-10-12), checked against the limit,
+  not in Lean.
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.

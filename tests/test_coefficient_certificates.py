@@ -65,6 +65,29 @@ def test_unsupported_transform_marks_only_affected_targets_undetermined():
     assert certificate.coefs and cc.verify(certificate) == []
 
 
+@pytest.mark.parametrize("kind, diagnostic", [("layer", "LayerNorm"), ("l2", "L2 normalisation")])
+def test_unsupported_norm_diagnostic_names_the_norm_variant(kind, diagnostic):
+    from tensor_engine import Graph
+
+    graph = Graph()
+    width = graph.dim("width")
+    source = graph.input("source", width)
+    output = graph.norm(source, "gain", kind=kind)
+    op = output.producer
+    reading = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+
+    forward = cc._forward(op, [reading], None)
+    backward = cc._norm_backward(op, reading, {source.name: reading}, None)
+
+    assert isinstance(forward, cc.Unavailable)
+    assert isinstance(backward, cc.Unavailable)
+    assert diagnostic in forward.reason
+    assert diagnostic in backward.reason
+    other = "L2 normalisation" if kind == "layer" else "LayerNorm"
+    assert other not in forward.reason
+    assert other not in backward.reason
+
+
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
     from tensor_engine import UnitInit, derive_for
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity

@@ -90,6 +90,9 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+    def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
+        raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")
+
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
@@ -190,6 +193,10 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def below_damping_degree(self) -> int | None:
+        """Gradient homogeneity where this transform's damping dominates; None when undamped."""
+        raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
 
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
@@ -293,6 +300,9 @@ class Identity(Transform):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
         return out
 
+    def below_damping_degree(self):
+        return None
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -382,6 +392,9 @@ class Elementwise(Transform):
             return None
         (root,) = ADAM_DAMPING.exponent(grad=g)       # the exponent of sqrt(v); Adafactor's v is its power
         return root if self.power == 1 else root * self.power
+
+    def below_damping_degree(self):
+        return 1 if self.damped else None
 
     def vectors(self):
         return self
@@ -554,6 +567,9 @@ class Orthogonal(Transform):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
@@ -713,6 +729,9 @@ class Kronecker(Transform):
         (out,) = KRONECKER_DAMPING.exponent(lam=self._lam(g, fi, fo))
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
@@ -867,6 +886,9 @@ class Rotated(Transform):
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
@@ -967,6 +989,10 @@ class Grafted(Transform):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
 
+    def below_damping_degree(self):
+        probe = Mono.of(gradient=1)
+        return (self.norm.entry(probe, ONE, ONE) + self.direction.entry(probe, ONE, ONE)).get("gradient")
+
     @property
     def spectral(self):
         return self.direction.spectral
@@ -1066,6 +1092,9 @@ class Chain(Optimizer):
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
+    def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
+        return self._for(param, geometry).below_damping_degree()
+
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).normalises_after_filter
 
@@ -1149,6 +1178,10 @@ class Manifold:
         """A normalised manifold rescales the filtered direction; a raw one preserves its transform."""
         return self.step == "normalized" or inner
 
+    def below_damping_degree(self, inner: int | None) -> int | None:
+        """A normalised step is rescaled to lr * radius whatever its damping."""
+        return None if self.step == "normalized" else inner
+
 
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `ParamGeometry`, optimizer,
@@ -1196,6 +1229,11 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
+
+    def below_damping_degree(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.below_damping_degree(param, geometry)
+        return inner if manifold is None else manifold.below_damping_degree(inner)
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled

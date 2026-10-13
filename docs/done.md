@@ -9,6 +9,9 @@
   executed parameter-group rates. The structured measurement covers per-depth means and sample SDs, slope/SE, the explicit
   L=128/L=16 ratio, and rejects invalid depth, width and seed grids. Its open interpretation is in findings 2026-10-12.
 
+- **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
+  (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
@@ -23,6 +26,16 @@
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
   exponent only under the engine's prescribed ε exponent, which tracks the gradient (findings 2026-10-11).
+
+- **P0.10.1 (2026-10-12).** Coefficient-certificate diagnostics distinguish LayerNorm from L2 normalisation.
+
+- **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init. Under the
+  aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
+  `todo.md` (findings 2026-10-12).
+
+- **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
+  their missing laws and position-count gaps explicitly.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

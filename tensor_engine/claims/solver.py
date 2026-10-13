@@ -116,13 +116,17 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
 # `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its envelope rules, `Solver.<Name>.unique`
 # applies `uniqueness_certificate` to its uniqueness data)
+_CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
+              "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
+              "AttentionUnitScoresAdam")
+_WITH_ENVELOPES = ("MlpPositionsAdam",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-                 "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd")
-    for theorem in ("lex_max", "envelopes_exact", "unique")) + (
-        "Solver.TransformerAdam.search_checks",
+    for name in _CERTIFIED
+    for theorem in ("lex_max", "unique")) + tuple(
+        f"Solver.{name}.envelopes_exact" for name in _WITH_ENVELOPES) + (
         "Solver.PrenormTanhHalfSgd.search_checks",
+        "Solver.AttentionUnitScoresAdam.search_checks",
     )
 
 # the claims, exported by name from `tensor_engine.claims`
