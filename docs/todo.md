@@ -527,7 +527,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm running statistics, exact feature slices, and indexed parameter views. Unsupported physical
+       exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
@@ -556,7 +556,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
-       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
+       (a fixed per-channel affine map), noncanonical position selection,
        runtime-ID comparison execution,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
