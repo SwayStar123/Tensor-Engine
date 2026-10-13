@@ -1,40 +1,9 @@
-"""Coordinate check of the mHC mixing along depth on the DeepSeek-V4 replicas (validation).
+"""Measure depth scaling of mHC stream mixing in the DeepSeek-V4 replicas (validation).
 
-The engine moves L^-1 into the branch out-projections and L^-1/2 into the Sinkhorn mixing's gate alpha_res and its static
-bias (init and lr), because the mixing's change acts only on the streams' deviation from their mean over streams, which
-is summed over depth (claim `hyper_stream_deviation`: the deviation of the streams, started as copies, is the blocks'
-writes summed incoherently, L^1/2 times the write). DeepSeek uses one alpha = 0.01 and one lr at every depth, so the
-engine predicts that, under the published parameterization, the mixing updates' effect on the stream grows like L^1/2
-per block and step, and under the engine's rules it does not (the per-block change then goes like L^-1, the engine's
-`hyper_residual` per-block share: its branch out-projection lr is L^-1).
-
-Arms (both with the published optimizer assignment `geometry.MOONLIGHT` through `EngineOptimizer`, built as
-`experiments.frontier_transfer.build` does, with the depth and expert counts given here):
-* ``engine``: the engine's inits and per-parameter lr / eps (`Traced.init_`, `Traced.param_groups`), base lr ``--lr``;
-* ``published``: the replica's own PyTorch init (alpha = 0.01 everywhere) and one lr / eps for every parameter at
-  every depth.
-
-Constant lr, no warmup. On one fixed probe batch, after each of ``--steps`` optimizer steps, for every sublayer l (one
-mHC sublayer: X' = B X + C (x) F, with the sublayers of a block averaged into the block):
-* mixing: RMS(B_0 - 1/n), RMS(dB) with dB = B_t - B_0, and RMS(dB applied to the sublayer's input streams at init X_0):
-  the stream change the mixing causes alone. ``mixdev`` is the same applied to X_0 - mean over streams (asserted
-  equal by the claim's part 1; ``mixdevt`` is the own dB applied to the deviation at step t, which is larger than at init:
-  at init the streams' writes are nearly equal, C = 2 sigmoid(~0) = 1 in every stream). The streams' deviation from their mean over streams, RMS(X - mean) at init (``dev0``) and
-  at step t (``devt``): the quantity the engine says grows with depth;
-* the sublayer's output stream X' change (``d_out``) and its branch part C (x) F's (``d_br``), RMS change against init;
-* the gates alpha_{res,pre,post} at init (``a_*0``) and their absolute change (``d_a_*``), and the RMS change of the
-  static bias base_res.
-Each change is measured twice: ``_tot`` in the full network forward (includes what propagates from the earlier
-sublayers' changes), ``_own`` with step-t weights of this sublayer only, run on its input at init (the change caused by
-this sublayer's own parameter updates, the quantity the engine's per-layer delta rules describe).
-``mix_over_br`` = RMS(dB_own X_0) / RMS(d_br_own): how large the mixing's own stream change is next to the branch's.
-
-For every (arm, step, quantity) the table gives the mean over blocks, the first block and the last block, and the
-log-log slope of each against the depth L, mean +- sd over seeds, with the engine's prediction.
-
-    python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl
-    python -m experiments.frontier_mhc_depth --summary-only --out results/mhc_depth.jsonl
-"""
+Arms `engine` (the engine's inits and per-parameter lr / eps) and `published` (the replica's own init, one lr). Reports
+per-step log-log depth slopes of the mixing, branch and stream-deviation changes (own and total) against the engine's
+current positive-epsilon full-stream rule, which predicts no depth accumulation; whether depth transfer holds is
+undetermined (findings 2026-10-12)."""
 from __future__ import annotations
 
 import argparse
