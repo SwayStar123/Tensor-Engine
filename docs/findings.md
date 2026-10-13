@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
+
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -146,8 +148,11 @@ before they are relied on.
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
   - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
+  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1)), proved only for
+    weight-independent histories. In the corrected shipped-model measurement at n=128, the second-step engine arm's
+    finite-range slopes over L=16…256 are -0.008±0.029 (pre) and 0.008±0.029 (post); its L=128/L=16 ratios are 1.07
+    and 1.13. Which propagated channel the assumption must constrain and asymptotic boundedness remain open
+    (findings 2026-10-12).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified

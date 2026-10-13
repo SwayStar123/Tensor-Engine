@@ -3,6 +3,31 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Learned-gain coherence across measured depths
+
+Measured with `python -m experiments.prenorm_depth_alpha` (float64 CPU, three seeds). The experiment executes
+`prenorm_mlp_stack(..., gain=True)` through `GraphModel` and `EngineOptimizer`. `engine` uses every engine-derived Adam
+coefficient; `scaled` multiplies only the gain rate by L^-alpha; `frozen` freezes only gains. `pre` evaluates propagated
+changes at pre-step parameters and `post` at post-step parameters. Each cell is κ(L=16)±seed SD / κ(L=256)±seed SD /
+the log-log slope±regression SE fitted over L=16,32,64,128,256 / κ(L=128)/κ(L=16), all at n=128.
+
+| step | channel | alpha | frozen | engine | scaled |
+|---:|---|---:|---|---|---|
+| 1 | pre | 0.5 | 1.130±0.026 / 1.183±0.055 / 0.008±0.014 / 1.00 | 1.129±0.026 / 1.194±0.053 / 0.010±0.015 / 1.00 | 1.130±0.026 / 1.184±0.055 / 0.008±0.014 / 1.00 |
+| 1 | post | 0.5 | 1.058±0.038 / 1.075±0.031 / -0.004±0.018 / 0.98 | 1.038±0.067 / 1.016±0.031 / -0.022±0.024 / 0.95 | 1.047±0.044 / 1.070±0.030 / -0.003±0.019 / 0.99 |
+| 1 | pre | 0.75 | 1.074±0.113 / 1.010±0.118 / -0.024±0.024 / 0.99 | 1.067±0.098 / 1.012±0.113 / -0.024±0.022 / 0.99 | 1.072±0.110 / 1.010±0.118 / -0.024±0.024 / 0.99 |
+| 1 | post | 0.75 | 1.019±0.114 / 1.330±0.158 / 0.074±0.049 / 1.15 | 1.185±0.027 / 2.396±0.244 / 0.235±0.053 / 1.48 | 1.032±0.099 / 1.343±0.158 / 0.072±0.050 / 1.15 |
+| 1 | pre | 1 | 1.007±0.112 / 1.014±0.186 / 0.005±0.023 / 1.10 | 0.999±0.108 / 1.008±0.180 / 0.005±0.022 / 1.10 | 1.006±0.112 / 1.014±0.186 / 0.006±0.023 / 1.10 |
+| 1 | post | 1 | 1.135±0.053 / 6.557±1.195 / 0.603±0.062 / 3.01 | 1.391±0.097 / 12.748±3.084 / 0.782±0.051 / 4.44 | 1.160±0.038 / 6.595±1.205 / 0.597±0.062 / 2.97 |
+| 2 | pre | 0.5 | 0.997±0.096 / 0.970±0.209 / 0.006±0.022 / 1.06 | 1.084±0.024 / 1.001±0.182 / -0.008±0.029 / 1.07 | 1.017±0.095 / 0.968±0.208 / -0.001±0.022 / 1.04 |
+| 2 | post | 0.5 | 1.026±0.085 / 1.000±0.196 / 0.005±0.021 / 1.07 | 1.166±0.070 / 1.145±0.143 / 0.008±0.029 / 1.13 | 1.061±0.075 / 1.002±0.192 / -0.006±0.020 / 1.05 |
+| 2 | pre | 0.75 | 1.060±0.089 / 1.431±0.104 / 0.114±0.011 / 1.32 | 1.234±0.067 / 2.369±0.215 / 0.248±0.024 / 1.82 | 1.090±0.081 / 1.443±0.101 / 0.106±0.011 / 1.30 |
+| 2 | post | 0.75 | 1.245±0.042 / 2.168±0.140 / 0.207±0.013 / 1.62 | 1.505±0.164 / 4.422±0.717 / 0.401±0.024 / 2.51 | 1.302±0.027 / 2.198±0.147 / 0.196±0.013 / 1.58 |
+| 2 | pre | 1 | 1.483±0.048 / 8.281±1.466 / 0.639±0.042 / 3.57 | 1.769±0.228 / 14.702±3.531 / 0.780±0.025 / 5.06 | 1.521±0.059 / 8.323±1.477 / 0.631±0.041 / 3.52 |
+| 2 | post | 1 | 2.132±0.109 / 18.782±3.809 / 0.805±0.032 / 5.26 | 2.299±0.426 / 24.222±6.059 / 0.862±0.019 / 6.14 | 2.183±0.174 / 18.866±3.838 / 0.797±0.031 / 5.18 |
+
+At step 2 and alpha=1/2, every L=128/L=16 ratio is 1.04--1.13; at alpha=3/4 and the derived alpha=1 control, every arm's post channel increased. L=256 exceeds n=128, so the L=128/L=16 column isolates the L<=n portion. These measurements determine neither asymptotic boundedness nor which channel corresponds to the external theorem's parameterisation.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

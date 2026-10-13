@@ -243,11 +243,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains (external: an order-one gain rate breaks HDEPTH; gain rate ∝ c with matrix rates c/n, fixed
-          normalised ε and bounded retentions restores it for one step at α = ½; the engine's `deep_alpha_half / adam`
-          gives the gains lr 1 and ε L^−1 n^−1, possibly the divergent regime: map the parametrisations, then check κ
-          numerically on the shipped rules), other losses under Adam, the joint ray
-          L ≍ n, and a Lean version.
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains (**P0:**
+          determine which propagated channel the α = ½ incoherence assumption must constrain; the structured,
+          regression-tested shipped-model measurement is finite-range evidence only (findings 2026-10-12)), other losses
+          under Adam, the joint ray L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
           gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;

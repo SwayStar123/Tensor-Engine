@@ -1,4 +1,10 @@
 # Done
+
+- **Learned-gain depth experiment rules (2026-10-12).** Imposed α now reaches the shipped model through a depth-independent
+  initialization derivation; tests cover the derived initialization, learning-rate and Adam-epsilon exponents and the
+  executed parameter-group rates. The structured measurement covers per-depth means and sample SDs, slope/SE, the explicit
+  L=128/L=16 ratio, and rejects invalid depth, width and seed grids. Its open interpretation is in findings 2026-10-12.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
