@@ -11,9 +11,6 @@
    random input independent of the weights in `Layer.lean`; the theorems in `DeepMlp.lean`, `MlpStream.lean`,
    `AttnStream*.lean`; the claims in `Claims.lean`; Gaussian non-vacuity in `Gaussian*.lean`, incl. the a.s.-nonzero
    stream for (vi) / (vii) in `GaussianExact.lean`). -/
-import TensorEngine.Generated.Composition
-import TensorEngine.Proofs.Composition.Gaussian
-import TensorEngine.Proofs.Composition3.Claims
 import TensorEngine.Proofs.Composition3.GaussianAttn
 import TensorEngine.Proofs.Composition3.GaussianExact
 

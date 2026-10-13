@@ -12,8 +12,9 @@
    soundness at the computed fixed point proved in `Proofs/RuleCheck/Sweep.lean`; (2) `_propagate` continues after a violated `require_le` (recording an
    issue), a node here fails instead, so the theorem is about evaluations without issues; (3) the training-scale
    activations the backward pass reads (max of the forward scale and the changes) are not modelled here. -/
-import TensorEngine.Proofs.RuleCheck.Bridge3
-import TensorEngine.Rules.Sweep
+import TensorEngine.Proofs.RuleCheck.Bridge
+import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
+import TensorEngine.Proofs.RuleCheck.PerOp5
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -25,92 +26,7 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-! ### graphs over any kind of value -/
-
-structure VNode (V : Type) where
-  inputs : List Nat
-  rule : List V → Option V
-
-def propagateV {V : Type} (env : List V) : List (VNode V) → Option (List V)
-  | [] => some env
-  | node :: nodes => do
-    let vs ← node.inputs.mapM (env[·]?)
-    let v ← node.rule vs
-    propagateV (env ++ [v]) nodes
-
-def LocalSoundV {V Q : Type} (R : Q → V → Prop) (node : VNode V) (qIn : List Q) (qOut : Q) : Prop :=
-  ∀ vs v, node.rule vs = some v → List.Forall₂ R qIn vs → R qOut v
-
-theorem mapM_getElem_forall₂V {V Q : Type} (R : Q → V → Prop) (env : List V) (q : Nat → Q)
-    (henv : ∀ i (hi : i < env.length), R (q i) env[i]) :
-    ∀ (ins : List Nat) (vs : List V), ins.mapM (env[·]?) = some vs → List.Forall₂ R (ins.map q) vs := by
-  intro ins
-  induction ins with
-  | nil => intro vs h; simp at h; subst h; exact List.Forall₂.nil
-  | cons i ins ih =>
-    intro vs h
-    simp only [List.mapM_cons, Option.bind_eq_bind] at h
-    cases hi : env[i]? with
-    | none => simp [hi] at h
-    | some v =>
-      cases hrest : ins.mapM (env[·]?) with
-      | none => simp [hi, hrest] at h
-      | some vs' =>
-        simp [hi, hrest] at h
-        subst h
-        obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
-        exact List.Forall₂.cons (henv i hlt) (ih vs' hrest)
-
-/-- **Graph soundness over any value type**: the induction of `graph_sound`, for any semantic relation R between
-    real quantities and propagated values. -/
-theorem graph_soundV {V Q : Type} (R : Q → V → Prop) (q : Nat → Q) :
-    ∀ (nodes : List (VNode V)) (env final : List V), propagateV env nodes = some final →
-      (∀ i (hi : i < env.length), R (q i) env[i]) →
-      (∀ k (hk : k < nodes.length), LocalSoundV R nodes[k] (nodes[k].inputs.map q) (q (env.length + k))) →
-      ∀ i (hi : i < final.length), R (q i) final[i] := by
-  intro nodes
-  induction nodes with
-  | nil =>
-    intro env final h henv _
-    simp only [propagateV, Option.some.injEq] at h
-    subst h
-    exact henv
-  | cons node nodes ih =>
-    intro env final h henv hloc
-    simp only [propagateV, Option.bind_eq_bind] at h
-    cases hes : node.inputs.mapM (env[·]?) with
-    | none => simp [hes] at h
-    | some vs =>
-      cases he : node.rule vs with
-      | none => simp [hes, he] at h
-      | some v =>
-        simp only [hes, he, Option.bind_some] at h
-        have hnew : R (q env.length) v := by
-          have := hloc 0 (by simp)
-          simp only [List.getElem_cons_zero, add_zero] at this
-          exact this vs v he (mapM_getElem_forall₂V R env q henv node.inputs vs hes)
-        refine ih (env ++ [v]) final h ?_ ?_
-        · intro i hi
-          simp only [List.length_append, List.length_singleton] at hi
-          by_cases hlt : i < env.length
-          · rw [List.getElem_append_left hlt]; exact henv i hlt
-          · have hi' : i = env.length := by omega
-            subst hi'
-            simpa using hnew
-        · intro k hk
-          have := hloc (k + 1) (by simp; omega)
-          simp only [List.getElem_cons_succ] at this
-          simpa [List.length_append, Nat.add_assoc, Nat.add_comm 1 k] using this
-
-/-! ### the forward scale and the three change channels -/
-
 /- `ChangeVal` (a tensor's forward scale and its change per channel) is `Rules/Sweep.lean`'s. -/
-
-/-- Its real quantities: the second moment and the change's mean square per channel. -/
-abbrev ChangeQ := (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ)
-
-def ChangeR (A : Finset String) (r : String → ℝ) (q : ChangeQ) (v : ChangeVal) : Prop :=
-  Upper A r q.1 v.1 ∧ OptScale A r q.2.1 v.2.1 ∧ OptScale A r q.2.2.1 v.2.2.1 ∧ OptScale A r q.2.2.2 v.2.2.2
 
 /-- One step of `solve._propagate` for an op that is not a stream op: the forward scale (`mono_max`) and each channel's
     change (`mono_max` of `_delta_terms`), failing if a rule fails or records a violated `require_le`. -/
@@ -126,21 +42,6 @@ def changeNode (op : OpInfo) (inputs : List Nat) (p : Option ParamScales) (ctx :
       else none
     | _, _ => none
 
-theorem optScale_of_upperSum (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q ts)
-    (n : Nonneg q) : OptScale A r q (maxList ts) := by
-  cases hm : maxList ts with
-  | none =>
-    have : ts = [] := by cases ts with
-      | nil => rfl
-      | cons e es => simp [maxList] at hm
-    subst this
-    intro N hN
-    obtain ⟨C, hC⟩ := h
-    have := hC N hN
-    simp at this
-    exact le_antisymm this (n N hN)
-  | some m => exact upper_of_upperSum hr h hm
-
 /-- What the change node of an op needs: forward local soundness (from `FwdHyp`) and the soundness of the three
     channels' terms of `deltaChannels` for the change quantities, given the inputs' scales and changes. -/
 def DeltaChannelsSound (A : Finset String) (r : String → ℝ) (op : OpInfo) (p : Option ParamScales) (ctx : Ctx)
@@ -149,12 +50,6 @@ def DeltaChannelsSound (A : Finset String) (r : String → ℝ) (op : OpInfo) (p
     (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2)) p ctx).run {}
       = .ok ((tS, tL, tP), de) →
     UpperSum A r qOut.2.1 tS ∧ UpperSum A r qOut.2.2.1 tL ∧ UpperSum A r qOut.2.2.2 tP
-
-theorem forall₂_map_fst {qIn : List ChangeQ} {vs : List ChangeVal} (h : List.Forall₂ (ChangeR A r) qIn vs) :
-    List.Forall₂ (fun q e => Upper A r q e) (qIn.map (·.1)) (vs.map (·.1)) := by
-  induction h with
-  | nil => exact List.Forall₂.nil
-  | cons hqv _ ih => exact List.Forall₂.cons hqv.1 ih
 
 /-- **Local soundness of a change node** from the forward per-op hypotheses and the channels' soundness. -/
 theorem changeNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}

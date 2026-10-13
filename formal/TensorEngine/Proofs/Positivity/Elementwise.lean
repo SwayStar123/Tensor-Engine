@@ -3,7 +3,6 @@
    Gaussian layer's output. Built on `Proofs/Elementwise.lean`, `Proofs/Common.lean` and `Proofs/Limits/Gaussian.lean`. -/
 import Mathlib
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Positivity.NonCancel
 
 open MeasureTheory ProbabilityTheory

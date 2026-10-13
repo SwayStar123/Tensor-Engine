@@ -1,6 +1,7 @@
 /- The executed normalised network's forward and backward quantities converge, with the engine's norm rules in the limit
    (`normNet_executed_limits`; `Final.lean` has the finite-width identity). -/
 import TensorEngine.Proofs.NormLimit.Final
+import TensorEngine.Proofs.NormLimit.Limit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

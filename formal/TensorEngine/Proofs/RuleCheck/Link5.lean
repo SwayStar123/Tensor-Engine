@@ -3,8 +3,9 @@
    the change quantities `CQ Ω n X D = (E ms X, E ms D_shared, E ms D_local, E ms D_prop)`; an op's change in channel c
    is the change of the executed op when its inputs move by their channel-c changes (and, in the shared channel only,
    its parameter by its step). The claim gives the per-channel bound for every draw; it is integrated. -/
-import TensorEngine.Proofs.RuleCheck.Link4
-import TensorEngine.Proofs.RuleCheck.ChannelBridge
+import TensorEngine.Proofs.Attention
+import TensorEngine.Proofs.RuleCheck.Link5Claims
+import TensorEngine.Proofs.RuleCheck.Link5Rule
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -20,40 +21,6 @@ variable {A : Finset String} {r : String → ℝ}
 section Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-
-/-- The change quantities of a random tensor X with channel changes D: forward E ms X, then E ms D c per channel. -/
-noncomputable def CQ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) : ChangeQ :=
-  (EQ Ω n X, EQ Ω n (D 0), EQ Ω n (D 1), EQ Ω n (D 2))
-
-theorem chq_CQ (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
-    chq (CQ Ω n X D) c = EQ Ω n (D c) := by
-  match c with
-  | 0 => rfl
-  | 1 => rfl
-  | 2 => rfl
-
-theorem CQ_fst (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
-    (CQ Ω n X D).1 = EQ Ω n X := rfl
-
-theorem CQ_nonneg (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
-    Nonneg (chq (CQ Ω n X D) c) := by
-  rw [chq_CQ]; exact EQ_nonneg n (D c)
-
-/-- The parameter's step in channel c: the step in the shared channel, none (zero) in the others. -/
-def stepIn {β : Type} [Zero β] (step : β) : Fin 3 → β
-  | 0 => step
-  | _ => 0
-
-theorem EQ_zero (n : ℝ → ℕ) : EQ Ω n (fun _ _ _ => (0 : ℝ)) = fun _ => 0 := by
-  funext N; unfold EQ; simp [Ops.meanSquare_eq]
-
-theorem EQ_stepIn (n : ℝ → ℕ) (step : ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
-    EQ Ω n (stepIn step c) = muQ (EQ Ω n step) c := by
-  match c with
-  | 0 => rfl
-  | 1 => exact EQ_zero n
-  | 2 => exact EQ_zero n
 
 end Defs
 
@@ -96,20 +63,6 @@ theorem deltaHyp_bias_of_claim {op : OpInfo} (hk : op.kind = "bias") {σ mu gr :
           - Ops.biasAdd (X N ω i) (B N ω i)) = fun i => Ops.biasAdd (DX c N ω i) (stepIn ΔB c N ω i) := by
       funext i; simp [Ops.biasAdd]; ring
     rw [he]; exact h)
-
-/-- An offset: its change is the input's (claims.ADD_BOUND, b = c fixed). -/
-theorem deltaHyp_offset_of_claim {op : OpInfo} (hk : op.kind = "offset") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
-    (cst : ℝ) :
-    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
-      (CQ Ω n (fun N ω i => Ops.offsetBy (X N ω i) cst) fun c N ω i =>
-        Ops.offsetBy (X N ω i + DX c N ω i) cst - Ops.offsetBy (X N ω i) cst) :=
-  DeltaHyp.passthrough (Or.inr (Or.inr (Or.inr hk))) (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
-    simp only [chq_CQ, one_mul]
-    have he : (fun N (ω : Ω N) (i : Fin (n N)) => Ops.offsetBy (X N ω i + DX c N ω i) cst
-        - Ops.offsetBy (X N ω i) cst) = DX c := by
-      funext N ω i; simp [Ops.offsetBy]
-    rw [he])
 
 /-- A reshape (a bijection σ of the entries), from claims.RESHAPE_FORWARD: the change is the reindexed change, with
     the same mean square. -/
@@ -161,31 +114,6 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
       funext i; simp [Ops.scaleBy]; ring
     rw [he]
     exact (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (DX c N ω)).2.1 (kf N))
-
-/-- The executed activation named f (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`; the identity
-    otherwise). -/
-noncomputable def actFn (f : String) : ℝ → ℝ :=
-  if f = "relu" then Ops.relu else if f = "tanh" then Ops.tanhAct else if f = "sigmoid" then Ops.sigmoid
-  else if f = "silu" then Ops.silu else if f = "gelu" then Ops.gelu else id
-
-/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}, from claims.ACT_LIPSCHITZ: ms(f(x + d) - f(x)) ≤ L² ms d
-    for every x and d (L² = 1, 1, 1/16, 9/4, 25/16; all ≤ 9/4). -/
-theorem act_change_le (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu")
-    (n : ℕ) (x d : Fin n → ℝ) :
-    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ 9 / 4 * Ops.meanSquare n d := by
-  have h0 := Ops.meanSquare_nonneg n d
-  obtain ⟨h1, h2, h3, h4, h5⟩ := act_lipschitz_identity_holds n x d
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  · have e : actFn "relu" = Ops.relu := by unfold actFn; simp
-    rw [e]; linarith
-  · have e : actFn "tanh" = Ops.tanhAct := by unfold actFn; simp
-    rw [e]; linarith
-  · have e : actFn "sigmoid" = Ops.sigmoid := by unfold actFn; simp
-    rw [e]; nlinarith
-  · have e : actFn "silu" = Ops.silu := by unfold actFn; simp
-    rw [e]; nlinarith
-  · have e : actFn "gelu" = Ops.gelu := by unfold actFn; simp
-    rw [e]; nlinarith
 
 /-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}: its change in each channel, from claims.ACT_LIPSCHITZ. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")

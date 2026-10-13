@@ -3,6 +3,7 @@
    averages of the corresponding products of row functions of the program's own rows (and, for the later row functions,
    of its own moments). -/
 import TensorEngine.Proofs.NormLimit.Congr
+import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory ProbabilityTheory Finset
 

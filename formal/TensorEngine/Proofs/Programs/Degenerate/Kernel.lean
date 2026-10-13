@@ -5,8 +5,6 @@
    (`gram_offdiag_of_pivot_zero`, Gram-Schmidt for a positive semidefinite form). The second moments of the
    G-vars converge (`netsor_reuse_second_moments_free`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.Degenerate.GS
-import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

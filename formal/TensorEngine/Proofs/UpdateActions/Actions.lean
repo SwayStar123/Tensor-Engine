@@ -2,7 +2,8 @@
    and on the grown part, for every draw (so with no independence between the step and the layer's input or changes:
    the step may depend on them in any way). `ActionsField` is that field as a Prop; `actions_of_opBound` produces it from
    `OpBound` of ΔW and of G and the model's scales. The optimizers' lemmas (Adam / sign, Muon, SGD) supply the bounds. -/
-import TensorEngine.Proofs.RuleCheck.LinkNode
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.UpdateActions.Core
 
 set_option linter.unusedSimpArgs false
@@ -12,7 +13,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Actions
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

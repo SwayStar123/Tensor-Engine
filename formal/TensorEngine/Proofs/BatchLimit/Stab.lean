@@ -2,6 +2,7 @@
    act is Lipschitz, act' is bounded and Lipschitz, and each ℓ'_b is continuous (the hypotheses of the stable master
    theorem `netsorGenM_master_frozen`). Port of `Degenerate/FrozenMlp.lean` (T-step, one input). -/
 import TensorEngine.Proofs.BatchLimit.PL
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 
 noncomputable section
 

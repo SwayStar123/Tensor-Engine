@@ -12,13 +12,8 @@
    pivots from a nonsingular Gram matrix of the inputs), `Gram` / `Tau` (τ*_w > 0), `Final` / `FinalLimit` (the limit
    with the clip internal). They generalize `Proofs/Programs/Muon/` (batch 1) to B inputs per step. -/
 import TensorEngine.Generated.MuonBatch
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.MuonBatch.Grad
-import TensorEngine.Proofs.MuonBatch.ExecFinal
-import TensorEngine.Proofs.MuonBatch.FinalLimit
-import TensorEngine.Proofs.MuonBatch.Witness
-import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.MuonBatch.DedupThm
+import TensorEngine.Proofs.MuonBatch.Grad
 
 set_option linter.deprecated false
 

@@ -2,7 +2,10 @@
    the uniform constants of the prefix. The quantities of these four ops are the realisation's truncated expectations
    (`q10` … `q13`); each claim integrates the pointwise bound on the event E (`down_pointwise`, `norm_local`,
    `linQ_dominates`) with `tE_le1` / `tE_le2` / `tE_le_min`. -/
-import TensorEngine.Proofs.TrainedAttention.Claims4
+import TensorEngine.Proofs.TrainedAttention.Claims2
+import TensorEngine.Proofs.TrainedAttention.Claims3
+import TensorEngine.Proofs.TrainedAttention.Claims4Basic
+import TensorEngine.Proofs.TrainedAttention.ModelHd
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

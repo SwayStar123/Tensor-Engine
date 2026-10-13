@@ -14,7 +14,6 @@
    claim for rectangular shapes (claims.PROPAGATION_SPLIT) is proved at finite width from the operator norm and
    independence, not from this theorem. -/
 import TensorEngine.Proofs.Programs.General.X.MStein
-import TensorEngine.Proofs.Programs.General.X.MPivot
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

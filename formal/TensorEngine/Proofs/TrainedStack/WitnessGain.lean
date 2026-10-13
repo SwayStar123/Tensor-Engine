@@ -9,7 +9,6 @@
    same nonzero gains. -/
 import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.Witness
-import TensorEngine.Proofs.TrainedDeep.Witness6
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

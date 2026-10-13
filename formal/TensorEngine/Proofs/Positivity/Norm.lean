@@ -3,7 +3,7 @@
    lose only the radial share 1/n. Built on the exact identities of `Proofs/Norm.lean`. -/
 import Mathlib
 import TensorEngine.Proofs.Norm
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

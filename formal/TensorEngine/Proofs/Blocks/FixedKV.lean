@@ -3,7 +3,9 @@
    deterministic one: the block master theorem's deterministic limit does not apply, and `cond_lln` gives the
    conditional limit. Witness: two positions with the deterministic orthogonal inputs of `AttnWitness`, a dense
    query matrix, a key readout W_K (dh x m dh) shared by every head. -/
+import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.CondLLN
+import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

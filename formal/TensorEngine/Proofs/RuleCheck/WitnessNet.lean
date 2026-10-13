@@ -10,7 +10,8 @@
    function of the earlier layers' coins only, `indep_of_dep`). So the claims' hypotheses, in particular the size law
    `SizeTheta` for the hidden fan-ins, are satisfiable on a growing ray; this witness shows only that (training
    history 0), not that a trained network meets the independence hypotheses. -/
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RuleCheck.LinkMlp2Basic
 import TensorEngine.Proofs.RuleCheck.Witness
 
 set_option linter.unusedSimpArgs false

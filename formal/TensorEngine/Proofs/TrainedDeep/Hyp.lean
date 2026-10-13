@@ -5,6 +5,8 @@
    base point: true at initialisation). Nothing is assumed about how any change depends on the init weights.
    From them: each layer's gains at every draw on E, and their bounds along the ray. -/
 import TensorEngine.Proofs.TrainedDeep.Ray
+import TensorEngine.Proofs.TrainedRules.OpNorm
+import TensorEngine.Proofs.UpdateActions.AdamClaims
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

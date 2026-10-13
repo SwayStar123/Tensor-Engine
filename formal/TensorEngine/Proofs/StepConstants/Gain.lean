@@ -1,7 +1,5 @@
 /- The first-order gains and step sizes of SGD, sign and Muon for a rank-one gradient (`step_first_order_gain`). -/
-import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.Updates
-import TensorEngine.Proofs.Pairing
 
 open MeasureTheory ProbabilityTheory
 

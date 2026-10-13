@@ -11,6 +11,7 @@
    of the channel, whose reading is the hypothesis `hDsum` (the engine's `sum_gains`): coherent L² (any blocks,
    unconditional: `depthSum_coherent`), orthogonal L (`depthSum_orth`), equicorrelated L + ρ L². -/
 import TensorEngine.Proofs.RuleBundles.Residual
+import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -22,7 +23,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

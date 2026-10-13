@@ -1,7 +1,10 @@
 /- Which rules emit: `KE m` says the computation leaves the emitted terms unchanged. Every helper and the delta rule of
    every op kind except `linear` and `grouped` (the kinds that call `emit`) keep them; so `deltaChannels` of any other op is
    just its three channels' delta terms. -/
-import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Rules.Delta
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

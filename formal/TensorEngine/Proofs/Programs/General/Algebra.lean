@@ -3,7 +3,6 @@
    ⟨q_t, W q_s⟩ = ⟨Wᵀ q_t, q_s⟩ = ⟨a_t, q_s⟩ (the earlier opposite use t revealed Wᵀ q_t, whose other parts are
    orthogonal to q_s); the new G-var is W x̃^k/√n = Σ_s L_ks W q_s (Gram-Schmidt of the input). -/
 import TensorEngine.Proofs.Programs.General.Defs
-import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -13,7 +13,6 @@
    stable and `netsorGenM_master_frozen` applies: every degree-1 average and every moment converges in probability
    (no rank, pivot or nondegeneracy hypothesis). -/
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

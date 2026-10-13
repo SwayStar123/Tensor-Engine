@@ -9,7 +9,7 @@
    * `attend_second_moment`: claims.ATTEND_MEAN_PLUS_NOISE with RANDOM probability weights independent of the values
      (the claim fixes the weights): E z² ≤ ρ⁺ + σ² E Σ_k P_k² when the values have second moment σ² and pairwise
      second-moment cross products at most ρ (mean plus uncorrelated noise: ρ = m²). -/
-import TensorEngine.Proofs.RuleCheck.LinkBundles
+import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,8 +17,6 @@ set_option linter.deprecated false
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
-
-open Exp Claims
 
 /-- The average over the T keys of the per-key mean squares (over the d features) of the value rows. -/
 noncomputable def avgMs {T d : ℕ} (v : Fin T → Fin d → ℝ) : ℝ := (∑ k, Ops.meanSquare d (v k)) / T

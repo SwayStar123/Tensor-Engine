@@ -22,6 +22,14 @@ material"):
 - proofs live in `formal/TensorEngine/Proofs/<Area>.lean` (shared lemmas: `Proofs/Common.lean`); area ops
   in `formal/TensorEngine/Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`, evaluated by the
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
+- a module imports the modules whose declarations it uses, so a change rebuilds only their users
+  (`python tools/lean_import_graph.py --changed <module>`; `tests/test_lean_import_graph.py` budgets the claims' and
+  the rule model's). A proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven
+  claim, no rule model), `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers),
+  `<File>Model` (evaluates `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`. An area's
+  `Proofs/<Area>.lean` also imports every module holding a theorem its axiom check prints. A part that no longer
+  reaches Mathlib through a project import imports `Mathlib` itself: narrower Mathlib imports change the order in
+  which instances load, and with it the instance terms inside statements (12 `AdamBatch` statements changed);
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
   other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
@@ -347,9 +355,10 @@ Not done:
 
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
-- [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
-  emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
-  Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
+- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
+  channels with requirements and emits, backward, param_activation and their helpers, 30 modelled kinds; claims'
+  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  by the `rulecheck` exe
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries

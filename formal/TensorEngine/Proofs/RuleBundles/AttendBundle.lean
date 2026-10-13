@@ -15,6 +15,7 @@
      (`attend_ms_le`: ms ≤ T² ms(a) avgMs(b), the engine's aligned gain G = T²), then the expectation of the product of
      the two random mean squares by `ProdBound` (independence, or one of them concentrated). -/
 import TensorEngine.Proofs.RuleBundles.Attend
+import TensorEngine.Proofs.RuleCheck.Link5Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -26,7 +27,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

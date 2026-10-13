@@ -5,8 +5,8 @@
    * `lln_pi_gen`: the weak law of large numbers with Chebyshev's rate for iid samples in any space;
    * `CvP`: convergence in probability to a constant (over a sequence of probability spaces), with the
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps. -/
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

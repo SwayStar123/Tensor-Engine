@@ -14,7 +14,6 @@
    hosts f_t (`outIdx`), T + 2 + r host ⟨δh2_r, δh2_t⟩ (r < t), 2T + 2 is W transposed on δh2_t (`bIdx`, t < T).
    Every instruction that is not a use of W has its own fresh matrix with the constant input 1 (a placeholder: a
    moment of stage b is visible only to the inputs of later stages). -/
-import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
 noncomputable section

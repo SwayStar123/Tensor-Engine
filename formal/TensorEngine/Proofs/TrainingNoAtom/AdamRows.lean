@@ -5,8 +5,8 @@
    the row after t steps lies in the union over the finitely many pattern histories σ of the frozen maps F_σ, each
    a perturbation of the identity by a contraction when a_t < 1 (`fz_lip`), hence nonsingular
    (`NS_of_contraction`). The pre-activation of a nonzero input is a nonzero linear functional of the row. -/
-import TensorEngine.Proofs.TrainingNoAtom.AdamLip
-import TensorEngine.Proofs.TrainingNoAtom.SGD
+import TensorEngine.Proofs.TrainingNoAtom.AdamFrozen
+import TensorEngine.Proofs.TrainingNoAtom.Piece
 
 open MeasureTheory ProbabilityTheory Finset
 

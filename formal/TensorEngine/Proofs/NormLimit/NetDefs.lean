@@ -6,7 +6,9 @@
    Backward (the derivatives of ℓ ∘ f, `NetGrad.lean`): δh2 = ℓ'(f) v act'(h2), δx1 = `Ops.linearT (1/√n) W δh2`,
    dA = `Ops.rmsnormGainVjp ε γ δx1 a` (the executed norm backward), ∂L/∂v_i = ℓ'(f) act(h2_i)/n, ∂L/∂W_ij = δh2_i x1_j/(n √n),
    ∂L/∂U_ij = act'(h1_i) dA_i x_j/n. One SGD step: learning rate η n on every weight (μP). -/
-import TensorEngine.Proofs.NormLimit.Limit
+import TensorEngine.Ops.Norm
+import TensorEngine.Proofs.NormLimit.Defs
+import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
 noncomputable section
 

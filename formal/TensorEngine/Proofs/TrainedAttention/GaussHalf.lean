@@ -15,7 +15,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

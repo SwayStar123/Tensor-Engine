@@ -3,8 +3,8 @@
    stream bound. The recursion of `stream_half` closes through `agg_bound_at` (Sym.lean): the depth sum of the propagated
    changes is at most GP = 2 (gB + L tB) 3 (gA + tA) (4/eps) times the sum of the stream-change mean squares it reads, so the
    expected change obeys a_j <= A0 + 4 k² GP Σ_(l<j) a_l, which closes with k² L GP = O(1). -/
+import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.Sym
-import TensorEngine.Proofs.TrainedDeep.Uniform
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

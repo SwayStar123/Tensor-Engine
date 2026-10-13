@@ -6,7 +6,8 @@
    so exact resampling is `resampleGen_law`. For the limit the row map of `General/Defs.lean` gets a fifth
    parameter slot holding the moments (`pg θ 4 s s`); the inputs read the moments from the parameters
    (`inpM`). -/
-import TensorEngine.Proofs.Programs.General.X.LawG
+import TensorEngine.Proofs.Programs.General.Defs
+import TensorEngine.Proofs.Programs.General.X.Base
 
 open MeasureTheory ProbabilityTheory
 

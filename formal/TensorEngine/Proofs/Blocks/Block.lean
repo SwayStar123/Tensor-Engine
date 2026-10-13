@@ -1,7 +1,6 @@
 /- Block programs: the exact resampling law at every width and the master theorem (NETSOR⊤+ with dimension
    classes and fixed-size coordinate blocks), by the exact embedding into the square program. -/
 import TensorEngine.Proofs.Blocks.Law
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory ProbabilityTheory Filter Topology

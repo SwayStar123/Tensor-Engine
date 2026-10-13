@@ -7,7 +7,8 @@
      v = g2), the network's forward pass, its backprop through Wᵀ, and its forward pass on x̄ = (ρ, s) after one
      SGD step (learning rate η n on every weight) are the program's G-vars and moments, at every width and for
      every weight value. -/
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.General.X.MMom
+import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -8,7 +8,6 @@
    * `realErf` is the odd extension of `erfPos` at ℝ: the algorithm's arithmetic evaluated exactly (no rounding).
    * The loops as left folds (`taylorSt`, `cfSt`), by `rfl`. -/
 import Mathlib
-import TensorEngine.Ops.Gelu
 import TensorEngine.OpsReal.Gelu
 
 set_option linter.unusedSectionVars false

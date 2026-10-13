@@ -2,6 +2,7 @@
    no hypothesis on the limit: act, act' and ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant;
    ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1; B ≥ 1 and the Gram matrix of the training inputs nonsingular. -/
 import TensorEngine.Proofs.MuonBatch.Final
+import TensorEngine.Proofs.MuonBatch.Tau
 
 set_option linter.deprecated false
 

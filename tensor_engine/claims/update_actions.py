@@ -24,8 +24,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.Proofs.UpdateActions.Statements",
-                "TensorEngine.Proofs.UpdateActions.SignGaussian", "TensorEngine.Proofs.UpdateActions.Witness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.UpdateActions.Statements",)
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Actions.nsIter_opBound", "Rules.Actions.exists_orth_diag", "Rules.Actions.actions_of_opBound",
     "Rules.Actions.actions_of_frobenius", "Rules.Actions.actions_of_directions", "Rules.Actions.actions_of_adam",

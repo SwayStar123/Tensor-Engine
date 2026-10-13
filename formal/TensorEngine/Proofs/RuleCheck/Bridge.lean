@@ -4,9 +4,14 @@
    from it; `forward_graph_sound_of_claims` instantiates the graph theorem: in a graph where every op's claim
    holds for the actual quantities, every tensor's second moment has the scale the forward pass propagates.
    A case without a per-op theorem has no constructor, so such a graph cannot be given an `FwdHyp` (honest). -/
+import TensorEngine.Proofs.RuleCheck.BridgeBasic
+import TensorEngine.Proofs.RuleCheck.BridgeRule
+import TensorEngine.Proofs.RuleCheck.Concat
+import TensorEngine.Proofs.RuleCheck.Forward2
+import TensorEngine.Proofs.RuleCheck.Forward3
+import TensorEngine.Proofs.RuleCheck.ForwardTied
 import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.PerOp7
-import TensorEngine.Proofs.RuleCheck.ForwardTied
 import TensorEngine.Proofs.RuleCheck.RequiresMono
 
 set_option linter.unusedSimpArgs false
@@ -46,154 +51,6 @@ theorem forward_contract_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (h
     congr 1
     simp [claimSum, termProd, CONTRACT_SELF_DIAGONAL, Q]
     ring
-
-/-- The values' common part, read through a quantity relation: qm · N^eff ≤ K qv gives the scale v - eff/2. -/
-theorem upper_common {qm qv : ℝ → ℝ} {v eff : Exp} (hv : Upper A r qv v) (K : ℝ)
-    (h : ∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ K * qv N) (n0 : Nonneg qv) :
-    Upper A r qm (v.add ((eff.neg).smul (1 / 2))) := by
-  obtain ⟨C, hC0, hC⟩ := upper_nonneg_const hv
-  refine ⟨max K 0 * C, fun N hN => ?_⟩
-  have hN0 : 0 < N := by linarith
-  have hp : 0 < N ^ val A r eff := Real.rpow_pos_of_pos hN0 _
-  have hv' : 2 * val A r (v.add ((eff.neg).smul (1 / 2))) = 2 * val A r v - val A r eff := by simp; push_cast; ring
-  rw [hv', Real.rpow_sub hN0, mul_div_assoc', le_div_iff₀ hp]
-  calc qm N * N ^ val A r eff ≤ K * qv N := h N hN
-    _ ≤ max K 0 * qv N := mul_le_mul_of_nonneg_right (le_max_left _ _) (n0 N hN)
-    _ ≤ max K 0 * (C * N ^ (2 * val A r v)) := mul_le_mul_of_nonneg_left (hC N hN) (le_max_right _ _)
-    _ = _ := by ring
-
-/-- What a forward op needs besides its inputs' scales, kind by kind, for the PRIMITIVE's forward rule (`forwardPrim`): the hypotheses of its per-op theorem (the
-    op's claim `hid` on the real quantities, its parameters' scales, sizes as exact powers). -/
-inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Option ParamScales → Ctx → List (ℝ → ℝ) →
-    (ℝ → ℝ) → Prop
-  | linearInit {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {k : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {s2 : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
-      (hcoh : initCoherent op ctx.assumptions = false) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | linearCoherent {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {k : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {s2 : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
-      (hcoh : initCoherent op ctx.assumptions = true) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N ^ 2 * qx N))) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | linearZeroAligned {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {rk : Option Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qG : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear")
-      (hst : structureOf op ctx.assumptions = pure "aligned") (hrank : rankOf op ctx.assumptions = pure rk)
-      (hf : ctx.factor = some k) (hG : Upper A r qG gr) (hkk : Upper A r kk k)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * qG N * n N ^ 2 * qx N)) :
-      FwdHypPrim A r op (some ⟨none, μ, some gr⟩) ctx (qx :: rest) qy
-  | bias {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qb : ℝ → ℝ} (hk : op.kind = "bias") (hb : Upper A r qb σ) (h0 : Nonneg qx ∧ Nonneg qb)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qb N)) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | biasZero {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qb : ℝ → ℝ} (hk : op.kind = "bias") (hb : Upper A r qb gr) (h0 : Nonneg qx ∧ Nonneg qb)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qb N)) :
-      FwdHypPrim A r op (some ⟨none, μ, some gr⟩) ctx (qx :: rest) qy
-  | add {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} (hk : op.kind = "add") (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | offset {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qc : ℝ → ℝ} (hk : op.kind = "offset") (hc : Upper A r qc Exp.one) (h0 : Nonneg qx ∧ Nonneg qc)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qc N)) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | gain {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qw : ℝ → ℝ} (hk : op.kind = "gain") (hw : Upper A r qw σ) (h0 : Nonneg qx ∧ Nonneg qw)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qw N * qx N)) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | scale {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {kk : ℝ → ℝ} (hk : op.kind = "scale") (hf : ctx.factor = some k) (hkk : Upper A r kk k)
-      (h0 : Nonneg qx ∧ Nonneg kk) (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | mul {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} (hk : op.kind = "mul") (h0 : Nonneg qx ∧ Nonneg qy)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | actRelu {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "relu") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actBounded {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu")
-      (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | actSigmoid {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "act") (hf : op.fn = "sigmoid") (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | normRms {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qg : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hg : Upper A r qg σ)
-      (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qg N) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | normRmsNoGain {op : OpInfo} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op none ctx (qx :: rest) qy
-  | normL2 {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {o : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qg : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind = "l2")
-      (ho : op.over = some o) (hg : Upper A r qg σ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qg)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K * qg N) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
-  | reshape {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "reshape") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | expand {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "expand") (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
-      FwdHypPrim A r op p ctx (qx :: rest) qy
-  | rope {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "rope") (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
-      FwdHypPrim A r op p ctx (qx :: rest) qy
-  | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "stream") (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
-      FwdHypPrim A r op p ctx (qx :: rest) qy
-  | residual {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false)
-      (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hkk : Upper A r kk k)
-      (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | residualTied {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} {gs : List Exp} (hk : op.kind = "residual") (hn : op.normalized = false)
-      (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hgs : sumGains d "aligned" one = pure gs) (hkk : Upper A r kk k)
-      (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + kk N * L N ^ 2 * qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | residualNormalized {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = true) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | contractInit {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {o : Exp} {k : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
-      (ho : op.over = some o) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
-      (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * n N * qx N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | contractSelf {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {o : Exp} {k : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "contract") (hsame : op.sameInputs = true)
-      (ho : op.over = some o) (hf : ctx.factor = some k) (hkk : Upper A r kk k)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | contractCoherent {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {o : Exp} {k : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "contract")
-      (hcoh : initCoherent op ctx.assumptions = true) (ho : op.over = some o) (hf : ctx.factor = some k)
-      (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-      (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) :
-      FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
-  | softmax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "softmax") (hkeys : op.keys = some kx)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) :
-      FwdHypPrim A r op p ctx (qx :: rest) qz
-  | attend {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx : Exp} {eff : Exp} {qw : ℝ → ℝ} {qs : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {qm : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
-      (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qw ∧ Nonneg qm ∧ Nonneg qs) (Km : ℝ)
-      (hcommon : ∀ N : ℝ, 1 ≤ N → qm N * N ^ val A r eff ≤ Km * qs N) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (n N ^ 2 * qw N * qm N + n N * qw N * qs N)) :
-      FwdHypPrim A r op p ctx (qw :: qs :: rest) qz
-  | lerp {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qa : ℝ → ℝ} {qb : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {qw : ℝ → ℝ} (hk : op.kind = "lerp") (hw : Upper A r qw σ)
-      (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :
-      FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qa :: qb :: rest) qz
-  | actIdentity {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (hk : op.kind = "act") (hf : op.fn = "identity") (h0 : Nonneg qx) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
-  | normL2NoGain {op : OpInfo} {ctx : Ctx} {o : Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy n : ℝ → ℝ}
-      (hk : op.kind = "norm") (hl : op.normKind = "l2") (ho : op.over = some o)
-      (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :
-      FwdHypPrim A r op none ctx (qx :: rest) qy
-  | linearZero {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {st : String} {rk : Option Exp}
-      {gs : List Exp} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy qG kk Gq : ℝ → ℝ} (hk : op.kind = "linear")
-      (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk) (hgs : gs ≠ [])
-      (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-      (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
-      (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (Gq N * (kk N * qG N * qx N))) :
-      FwdHypPrim A r op (some ⟨none, μ, some gr⟩) ctx (qx :: rest) qy
-  | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy : ℝ → ℝ} {tot : Exp} (hk : op.kind = "concat") (htot : concatTotal op = pure tot) (ns : List (ℝ → ℝ))
-      (hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) ns op.inputSizes)
-      (h0 : ∀ q ∈ qIn, Nonneg q) (K : ℝ)
-      (hid : ∀ N : ℝ, 1 ≤ N → qy N * N ^ val A r tot ≤ K * ((qIn.zip ns).map fun qn => qn.2 N * qn.1 N).sum) :
-      FwdHypPrim A r op p ctx qIn qy
-
-theorem forall₂_zip_concat {es : List Exp} {qIn : List (ℝ → ℝ)} {sizes : List Exp} {ns : List (ℝ → ℝ)}
-    (hes : List.Forall₂ (fun q e => Upper A r q e) qIn es)
-    (hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) ns sizes) (h0 : ∀ q ∈ qIn, Nonneg q) :
-    List.Forall₂ (ConcatPart A r) ((es.map some).zip sizes) (qIn.zip ns) := by
-  induction hes generalizing sizes ns with
-  | nil => simp
-  | @cons q e qs es' hqe _ ih =>
-    cases hns with
-    | nil => simp
-    | @cons n sz ns' sizes' hn hrest =>
-      simp only [List.map_cons, List.zip_cons_cons]
-      exact List.Forall₂.cons ⟨hqe, h0 q List.mem_cons_self, hn⟩
-        (ih hrest (fun q' hq' => h0 q' (List.mem_cons_of_mem _ hq')))
 
 /-- **Soundness of the primitive's forward rule from the per-op theorems**: every forward op whose hypotheses are
     supplied bounds its output by the max of `forwardPrim`'s terms (and, but for a concatenation, which may have no
@@ -383,19 +240,6 @@ inductive FwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option Pa
       (h0 : Nonneg qb ∧ Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qb N + qg N)) :
       FwdHyp A r op (some ⟨some σ, none, some g⟩) ctx qIn qy
 
-/-- Two bounds at scales below `e`, and a quantity at most a constant times their sum: the quantity has scale `e`. -/
-theorem upper_of_le_add {q q1 q2 : ℝ → ℝ} {e : Exp} (h1 : Upper A r q1 e) (h2 : Upper A r q2 e) (n1 : Nonneg q1)
-    (n2 : Nonneg q2) (K : ℝ) (h : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (q1 N + q2 N)) : Upper A r q e := by
-  obtain ⟨C1, hC10, hC1⟩ := upper_nonneg_const h1
-  obtain ⟨C2, hC20, hC2⟩ := upper_nonneg_const h2
-  refine ⟨max K 0 * (C1 + C2), fun N hN => ?_⟩
-  have hp := Real.rpow_nonneg (show (0 : ℝ) ≤ N by linarith) (2 * val A r e)
-  calc q N ≤ K * (q1 N + q2 N) := h N hN
-    _ ≤ max K 0 * (q1 N + q2 N) := mul_le_mul_of_nonneg_right (le_max_left _ _) (add_nonneg (n1 N hN) (n2 N hN))
-    _ ≤ max K 0 * ((C1 * N ^ (2 * val A r e)) + (C2 * N ^ (2 * val A r e))) :=
-        mul_le_mul_of_nonneg_left (add_le_add (hC1 N hN) (hC2 N hN)) (le_max_right _ _)
-    _ = _ := by ring
-
 /-- **Local soundness of the model's `forward` node** from the per-op theorems and, for a pretrained weight, the
     delta rule's soundness for its grown part. -/
 theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
@@ -434,13 +278,6 @@ theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option
         exact upper_mono hr (upper_of_upperSum hr hUS hm2)
           (get_maxList_le_of hm2 fun t ht => hle t (List.mem_append_right _ ht))
     exact upper_of_le_add hb1 hb2 h0.1 h0.2 K hid
-
-/-- One forward op of a graph, with its parameters and context. -/
-structure FOp where
-  op : OpInfo
-  inputs : List Nat
-  p : Option ParamScales
-  ctx : Ctx
 
 /-- **Forward graph soundness from the claims.** In a graph whose every op has its per-op hypotheses (`FwdHyp`: its
     claim on the actual quantities, its parameters' and sizes' scales), and whose inputs have their scales, every

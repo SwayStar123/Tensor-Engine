@@ -2,9 +2,6 @@
    from `tensor_engine/claims/steps.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Steps.lean` checks they use no
    `sorry`. -/
-import TensorEngine.Generated.Steps
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.Composition3.ReuseRound3
 
 open MeasureTheory ProbabilityTheory

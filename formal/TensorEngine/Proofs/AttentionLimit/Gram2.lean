@@ -1,7 +1,7 @@
 /- The limit Gram table of the attention program in the step-2 setting (S = d = T = 2, orthonormal tokens, squared loss):
    the G-vars of the first blocks as explicit linear forms in the Gaussian coordinates, and the entries `Ch.Tbl0/1/2`. -/
-import TensorEngine.Proofs.AttentionLimit.Gram
 import TensorEngine.Proofs.AttentionLimit.Chain
+import TensorEngine.Proofs.AttentionLimit.Gram
 
 set_option linter.deprecated false
 set_option linter.unusedVariables false

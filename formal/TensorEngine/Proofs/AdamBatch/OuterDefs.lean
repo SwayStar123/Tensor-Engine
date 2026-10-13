@@ -8,7 +8,6 @@
    (`AdamMlp.Uf`, bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.Outer.Basic
 import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory Finset

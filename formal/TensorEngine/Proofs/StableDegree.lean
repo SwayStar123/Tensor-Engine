@@ -1,9 +1,6 @@
 /- Proofs of the generated claim statements of area StableDegree (`TensorEngine/Generated/StableDegree.lean`, generated
    from `tensor_engine/claims/stable_degree.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/StableDegree/`. -/
 import TensorEngine.Generated.StableDegree
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.StableDegree.Stable
-import TensorEngine.Proofs.StableDegree.Adam
 import TensorEngine.Proofs.StableDegree.AdamFree
 
 open MeasureTheory ProbabilityTheory

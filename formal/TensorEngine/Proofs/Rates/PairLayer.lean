@@ -4,7 +4,7 @@
    bounded through the Cholesky perturbation (`entry_bound`, `test_bound`); and the cross term ⟨h, h'⟩_n by
    polarization through the one-input layer (`cross_bound`). -/
 import TensorEngine.Proofs.Rates.Gauss2
-import TensorEngine.Proofs.Rates.L1
+import TensorEngine.Proofs.Rates.Ortho
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix
 

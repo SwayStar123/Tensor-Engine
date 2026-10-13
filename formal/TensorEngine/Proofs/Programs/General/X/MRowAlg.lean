@@ -2,7 +2,10 @@
    applied to the rows of the driving array with the empirical parameters (`resGenM_eq_rowmap`), and the stored
    moments are the empirical moments of the row map's G-vars (`rowInvM_all`): every width n, every array E, no
    nondegeneracy. (Copy of `General/RowAlg.lean` with the moment invariant added.) -/
+import TensorEngine.Proofs.Programs.General.X.Answers
 import TensorEngine.Proofs.Programs.General.X.MMom
+import TensorEngine.Proofs.Programs.General.X.MRowBasic
+import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
 

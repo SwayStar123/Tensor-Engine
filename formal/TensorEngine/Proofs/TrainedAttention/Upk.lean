@@ -1,7 +1,8 @@
 /- Small scale lemmas (`Upper`, `Lower`, sizes) used to show the trained attention quantities' parameters have the
    model's scales. -/
-import TensorEngine.Proofs.TrainedAttention.Quant3
+import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.Sizes
+import TensorEngine.Rules.ExamplesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -10,7 +11,7 @@ open Finset MeasureTheory
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

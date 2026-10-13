@@ -13,8 +13,7 @@
      L_ks ξ_s. The coefficient is the covariance of ξ_t with the WHOLE input x̃^k (not the residual): the terms of the
      earlier uses of the class collapse because L_ks λ_s r_s = L_ks dir_s and x̃^k = res_k + Σ_s L_ks dir_s. It needs no
      nonzero pivot: a use with a zero pivot has L_ks = 0 below it and dir_s = 0. -/
-import TensorEngine.Proofs.Programs.General.X.MYang
-import TensorEngine.Proofs.Programs.General.X.MStein
+import TensorEngine.Proofs.Programs.General.X.MPivot
 
 set_option linter.deprecated false
 set_option linter.unusedVariables false

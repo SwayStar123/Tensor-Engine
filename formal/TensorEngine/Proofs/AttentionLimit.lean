@@ -8,10 +8,6 @@
    by tag), `RowEval` (limit moments from the row map), `Gram` / `Gram2` (the limit Gram table of the step-2 setting), `Chain` (the moments
    from the table), `Step2Forms`, `Step2Limit` (step 2 as a theorem about `attnMomStar`), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
 import TensorEngine.Generated.AttentionLimit
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.AttentionLimit.Limit
-import TensorEngine.Proofs.AttentionLimit.Grad
-import TensorEngine.Proofs.AttentionLimit.Step2
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
 import TensorEngine.Proofs.AttentionLimit.Step2Limit
 import TensorEngine.Proofs.AttentionLimit.NetGenEq

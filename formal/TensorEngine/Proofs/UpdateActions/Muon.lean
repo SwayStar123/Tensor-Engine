@@ -3,10 +3,9 @@
    at most (t − 1) 1.21 ηm: ms(k ΔW u) ≤ k² (1.21 ηm)² (n/m) ms(u) for every u, however u depends on the weights.
    The model's flat reading splits this as qmu · Gq with the rank r: entry scale (1.21 ηm)² r/(m n) and gain n²/r
    (the product, the only thing the action depends on, is independent of r). -/
-import TensorEngine.Proofs.UpdateActions.NewtonSchulz
+import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.UpdateActions.Entries
-import TensorEngine.Proofs.RuleCheck.Lower2
-import TensorEngine.Proofs.RuleCheck.Sizes
+import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -6,7 +6,6 @@
    theorem's limit of the test function "coordinate of g2" is therefore d, not 0 (the gradient-independence
    prediction). -/
 import TensorEngine.Proofs.Blocks.Square
-import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.Programs.K4
 
 open MeasureTheory ProbabilityTheory Filter Topology

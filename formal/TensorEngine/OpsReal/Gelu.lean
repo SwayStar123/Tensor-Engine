@@ -3,8 +3,8 @@
    erf x = 2 Φ(√2 x) − 1 (Mathlib has no `Real.erf`). Bridge lemmas: `gelu x = x Φ(x)` and
    `geluVjp dy x = dy (Φ(x) + x φ(x))` with φ = `normPdf` = Mathlib's `gaussianPDFReal 0 1`. -/
 import Mathlib
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Gelu
+import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 

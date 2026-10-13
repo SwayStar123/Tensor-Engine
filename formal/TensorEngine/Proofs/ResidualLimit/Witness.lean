@@ -1,9 +1,9 @@
 /- Non-vacuity witnesses: the hypotheses of the depth and one-step theorems are met on a growing ray (depth L → ∞ with the
    engine's multiplier c = c0 L^-α and hidden learning rate η0 L^(2α-1)) by relu with the logistic loss; tanh meets the
    regularity hypotheses of the program limit. -/
-import TensorEngine.Proofs.ResidualLimit.Relu
-import TensorEngine.Proofs.ResidualLimit.OneStep
 import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.ResidualLimit.OneStep
+import TensorEngine.Proofs.ResidualLimit.Relu
 
 open Finset
 

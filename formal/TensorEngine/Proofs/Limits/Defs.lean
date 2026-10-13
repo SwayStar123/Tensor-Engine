@@ -5,7 +5,7 @@
 
    Width n: every hidden layer has n units; the input `x : Fin d0 → ℝ` is fixed (d0 fixed as n → ∞). -/
 import Mathlib
-import TensorEngine.OpsReal
+import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory
 

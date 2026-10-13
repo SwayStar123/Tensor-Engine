@@ -3,7 +3,6 @@
    ms(u) -> s0²). So the condition `rho + 8 S A |gamma| <= nrm u` of `oneStep_uniform_embed` is not vacuous: it holds with
    probability -> 1 whenever s0 > rho + 8 S A |gamma|, jointly with the operator-norm event. -/
 import TensorEngine.Proofs.PreNormLimit.InitLimit
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.PreNormLimit.Witness
 
 open MeasureTheory ProbabilityTheory Filter Topology

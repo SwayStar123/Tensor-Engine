@@ -1,7 +1,8 @@
 /- The limit row map of the attention program at tag level: decomposition of a G-var, its directions, the Cholesky
    entries and the Gram of the inputs, all in terms of tags (positions are eliminated with `Pos`). -/
-import TensorEngine.Proofs.AttentionLimit.RowEval
+import TensorEngine.Proofs.AttentionLimit.FormsPl
 import TensorEngine.Proofs.AttentionLimit.Pos
+import TensorEngine.Proofs.AttentionLimit.RowEval
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

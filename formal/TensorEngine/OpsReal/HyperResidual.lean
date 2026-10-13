@@ -1,6 +1,6 @@
 /- The executable hyper-residual op over ℝ. -/
-import TensorEngine.OpsReal
 import TensorEngine.Ops.HyperResidual
+import TensorEngine.OpsReal
 
 open Finset
 

@@ -1,6 +1,5 @@
 /- Sharpness of the coherent bounds (round 4): the Cauchy–Schwarz bound of `attend_ms_le` is attained by uniform weights
    on identical values, and the coherent depth sum `ms_sum_le` by identical blocks. -/
-import TensorEngine.Proofs.RuleBundles.Residual
 import TensorEngine.Proofs.RuleBundles.Attend
 
 set_option linter.unusedSimpArgs false
@@ -9,8 +8,6 @@ set_option linter.unusedSectionVars false
 set_option linter.unusedVariables false
 
 namespace TensorEngine.Rules.Bundles
-
-open Exp Claims
 
 theorem attend_uniform_attained {T d : ℕ} (hT : 0 < T) (v : Fin d → ℝ) :
     Ops.meanSquare d (fun j => Ops.attend (fun _ : Fin T => 1 / (T : ℝ)) fun _ => v j)

@@ -7,8 +7,6 @@
    (`CQ_heav`) uses the no-atom hypothesis; act = relu is unbounded, so the output f_t, an average of a product of
    two unbounded factors, is handled by `avg_close_ms`; every ideal-side bound is from `ideal_lln_pw`. -/
 import TensorEngine.Proofs.AdamRelu.ClosePW
-import TensorEngine.Proofs.Programs.Adam.CloseInd
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

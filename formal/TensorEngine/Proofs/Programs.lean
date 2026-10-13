@@ -37,22 +37,14 @@
    nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenMlp` / `FrozenMlpLimit` (the MLP
    training programs without pivot hypotheses))). -/
 import TensorEngine.Generated.Programs
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Programs.Examples
-import TensorEngine.Proofs.Programs.Transpose.MasterT
-import TensorEngine.Proofs.Programs.Stein
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Programs.General.Example
-import TensorEngine.Proofs.Programs.General.X.MlpStep
-import TensorEngine.Proofs.Programs.General.X.MStein
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
-import TensorEngine.Proofs.Programs.General.X.MlpT
-import TensorEngine.Proofs.Programs.General.X.MYang
-import TensorEngine.Proofs.Programs.General.X.MlpTExec
-import TensorEngine.Proofs.Programs.Training.Claims
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.General.Example
+import TensorEngine.Proofs.Programs.General.X.MYang
+import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.Training.Claims
+import TensorEngine.Proofs.Programs.Examples
 
 open MeasureTheory ProbabilityTheory
 

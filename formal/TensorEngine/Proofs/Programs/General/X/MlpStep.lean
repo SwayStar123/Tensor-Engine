@@ -23,9 +23,8 @@
    − η ⟨act(h1), x⟩_n δh2, v' = v − η ℓ'(f) act(h2). That the program is this executed SGD step (gradients as
    derivatives of the executed forward pass) is proved in `MlpNet.lean` (`net_step_eq_program`). -/
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
-import TensorEngine.Proofs.Programs.Stein
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.General.X.MStein
+import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -9,7 +9,6 @@
    uses of the opposite class, Yang's Ż-type term), and g^k = Σ_s L_ks · gam_s (L the Cholesky coefficients of
    the inputs within the class). The answers of the executed program have the law of
    Π_opp e^k (e an iid N(0, 1) array), which is the resampled program `resGen`. -/
-import TensorEngine.Proofs.Programs.Transpose.Defs
 import TensorEngine.Proofs.Programs.Resample
 
 open MeasureTheory ProbabilityTheory

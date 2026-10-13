@@ -1,4 +1,5 @@
 /- Non-vacuity witness, part 3: the network and its facts (see WitnessNet.lean). -/
+import TensorEngine.Proofs.TrainedRules.Gauss
 import TensorEngine.Proofs.TrainedRules.WitnessNet
 
 set_option linter.unusedSimpArgs false
@@ -10,7 +11,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 noncomputable def lay1 : LinLayer Om n1 d0 :=
   { kf := fun _ => 1, sd := fun _ => 1, W0 := fun N i j ω => 1 * Z1 N i j ω, G := fun _ _ _ _ => 0,

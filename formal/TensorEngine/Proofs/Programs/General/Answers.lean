@@ -1,7 +1,7 @@
 /- General NETSOR⊤: the executed program is `Fprog` of its answers (`gvarsT_eq_Fprog`), and the algebra of the
    unrevealed parts Π_Y W Π_X (`Umat`) under one more use. -/
 import TensorEngine.Proofs.Programs.General.Algebra
-import TensorEngine.Proofs.Programs.General.Split
+import TensorEngine.Proofs.Programs.Transpose.Defs
 
 open MeasureTheory ProbabilityTheory Finset
 

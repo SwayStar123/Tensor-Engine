@@ -23,7 +23,6 @@
      used in): `biasVjpB`, `gainVjpW`, `expandVjp`; `gainVjpX` (dy * w), and `lerpVjpA/B/W`.
    The reshapes torch does around these maps (broadcasting a suffix-shaped parameter, flattening) are tested,
    not proved: the differential tests pass flattened, row-major data with the parameter tiled. -/
-import TensorEngine.Ops
 import TensorEngine.Ops.Norm
 
 namespace TensorEngine.Ops

@@ -6,8 +6,8 @@
    `mxGrad` with D (`mxStep_grad`): forward-mode tangents through the executed ops (the softmax over the selected set
    differentiated by `normGate_hasDerivAt`, whose derivative is `jacN`) and the adjoint identities. The activation needs
    a derivative act' only at the executed pre-activations (so ReLU is covered wherever no pre-activation is 0). -/
-import TensorEngine.Proofs.Blocks.MoeTrainExec
 import TensorEngine.Proofs.AttentionLimit.Grad
+import TensorEngine.Proofs.Blocks.MoeTrainExec
 
 open Finset Filter Topology
 

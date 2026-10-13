@@ -9,7 +9,7 @@
      that the G-var of each takes any prescribed value, the other coordinates being unchanged (triangular: move them in
      increasing order; the G-var of j_k is affine in its own coordinate and does not read later coordinates).
    * `zG_congr_lt`: the G-vars below j do not read the row coordinates from j on. -/
-import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.Programs.General.X.MPivot
 
 set_option linter.deprecated false
 

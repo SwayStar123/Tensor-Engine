@@ -25,7 +25,6 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Compression"
-LEAN_IMPORTS = ()
 
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
 _P = "Real.exp (z k) / (∑ i, Real.exp (z i))"

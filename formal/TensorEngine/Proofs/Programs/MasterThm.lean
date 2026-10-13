@@ -5,6 +5,7 @@
      executed program (transfer through the exact resampling law of part I);
    * `nonDegenerate_of_used_once`: the hypothesis is vacuous when no matrix is used twice. -/
 import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.ResampleLaw
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

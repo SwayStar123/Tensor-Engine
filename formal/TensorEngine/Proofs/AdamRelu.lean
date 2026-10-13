@@ -4,8 +4,6 @@
    `LimitRelu`, `Ideal0`, `Exist`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `MomZero`,
    `NullMom`, `Momentum`). -/
 import TensorEngine.Generated.AdamRelu
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.AdamRelu.Final
 import TensorEngine.Proofs.AdamRelu.Momentum
 
 open MeasureTheory ProbabilityTheory

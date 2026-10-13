@@ -1,7 +1,9 @@
 /- Soundness of the remaining per-op rules: the linear map's backward at init scale and for non-aligned update
    structures; the normalised (nGPT) residual's delta and backward; the softmax delta; the backward of reshape, rope
    and stream. -/
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.PerOp5
+import TensorEngine.Rules.Backward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

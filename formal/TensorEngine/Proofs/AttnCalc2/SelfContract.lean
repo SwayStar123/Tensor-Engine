@@ -5,7 +5,7 @@
    * deterministic Cauchy–Schwarz: for factor ≥ 0, S_kk ≥ 0 and |S_qk| ≤ √(S_qq S_kk), so every entry of the score
      matrix is at most the geometric mean of the two diagonal entries it couples. -/
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open Finset MeasureTheory ProbabilityTheory
 

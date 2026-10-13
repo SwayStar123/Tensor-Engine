@@ -4,8 +4,9 @@
    and a trivial training history (every grown part and step is zero: the update is Adam's with learning rate 0).
    `witness_natural` discharges every hypothesis of `mlp2_relu_adam_trained_natural`, so the theorem has instances
    (non-degenerate Gaussian init, widths growing like N), though with a trivial training history. -/
+import TensorEngine.Proofs.TrainedRules.Theta
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
-import TensorEngine.Proofs.TrainedRules.NaturalThm
+import TensorEngine.Rules.ExamplesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -16,7 +17,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-! ### sizes, ray -/
 

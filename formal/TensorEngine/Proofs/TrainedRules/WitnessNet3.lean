@@ -11,7 +11,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 theorem y1_eq (N : ℝ) (ω : Om N) (j : Fin (n1 N)) : net.y1 N ω j = ∑ k : Fin (d0 N), ω (Sum.inl (j, k)) := by
   simp [Mlp2Net.y1, LinLayer.out, linRV, Ops.linear_apply, net, lay1, LinLayer.W0', Z1]

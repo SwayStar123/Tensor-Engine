@@ -7,6 +7,7 @@
    holds, whose Gronwall factor exp(4 k² L² G) = exp(O(L)) is not uniform in depth (`prenorm_prop_alpha`: the engine's
    coherent prop reading has no stable alpha = 1/2 parameterization). -/
 import TensorEngine.Proofs.TrainedDeep.Meas
+import TensorEngine.Proofs.TrainedDeep.ThmOne
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

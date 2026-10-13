@@ -1,8 +1,9 @@
 /- The program's G-vars and moments, read off the executed ops: at the forward / transposed use of block l at step t the
    G-var is the executed `Ops.linear` / `Ops.linearT` of the initial matrix W_l on the input's row values (the rows
    are the full rows, not the truncated ones the program sees: `val_congr`), and the moments are the Gram averages. -/
-import TensorEngine.Proofs.ResidualLimit.Prog
 import TensorEngine.Proofs.Programs.General.X.MlpNet
+import TensorEngine.Proofs.ResidualLimit.Prog
+import TensorEngine.Proofs.ResidualLimit.RowsCongr
 
 open MeasureTheory ProbabilityTheory Finset
 

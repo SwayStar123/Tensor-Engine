@@ -5,8 +5,8 @@
    norm output is x1_t = γ act(h1_t) s(μ_t), the second layer is h2_t, the output is the program moment f_t, and the executed
    norm backward is dA_t (`stateN_identity`). Hypothesis `hS`: the program's scale s is the norm's 1/sqrt(μ + ε) at the
    moments μ_t = ms(act(h1_t)) (true for s = (max m 0 + ε)^(-1/2) since μ_t ≥ 0). Every width, every weight value. -/
+import TensorEngine.Proofs.NormLimit.NetGrad
 import TensorEngine.Proofs.NormLimit.Prog2
-import TensorEngine.Proofs.NormLimit.NetGradU
 
 open MeasureTheory ProbabilityTheory Finset
 

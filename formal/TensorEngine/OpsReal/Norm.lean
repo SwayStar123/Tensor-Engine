@@ -1,8 +1,8 @@
 /- Area Norm's executable ops (`TensorEngine/Ops/Norm.lean`) over ℝ: bridge lemmas from their fold forms to
    Mathlib's, used by `TensorEngine/Proofs/Norm.lean`. -/
 import Mathlib
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Norm
+import TensorEngine.OpsReal
 
 open Finset
 

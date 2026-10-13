@@ -8,7 +8,6 @@
    limit outer functions of the relu program (`Exist.lean`), and the pivot machinery of the piecewise master
    theorem (`NonSmooth.pivot_ne_pw`) applies (`Pivots.lean`). -/
 import TensorEngine.Proofs.AdamRelu.IdealSetup
-import TensorEngine.Proofs.Programs.Adam.Consistent
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

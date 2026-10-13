@@ -2,15 +2,13 @@
 
    a(m, N) = (m / c₁) / (N / c₂ + ε) with c₁ = 1 − β₁^(s+1), c₂ = √(1 − β₂^(s+1)) (`adamCoord`, the update of
    `rsA`): |a(m, N) − a(m', N')| ≤ (|m − m'| + K |N − N'|) / (c₁ ε). -/
-import TensorEngine.Proofs.Programs.Training.AdamT
+import Mathlib
 
 open MeasureTheory ProbabilityTheory Finset
 
 noncomputable section
 
 namespace TensorEngine.Programs.TrainNoAtom
-
-open Training
 
 /-- The Adam coordinate update at step count s + 1 from the moments (m, N): (m/(1 − β₁^(s+1)))/(N/√(1 − β₂^(s+1)) + ε). -/
 def adamCoord (β₁ β₂ ε : ℝ) (s : ℕ) (m N : ℝ) : ℝ :=

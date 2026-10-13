@@ -17,7 +17,7 @@
    particular every history independent of the init matrices (deterministic, e.g. frozen-gradient Adam). It does NOT hold
    for the histories of real training (gradients depend on W_B,l through the backward pass), where HDEPTH remains a
    hypothesis. -/
-import TensorEngine.Proofs.TrainedDeep.Gauss
+import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec nzClip)
+open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec)
 
 section Arith
 

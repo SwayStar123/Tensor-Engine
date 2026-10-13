@@ -11,9 +11,9 @@
    model's graph stands for the L blocks: its quantities are the averages over the blocks (`avgT`). Every quantity is
    truncated to an event E (`EQT`: E[1_E ms]); the theorems take E to be the operator-norm event of the 2L + 2 init
    matrices. -/
+import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
+import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.TrainedDeep.Basic
-import TensorEngine.Proofs.TrainedDeep.Model
-import TensorEngine.Proofs.UpdateActions.Adam
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

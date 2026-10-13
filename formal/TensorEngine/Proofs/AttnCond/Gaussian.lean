@@ -13,8 +13,8 @@
      squared coordinates are correlated through the shared scale), so the round-1 hypothesis fails here while the
      conditional claim holds. -/
 import TensorEngine.Proofs.AttnCond.Contract
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

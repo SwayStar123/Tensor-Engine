@@ -10,10 +10,9 @@
    Hypotheses: φ Lipschitz, φ' measurable and bounded (tanh, sigmoid, relu with any value of relu'(0),
    gelu, silu: φ' need not be continuous, since one step of this network needs only an iid law of large
    numbers over rows, no Gaussian conditioning), ℓ' continuous at 0. -/
-import TensorEngine.Proofs.Programs.Training.Step
-import TensorEngine.Proofs.Programs.Training.ParamLLN
-import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Gelu.Gaussian
+import TensorEngine.Proofs.Programs.Training.ParamLLN
+import TensorEngine.Proofs.Programs.Training.Step
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

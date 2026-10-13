@@ -10,7 +10,6 @@
    Lipschitz in the outer row (`Fform_pl_relu`). The construction is by recursion over the events as before. -/
 import TensorEngine.Proofs.AdamRelu.Ideal0
 import TensorEngine.Proofs.AdamRelu.IdealLLN
-import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

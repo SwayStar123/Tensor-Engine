@@ -2,7 +2,8 @@
    (`msStab_phiN`, `avgStab_psiN`), when act is Lipschitz, act' is bounded and Lipschitz, ℓ' and the norm's scale s are
    continuous (s Lipschitz). The norm adds the moment-dependent coefficients s(μ_t) (continuous in the moment μ_t) and
    τ_t s(μ_t)³ to the inputs; products with a bounded stable factor act'(h1_t) are as in the plain MLP. -/
-import TensorEngine.Proofs.NormLimit.PL
+import TensorEngine.Proofs.NormLimit.Defs
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

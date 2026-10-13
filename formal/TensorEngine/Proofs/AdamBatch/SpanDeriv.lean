@@ -5,7 +5,7 @@
    the earlier uses outside a list idx 0, ..., idx (b − 1) have inputs constant along the family; and if the inputs of
    u and of the listed uses are act(H_b'(τ)) with H_b' differentiable at 0, then differentiating the relation at τ = 0
    gives act'(H_b(0)) H_b'(0) − Σ_(b'' < b) β_(idx b'') act'(H_b''(0)) H_b''(0)' = 0. -/
-import TensorEngine.Proofs.AdamBatch.GramDefs
+import TensorEngine.Proofs.AdamBatch.Defs
 
 open MeasureTheory Finset
 

@@ -8,12 +8,10 @@
    Also here (`EXTRA_THEOREMS`): non-vacuity corollaries of the probabilistic lower bounds, with independent mean-zero
    entries (e.g. Gaussian init) in place of the uncorrelatedness hypotheses. -/
 import TensorEngine.Generated.Positivity
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Positivity.NonCancel
-import TensorEngine.Proofs.Positivity.Norm
+import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Elementwise
-import TensorEngine.Proofs.Composition.Gaussian
+import TensorEngine.Proofs.Positivity.Norm
 
 open MeasureTheory ProbabilityTheory
 

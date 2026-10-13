@@ -7,7 +7,6 @@
    proves its second moment exactly (the sum over coordinates is a sum of independent terms) and the covariance identity
    that gives its mean over Gaussian Jacobians. -/
 import TensorEngine.Proofs.AdamPositions.General
-import TensorEngine.Proofs.AdamPositions.Structure
 
 open MeasureTheory ProbabilityTheory
 

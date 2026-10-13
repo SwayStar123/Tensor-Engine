@@ -1,7 +1,15 @@
 /- Proofs of the generated claim statements of area UpdateActions (`TensorEngine/Generated/UpdateActions.lean`, generated
    from `tensor_engine/claims/update_actions.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/UpdateActions/`. -/
 import TensorEngine.Generated.UpdateActions
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.UpdateActions.SignGaussian
+import TensorEngine.Proofs.RuleCheck.Backward3Model
+import TensorEngine.Proofs.RuleCheck.Bridge3
+import TensorEngine.Proofs.RuleCheck.Link
+import TensorEngine.Proofs.RuleCheck.Link2
+import TensorEngine.Proofs.RuleCheck.Link8
+import TensorEngine.Proofs.RuleCheck.Link9
+import TensorEngine.Proofs.RuleCheck.Param
+import TensorEngine.Proofs.UpdateActions.Witness
 
 open MeasureTheory ProbabilityTheory
 

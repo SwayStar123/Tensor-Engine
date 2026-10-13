@@ -7,7 +7,9 @@
    `deep_adam_bounds_derived`. A zero-history witness shows that the hypotheses (their sizes, exponents, equalities and
    lower bounds) are satisfiable together; it does not show that a trained network meets the independence
    hypotheses. -/
-import TensorEngine.Proofs.RuleBundles.Restate
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
+import TensorEngine.Proofs.RuleCheck.ConcreteDeepBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

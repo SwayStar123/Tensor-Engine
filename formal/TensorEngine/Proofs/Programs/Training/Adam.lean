@@ -9,8 +9,8 @@
    Unlike SGD the limit depends on the coordinates ξ_j of the input, not only on the Gram ⟨ξ, ξ̄⟩ (Adam is not
    rotation invariant). Hypotheses: φ Lipschitz, φ' measurable and bounded (relu included), ε > 0 fixed
    (ε → 0, pure sign, is discontinuous and excluded), β₁, β₂ ≠ 1, ℓ' continuous at 0. -/
-import TensorEngine.Proofs.Programs.Training.Multi
 import TensorEngine.Proofs.Programs.Kernel
+import TensorEngine.Proofs.Programs.Training.Multi
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

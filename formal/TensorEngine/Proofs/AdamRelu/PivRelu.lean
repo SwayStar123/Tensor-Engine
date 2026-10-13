@@ -13,6 +13,7 @@
      jumps (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0}, which has positive measure
      (v_t ≥ ξ_1 − |η| · bound). -/
 import TensorEngine.Proofs.AdamRelu.PivPos
+import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -11,8 +11,9 @@
    What this shows: the hypotheses (size laws as `SizeTheta`, exponents, the exact forward equalities, the lower
    bounds, the product bounds) are jointly satisfiable on a growing ray. It is a zero-history witness: it does not
    show that a trained network meets the independence hypotheses. -/
-import TensorEngine.Proofs.RuleBundles.WitStatic
+import TensorEngine.Proofs.RuleBundles.Restate
 import TensorEngine.Proofs.RuleBundles.WitAttend
+import TensorEngine.Proofs.RuleBundles.WitStatic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

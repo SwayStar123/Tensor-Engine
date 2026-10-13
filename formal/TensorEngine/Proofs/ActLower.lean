@@ -5,9 +5,8 @@
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`). -/
 import TensorEngine.Generated.ActLower
-import TensorEngine.Proofs.ActLower.Brackets
-import TensorEngine.Proofs.ActLower.Compose
 import TensorEngine.Proofs.ActLower.AbsMean
+import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.Gelu.CdfSeries
 
 open MeasureTheory ProbabilityTheory

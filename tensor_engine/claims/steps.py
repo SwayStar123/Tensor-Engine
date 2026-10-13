@@ -7,6 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Steps"
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops",)
 
 # ----- one SGD step on a two-layer net: the exact change of the output -------------------------------------
 

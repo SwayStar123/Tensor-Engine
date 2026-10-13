@@ -5,8 +5,8 @@
    per stage (pivots of uses before k0) so that the theorem can be applied stage by stage
    (`Degenerate/Exact.lean`). The empirical pivot of the row map with the empirical parameters has the law of the
    executed program's (`rowPivot_measure`, from the exact resampling). -/
-import TensorEngine.Proofs.Programs.Degenerate.Defs
 import TensorEngine.Proofs.Programs.Degenerate.Chol
+import TensorEngine.Proofs.Programs.Degenerate.Defs
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -2,19 +2,15 @@
    from `tensor_engine/claims/schedules.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Schedules.lean` checks they use no
    `sorry`. -/
-import TensorEngine.Generated.Schedules
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Sched3.LowerTail
 import TensorEngine.Proofs.Sched3.GaussChi
 import TensorEngine.Proofs.Sched3.SphereMomentum
 import TensorEngine.Proofs.SchedulesNoise
 import TensorEngine.Proofs.SchedulesWd
+import TensorEngine.Proofs.Sched3.LowerTail
 
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
-
-open Ops
 
 /-! ### sde.py: the iso-horizon exponent algebra -/
 

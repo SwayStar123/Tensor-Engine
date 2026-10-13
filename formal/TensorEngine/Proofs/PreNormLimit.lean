@@ -1,18 +1,6 @@
 /- Proofs of the generated claim statements of area PreNormLimit (`TensorEngine/Generated/PreNormLimit.lean`, generated
    from `tensor_engine/claims/prenorm_limit.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/PreNormLimit/`. -/
 import TensorEngine.Generated.PreNormLimit
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.PreNormLimit.Depth
-import TensorEngine.Proofs.PreNormLimit.DepthTheta
-import TensorEngine.Proofs.PreNormLimit.Eps0
-import TensorEngine.Proofs.PreNormLimit.StepIncoherent
-import TensorEngine.Proofs.PreNormLimit.ExecLimit
-import TensorEngine.Proofs.PreNormLimit.Grad
-import TensorEngine.Proofs.PreNormLimit.InitLimit
-import TensorEngine.Proofs.PreNormLimit.OneStep
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
-import TensorEngine.Proofs.PreNormLimit.ScaledEvent
-import TensorEngine.Proofs.PreNormLimit.Witness
 
 open MeasureTheory ProbabilityTheory
 

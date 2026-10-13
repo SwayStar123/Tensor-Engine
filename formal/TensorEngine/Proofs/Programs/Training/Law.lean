@@ -3,9 +3,8 @@
        [[|ξ|²/d, ⟨ξ,ξ̄⟩/d, 0], [⟨ξ̄,ξ⟩/d, |ξ̄|²/d, 0], [0, 0, 1]]
    (`rowZ_hasGaussianLaw`, `rowZ_integral`, `rowZ_cov`), and the limit output f̊' (`outLimit`) is the expectation
    of the TP4 map under its law (`outLimit_eq_map`). -/
-import TensorEngine.Proofs.Programs.Training.Limit
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Programs.Training.Adam
-import TensorEngine.Proofs.Elementwise
 
 open MeasureTheory ProbabilityTheory Finset
 

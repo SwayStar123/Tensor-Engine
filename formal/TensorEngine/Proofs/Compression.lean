@@ -7,7 +7,7 @@
    `weighted_mean_plus_noise_uncorr` (Proofs/Sums.lean) with a constant mean. -/
 import TensorEngine.Generated.Compression
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory Finset
 

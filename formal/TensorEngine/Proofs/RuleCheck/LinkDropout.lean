@@ -9,8 +9,8 @@
      approximation of `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, here a hypothesis);
    * `delta_dropout_noise_of_claim`: the op's own noise y_i - x_i, with no noise in its input, has the scale of
      claims.DROPOUT_NOISE (pairwise independent masks, a vector of nn(N) coordinates). -/
-import TensorEngine.Proofs.RuleCheck.PerOpDropout
 import TensorEngine.Proofs.Dropout
+import TensorEngine.Proofs.RuleCheck.PerOpDropout
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

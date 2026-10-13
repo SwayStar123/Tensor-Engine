@@ -1,4 +1,6 @@
 /- No atom at the kink for Adam (area TrainingNoAtom), continued: the union over pattern histories. -/
+import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.TrainingNoAtom.AdamLip
 import TensorEngine.Proofs.TrainingNoAtom.AdamRows
 import TensorEngine.Proofs.TrainingNoAtom.Contraction
 

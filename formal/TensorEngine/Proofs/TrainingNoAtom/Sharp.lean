@@ -3,7 +3,8 @@
    d = 1, B = 1, ξ_0 = 1, relu (α = 1, β = 0), η ≠ 0, loss gradients θ_0 = 1/η, θ_1 = −1/η: at step 0 the pattern
    {0} has η² |w|² = η² θ_0² = 1 (the nondegeneracy condition fails), and after two steps the pre-activation
    vanishes identically on the open set {u_0 > 0, v_0 < u_0}: u_1 = u_0 − v_0, v_1 = v_0 − u_0, u_2 = u_1 + v_1 = 0. -/
-import TensorEngine.Proofs.TrainingNoAtom.Limit
+import TensorEngine.Proofs.TrainingNoAtom.Measure
+import TensorEngine.Proofs.TrainingNoAtom.State
 
 open MeasureTheory ProbabilityTheory Finset
 

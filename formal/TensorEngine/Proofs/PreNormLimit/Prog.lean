@@ -9,15 +9,14 @@
    dummy matrix (L + 2) on the constant input 1 (its G-var is unused). All inputs are functions (`val`, `Rows.lean`) of
    the G-vars and moments of earlier instructions. The scale function `sc` is abstract here (the executed norm has
    sc(m) = 1/sqrt(m + ε), `ExecInv.lean`). -/
-import TensorEngine.Proofs.PreNormLimit.RowsCongr
-import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.PreNormLimit.Rows
+import TensorEngine.Proofs.Programs.General.Defs
 
 noncomputable section
 
 namespace TensorEngine.Programs.PreNorm
 
-open TensorEngine.Programs TensorEngine.Programs.GenX
+open TensorEngine.Programs
 
 section Prog
 

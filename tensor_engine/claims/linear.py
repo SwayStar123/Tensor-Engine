@@ -7,6 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops",)
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",

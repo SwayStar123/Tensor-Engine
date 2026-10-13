@@ -4,6 +4,7 @@
    truncated rows and moment vectors the program's nonlinearities see (stage idx a) can be replaced by the full
    array (`gvar_use`, `mom_eq`). -/
 import TensorEngine.Proofs.AttentionLimit.LinProg
+import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -19,6 +19,7 @@
      close whenever their columns are) and X' agrees with X along the second program up to an error → 0.
    * `hin_rowwise`: the non-vacuity witness: X rowwise Lipschitz (x̃^k_i = φ_k(row_i)), X' = X + error → 0. -/
 import TensorEngine.Proofs.Programs.Stability.Perturb
+import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset
 

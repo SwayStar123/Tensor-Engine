@@ -1,5 +1,6 @@
 /- The row values read the G-vars and moments of a bounded prefix only: slot s of step t reads the indices below
    `need L T t s` (the start of the first instruction that consumes it). -/
+import TensorEngine.Proofs.PreNormLimit.Order
 import TensorEngine.Proofs.PreNormLimit.Rows
 
 noncomputable section

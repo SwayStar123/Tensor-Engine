@@ -10,7 +10,8 @@
    (`merge_linear`: `Ops.linear (1/√n) W_O (merge A) = Σ_h linear (1/√n) W_O^h A^h` for W_O : n x (H n) with blocks W_O^h).
    One SGD step has learning rate η n on every weight, the embedding included (the engine's rule for the fixed-fan-in
    input layer: init O(1), lr ∝ width). -/
-import TensorEngine.Proofs.AttentionLimit.Softmax
+import TensorEngine.OpsReal.Attention
+import TensorEngine.OpsReal.Elementwise
 
 open Finset
 

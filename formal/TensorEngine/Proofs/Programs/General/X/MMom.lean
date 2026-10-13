@@ -2,7 +2,8 @@
    is restricted (`momF_restrict`); the row-map inputs with the moments read from the parameters are the inputs of
    the program once the stored moments are the empirical ones (`inpM_eq_xin`, `empGramM_eq`); measurability of
    the input map (`meas_xM`). -/
-import TensorEngine.Proofs.Programs.General.X.MRowBasic
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory Finset
 

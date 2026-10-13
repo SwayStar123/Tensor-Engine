@@ -3,7 +3,8 @@
    (`Ops.orthogonalise` of the frozen backprop gradient matrices, ks Newton-Schulz steps, any ε ≥ 0) with the learning
    rates whose flat entry scale (1.21 η)² min(n, m) / (m n) has the model's scales:
    η = c √N (W_in: 1), c (W_h1: N^-1/2), c / √N (W_out: N^-1). -/
-import TensorEngine.Proofs.TrainedRules.WitnessHist3
+import TensorEngine.Proofs.TrainedRules.MuonThmBasic
+import TensorEngine.Proofs.TrainedRules.WitnessHist2
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,7 +16,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 theorem n1_ge (N : ℝ) : N ≤ (n1 N : ℝ) := by
   simp only [n1, Nat.cast_add, Nat.cast_one]; linarith [Nat.le_ceil N]
@@ -135,19 +136,6 @@ theorem histMuonE_hist :
 theorem histMuonE_tbase : Mlp2TBase (mlp2Trunc (Mlp2Event Z1 Z2 Z3) (histMuonE ks eps t c)) A r := by
   obtain ⟨h1, h2, h3⟩ := histMuonE_hist heps ht c
   exact tbase_of_hist _ _ _ _ _ _ h1 h2 h3
-
-/-- **`mlp2_relu_muon_trained_natural` has instances with a nonzero training history**: its conclusion for the Gaussian
-    witness network after t ≥ 1 Muon steps on the backprop gradient matrices. -/
-theorem witness_hist_muon :
-    (∀ i (hi : i < Mlp2.vals.length),
-      ChangeR A r ((mlp2Trunc (Mlp2Event Z1 Z2 Z3) (histMuonE ks eps t c)).q i) Mlp2.vals[i]) ∧
-    (∀ N (ω : Om N), ω ∈ Mlp2Event Z1 Z2 Z3 N →
-      Mlp2Agree (histMuonE ks eps t c) (mlp2Trunc (Mlp2Event Z1 Z2 Z3) (histMuonE ks eps t c)) N ω) ∧
-    (∀ N, volume (Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
-      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N))) :=
-  mlp2_relu_muon_trained_natural r_nonneg (histMuonE ks eps t c) Z1 Z2 Z3 measurable_Z1 measurable_Z2 measurable_Z3
-    indep_Z1 hasLaw_Z1 indep_Z2 hasLaw_Z2 indep_Z3 hasLaw_Z3 (histMuonE_isGauss ks eps t c)
-    (histMuonE_muon heps ht c) (histMuonE_tbase heps ht c)
 
 end Hyp
 

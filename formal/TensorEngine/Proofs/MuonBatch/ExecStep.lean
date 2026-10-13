@@ -11,7 +11,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core apply_core apply_coreT gramN)
+open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 section Step
 

@@ -3,6 +3,7 @@
    stream's change obeys the discrete Gronwall inequality a_j ≤ A0 + 4 k² L G Σ_{l<j} a_l (coherent depth sums of every
    channel, no orthogonality), so a_j ≤ A0 (1 + 4 k² L G)^j: bounded uniformly in L when k² L² is (alpha = 1). -/
 import TensorEngine.Proofs.TrainedDeep.Bounds
+import TensorEngine.Proofs.TrainedDeep.StreamBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -16,11 +17,6 @@ open TensorEngine.Rules
 namespace PNNet
 
 variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ} (M : PNNet Ω d0 n m d3)
-
-/-- Block l's gains at the draw ω of width N. -/
-def BlockGains (N : ℝ) (ω : Ω N) (l : ℕ) (gA sA tA gB sB tB : ℝ) : Prop :=
-  Gains ((M.Wa l).kf N) ((M.Wa l).W0' N ω) ((M.Wa l).G N ω) ((M.Wa l).ΔW N ω) gA sA tA ∧
-  Gains ((M.Wb l).kf N) ((M.Wb l).W0' N ω) ((M.Wb l).G N ω) ((M.Wb l).ΔW N ω) gB sB tB
 
 /-- `block_bounds` at block l of the net, reading the stream x_l with its change s_l. -/
 theorem blk_at (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB sB tB : ℝ}
@@ -60,23 +56,6 @@ theorem xs_bound (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} {gA sA tA gB
   have h5 : ms (n N) (fun i => ∑ l ∈ range j, M.b N ω l i) ≤ (L : ℝ) ^ 2 * (gB * gA) :=
     h2.trans ((mul_le_mul_of_nonneg_left h3 hj0).trans h4)
   nlinarith [mul_le_mul_of_nonneg_left h5 hk]
-
-/-- One step of the change recursion: ms s_j ≤ 4 ms s_0 + 4 k² (ms Σ db_S + ms Σ db_L + ms Σ db_P). -/
-theorem ss_split (N : ℝ) (ω : Ω N) (j : ℕ) :
-    ms (n N) (M.ss N ω j) ≤ 4 * ms (n N) (M.ss N ω 0)
-      + 4 * (M.kres N ^ 2 * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 0 i))
-      + 4 * (M.kres N ^ 2 * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 1 i))
-      + 4 * (M.kres N ^ 2 * ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) := by
-  rw [M.ss_eq N ω j]
-  have h := ms_add4 (n N) (M.ss N ω 0) (fun i => M.kres N * ∑ l ∈ range j, M.db N ω l 0 i)
-    (fun i => M.kres N * ∑ l ∈ range j, M.db N ω l 1 i) (fun i => M.kres N * ∑ l ∈ range j, M.db N ω l 2 i)
-  rw [ms_smul, ms_smul, ms_smul] at h
-  have e : (fun i => M.ss N ω 0 i + (M.kres N * ∑ l ∈ range j, M.db N ω l 0 i
-      + M.kres N * ∑ l ∈ range j, M.db N ω l 1 i + M.kres N * ∑ l ∈ range j, M.db N ω l 2 i))
-      = fun i => M.ss N ω 0 i + M.kres N * ∑ l ∈ range j, M.db N ω l 0 i
-      + M.kres N * ∑ l ∈ range j, M.db N ω l 1 i + M.kres N * ∑ l ∈ range j, M.db N ω l 2 i := by
-    funext i; ring
-  rw [e]; exact h
 
 theorem db_bounds (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB sB tB : ℝ}
     (hg : M.BlockGains N ω l gA sA tA gB sB tB) :

@@ -2,8 +2,9 @@
    matrices' steps depend on the readout's init, as for Adam (WitnessHist5), at the same two single-entry draws.
    The nonzero step follows from the general executed rank-one formula: at the single-entry draw every gradient matrix
    is a positive multiple of e_0 e_0^T, whose direction has positive (0, 0) entry. -/
-import TensorEngine.Proofs.TrainedRules.WitnessHist5
 import TensorEngine.Proofs.StepConstants.Gain
+import TensorEngine.Proofs.TrainedRules.WitnessHist4
+import TensorEngine.Proofs.TrainedRules.WitnessHist5
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,7 +16,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-- The Newton-Schulz direction of a positive single-entry matrix has a positive (0, 0) entry. -/
 theorem orthogonalise_single_pos {m n : ℕ} (hm : 0 < m) (hn : 0 < n) (ks : ℕ) (eps : ℝ) (heps : 0 ≤ eps)

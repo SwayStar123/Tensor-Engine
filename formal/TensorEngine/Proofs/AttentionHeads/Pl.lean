@@ -4,7 +4,6 @@
    (2-Lipschitz). -/
 import TensorEngine.Proofs.AttentionHeads.Forms
 import TensorEngine.Proofs.AttentionLimit.Softmax
-import TensorEngine.Proofs.AttentionLimit.LinProg
 
 open Finset
 

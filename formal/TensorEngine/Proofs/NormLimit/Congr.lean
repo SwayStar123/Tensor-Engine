@@ -2,6 +2,7 @@
    (congruence lemmas), so evaluating them on the truncated arrays the program's nonlinearities see gives the same value as
    on the full arrays. -/
 import TensorEngine.Proofs.NormLimit.Idx
+import TensorEngine.Proofs.NormLimit.PL
 
 open MeasureTheory ProbabilityTheory Finset
 

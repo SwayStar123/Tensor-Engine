@@ -22,7 +22,9 @@
    scale is Θ(ms v), not ms v / T
    (`tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence`); a seq-growing witness would
    have to give up one of the two. -/
-import TensorEngine.Proofs.TrainedAttention.Natural
+import TensorEngine.Proofs.TrainedAttention.Claims3
+import TensorEngine.Proofs.TrainedAttention.Final
+import TensorEngine.Proofs.TrainedAttention.NaturalBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -33,7 +35,7 @@ open MeasureTheory
 
 namespace TensorEngine.Rules.TrainedAttn.Witness
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 /-- The ray: one scaling axis, width, growing as N. -/
 abbrev A : Finset String := {"width"}
@@ -448,13 +450,5 @@ theorem struct : Struct net p where
     show k.val ≤ 1
     simp only [T] at hk
     omega
-
-/-- **The trained attention theorem has instances on a growing ray**: every hypothesis of `attnHd_adam_trained`
-    holds for the witness (and `Struct`, `AdamNet` of its natural form), hence its conclusion. -/
-theorem witness_conclusion :
-    ∃ M0 M1 : ℝ, Realised A r p V H D T net E 1 1 M0 M1 ∧ BaseFwd A r p V H D T net E 1 1 1 M0 M1 ∧
-      ∀ i (hi : i < AttnHd.vals.length),
-        ChangeR A r (qAll A r p V H D T net E 1 1 1 M0 M1 i) AttnHd.vals[i] :=
-  attnHd_adam_trained r_nonneg scales randBase hH
 
 end TensorEngine.Rules.TrainedAttn.Witness

@@ -5,7 +5,7 @@
    blocks' weights and of the block's own other weights), proved for the normalised inner product. It is a statement
    about INIT weights (or the hybrid base point where the changes are independent of them): a block trained by
    backpropagation has a W that depends on later blocks' weights through the gradient. -/
-import TensorEngine.Proofs.RuleBundles.ResidualBundle
+import TensorEngine.Proofs.RuleBundles.Residual
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,8 +15,6 @@ set_option linter.unusedVariables false
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
-
-open Exp Claims
 
 variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
 

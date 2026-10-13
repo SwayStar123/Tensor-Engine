@@ -10,7 +10,7 @@
      ℓ'(f_t) v_t relu'(h2_t) jumps (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0}, which has positive
      measure (`pos_v`: v_0 = ξ_1, and v_(t+1) = v_t where h2_t < 0). -/
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
-import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
+import TensorEngine.Proofs.Programs.NonSmooth.TrainKinks
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

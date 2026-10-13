@@ -12,7 +12,7 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Attention"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
 # executable ops over ℝ (formal/TensorEngine/OpsReal/Attention.lean)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Attention",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",

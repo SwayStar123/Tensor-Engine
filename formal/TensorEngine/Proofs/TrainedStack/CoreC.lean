@@ -3,8 +3,8 @@
    field), so that they apply to ANY optimizer that supplies the layers' gains (`Gs`): here Muon (`gs_of_muon`). The proofs
    are those of `TrainedDeep/Core.lean`, `ThmOne.lean` and `ThmHalfSym.lean` verbatim except for the type of `H`
    (they read the optimizer only through `Gs`). -/
-import TensorEngine.Proofs.TrainedStack.Muon
 import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
+import TensorEngine.Proofs.TrainedStack.Muon
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

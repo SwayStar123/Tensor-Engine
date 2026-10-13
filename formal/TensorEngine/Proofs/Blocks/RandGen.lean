@@ -12,9 +12,9 @@
    (`rg_joint_law`); given the stream the head's rows are x̂ A ζ with A Aᵀ the empirical Gram G of the e_c, whose law is
    that of x̂ L ζ' with L the Cholesky coefficients of G (`map_rows_eq`, `gram_chol`: no nondegeneracy needed); G → I in
    probability, L(G) → L(I) = I (`cholRec_cvp`), and bounded convergence. -/
-import TensorEngine.Proofs.Blocks.CondGauss
-import TensorEngine.Proofs.Blocks.TrainAllExec
 import Mathlib.Analysis.Matrix.Order
+import TensorEngine.Proofs.Blocks.CondGauss
+import TensorEngine.Proofs.Blocks.TrainExec
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

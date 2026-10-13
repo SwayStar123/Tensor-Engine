@@ -16,9 +16,11 @@
    pseudo-Lipschitz one, and the selection indicators themselves) has a deterministic limit. Witness
    `moe_topk_witness`: the fraction of blocks in which expert 0 is selected converges to a limit strictly between 0 and
    1 (the dense mixture, every expert active, has 1) for 1 ≤ k < N. -/
+import TensorEngine.Proofs.Blocks.AttnWitness
+import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.SingleUse
 import TensorEngine.Proofs.Blocks.TopK
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
-import TensorEngine.Proofs.Blocks.AttnWitness
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

@@ -3,8 +3,8 @@
    Used to show that the SGD updates of the executed networks (`TrainExec.lean`, `TrainAllExec.lean`) are the gradient
    of the loss (`TrainGrad.lean`). Built on the generic adjoint lemmas of round 4 (`Programs.AttnNet.back_symm`,
    `contract_adj`, `attend_adj`) and the softmax derivative `softmaxRow_hasDerivAt_curve`. -/
-import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.AttentionLimit.Grad
+import TensorEngine.Proofs.Blocks.Backward
 
 open Finset
 

@@ -3,7 +3,7 @@
    multi-query attention layer), then for a bounded measurable F, (1/m) Σ_j F(κ, E_j) − G(κ) → 0 in probability
    with the explicit Chebyshev rate B² / (m ε²), where G(κ) = E F(κ, ξ): the limit is the RANDOM variable G(κ), not
    a constant. -/
-import TensorEngine.Proofs.Blocks.AttnWitness
+import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

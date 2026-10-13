@@ -12,8 +12,7 @@
    The moments (NETSOR⊤+) average over the m blocks. No proofs here; the embedding of a block program into the
    square NETSOR⊤+ program of `Programs.GenX` (one square m × m block per pair of channels) is in `Embed.lean`. -/
 import Mathlib
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory
 

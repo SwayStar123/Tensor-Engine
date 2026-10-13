@@ -6,8 +6,7 @@
 
    Width n: every matrix is n × n. The program has M matrices; instruction k uses matrix `mat k`. -/
 import Mathlib
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory
 

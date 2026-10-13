@@ -10,7 +10,7 @@
      (`ratio_inj`: a ↦ a/(√(D + δa²) + ε) is strictly increasing), so its zero set has one point per section.
      For β₁ > 0 the update keeps moving the pre-activation after a zero gradient entry (momentum): the argument
      needs the level sets of a sum of such functions; proved in round 5 in `NullMom.lean` (`null_h1_mom`). -/
-import TensorEngine.Proofs.AdamRelu.PivRelu
+import TensorEngine.Proofs.AdamRelu.PivPos
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

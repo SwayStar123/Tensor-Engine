@@ -3,8 +3,8 @@
    `mlp_pair_rate_unbounded` and (through `kpd_pair`) the `KPD` hypotheses of `mlp_kernel_rate` (K = 2) hold at every
    depth l, with lam_k = `pairLam` > 0; the width n is universally quantified in the theorems (every n >= 1, in
    particular any growing ray), so nothing else restricts it. -/
-import TensorEngine.Proofs.RatesPair.Pair
 import TensorEngine.Proofs.Rates.Pair
+import TensorEngine.Proofs.RatesPair.Pair
 
 open MeasureTheory ProbabilityTheory
 

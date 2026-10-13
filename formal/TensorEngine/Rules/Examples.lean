@@ -3,13 +3,12 @@
    scaling the hidden layers), with the parameterization `solve.derive_for` finds for Adam under the default
    assumptions (sign-like updates). `tests/test_rulecheck_differential.py` checks that this graph's evaluation
    (`rulecheck`'s `sweep_builtin name=mlp2_relu_adam`) equals solve's own on the derived network. Lean core only. -/
-import TensorEngine.Rules.Sweep
+import TensorEngine.Rules.ExamplesBasic
+import TensorEngine.Rules.Graph
 
 namespace TensorEngine.Rules
 
 namespace Mlp2
-
-def width (q : Rat) : Exp := [("width", q)]
 
 def assumptions : Assumptions :=
   { updateAlignment := "sign",
@@ -55,9 +54,6 @@ end Mlp2
     finds for Adam under the default assumptions; checked equal to solve's evaluation by the differential test
     (`sweep_builtin name=attn_plain_adam`). -/
 namespace Attn
-
-def width (q : Rat) : Exp := [("width", q)]
-def seq (q : Rat) : Exp := [("seq", q)]
 
 def assumptions : Assumptions :=
   { updateAlignment := "sign",
@@ -114,9 +110,6 @@ end Attn
    checked equal to solve's evaluation by the differential test (`sweep_builtin name=deep_adam`). The stream needs
    two sweeps (its accumulated change found in the first, confirmed in the second). -/
 namespace Deep
-
-def width (q : Rat) : Exp := [("width", q)]
-def depth (q : Rat) : Exp := [("depth", q)]
 
 def assumptions : Assumptions :=
   { updateAlignment := "sign",

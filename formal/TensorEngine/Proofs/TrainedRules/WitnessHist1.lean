@@ -10,9 +10,8 @@
    same gradient is used at every one of the t steps (the true gradient at step s would be evaluated at the updated
    weights; the theorem's form allows arbitrary gradient sequences, so this is a legitimate instance of the form but
    not the trajectory of gradient flow). Adam / Muon then act on these gradients (`adamStep`, `muonStep`). -/
-import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.HistoryStep
-import TensorEngine.Proofs.TrainedRules.HistoryMlp2
+import TensorEngine.Proofs.TrainedRules.WitnessNet3
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -23,7 +22,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-! ### measurability of the forward values -/
 

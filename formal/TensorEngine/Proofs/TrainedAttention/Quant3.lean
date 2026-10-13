@@ -3,8 +3,8 @@
    the attention output (W_o, res, ln_f, unembed) read the attention output's forward scale, which is an EXPECTATION
    (the base point's value-independence claim makes it seq^-1/2; its pointwise worst case is O(1)), so their changes are
    the realisation's truncated expectations E[1_E ms(change)], bounded by integrating the pointwise bounds on E. -/
-import TensorEngine.Proofs.TrainedAttention.Quant2
-import TensorEngine.Proofs.TrainedAttention.Integ
+import TensorEngine.Proofs.TrainedAttention.Quant
+import TensorEngine.Proofs.TrainedAttention.Quant2Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +13,7 @@ open Finset MeasureTheory
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 section Random
 

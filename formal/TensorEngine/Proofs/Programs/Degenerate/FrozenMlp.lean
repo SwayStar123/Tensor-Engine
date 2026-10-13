@@ -3,8 +3,8 @@
    Lipschitz, and ℓ' is continuous (`msStab_mlpPhi`, `avgStab_mlpPsi`, `msStab_tPhi`, `avgStab_tPsi`). So their
    master theorem holds with no nondegeneracy or rank hypothesis (`mlp_step_limit_free`, `mlpT_limit_free`), for
    test functions of degree 1 and every moment (the outputs along training). -/
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.General.X.MlpT
+import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
+import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

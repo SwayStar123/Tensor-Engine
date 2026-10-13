@@ -1,7 +1,8 @@
 /- Deep relu MLP at initialisation, forward and backward: the master theorem with every hypothesis discharged
    (`mlp_relu_init`). -/
+import TensorEngine.Proofs.Programs.NonSmooth.Diag
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
-import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
+import TensorEngine.Proofs.Programs.NonSmooth.Thm
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

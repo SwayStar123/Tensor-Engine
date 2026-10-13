@@ -4,9 +4,9 @@
    states `<claim>_identity_holds` with these. -/
 import Mathlib
 import TensorEngine.Generated.Composition
+import TensorEngine.Proofs.Composition3.AttnStreamInit
 import TensorEngine.Proofs.Composition3.DeepMlp
 import TensorEngine.Proofs.Composition3.MlpStream
-import TensorEngine.Proofs.Composition3.AttnStreamInit
 
 open MeasureTheory ProbabilityTheory
 

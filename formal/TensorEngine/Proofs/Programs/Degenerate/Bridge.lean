@@ -4,7 +4,6 @@
    maps (`zG_eq_genX`, slots 0-3 of the limit parameters agree, `rel_thetaStarG`). Hence the general NETSOR⊤ master
    theorem holds WITHOUT any nondegeneracy hypothesis (`netsorGen_master_free`), by `rankStableG_of_momentFree`. -/
 import TensorEngine.Proofs.Programs.Degenerate.Rank
-import TensorEngine.Proofs.Programs.General.RowCvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

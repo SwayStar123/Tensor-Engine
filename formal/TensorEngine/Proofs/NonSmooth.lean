@@ -2,9 +2,8 @@
    from `tensor_engine/claims/nonsmooth.py`). One `<claim>_identity_holds` per claim; the work is in
    `Proofs/Programs/NonSmooth/*.lean`. -/
 import TensorEngine.Generated.NonSmooth
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Programs.NonSmooth.MlpInitThm
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 open MeasureTheory ProbabilityTheory
 

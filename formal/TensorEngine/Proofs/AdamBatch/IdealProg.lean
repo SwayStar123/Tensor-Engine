@@ -3,7 +3,6 @@
    vectors of ideal row quantities (`ideal_rows_lln`): averages of pseudo-Lipschitz test functions of the rows
    converge in probability to their expectation under the limit rows (`uStar`, `zStar`), from `lln_mom`. -/
 import TensorEngine.Proofs.AdamBatch.Consistent
-import TensorEngine.Proofs.AdamBatch.Exec
 import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset

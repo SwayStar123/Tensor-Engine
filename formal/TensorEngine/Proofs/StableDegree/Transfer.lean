@@ -7,6 +7,7 @@
    Proof: f = f ∘ clip_R + (f − f ∘ clip_R); the clipped part is Lipschitz, so mean-square closeness controls it
    (|avg f(c_R g') − avg f(c_R g)| ≤ K_R (1/n) Σ ‖g_i − g'_i‖ ≤ K_R √Δ); the rest is bounded by the empirical
    tails (`tail_bound`). -/
+import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.StableDegree.Clip
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

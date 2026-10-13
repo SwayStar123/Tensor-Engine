@@ -16,7 +16,9 @@
    What it does not show: a grown part produced by training (here a constant matrix; its alignment with the input is
    what makes n entries of size N^-1 add to Θ(1)), nor the delta rule's action claim for the structures a real
    pretraining run has (the aligned reading is the hypothesis `hid` of `grownDelta_linear`, met here exactly). -/
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.GrownBridge
+import TensorEngine.Proofs.RuleCheck.Link4
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 
 set_option linter.unusedSimpArgs false

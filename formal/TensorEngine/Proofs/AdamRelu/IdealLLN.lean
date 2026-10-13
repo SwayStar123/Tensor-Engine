@@ -9,6 +9,7 @@
    * `ideal_lln_pw`: (1/n) Σ_i f(q(row i)) → E f(q(limit row)) for pseudo-Lipschitz f of piecewise row functionals
      q (`PW` at the top-stage limit point), under `NonDegenerateG` of the ideal program. -/
 import TensorEngine.Proofs.AdamRelu.IdealSetup
+import TensorEngine.Proofs.AdamRelu.MasterMom
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

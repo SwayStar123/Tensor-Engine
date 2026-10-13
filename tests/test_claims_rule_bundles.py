@@ -476,7 +476,7 @@ def test_engine_depth_readings_match_lean_ods():
     independent = rules.sum_gains(depth, Coherence.INDEPENDENT)
     assert coherent == [depth]                                      # second moment L^2: `upperSum_coherent`
     assert independent == [Mono.of(depth=Fraction(1, 2))]            # second moment L: `upperSum_orth`
-    lean = (ROOT / "formal/TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean").read_text(encoding="utf8")
+    lean = (ROOT / "formal/TensorEngine/Proofs/RuleCheck/ConcreteDeepBasic.lean").read_text(encoding="utf8")
     block = re.search(r"def Deep\.ods.*?\n\n", lean, re.S).group(0)
     assert block.count("Deep.depth 1]") == 2 and "Deep.depth (1/2)]" in block
     # stated depth-coherence policy: own updates aligned, propagated changes independent; the graph-derived tied/untied

@@ -2,7 +2,7 @@
    opposite-class coefficient c*_kt and every h*_kt is 0, its G-var coordinate of the row map is its pivot times its own
    Gaussian coordinate (`zG_coord_free`; `zG_first_use` is the case of a first use). The limit parameters have h* = 0
    (`pgStar_one`). -/
-import TensorEngine.Proofs.NormLimit.InitScale
+import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory ProbabilityTheory Finset
 

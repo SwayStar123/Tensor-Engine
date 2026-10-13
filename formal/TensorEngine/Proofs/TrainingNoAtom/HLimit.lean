@@ -1,8 +1,8 @@
 /- The finite-horizon relu-type limit theorems with the no-atom hypothesis discharged (area TrainingNoAtom):
    batch SGD (exact nondegeneracy condition for the first T steps) and Adam (bounded loss derivative, learning rate
    below the explicit Lipschitz threshold `a_T < 1`). -/
-import TensorEngine.Proofs.TrainingNoAtom.Horizon
 import TensorEngine.Proofs.TrainingNoAtom.AdamNoAtom
+import TensorEngine.Proofs.TrainingNoAtom.Horizon
 import TensorEngine.Proofs.TrainingNoAtom.Limit
 
 open MeasureTheory ProbabilityTheory Finset

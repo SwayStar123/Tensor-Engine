@@ -2,10 +2,7 @@
    E ||x|| >= |sigma| K / sqrt(K + 2). Proof: pointwise Y >= (3c/2) Y^2 - (c^3/2) Y^4 for Y, c >= 0 (the difference is
    Y (c Y - 1)^2 (c Y + 2) / 2), integrated with E ||x||^2 = K sigma^2 and E ||x||^4 = K (K + 2) sigma^4 (the Gaussian
    fourth moment 3 by Stein's identity, and independence), at c = 1 / (|sigma| sqrt(K + 2)). -/
-import TensorEngine.Proofs.AdamPositions.Defs
-import TensorEngine.Proofs.AdamPositions.Pair
 import TensorEngine.Proofs.Programs.Stein
-import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.StepConstants.Expect
 
 open MeasureTheory ProbabilityTheory

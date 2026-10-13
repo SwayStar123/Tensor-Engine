@@ -2,7 +2,7 @@
    with b = 1 and P = (π/2)(c² + v)/c², so the general coherence lemma (bounded entries, weak correlation, pairs
    independent across inputs) contains the model the engine's sign gain was derived from. -/
 import TensorEngine.Proofs.UpdateActions.SignCoherence
-import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.UpdatesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

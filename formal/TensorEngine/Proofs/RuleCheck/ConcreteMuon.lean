@@ -5,7 +5,7 @@
    orthogonalized ("flat") update's gain is not taken as a computed list: it is derived from the sizes
    (`updateGains_flat_sound_sizes`: the update's rank is min(fan_in, fan_out), the cap R a count), so the per-op
    hypothesis on the matrices states claims.FLAT_UPDATE_ACTION on the real update (`LinearFlatClaims`). -/
-import TensorEngine.Proofs.RuleCheck.Concrete
+import TensorEngine.Proofs.RuleCheck.ConcreteModel
 import TensorEngine.Proofs.RuleCheck.Lower2
 import TensorEngine.Rules.ExamplesMore
 

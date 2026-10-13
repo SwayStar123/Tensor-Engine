@@ -16,7 +16,8 @@
    rows with moment coefficients: a NETSOR⊤+ program with the layout of `Layout.lean`. The normalisation map nz
    (τ ↦ 1/(√τ + ε0) executed, `nzExec`) is a parameter. -/
 import TensorEngine.Proofs.MuonBatch.Layout
-import TensorEngine.Proofs.Programs.Muon.TauPos
+import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Proofs.Programs.Muon.Core
 
 set_option linter.deprecated false
 
@@ -26,7 +27,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec nzClip)
+open TensorEngine.Programs.GenX.Muon (coreIter nsCore gramTr gramN nzExec)
 
 /-- The configuration: T steps of batch size B on the inputs x b ∈ ℝ^d (b < B). -/
 structure Cfg where

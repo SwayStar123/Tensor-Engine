@@ -7,7 +7,7 @@
    (`weighted_mean_sq_le`). -/
 import TensorEngine.Generated.StreamMix
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

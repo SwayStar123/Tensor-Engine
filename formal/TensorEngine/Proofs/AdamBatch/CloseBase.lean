@@ -6,8 +6,8 @@
    (`close_fwd_event`, `close_bwd_event`) once the row coordinates they read are: the executed outer average is
    close to the same average over the ideal rows (`close_outer`), which is close to its limit (`Outer.outer_lln`
    with the ideal-row LLN as its hypothesis), which IS the ideal event (consistency). -/
+import TensorEngine.Proofs.AdamBatch.Exec
 import TensorEngine.Proofs.AdamBatch.IdealProg
-import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

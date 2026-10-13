@@ -5,8 +5,8 @@
    coordinates (`GenX.Plx`); then every row function at step t is pseudo-Lipschitz in v as soon as the events it
    reads are (`plx_h1`, `plx_x1`, `plx_h2`, `plx_vv`, `plx_dd`, ...). Instances: v = (moments, row) for the program
    nonlinearities; v = ξ (the limit Gaussian row) for the limit row maps. -/
-import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.Adam.AdamMap
+import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open Finset

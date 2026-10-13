@@ -1,7 +1,6 @@
 /- Restricting the family of Gaussian matrices of a program to a prefix: the smaller family is a marginal of the larger
    one, so an event of the smaller family has at least the probability of its preimage. Used by the deduplication of a
    batch (`AdamBatch.Dedup`, `MuonBatch.Dedup`), whose program has fewer instructions than the repeated batch's. -/
-import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.Programs.Gauss
 
 set_option linter.deprecated false

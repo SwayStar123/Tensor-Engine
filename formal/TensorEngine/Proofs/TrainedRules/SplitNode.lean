@@ -12,9 +12,10 @@
    CLT gain only, the coherent term fan_in - fan_out/2 + share = n^0 being the smaller).
    Not covered: a nonzero built part (B != 0, the share 0 case is `nodeHyp_linear_trained`'s) and a nontrivial training
    history for the layer's own update (the layer's G and ΔW are zero, as in the Mlp2 witnesses). -/
-import TensorEngine.Proofs.TrainedRules.Split
-import TensorEngine.Proofs.TrainedRules.WitnessSpace
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.TrainedRules.Mlp2
+import TensorEngine.Proofs.TrainedRules.SplitModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

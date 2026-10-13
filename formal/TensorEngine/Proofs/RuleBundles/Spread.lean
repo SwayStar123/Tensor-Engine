@@ -3,7 +3,8 @@
    deterministically: ms(P) ≤ e^(4M) |c| / T² for every draw (claims.SOFTMAX_UNIFORM_INIT) while E ms(P) ≥ 1 / T²
    (Cauchy–Schwarz, `ms_prob_ge`), so E[ms(P) Y] ≤ e^(4M) |c| E ms(P) E Y for every nonnegative integrable Y with no
    independence between the weights and Y. -/
-import TensorEngine.Proofs.RuleBundles.Real
+import TensorEngine.Proofs.RuleBundles.Attend
+import TensorEngine.Proofs.RuleCheck.Link4Claims
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -14,7 +15,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 /-- The causal softmax row, for any scores, is a probability row. -/
 theorem causalSoftmaxRow_prob {T : ℕ} (q : Fin T) (s : Fin T → ℝ) :

@@ -2,8 +2,7 @@
    block vectors with iid N(0, 1) coordinates, independent across blocks, so the block average is a row average of
    an iid Gaussian array (`Programs.lln_rows`) and the master theorem's limit is a Gaussian expectation over a
    single block. Used for the nondegeneracy witnesses of the per-head attention and per-expert programs. -/
-import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.K4
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

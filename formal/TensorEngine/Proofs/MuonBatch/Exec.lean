@@ -3,8 +3,9 @@
    the steps with the invariant `muInv`: the first layer on every x_b is h1_(tB + b), the readout is v_t, the
    momentum buffer is Σ_(s<t) μ^(t−1−s) G_s, and W_t acts as W_0 − λ√n Σ_(w<t) A_w (R_w/n) B_wᵀ
    (`orthogonalise_core` with K = (w + 1) B columns). Every width n ≥ 1, every weight value, B ≥ 1. -/
-import TensorEngine.Proofs.MuonBatch.Net
 import TensorEngine.Proofs.MuonBatch.Cols
+import TensorEngine.Proofs.MuonBatch.Net
+import TensorEngine.Proofs.MuonBatch.RowsProg
 
 set_option linter.deprecated false
 
@@ -14,7 +15,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core apply_core apply_coreT gramN)
+open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 /-! ### Coordinates -/
 

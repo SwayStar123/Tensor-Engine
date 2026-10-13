@@ -2,7 +2,7 @@
    the facts the trained theorems read about it: the coordinates are measurable, standard Gaussian, independent, in
    L², and any two functions that depend on disjoint sets of coordinates are independent. -/
 import Mathlib
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

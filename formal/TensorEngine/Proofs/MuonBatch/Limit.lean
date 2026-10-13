@@ -7,6 +7,7 @@
    program converges to the clipped program's limit (`muon_exec_limit`). -/
 import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.PL
+import TensorEngine.Proofs.Programs.Muon.Limit
 
 set_option linter.deprecated false
 

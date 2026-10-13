@@ -6,7 +6,7 @@
    hold for every A). Everything is proved from `get_build` (the coordinates of a canonical vector), never from the
    list structure. -/
 import Mathlib
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Rules
 

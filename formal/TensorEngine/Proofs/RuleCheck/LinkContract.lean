@@ -4,7 +4,13 @@
    (Σ_c y_c)² ≤ d Σ_c y_c², the aligned gain d²) and claims.MUL_FORWARD for each product of independent factors.
    Hypotheses: per entry, the factors of each product independent and in L², the entries' second moments constant
    (sa², sb² at init; δa_c, δb_c for the channel changes); the quantities of the inputs are these constants. -/
-import TensorEngine.Proofs.RuleCheck.LinkActions
+import TensorEngine.Proofs.AttentionBasic
+import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.Link5Basic
+import TensorEngine.Proofs.RuleCheck.LinkContractBasic
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,16 +19,11 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-
-/-- (Σ_c y_c)² ≤ d Σ_c y_c² (Cauchy–Schwarz). -/
-theorem sq_sum_le_card_mul (d : ℕ) (y : Fin d → ℝ) : (∑ c, y c) ^ 2 ≤ d * ∑ c, y c ^ 2 := by
-  have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ : Fin d => (1 : ℝ)) y
-  simpa using h
 
 /-- E[(u v)²] = E u² E v² for independent L² factors (claims.MUL_FORWARD), with the product's square integrable. -/
 theorem mul_sq_integral {α : Type} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)] {u v : α → ℝ}

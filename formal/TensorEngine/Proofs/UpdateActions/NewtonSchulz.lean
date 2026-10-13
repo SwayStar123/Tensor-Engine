@@ -5,7 +5,7 @@
    V diag(d) Vᵀ to V diag(φ(d)) Vᵀ with φ(t) = t (a + b t + c t²)² = p(√t)², and the orbit bound p^k(s) ≤ 1.21 on
    [0, 1] (`Updates.nsPoly_iterate`) bounds every eigenvalue. -/
 import TensorEngine.Proofs.UpdateActions.Core
-import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.UpdatesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

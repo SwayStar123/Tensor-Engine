@@ -8,6 +8,7 @@
    projection onto their orthogonal complement, W'' an independent copy). The step conditions on the past
    fibre by fibre (`map_prod_congr`) and uses rank-one Gaussian conditioning (`rank_one`). No nondegeneracy
    is needed here. -/
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.GS
 
 open MeasureTheory ProbabilityTheory Finset

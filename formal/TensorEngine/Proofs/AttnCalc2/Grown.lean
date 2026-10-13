@@ -12,7 +12,7 @@
    * same input direction (v_s = v): W = A vᵀ with A = Σ_s u_s, one update of the same structure;
    * a sign step of a rank-one gradient is rank one: sign(a_i b_j) = sign a_i sign b_j, and ⟨sign x, x⟩ = ‖x‖₁. -/
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open Finset MeasureTheory ProbabilityTheory
 

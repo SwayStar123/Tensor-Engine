@@ -1,15 +1,14 @@
 /- Proofs of the generated claim statements of area TrainedRules (`TensorEngine/Generated/TrainedRules.lean`, generated
    from `tensor_engine/claims/trained_rules.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedRules/`. -/
 import TensorEngine.Generated.TrainedRules
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.TrainedRules.NaturalThm
-import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.InProbMlp
-import TensorEngine.Proofs.TrainedRules.InProb
-import TensorEngine.Proofs.TrainedRules.WitnessHist6
-import TensorEngine.Proofs.TrainedRules.Split
 import TensorEngine.Proofs.TrainedRules.SplitWitness
+import TensorEngine.Proofs.TrainedRules.WitnessHist3ModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessHist6
 import TensorEngine.Proofs.TrainedRules.ZdotBound
+import TensorEngine.Proofs.TrainedRules.SplitNodeB
+import TensorEngine.Proofs.TrainedRules.SplitTight
+import TensorEngine.Proofs.TrainedRules.WitnessHist4ModelClaims
 
 open MeasureTheory ProbabilityTheory
 

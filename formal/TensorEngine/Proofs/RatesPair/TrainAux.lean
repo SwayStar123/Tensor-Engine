@@ -7,8 +7,6 @@
    and E f² <= E X²/n, E ((1/n) Σ (1 + ‖E_i‖)²)² <= 2 E (1 + ‖r‖)⁴ (second moments only: this is why the rate is
    stated in L¹, O(n^-1/2), not in mean square). The rows are iid, so no Gaussian conditioning is needed. -/
 import TensorEngine.Proofs.RatesPair.TrainDefs
-import TensorEngine.Proofs.Programs.Training.NTK
-import TensorEngine.Proofs.Rates.L1
 
 open MeasureTheory ProbabilityTheory Finset
 

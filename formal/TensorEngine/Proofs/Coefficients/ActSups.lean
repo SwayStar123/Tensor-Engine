@@ -7,7 +7,7 @@
    * gelu:    F' = Phi + x phi,         |F'| <= 5/4,  |F''| = |phi (2 - x^2)| <= 4/5   (true: 1.129, 0.7979).
    Lipschitz bounds come from the mean value theorem on |F''|. -/
 import Mathlib
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Gelu.Pointwise
 
 open Set

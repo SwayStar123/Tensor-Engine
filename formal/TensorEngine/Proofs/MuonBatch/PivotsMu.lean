@@ -4,7 +4,7 @@
    of the training inputs is nonsingular and act' ≠ 0, so one can move the h1 of one column without moving the h1 of
    the earlier columns. -/
 import TensorEngine.Proofs.MuonBatch.PivotGen
-import TensorEngine.Proofs.MuonBatch.Shift
+import TensorEngine.Proofs.MuonBatch.RowsProg
 
 set_option linter.deprecated false
 

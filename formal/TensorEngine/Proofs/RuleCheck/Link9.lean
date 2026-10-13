@@ -2,9 +2,10 @@
    proven claims, in the semantics of Link3.lean: the linear init identity (exact, so attained), ReLU of Gaussian
    entries (claims.ACT_RELU_FORWARD: E relu² = v/2), an RMS norm (claims.RMS_NORM_OUTPUT_LOWER), a gain with entries
    bounded below (claims.GAIN_FORWARD), and sums of orthogonal parts (claims.ADD_FORWARD: no cancellation). -/
-import TensorEngine.Proofs.RuleCheck.Link8
-import TensorEngine.Proofs.RuleCheck.Lower
 import TensorEngine.Proofs.Positivity
+import TensorEngine.Proofs.RuleCheck.Link4Claims
+import TensorEngine.Proofs.RuleCheck.LowerRule
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

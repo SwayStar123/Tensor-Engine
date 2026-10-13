@@ -25,9 +25,8 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim
 
 AREA = "AdamPositions"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamPositions.Defs", "TensorEngine.Proofs.AdamPositions.General",
-                "TensorEngine.Proofs.AdamPositions.Linear", "TensorEngine.Proofs.AdamPositions.Structure",
-                "TensorEngine.Proofs.AdamPositions.Witness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamPositions.General",
+                                 "TensorEngine.Proofs.AdamPositions.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_second_moment",
     "AdamPositions.sign_positions_lln", "AdamPositions.positions_second_moment",

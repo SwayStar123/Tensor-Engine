@@ -9,7 +9,6 @@
 
    Also: a piecewise expression of the limit point is measurable with polynomial growth (`pb_pt`, no kink
    hypothesis) so that a vector of them has a finite second moment (`integrable_sq_of_pb`). -/
-import TensorEngine.Proofs.Programs.NonSmooth.Thm
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

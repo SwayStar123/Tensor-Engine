@@ -22,7 +22,7 @@ from .core import Claim, F, claim_exports
 
 AREA = "Coefficients"
 # Lean modules the generated statements import: the checker and the real semantics of its expressions
-LEAN_IMPORTS = ("TensorEngine.Proofs.Coefficients.Atoms",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Coefficients.Atoms",)
 
 _USED_BY = ("claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained "
             "term is nonzero; not routed into a rule)")

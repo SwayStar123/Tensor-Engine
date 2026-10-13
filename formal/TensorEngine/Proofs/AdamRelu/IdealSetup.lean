@@ -8,9 +8,6 @@
    K T instructions (`pwFun_eφ`, `pwFun_eψ`; the G-vars and moments of the two programs coincide:
    `gvarsT_congrX`, `momF_congr`). -/
 import TensorEngine.Proofs.AdamRelu.RowPW
-import TensorEngine.Proofs.AdamRelu.MasterMom
-import TensorEngine.Proofs.Programs.Adam.Consistent
-import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

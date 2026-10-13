@@ -1,7 +1,10 @@
 /- `AttendClaims` for a real attention row with random weights (see AttendBundle.lean for the semantics and the
    hypotheses). -/
+import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RuleBundles.AttendBundle
 import TensorEngine.Proofs.RuleBundles.AttendW
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +16,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

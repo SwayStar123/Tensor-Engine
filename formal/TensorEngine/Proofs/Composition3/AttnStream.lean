@@ -11,7 +11,7 @@
      E ms(x_{l+1} t) = E ms(x_l t) + a² ko² sO² d kv² sV² E |ζ_t|²,
    with |ζ_t|² ≤ n γ² for every scores (weights nonnegative, summing to one). -/
 import Mathlib
-import TensorEngine.Proofs.Composition3.Layer
+import TensorEngine.Proofs.Composition.Lemmas
 
 open MeasureTheory ProbabilityTheory
 

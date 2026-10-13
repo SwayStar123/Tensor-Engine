@@ -119,7 +119,6 @@ CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPT
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-LEAN_IMPORTS: tuple[str, ...] = ()
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
 _QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "

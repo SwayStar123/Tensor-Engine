@@ -1,5 +1,6 @@
 /- The T-step program is T executed SGD steps (part 2): the evaluated forms, the executed state and its invariant. -/
 import TensorEngine.Proofs.AttentionLimit.Exec2
+import TensorEngine.Proofs.AttentionLimit.Net
 
 open Finset
 

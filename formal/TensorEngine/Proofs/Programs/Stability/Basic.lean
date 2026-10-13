@@ -1,5 +1,6 @@
 /- Stability of programs (round 3): basic facts on mean squares, operator norms and convergence in
    probability of mean squares (`MsApprox`, `BddInProb`). Statement list: `Stability/Perturb.lean`. -/
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory ProbabilityTheory Filter Finset

@@ -2,8 +2,8 @@
    (`locReg_stGM`) when the kinks of the inputs of the earlier instructions have no atom at the base point
    (`KinkAt`). (Copy of `General/X/MRowLoc.lean` with LocReg in place of LocPL; the copy can be removed by
    deriving the moment master theorem from the piecewise one, since every LocPL function is LocReg.) -/
-import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
+import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -2,7 +2,6 @@
    later stage of the limit row map of functions of the first q coordinates, and the sum-of-squares form of
    tr(C P C Q) for Gram matrices P = ℓ ℓᵀ, Q = m mᵀ. -/
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
-import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory Finset
 

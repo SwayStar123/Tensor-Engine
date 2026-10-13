@@ -5,8 +5,9 @@
    (`flipE l`, part 4: a measure-preserving flip fixing the event, the stream, the steps and every other matrix) and
    `prenorm_trained_half_sym_natural` applies: the engine's alpha = 1/2 exponents bound every tensor and change, with
    no hypothesis on the depth sums of the propagated changes. -/
-import TensorEngine.Proofs.TrainedDeep.Witness5
 import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
+import TensorEngine.Proofs.TrainedDeep.Witness4
+import TensorEngine.Proofs.TrainedDeep.Witness5
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

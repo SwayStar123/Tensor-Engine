@@ -3,6 +3,7 @@
    are O(N^uS) for the blocks (uS = 2 val mu + 2 val width: 0 at alpha = 1, -val depth at alpha = 1/2) and O(1) for the
    embedding and readout. -/
 import TensorEngine.Proofs.TrainedDeep.Hyp
+import TensorEngine.Proofs.TrainedDeep.StreamBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

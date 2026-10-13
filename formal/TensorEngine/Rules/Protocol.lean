@@ -56,9 +56,11 @@
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+import TensorEngine.Rules.AttnHeadDim
+import TensorEngine.Rules.Backward
 import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.PreNormStack
-import TensorEngine.Rules.AttnHeadDim
+import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules.Protocol
 

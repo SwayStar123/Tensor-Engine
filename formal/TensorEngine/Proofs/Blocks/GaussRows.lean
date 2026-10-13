@@ -4,10 +4,8 @@
    * `map_rows_eq`: hence two matrices A, B with A Aᵀ = B Bᵀ push the iid N(0, 1) vectors to the same law.
    * `gram_chol`: the Gram matrix of any vectors is L Lᵀ with L the Cholesky / Gram-Schmidt coefficients `cholRec`
      (no nondegeneracy needed: a zero pivot kills its column). -/
-import TensorEngine.Proofs.Programs.GS
-import TensorEngine.Proofs.Programs.Chol
-import TensorEngine.Proofs.Programs.Gauss
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
+import TensorEngine.Proofs.Programs.GS
 
 open MeasureTheory ProbabilityTheory Matrix Finset Filter Topology
 open scoped RealInnerProductSpace

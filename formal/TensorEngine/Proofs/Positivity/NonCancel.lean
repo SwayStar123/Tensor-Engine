@@ -2,7 +2,8 @@
    max reading of sums. Sums of nonnegatively correlated terms are at least each term; a strictly dominant term
    survives any other (reverse triangle inequality); and Jensen's (E Z)² ≤ E Z² for Z in L². -/
 import Mathlib
-import TensorEngine.Proofs.Sums
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

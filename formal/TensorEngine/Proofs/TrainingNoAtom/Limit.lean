@@ -1,4 +1,5 @@
 /- The relu-type batch SGD limit theorem with the no-atom hypothesis discharged (area TrainingNoAtom). -/
+import TensorEngine.Proofs.Programs.Training.Batch
 import TensorEngine.Proofs.TrainingNoAtom.SGD
 
 open MeasureTheory ProbabilityTheory Finset

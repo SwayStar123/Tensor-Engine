@@ -3,6 +3,7 @@
    so the infinite-width limit of `adam_batch_tanh_gram` holds for it although its input Gram matrix is singular. -/
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.GramThm
+import TensorEngine.Proofs.AdamBatch.Limit
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

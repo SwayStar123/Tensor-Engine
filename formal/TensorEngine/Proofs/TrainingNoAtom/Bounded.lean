@@ -1,6 +1,6 @@
 /- A checkable sufficient condition for `NonDeg`: bounded loss derivative and a small learning rate
    (area TrainingNoAtom). -/
-import TensorEngine.Proofs.TrainingNoAtom.Limit
+import TensorEngine.Proofs.TrainingNoAtom.SGD
 
 open MeasureTheory ProbabilityTheory Finset
 

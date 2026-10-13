@@ -14,8 +14,8 @@
    * `lln_LPS`: the law of large numbers at random parameters converging coordinatewise;
    * `rowProg_limit`: if the realised scalars satisfy θ_p = g_p((1/n) Σ_i F_p(θ, E i)) with F_p reading only
      θ_0..θ_(p-1), then θ_p → θ*_p (`progStar`, the limit recursion), by strong induction. -/
-import TensorEngine.Proofs.Programs.Training.LocPoly
 import TensorEngine.Proofs.Programs.Training.Defs
+import TensorEngine.Proofs.Programs.Training.LocPoly
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology Set
 

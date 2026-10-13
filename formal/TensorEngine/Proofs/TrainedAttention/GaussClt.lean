@@ -3,6 +3,7 @@
    moments are the sums of the coefficients' second moments, with no independence between the coefficient vectors and no
    Gaussian fourth moment: E[q_i²] ≤ n/N, E[S²] ≤ κ² D n²/N², E[ms(logits)] ≤ n/N². -/
 import TensorEngine.Proofs.TrainedAttention.GaussBounds
+import TensorEngine.Proofs.TrainedAttention.GaussLin
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +14,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

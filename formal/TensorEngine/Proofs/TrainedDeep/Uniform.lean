@@ -4,6 +4,7 @@
    the streams' controls `stream_one` (alpha = 1, no orthogonality) and `stream_half` (alpha = 1/2, depth-sum
    hypothesis), in the Gaussian natural form. -/
 import TensorEngine.Proofs.TrainedDeep.Gauss
+import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

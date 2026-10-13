@@ -3,9 +3,8 @@
    moments (`momF`), m* the stored limit moments, Z the limit row map. From the master theorem
    (`netsorGenM_master_deg`, `netsorGenM_moments_lt_deg`) under `RankStableG`: the moments enter through a Lipschitz
    perturbation |h(m̂, g) − h(m*, g)| ≤ ‖m̂ − m*‖ · (polynomial in ‖g‖), whose average is bounded in probability. -/
-import TensorEngine.Proofs.Programs.InProb.Prob
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.InProb.Prob
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

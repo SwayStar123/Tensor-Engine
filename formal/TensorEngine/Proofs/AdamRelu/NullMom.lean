@@ -11,8 +11,8 @@
      so each section is the zero set of x ↦ C − η frzSum(g; α + L x), null by `frz_null` (identity theorem for
      analytic functions when an earlier entry is nonzero, strict monotonicity otherwise); Fubini
      (`stdPi_null_of_sections`). -/
-import TensorEngine.Proofs.AdamRelu.NullRelu
 import TensorEngine.Proofs.AdamRelu.MomZero
+import TensorEngine.Proofs.AdamRelu.NullRelu
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

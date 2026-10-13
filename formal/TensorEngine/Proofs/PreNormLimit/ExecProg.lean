@@ -2,6 +2,7 @@
    G-var is the executed `Ops.linear` / `Ops.linearT` of the initial matrix W_l on the input's row values (the rows
    are the full rows, not the truncated ones the program sees: `val_congr`), and the moments are the Gram averages. -/
 import TensorEngine.Proofs.PreNormLimit.Prog
+import TensorEngine.Proofs.PreNormLimit.RowsCongr
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory ProbabilityTheory Finset

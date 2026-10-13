@@ -4,6 +4,7 @@
    executed norm has sc(m) = 1/sqrt(m + ε)); its moment-dependent coefficients are handled by the `MsStab`/`Plx`
    calculus (`RowsStab.lean`, `RowsPL.lean`). -/
 import TensorEngine.Proofs.PreNormLimit.RowsPL
+import TensorEngine.Proofs.PreNormLimit.RowsStab
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

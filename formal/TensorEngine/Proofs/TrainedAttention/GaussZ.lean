@@ -7,7 +7,7 @@
    operator-norm bound (64 (V + d_model) |u|²) turns the T embedding columns into near-orthogonal vectors, |W|² ≤ 64 (V + d_model) e²/T,
    which is the 1/T averaging (Jensen would give a factor T, i.e. K_Z of order T²). Then W_v's operator-norm bound gives
    |Z|² ≤ H · 128 (d_model / N) · |W|². -/
-import TensorEngine.Proofs.TrainedAttention.GaussBase
+import TensorEngine.Proofs.TrainedAttention.GaussBounds
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -18,7 +18,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

@@ -2,7 +2,9 @@
    (W_i ⬝ u_a)_a are iid N(0, G), G = (u_a ⬝ u_b)_ab, so the mean-square error of a row average of f is
    Var f(√G Z)/n + (E f(√G Z) − c)² exactly (`row_avg_exact`), and for f of at most quadratic growth (`PL1`) and
    c = E f(√S Z), S ≥ lam I, it is at most (varC0 + varC1 ‖G − S‖²_F)/n + meanC ‖G − S‖²_F (`layer_entry`). -/
+import TensorEngine.Proofs.Rates.PairLayer
 import TensorEngine.Proofs.RatesPair.Couple
+import TensorEngine.Proofs.RatesPair.Sqrt
 
 open MeasureTheory ProbabilityTheory Matrix
 open scoped MatrixOrder

@@ -1,7 +1,7 @@
 /- A fourth-moment route to per-head concentration.  It applies equally to base projections and trained changes, but
    the fourth-moment hypothesis for a trained change is additional information: arbitrary Adam histories do not imply
    it (the counterexample in `Finding` remains). -/
-import TensorEngine.Proofs.TrainedAttention.GaussRes
+import TensorEngine.Proofs.TrainedAttention.Det
 
 open Finset MeasureTheory
 

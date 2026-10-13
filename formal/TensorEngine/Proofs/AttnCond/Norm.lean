@@ -10,7 +10,8 @@
    * the swap of c and c' exchanges y_c and y_c', so E[y_c²] = E[y_c'²] (= m).
 
    A per-coordinate gain commutes with sign flips but not with permutations: its diagonal need not be constant. -/
-import TensorEngine.Proofs.AttnCond.Gaussian
+import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

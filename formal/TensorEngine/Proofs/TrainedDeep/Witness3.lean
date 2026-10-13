@@ -3,6 +3,7 @@
    zero changes, by the pointwise Gronwall bound with zero step gains) and the base point's forward orthogonality of
    each block's branch to the stream (the sign symmetry of the block's last Gaussian matrix, a measure-preserving flip
    of its coordinates that fixes the event and the stream and negates the branch). -/
+import TensorEngine.Proofs.TrainedDeep.GaussClaims
 import TensorEngine.Proofs.TrainedDeep.Witness2
 
 set_option linter.unusedSimpArgs false

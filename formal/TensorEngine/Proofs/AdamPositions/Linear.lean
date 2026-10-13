@@ -1,5 +1,4 @@
 /- The epsilon-dominant linearisation of Adam's first step in the positions model. -/
-import TensorEngine.Proofs.AdamPositions.Model
 import TensorEngine.Proofs.StepConstants.Wishart
 
 open MeasureTheory ProbabilityTheory

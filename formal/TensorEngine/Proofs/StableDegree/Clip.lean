@@ -9,9 +9,8 @@
    moves a point by at most its norm. For f pseudo-Lipschitz of degree p, f ∘ c_R is globally Lipschitz
    (constant |L| (1 + 2R)^p) and f − f ∘ c_R is bounded by |L| 3^p ‖u‖^(p+1) on ‖u‖ > R and vanishes elsewhere:
    the high-degree part of a test function lives in the tail of ‖u‖^(p+1). -/
-import TensorEngine.Proofs.StableDegree.Defs
-import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.StableDegree.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

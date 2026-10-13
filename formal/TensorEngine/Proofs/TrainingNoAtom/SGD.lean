@@ -7,6 +7,8 @@
    a nonsingular function of the initial Gaussian row, and the pre-activation of a nonzero input is a nonzero
    linear functional of it: no atom. The nondegeneracy condition `NonDeg` is exactly the invertibility of every
    piece, a finite list of inequalities per step on the limit loss gradients. -/
+import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.TrainingNoAtom.Measure
 import TensorEngine.Proofs.TrainingNoAtom.Piece
 
 open MeasureTheory ProbabilityTheory Finset

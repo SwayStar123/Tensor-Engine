@@ -49,8 +49,8 @@
      (the limit of the first program's averages transfers to the second program).
 
    "In probability" uses the (outer) measure of the bad set; no measurability is needed. -/
-import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.Programs.General.X.Base
+import TensorEngine.Proofs.Programs.Stability.Basic
 
 open MeasureTheory ProbabilityTheory Filter Finset
 

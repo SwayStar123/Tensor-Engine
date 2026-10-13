@@ -1,8 +1,8 @@
 /- The moments of W W^T dy (all entries independent): the lemmas behind `transpose_reuse_action` (area Steps),
    moved here from `Proofs/Steps.lean` unchanged so that the round-3 Steps claims (`ReuseRound3.lean`) can use them
    and `Proofs/Steps.lean` can import both. -/
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Linear
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

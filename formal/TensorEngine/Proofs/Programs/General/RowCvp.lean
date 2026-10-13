@@ -1,5 +1,7 @@
 /- General NETSOR⊤, part (II): the empirical parameters converge in probability to the limit parameters
    (`thetaHatG_cvp`, under `NonDegenerateG`), and the master theorem for general NETSOR⊤ (`netsorGen_master`). -/
+import TensorEngine.Proofs.Programs.General.LawG
+import TensorEngine.Proofs.Programs.General.RowAlg
 import TensorEngine.Proofs.Programs.General.RowLoc
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

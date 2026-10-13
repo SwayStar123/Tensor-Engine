@@ -3,8 +3,9 @@
    layer's typing context shared by every statement: sizes positive, the input's and the changes' entries in L²,
    the init rows independent of the changes (only for the integrability of the init part's action), measurable
    step and grown-part entries. -/
-import TensorEngine.Proofs.UpdateActions.Adam
+import TensorEngine.Proofs.UpdateActions.AdamClaims
 import TensorEngine.Proofs.UpdateActions.AdamSharp
+import TensorEngine.Proofs.UpdateActions.EntriesRule
 import TensorEngine.Proofs.UpdateActions.Muon
 import TensorEngine.Proofs.UpdateActions.Sgd
 import TensorEngine.Proofs.UpdateActions.SignCoherence

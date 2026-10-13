@@ -17,6 +17,7 @@
      residual stream at its fixed point, `deep_adam_bounds` (ConcreteDeep.lean). -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
 import TensorEngine.Rules.Examples
+import TensorEngine.Rules.Sweep
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -3,6 +3,8 @@
    vectors have squared norm at most d_model, the attention rows are probability vectors, and the values and the
    attention output are bounded on the operator-norm events of W_v and the embedding. -/
 import TensorEngine.Proofs.TrainedAttention.GaussScales
+import TensorEngine.Proofs.TrainedAttention.Local3
+import TensorEngine.Proofs.TrainedAttention.NormDet
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +15,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

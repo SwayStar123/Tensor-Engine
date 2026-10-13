@@ -8,8 +8,8 @@
      moments, products with a bounded stable factor (truncation); `AvgStab`: products of two stable functions
      (Cauchy-Schwarz). -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
-import TensorEngine.Proofs.Programs.Stability.Inputs
 import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.Stability.Inputs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

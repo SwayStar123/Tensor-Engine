@@ -1,5 +1,7 @@
 /- The prefix's per-op claims (tokens, embed, ln, W_q, W_k, W_v) for `qAll`, and the uniform bounds they give through the
    prefix's own evaluation (`attn_prefix_bounds`). -/
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.TrainedAttention.Claims1
 
 set_option linter.unusedSimpArgs false

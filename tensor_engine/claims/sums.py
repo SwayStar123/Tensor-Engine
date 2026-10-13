@@ -9,6 +9,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Sums"
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops",)
 
 SUM_OF_MEAN_PLUS_NOISE = Claim(
     name="sum_of_mean_plus_noise",

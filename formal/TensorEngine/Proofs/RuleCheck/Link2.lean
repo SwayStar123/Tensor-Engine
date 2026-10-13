@@ -3,10 +3,10 @@
    (claims.RMS_NORM_OUTPUT), ReLU of a Gaussian (claims.ACT_RELU_FORWARD), a learned gain (claims.GAIN_FORWARD), a
    sum of orthogonal parts (claims.ADD_FORWARD), a product of independent factors (claims.MUL_FORWARD), and the
    residual stack (claims.RESIDUAL_FORWARD). -/
-import TensorEngine.Proofs.RuleCheck.Link
-import TensorEngine.Proofs.RuleCheck.Forward3
-import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.Forward
+import TensorEngine.Proofs.RuleCheck.Forward2
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

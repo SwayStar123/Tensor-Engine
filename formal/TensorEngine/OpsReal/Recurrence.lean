@@ -1,6 +1,6 @@
 /- The executable recurrence ops over the reals. -/
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Recurrence
+import TensorEngine.OpsReal
 
 open Finset
 

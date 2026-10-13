@@ -1,7 +1,9 @@
 /- The attention ops' per-op claims (scores, probs, attn, merge) for `qAll`: the shapes of `ContractClaims`,
    `SoftmaxClaims`, `AttendClaims`, `ReshapeClaims`, from the scales and the base point's two forward claims (the scores'
    CLT bound, through the definition of `q6`'s forward; value independence for the attention output, `hZ`). -/
-import TensorEngine.Proofs.TrainedAttention.Claims2
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.TrainedAttention.Claims1
+import TensorEngine.Proofs.TrainedAttention.Quant2Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -10,7 +12,7 @@ open Finset MeasureTheory
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → ℕ} {ed hk : Exp}
 

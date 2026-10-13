@@ -1,7 +1,7 @@
 /- Gaussian entries give the moment fields of the forward claim: an init matrix W0 = sd Z with Z of independent
    standard Gaussian entries has L² entries, orthogonal entries within a row and second moment sd². -/
 import Mathlib
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

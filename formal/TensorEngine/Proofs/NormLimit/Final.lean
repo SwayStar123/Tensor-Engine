@@ -1,8 +1,8 @@
 /- The executed normalised network's forward and backward quantities converge (`normNet_executed_limits`): the output, the
    norm's output scale, the gradient arriving at the norm and the gradient leaving it, with the limit values related by the
    engine's norm rules (`rms_norm_output`, `rms_norm_backward`) in the limit. -/
-import TensorEngine.Proofs.NormLimit.Scale
 import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.NormLimit.Scale
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

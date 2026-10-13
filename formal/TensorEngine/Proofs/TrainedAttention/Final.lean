@@ -7,7 +7,8 @@
      fed to the rule model's soundness theorems `attnHd_adam_bounds` / `attn_plain_adam_bounds`.
    * `attnHd_adam_trained` (head_dim growing, bounded heads: per-head conditions DERIVED) and `attn_plain_adam_trained`
      (heads growing: per-head conditions and score bounds are hypotheses). -/
-import TensorEngine.Proofs.TrainedAttention.Claims6
+import TensorEngine.Proofs.TrainedAttention.Claims1
+import TensorEngine.Proofs.TrainedAttention.Claims4Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,7 +18,7 @@ open Finset MeasureTheory
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 variable {A : Finset String} {r : String → ℝ} {p : Par} {V H D T : ℝ → ℕ} {ed hk : Exp}
 
@@ -74,42 +75,6 @@ theorem abs_kappa_sqrt_le (κ Dn β a b C K : ℝ) (hD : 0 ≤ Dn) (hβ : 0 ≤ 
     _ = β * C * (|κ| * Dn) := by ring
     _ ≤ β * C * K := mul_le_mul_of_nonneg_left hK (by positivity)
 
-/-- **With a bounded number of heads the score bounds are uniform**: on realisations satisfying `Cond` with the per-head
-    conditions, |S| ≤ M0 and |dS| ≤ M1 for constants independent of N. -/
-theorem score_consts (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk) (β : ℝ) (hβ : 0 ≤ β) :
-    ∃ M0 M1 : ℝ, 0 ≤ M0 ∧ 0 ≤ M1 ∧ ∀ N : ℝ, 1 ≤ N → ∀ (I : Inst (V N) (H N) (D N) (T N)), Cond p N I →
-      HeadSup β (q3 A r p V H D) (q4 A r p V H D) (q5 A r p V H D) N I →
-      (∀ hd s, |I.S hd s| ≤ M0) ∧ ∀ c hd s, |I.dS c hd s| ≤ M1 := by
-  obtain ⟨C, hC0, hC⟩ := prefix_uppers hr S
-  obtain ⟨K, hK0, hK⟩ := kappaD_le S
-  refine ⟨β * C * K, 3 * (β * C * K), by positivity, by positivity, fun N hN I hCnd hS => ?_⟩
-  have hκ : I.κ = p.κ N := hCnd.mult.2.2.2.2.2.2
-  have hn3 := (prefix_nonneg S).1
-  have hn4 := (prefix_nonneg S).2.1
-  have hDn : (0 : ℝ) ≤ (D N : ℝ) := Nat.cast_nonneg _
-  have hKN : |I.κ| * (D N : ℝ) ≤ K := by rw [hκ]; exact hK N hN
-  have hu := hC N hN
-  refine ⟨fun hd s => ?_, fun c hd s => ?_⟩
-  · refine (scores_bounds I β _ _ _ N hS hd s).1.trans ?_
-    exact abs_kappa_sqrt_le I.κ (D N) β _ _ C K hDn hβ (hn3.1 N hN) (hn4.1 N hN) hu.2.1 hu.2.2.1 hKN
-  · refine (scores_bounds I β _ _ _ N hS hd s).2 c |>.trans ?_
-    have hβ0 : 0 ≤ β := hβ
-    have e1 := abs_kappa_sqrt_le I.κ (D N) β (chq (q3 A r p V H D) c N) ((q4 A r p V H D).1 N) C K hDn hβ0
-      (hn3.2 c N hN) (hn4.1 N hN) (hu.2.2.2.2 c).1 hu.2.2.1 hKN
-    have e2 := abs_kappa_sqrt_le I.κ (D N) β ((q3 A r p V H D).1 N) (chq (q4 A r p V H D) c N) C K hDn hβ0
-      (hn3.1 N hN) (hn4.2 c N hN) hu.2.1 (hu.2.2.2.2 c).2.1 hKN
-    have e3 := abs_kappa_sqrt_le I.κ (D N) β (chq (q3 A r p V H D) c N) (chq (q4 A r p V H D) c N) C K hDn hβ0
-      (hn3.2 c N hN) (hn4.2 c N hN) (hu.2.2.2.2 c).1 (hu.2.2.2.2 c).2.1 hKN
-    calc |I.κ| * (Real.sqrt ((β * (D N : ℝ) * chq (q3 A r p V H D) c N) * (β * (D N : ℝ) * (q4 A r p V H D).1 N))
-          + Real.sqrt ((β * (D N : ℝ) * (q3 A r p V H D).1 N) * (β * (D N : ℝ) * chq (q4 A r p V H D) c N))
-          + Real.sqrt ((β * (D N : ℝ) * chq (q3 A r p V H D) c N) * (β * (D N : ℝ) * chq (q4 A r p V H D) c N)))
-        = |I.κ| * Real.sqrt ((β * (D N : ℝ) * chq (q3 A r p V H D) c N) * (β * (D N : ℝ) * (q4 A r p V H D).1 N))
-          + |I.κ| * Real.sqrt ((β * (D N : ℝ) * (q3 A r p V H D).1 N) * (β * (D N : ℝ) * chq (q4 A r p V H D) c N))
-          + |I.κ| * Real.sqrt ((β * (D N : ℝ) * chq (q3 A r p V H D) c N) * (β * (D N : ℝ) * chq (q4 A r p V H D) c N)) := by
-          ring
-      _ ≤ β * C * K + β * C * K + β * C * K := add_le_add (add_le_add e1 e2) e3
-      _ = 3 * (β * C * K) := by ring
-
 /-! ### the realisation's pointwise bounds -/
 
 section Rand
@@ -141,53 +106,7 @@ def Realised (β KS M0 M1 : ℝ) : Prop :=
 
 variable {A r p V H D T net E}
 
-theorem realised_of {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T ed hk)
-    (R : RandHyps A r p V H D T net E β KS KZ KU) (M0 M1 : ℝ)
-    (hM0 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0)
-    (hM1 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) :
-    Realised A r p V H D T net E β KS M0 M1 := by
-  intro N hN ω hω
-  have hNW := NW_pos (A := A) (r := r) N hN
-  obtain ⟨hh, hxh, hq, hk', hv⟩ := prefix_chain A r p V H D T N hNW (net N ω) (R.cond N hN ω hω)
-  obtain ⟨hdS, hPpt, hP, hdP, hZ, hdZ⟩ := attn_chain A r p V H D T N β KS M0 M1 (Zf V H D T net E) hNW (net N ω)
-    (R.cond N hN ω hω) (R.head N hN ω hω) R.hβ (hM0 N hN ω hω) (hM1 N hN ω hω)
-  exact ⟨hh, hxh, hq, hk', hv, hdS, hPpt, hP, hdP, hZ, hdZ⟩
-
 /-! ### the engine's exponents bound the quantities -/
-
-/-- **Head_dim-growing block** (`AttnHd.ops`), the per-op claims fed to the rule model's soundness. -/
-theorem attnHd_trained_core {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a)
-    (S : Scales A r p V H D T (Attn.width 1) (Attn.width (-1)))
-    (R : RandHyps A r p V H D T net E β KS KZ KU) (M0 M1 : ℝ)
-    (hM0 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0)
-    (hM1 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) :
-    ∀ i (hi : i < AttnHd.vals.length), ChangeR A r (qAll A r p V H D T net E β KS KU M0 M1 i) AttnHd.vals[i] := by
-  obtain ⟨hE, hEl, hln, hq, hk', hv⟩ := prefix_claims S
-  have n6 := q6_nonnegQ (p := p) (D := D) β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1
-  have n9 := q9_nonnegQ (net := net) (E := E) S R.hβ R.hKS M0 M1
-  exact attnHd_adam_bounds hr (qAll A r p V H D T net E β KS KU M0 M1) (q0_change S).1 (q0_change S).2 hE hEl hln hq hk' hv
-    (contract_claims S β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1)
-    (softmax_claims S M0 M1 _ n6)
-    (attend_claims S β KZ M0 R.hβ R.hKZ M1 _ _ n6 (prefix_nonneg S).2.2 (Zf V H D T net E) Zf_nonneg R.fZ)
-    (reshape_claims _ n9) (wo_claims hr S R M0 M1 hM0 hM1) (res_claims hr S R M0 M1) (res_lower S R.hβ R.hKS M0 M1)
-    (lnf_claims hr S R M0 M1) (unembed_claims hr S R)
-
-/-- **Heads-growing block** (`Attn.ops`, the behaviour dump's `attn_plain`). -/
-theorem attn_plain_trained_core {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a)
-    (S : Scales A r p V H D T one one)
-    (R : RandHyps A r p V H D T net E β KS KZ KU) (M0 M1 : ℝ)
-    (hM0 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0)
-    (hM1 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) :
-    ∀ i (hi : i < Attn.vals.length), ChangeR A r (qAll A r p V H D T net E β KS KU M0 M1 i) Attn.vals[i] := by
-  obtain ⟨hE, hEl, hln, hq, hk', hv⟩ := prefix_claims S
-  have n6 := q6_nonnegQ (p := p) (D := D) β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1
-  have n9 := q9_nonnegQ (net := net) (E := E) S R.hβ R.hKS M0 M1
-  exact attn_plain_adam_bounds hr (qAll A r p V H D T net E β KS KU M0 M1) (q0_change S).1 (q0_change S).2 hE hEl hln hq hk' hv
-    (contract_claims S β KS R.hβ R.hKS _ _ (prefix_nonneg S).1 (prefix_nonneg S).2.1)
-    (softmax_claims S M0 M1 _ n6)
-    (attend_claims S β KZ M0 R.hβ R.hKZ M1 _ _ n6 (prefix_nonneg S).2.2 (Zf V H D T net E) Zf_nonneg R.fZ)
-    (reshape_claims _ n9) (wo_claims hr S R M0 M1 hM0 hM1) (res_claims hr S R M0 M1) (res_lower S R.hβ R.hKS M0 M1)
-    (lnf_claims hr S R M0 M1) (unembed_claims hr S R)
 
 /-- The base point's forward claims, as bounds by the quantities: the scores' CLT bound (`q6`'s forward) and the logits'
     (`q13`'s forward). -/
@@ -241,40 +160,6 @@ structure RandBase (A : Finset String) (r : String → ℝ) (p : Par) (V H D T :
     extends BaseOnly A r p V H D T net E β KS KZ KU where
   meas : ∀ N, MeasurableSet (E N)
   cond : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, Cond p N (net N ω)
-
-/-- **Head_dim-growing block, bounded number of heads (H ≤ β)**: the per-head conditions and the uniform score bounds
-    are DERIVED from the operator-norm event (`headSup_of_heads_le`, `score_consts`); the quantities of `qAll`
-    (explicit bounds for the prefix and attention part, the realisation's truncated expectations for W_o … the
-    unembedding) have the engine's exponents (`AttnHd.vals`), and bound the realisation (`Realised`, `BaseFwd`). -/
-theorem attnHd_adam_trained {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a)
-    (S : Scales A r p V H D T (Attn.width 1) (Attn.width (-1))) (R : RandBase A r p V H D T net E β KS KZ KU)
-    (hH : ∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) :
-    ∃ M0 M1 : ℝ, Realised A r p V H D T net E β KS M0 M1 ∧ BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < AttnHd.vals.length),
-        ChangeR A r (qAll A r p V H D T net E β KS KU M0 M1 i) AttnHd.vals[i] := by
-  obtain ⟨M0, M1, hM0, hM1, hsc⟩ := score_consts hr S β R.hβ
-  have hhead : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N,
-      HeadSup β (q3 A r p V H D) (q4 A r p V H D) (q5 A r p V H D) N (net N ω) := fun N hN ω hω =>
-    headSup_of_heads_le A r p V H D T N β (NW_pos N hN) (net N ω) (R.cond N hN ω hω) (hH N hN)
-  let R' : RandHyps A r p V H D T net E β KS KZ KU :=
-    ⟨R.meas, R.cond, hhead, R.fS, R.fZ, R.fU, R.iZ, R.iO, R.iR, R.iY, R.hβ, R.hKS, R.hKZ, R.hKU⟩
-  have hM0' : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0 := fun N hN ω hω hd s =>
-    (hsc N hN (net N ω) (R.cond N hN ω hω) (hhead N hN ω hω)).1 hd s
-  have hM1' : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1 := fun N hN ω hω c hd s =>
-    (hsc N hN (net N ω) (R.cond N hN ω hω) (hhead N hN ω hω)).2 c hd s
-  exact ⟨M0, M1, realised_of hr S R' M0 M1 hM0' hM1', baseFwd_of S R' M0 M1,
-    attnHd_trained_core hr S R' M0 M1 hM0' hM1'⟩
-
-/-- **Heads-growing block** (`Attn.ops`): as `attnHd_adam_trained`, with the per-head conditions (`RandHyps.head`) and
-    the uniform bounds M0, M1 on the base scores and their changes as HYPOTHESES (for a growing number of heads they
-    are not implied by the operator-norm event: a change can concentrate in one head). -/
-theorem attn_plain_adam_trained {β KS KZ KU : ℝ} (hr : ∀ a, 0 ≤ r a) (S : Scales A r p V H D T one one)
-    (R : RandHyps A r p V H D T net E β KS KZ KU) (M0 M1 : ℝ)
-    (hM0 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0)
-    (hM1 : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) :
-    Realised A r p V H D T net E β KS M0 M1 ∧ BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
-      ∀ i (hi : i < Attn.vals.length), ChangeR A r (qAll A r p V H D T net E β KS KU M0 M1 i) Attn.vals[i] :=
-  ⟨realised_of hr S R M0 M1 hM0 hM1, baseFwd_of S R M0 M1, attn_plain_trained_core hr S R M0 M1 hM0 hM1⟩
 
 end Rand
 

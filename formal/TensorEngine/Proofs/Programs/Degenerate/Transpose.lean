@@ -6,9 +6,8 @@
    while stage 3 writes it b*_k x̃^s with b*_k = E[Z_s x̃^k]/E[(x̃^s)²] = a*_s E[ξ_s x̃^k]/(a*_s)²: equal, also
    when a*_s = 0 (both are 0 with 0⁻¹ = 0). Hence the stage-3 master theorem holds without `NonDegenerateT`
    (`netsorT_master_free`). -/
-import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.General.X.MPivot
-import TensorEngine.Proofs.Programs.Stein
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
+import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

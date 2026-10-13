@@ -10,7 +10,6 @@
    (pseudo-Lipschitz test functions; one instruction of a program in which every matrix is used once;
    the induction over instructions). -/
 import TensorEngine.Generated.Limits
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Limits.Netsor
 
 open MeasureTheory ProbabilityTheory

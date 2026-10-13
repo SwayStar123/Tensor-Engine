@@ -1,5 +1,7 @@
 /- Soundness of the model's forward rules, continued: activations, norms, shape ops, residuals, attention. -/
-import TensorEngine.Proofs.RuleCheck.Forward
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -9,13 +11,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-theorem upper_of_val_eq {q : ℝ → ℝ} {e f : Exp} (h : Upper A r q e) (hv : val A r f = val A r e) :
-    Upper A r q f := by
-  obtain ⟨C, hC⟩ := h
-  exact ⟨C, fun N hN => by rw [hv]; exact hC N hN⟩
-
-theorem ok_pure_inj {α : Type} {a b : α} (h : (pure a : Except String α) = .ok b) : a = b := Except.ok.inj h
 
 /-! ### activations -/
 

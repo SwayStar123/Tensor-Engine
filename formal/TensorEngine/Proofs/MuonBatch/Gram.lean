@@ -1,7 +1,9 @@
 /- The limit Gram matrices of the inputs of W's uses are limit moments (batch Muon program): ⟨δ_a, δ_b⟩* is the limit
    Gram entry of the inputs of the transposed uses at stage bIdx c (a ≤ b ≤ c < S) and ⟨x_a, x_b⟩* that of the
    forward uses at stage fIdx c (a ≤ b ≤ c < nb, a < S). Round 3's `Muon/TauPos.lean` with columns instead of steps. -/
-import TensorEngine.Proofs.MuonBatch.Pivots
+import TensorEngine.Proofs.MuonBatch.PL
+import TensorEngine.Proofs.MuonBatch.PivotsMu
+import TensorEngine.Proofs.Programs.Muon.TauPos
 
 set_option linter.deprecated false
 

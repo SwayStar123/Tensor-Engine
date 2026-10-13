@@ -8,8 +8,8 @@
    exceed δ: this is the one hypothesis (`hpos`), a statement about the explicit limit object, discharged at t = 0 by
    the recursion (`preEps0_init_*`: M*(l,0) = q_l ≥ s0² > δ) and not derivable for t ≥ 1 by theory alone (training can in
    principle drive a limit moment to 0: it is reported as a hypothesis, not filled in). -/
-import TensorEngine.Proofs.PreNormLimit.InitLimit
 import TensorEngine.Proofs.NormLimit.Eps0
+import TensorEngine.Proofs.PreNormLimit.InitLimit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

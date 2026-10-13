@@ -2,7 +2,10 @@
    (the gradient at the op's output, dy, and at its input the executed backward map applied to dy: `Ops.*Vjp`, or dy
    itself for ops whose input derivative is the identity, which claims.ADD_BACKWARD / RESIDUAL_BACKWARD prove by
    HasDerivAt); its quantity is its expected mean square (`EQ`, Link3.lean). -/
-import TensorEngine.Proofs.RuleCheck.Link7
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.Link6
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

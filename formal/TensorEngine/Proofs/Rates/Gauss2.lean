@@ -1,8 +1,8 @@
 /- Gaussian pair averages `gauss2` for Lipschitz test functions of a pair (|f y − f y'| ≤ Lf (|Δy₁| + |Δy₂|)):
    square integrability, the variance bound Var ≤ 4 Lf² (a + b), and the Lipschitz dependence on the covariance
    through the Cholesky factor (`gauss2_sq_diff`: (gauss2 f V − gauss2 f S)² ≤ 3 Lf² cholGain S ‖V − S‖²). -/
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Rates.Chol
-import TensorEngine.Proofs.Rates.Ortho
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

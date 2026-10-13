@@ -1,5 +1,8 @@
 /- Soundness of the model's forward rules, continued: attention scores, softmax, attention average, lerp. -/
-import TensorEngine.Proofs.RuleCheck.Forward2
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Proofs.RuleCheck.Forward3Rule
+import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -9,24 +12,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-theorem run_map_ok {α β : Type} (f : α → β) (m : RuleM α) (s : Effects) (b : β) (s' : Effects)
-    (h : (f <$> m).run s = .ok (b, s')) : ∃ a, m.run s = .ok (a, s') ∧ b = f a := by
-  rw [StateT.run_map] at h
-  cases hm : m.run s with
-  | error e => rw [hm] at h; cases h
-  | ok v =>
-    rw [hm] at h
-    obtain ⟨a, s1⟩ := v
-    have := Except.ok.inj h
-    simp only [Prod.mk.injEq] at this
-    obtain ⟨rfl, rfl⟩ := this
-    exact ⟨a, rfl, rfl⟩
-
-theorem prune_ne_nil {ts : List Exp} (h : ts ≠ []) : prune ts ≠ [] := by
-  obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil ts h
-  obtain ⟨u, hu, -⟩ := prune_dominates ts t ht
-  exact List.ne_nil_of_mem hu
 
 /-- `forward` of a score contraction of two different tensors: claims.CONTRACT_INIT_FORWARD,
     E[S_qk²] = k² d sa² sb² (orthogonal query coordinates, independent query and key rows). -/

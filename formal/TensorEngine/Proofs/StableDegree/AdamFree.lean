@@ -9,9 +9,8 @@
    (1/n) Σ_i (h1_t − h1_0)_i^4, converges (`adam_net_avg_degree_free`). Not covered: h2_t and δh2_t, whose rows
    involve W_0 applied to vectors that depend on W_0 (`adam_net_avg_degree`). -/
 import TensorEngine.Proofs.StableDegree.Adam
-import TensorEngine.Proofs.StableDegree.Stable
 import TensorEngine.Proofs.StableDegree.Domination
-import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.StableDegree.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

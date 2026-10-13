@@ -4,6 +4,7 @@
    adjoint pairs: linear / linearT, attendMap / attendBackV, attendBackP, softmax Jacobian (symmetric),
    contract / contractBackA, contractBackB). -/
 import TensorEngine.Proofs.AttentionLimit.Net
+import TensorEngine.Proofs.AttentionLimit.Softmax
 
 open Finset
 

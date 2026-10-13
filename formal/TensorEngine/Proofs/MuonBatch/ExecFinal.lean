@@ -3,6 +3,7 @@
    program's moments), the invariant `muInv` is preserved by every step, and after t ≤ T steps the executed network
    on every training input is the program (`muState_out`). -/
 import TensorEngine.Proofs.MuonBatch.ExecStep
+import TensorEngine.Proofs.Programs.Muon.Exec
 
 set_option linter.deprecated false
 

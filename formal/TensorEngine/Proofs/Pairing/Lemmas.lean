@@ -3,9 +3,7 @@
    products of rotated / SVD-form matrices, positive-definite pairing, the clamped damped inverse root (Shampoo),
    Newton-Schulz of zero, and the second moment of a sum of pairwise independent terms. -/
 import Mathlib
-import TensorEngine.OpsReal
-import TensorEngine.OpsReal.Updates
-import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory Matrix
 

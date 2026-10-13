@@ -1,5 +1,6 @@
 /- Non-vacuity witness, part 7: the base-point hypotheses `Mlp2TBase` of the witness network, the Adam form of its
    (trivial) training, and the instance of `mlp2_relu_adam_trained_natural`. -/
+import TensorEngine.Proofs.TrainedRules.WitnessNet4
 import TensorEngine.Proofs.TrainedRules.WitnessNet5
 
 set_option linter.unusedSimpArgs false
@@ -11,7 +12,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 theorem z3_eq (N : ℝ) (ω : Om N) (j : Fin (n3 N)) : net.z3 N ω j = net.y3 N ω j := by
   simp [Mlp2Net.z3, Mlp2Net.biasOut, Ops.biasAdd, net]

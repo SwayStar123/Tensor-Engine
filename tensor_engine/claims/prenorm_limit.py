@@ -22,6 +22,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "PreNormLimit"
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Eps0",
+                                 "TensorEngine.Proofs.PreNormLimit.StepIncoherent")
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Depth", "TensorEngine.Proofs.PreNormLimit.InitLimit", "TensorEngine.Proofs.PreNormLimit.ExecLimit",
                                  "TensorEngine.Proofs.PreNormLimit.Grad", "TensorEngine.Proofs.PreNormLimit.OneStep", "TensorEngine.Proofs.PreNormLimit.OneStepScaled",
                                  "TensorEngine.Proofs.PreNormLimit.ScaledEvent",

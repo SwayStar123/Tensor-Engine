@@ -6,8 +6,8 @@
    d/dt tailF k (p t) = Σ_j tailG k (p 0) j · w_j. (A path version avoids building a Fréchet derivative of the norm; its
    Jacobian along a path is `NormNet.hasDerivAt_rmsGain_path`.) Along the forward trajectory tailG k (x_(L-k)) = δ_(L-k)/n
    (`Grad.lean`). All results need 0 < ε (so ms + ε > 0). -/
-import TensorEngine.Proofs.PreNormLimit.Net
 import TensorEngine.Proofs.NormLimit.NetGrad
+import TensorEngine.Proofs.PreNormLimit.Net
 
 open Finset
 

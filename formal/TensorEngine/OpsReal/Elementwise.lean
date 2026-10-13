@@ -2,8 +2,8 @@
    definitions to Mathlib's functions (`Real.sigmoid`, `Real.tanh`, `Finset` sums), used by
    `TensorEngine/Proofs/Elementwise.lean`. -/
 import Mathlib
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Elementwise
+import TensorEngine.OpsReal
 
 open Finset
 

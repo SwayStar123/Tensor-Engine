@@ -12,8 +12,8 @@
    * Consistency: χ̊_0 = ℓ'(0) and the t = 1 limit is `outLimit` (`thetaStar_zero`, `out_one_step_limit_eq`).
    Hypotheses: φ and φ' Lipschitz (tanh, sigmoid, gelu, silu; relu excluded from step 2 on, since φ' is then
    evaluated at a parameter-dependent pre-activation), ℓ' continuous. -/
-import TensorEngine.Proofs.Programs.Training.LocPoly
 import TensorEngine.Proofs.Programs.Training.Limit
+import TensorEngine.Proofs.Programs.Training.LocPoly
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

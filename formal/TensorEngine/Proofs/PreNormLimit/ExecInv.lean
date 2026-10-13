@@ -9,6 +9,7 @@
    ms(x_l^t)), its output is the program's moment f_t (`rInv_out`), its backprop signals through the executed norm backward
    `Ops.rmsnormGainVjp` are `val` (`rInv_D`; the radial moment τ(l,t) = ⟨w_l^t, x_l^t⟩_n is the program's), and one more
    executed step preserves the invariant (`rInv_succ`). At every width and every weight value. -/
+import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.PreNormLimit.ExecProg2
 import TensorEngine.Proofs.PreNormLimit.Step
 

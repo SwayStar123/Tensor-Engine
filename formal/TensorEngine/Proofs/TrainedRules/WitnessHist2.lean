@@ -4,7 +4,10 @@
    forward claims at the base point (= the init, biases 0: unchanged from the trivial-history witness), sizes, scales,
    and the integrability of every change, which `mlp2Chg_of_history` derives from the boundedness and measurability of
    the steps. -/
+import TensorEngine.Proofs.TrainedRules.HistoryMlp2
+import TensorEngine.Proofs.TrainedRules.NaturalThmBasic
 import TensorEngine.Proofs.TrainedRules.WitnessHist1
+import TensorEngine.Proofs.TrainedRules.WitnessNet6
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,7 +18,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-- The witness network with the given grown parts and steps (everything else as `net`). -/
 noncomputable def withHist (G1 Δ1 : ∀ N, Om N → Fin (n1 N) → Fin (d0 N) → ℝ)

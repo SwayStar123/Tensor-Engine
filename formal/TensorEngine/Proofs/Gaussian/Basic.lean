@@ -13,6 +13,7 @@
    * projection facts: Xᵀ P^⊥ = 0 and P^⊥ X = 0 when Xᵀ X is invertible.
    * `map_linear_law`: the executed `Ops.linear κ W x` has iid N(0, v κ² Σ x_j²) coordinates.
    * `law_map_transpose`: the transpose of an iid N(0, v) matrix is an iid N(0, v) matrix. -/
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Gaussian.Defs
 
 open MeasureTheory ProbabilityTheory Matrix

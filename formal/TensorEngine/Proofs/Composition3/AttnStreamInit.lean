@@ -2,6 +2,7 @@
    lemmas are in `AttnStream.lean`). -/
 import Mathlib
 import TensorEngine.Proofs.Composition3.AttnStream
+import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory
 

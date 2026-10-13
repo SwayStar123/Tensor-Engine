@@ -1,7 +1,7 @@
 /- `InProb.ToZero` (two-sided: P(ε ≤ |Y|) → 0) is `GenX.ToZero` (one-sided, `Degenerate/FrozenStab.lean`) of |Y|;
    the two coincide on nonnegative quantities (mean squares, norms). -/
-import TensorEngine.Proofs.Programs.InProb.Prob
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
+import TensorEngine.Proofs.Programs.InProb.Prob
 
 namespace TensorEngine.Programs.InProb
 

@@ -11,8 +11,8 @@
      Σ_A χ_A(s) h A e r with χ_A(s) = Π_(a ∈ A) s_a Π_(a ∉ A) (1 - s_a) (`gateMix`, a pseudo-Lipschitz function of
      (s, r)), which equals h (topSet k r) e r (`gateMix_sel`). The only kinks are the steps 1[r_e' - r_e > 0] (no
      atom iff no ties) and the outer step, whose argument k - 1/2 - (integer) never vanishes. -/
-import TensorEngine.Proofs.Blocks.SingleUse
-import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.PLx
+import TensorEngine.Proofs.Blocks.PwBlock
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

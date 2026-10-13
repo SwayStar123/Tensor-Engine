@@ -36,6 +36,7 @@
    A = (1/n) Σ_j (1 + ‖R_j‖)², Ω̄ = ∫ (1 + ‖Φ‖)² dν; for ‖R_i‖ > ρ, |y_i − F(R_i)| ≤ B (A + Ω̄) and
    1 ≤ (1 + ‖R_i‖)² / (1 + ρ)² (Markov). -/
 import TensorEngine.Proofs.Programs.Outer.Regular
+import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory Filter

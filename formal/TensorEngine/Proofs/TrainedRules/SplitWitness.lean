@@ -4,7 +4,6 @@
    (E b_j^2 = k^2 p, E e_j^2 = 1). All on one product space of independent standard Gaussians
    (`WitnessSpace.lean`): the entries of Z and of e are distinct coordinates. -/
 import Mathlib
-import TensorEngine.Proofs.TrainedRules.Split
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false

@@ -8,6 +8,7 @@
    limit Cholesky factors, lower triangular, so τ*_w = Σ_(t,t') (Σ_s c_s ℓ_st m_st')² ≥ (c_last ℓ_last,last
    m_last,last)² > 0 (c_last = (1 + μ)/B ≠ 0). -/
 import TensorEngine.Proofs.MuonBatch.Gram
+import TensorEngine.Proofs.MuonBatch.Pivots
 
 set_option linter.deprecated false
 

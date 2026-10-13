@@ -4,8 +4,6 @@
    the factorisation of `E[g(masks) h(data)]` through independence (`Basic`), the product of two independent
    masks and the fresh-pair identities (`Pair`). -/
 import TensorEngine.Generated.Dropout
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Dropout.Basic
 import TensorEngine.Proofs.Dropout.Pair
 
 open MeasureTheory ProbabilityTheory

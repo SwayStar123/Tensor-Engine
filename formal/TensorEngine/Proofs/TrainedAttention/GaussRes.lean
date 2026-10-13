@@ -6,7 +6,7 @@
      linear form in W_o's array with coefficients N^(-1/2) h_i Z_j; E[h_i² v_{s,j}²] ≤ d/N is `glin` in W_v's array with
      the coefficients N^(-1/2) h_i xh_{s,l}; and Z_j² ≤ Σ_s v_{s,j}² (Jensen, attention weights at most 1);
    * Markov for the scores: P(|S| > 1) ≤ E S² ≤ κ² D d² / N². -/
-import TensorEngine.Proofs.TrainedAttention.GaussFwd
+import TensorEngine.Proofs.TrainedAttention.GaussClt
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,7 +17,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

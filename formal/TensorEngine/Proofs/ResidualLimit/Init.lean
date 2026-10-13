@@ -7,9 +7,9 @@
    This is the program of `Limits.gvars` (every matrix used once, no transposes): instruction k ∈ [1, L] has input
    act(x_(k-1)), x_(k-1) = u_0 + c Σ_(1 ≤ j < k) u_j a function of all earlier G-vars. Its master theorem gives
    independent N(0, v_k) limits, and the stream x_l ~ N(0, q_l) with q_0 = s0², q_(l+1) = q_l + c² σw² E act(√q_l Z)². -/
-import TensorEngine.Proofs.ResidualLimit.Gauss
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.ResidualLimit.Depth
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.ResidualLimit.Gauss
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

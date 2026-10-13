@@ -4,7 +4,6 @@
    pseudo-Lipschitz, the head average converges to the master theorem's expectation with the moments replaced by
    their limits (`block_master_stat`). No rank or nondegeneracy hypothesis (the program is moment free). -/
 import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Blocks.Block
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

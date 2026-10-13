@@ -4,7 +4,9 @@
    (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr`: the two agree
    at the limit moments), it is nondegenerate (`mu_nonDegenerate`), and `muon_exec_limit` transfers its limit to the
    executed program. -/
-import TensorEngine.Proofs.MuonBatch.Tau
+import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.MuonBatch.Pivots
+import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 set_option linter.deprecated false
 
@@ -15,7 +17,7 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open Limits (PseudoLipschitz)
-open TensorEngine.Programs.GenX.Muon (exists_pos_lt nzExec nzClip lip_nzClip thetaStarG_congr)
+open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip thetaStarG_congr)
 
 section Nondeg
 

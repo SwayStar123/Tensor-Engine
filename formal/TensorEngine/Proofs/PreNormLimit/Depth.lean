@@ -5,6 +5,7 @@
    `ResNet.qrec`. With the engine's multiplier c = c0 L^-α the total growth is governed by L^(1-2α): uniformly bounded in the
    depth for α ≥ ½, unbounded for α < ½, and for ε = 0 exactly s0² + l c² Fsq act (γ²). -/
 import TensorEngine.Proofs.PreNormLimit.Recursion
+import TensorEngine.Proofs.ResidualLimit.Relu
 
 open Filter Topology
 

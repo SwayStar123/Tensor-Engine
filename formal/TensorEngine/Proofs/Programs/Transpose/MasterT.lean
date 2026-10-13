@@ -4,9 +4,9 @@
    probability (`thetaHat_cvp`; `NonDegenerateT` for the division in b̂) and the LLN with a random parameter
    gives the limit E ψ(phiT k θ* ξ) (`netsorT_master`). When every Ż coefficient b*_t vanishes the limit is the
    gradient-independence (GIA) prediction (`limit_gia`). -/
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
-import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.Programs.Kernel
+import TensorEngine.Proofs.Programs.Transpose.LocPL
+import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

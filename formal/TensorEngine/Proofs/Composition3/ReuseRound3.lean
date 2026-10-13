@@ -3,9 +3,11 @@
    tight form with high probability for Gaussian W, from `RectOpNorm.lean`). General lemmas in `StepsBound.lean`;
    the moments of W W^T dy in `ReuseMoments.lean`. -/
 import TensorEngine.Generated.Steps
+import TensorEngine.Proofs.Composition3.Layer
+import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound
-import TensorEngine.Proofs.Composition3.RectOpNorm
+import TensorEngine.Proofs.Linear
 
 open MeasureTheory ProbabilityTheory
 

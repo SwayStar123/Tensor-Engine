@@ -5,9 +5,10 @@
    the transposed output as dO/dI = d times the limit of the mean of act(g1) g1, i.e. d E[xi act(xi)]
    = d E[act'(xi)] (Stein): the Z-dot coefficient is the dimension-class ratio d times the Stein coefficient E act'. -/
 import TensorEngine.Proofs.Blocks.ClassZdot
-import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.Moe
+import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Composition3.ReuseMoments
+import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

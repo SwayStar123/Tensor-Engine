@@ -3,7 +3,7 @@
    (1/(m B')) m Σ_u g(x'_u) = the distinct batch's, so the executed state (SGD on U and v, Muon on W, which see the
    gradients only) coincides at every width; and the program's initial arrays agree. -/
 import TensorEngine.Proofs.MuonBatch.Net
-import TensorEngine.Proofs.MuonBatch.Witness
+import TensorEngine.Proofs.MuonBatch.RowsProg
 import TensorEngine.Proofs.Programs.Restrict
 
 set_option linter.deprecated false

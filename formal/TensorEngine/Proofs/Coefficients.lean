@@ -8,19 +8,17 @@
    by kernel evaluation), `Coefficients.<Name>.nonzero`: every certified coefficient is nonzero, in its enclosure, at
    every configuration in the certificate's box. -/
 import TensorEngine.Generated.Coefficients
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Coefficients.Readout
-import TensorEngine.Proofs.Coefficients.FixedNorm
-import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.Coefficients.ActSups
-import TensorEngine.Proofs.Coefficients.MlpSgd
-import TensorEngine.Proofs.Coefficients.MlpAdam
-import TensorEngine.Proofs.Coefficients.MlpMuon
 import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
-import TensorEngine.Proofs.Coefficients.MlpTanhAdam
-import TensorEngine.Proofs.Coefficients.MlpSiluSgd
-import TensorEngine.Proofs.Coefficients.MlpSigmoidMuon
+import TensorEngine.Proofs.Coefficients.FixedNorm
+import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpGeluAdam
+import TensorEngine.Proofs.Coefficients.MlpMuon
+import TensorEngine.Proofs.Coefficients.MlpSgd
+import TensorEngine.Proofs.Coefficients.MlpSigmoidMuon
+import TensorEngine.Proofs.Coefficients.MlpSiluSgd
+import TensorEngine.Proofs.Coefficients.MlpTanhAdam
+import TensorEngine.Proofs.Coefficients.SmoothShift
 
 open MeasureTheory ProbabilityTheory
 

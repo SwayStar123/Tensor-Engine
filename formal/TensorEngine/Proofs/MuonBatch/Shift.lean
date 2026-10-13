@@ -1,7 +1,7 @@
 /- Shifting G-vars of a row of the batch Muon program: which columns of h1, h2, v read which G-vars, and how a shift of
    the G-vars of the transposed uses of one step (resp. of the forward use of one column) shifts h1 of the next step
    (resp. h2 of that column). -/
-import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.MuonBatch.Cols
 
 set_option linter.deprecated false
 

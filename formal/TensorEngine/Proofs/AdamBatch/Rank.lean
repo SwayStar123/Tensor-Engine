@@ -6,8 +6,9 @@
    from nonzero limit pivots of the TRANSPOSED uses of W alone (`rankStable_of_pivots`, via
    `GenX.rankStableG_of_degMomentFree`): the limit backward signals δh2_(t,b) are linearly independent in L².
    Nothing is assumed about the forward uses (the inputs x_b may be degenerate: repeated, or proportional). -/
-import TensorEngine.Proofs.AdamBatch.Limit
+import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.Programs.General.Algebra
 
 open MeasureTheory Finset
 

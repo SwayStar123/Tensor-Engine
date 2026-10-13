@@ -4,6 +4,7 @@
    (`ms_rmsnorm_change`), along EVERY trajectory. With the multiplier k = 1/L (alpha = 1) the conclusion of
    `substack_ss_uniform` holds for every n and every depth L >= 1 with the same constant: the hypotheses are satisfiable on a
    ray where width and depth grow. (The sublayer is nonlinear and nonzero; it is not attention.) -/
+import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedStack.SubStack
 
 set_option linter.unusedVariables false

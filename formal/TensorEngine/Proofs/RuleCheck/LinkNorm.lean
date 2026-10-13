@@ -3,6 +3,11 @@
    The model reads the norm input's forward scale as exact; here that is: the input's mean square is at least xlow
    for every draw and its expectation at most Cx xlow (it concentrates within a constant factor), with xlow having the
    input's scale from below. -/
+import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
+import TensorEngine.Proofs.RuleCheck.Link5Basic
+import TensorEngine.Proofs.RuleCheck.LinkNormBasic
+import TensorEngine.Proofs.RuleCheck.LinkNormClaims
 import TensorEngine.Proofs.RuleCheck.NormLip
 
 set_option linter.unusedSimpArgs false
@@ -17,33 +22,6 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-
-/-- The gain's step in channel c (a scalar: the step in the shared channel, 0 in the others). -/
-def gstep (dg : ℝ → ℝ) : Fin 3 → ℝ → ℝ
-  | 0 => dg
-  | _ => fun _ => 0
-
-/-- The norm's relative change in channel c (the input moves by dx_c, the gain stays). -/
-noncomputable def normRel (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) : ∀ N, Ω N → Fin (n N) → ℝ :=
-  fun N ω i => Ops.rmsnormGain (eps N) (fun _ => gv N) (fun j => X N ω j + DX c N ω j) i
-    - Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω) i
-
-/-- The norm's change in channel c (the input moves by dx_c, the gain by its step in the shared channel). -/
-noncomputable def normChg (n : ℝ → ℕ) (eps gv dg : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) : ∀ N, Ω N → Fin (n N) → ℝ :=
-  fun N ω i => Ops.rmsnormGain (eps N) (fun _ => gv N + gstep dg c N) (fun j => X N ω j + DX c N ω j) i
-    - Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω) i
-
-theorem ms_rmsnorm_le_one (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) :
-    Ops.meanSquare n (Ops.rmsnorm eps x) ≤ 1 := by
-  have h := (rms_norm_output_identity_holds n eps 1 x heps).2
-  have hgn : Ops.rmsnormGain eps (fun _ => (1 : ℝ)) x = Ops.rmsnorm eps x := by funext i; simp [Ops.rmsnormGain]
-  rw [hgn] at h; simpa using h
-
-theorem ms_mul_const (n : ℕ) (x : Fin n → ℝ) (c : ℝ) :
-    Ops.meanSquare n (fun i => x i * c) = c ^ 2 * Ops.meanSquare n x := by
-  simp only [Ops.meanSquare_eq, mul_pow, ← Finset.sum_mul]; ring
 
 /-- The three readings of the RMS norm's change (relative, saturated, the change itself with the gain's step), the
     content of `deltaHyp_normRms_of_lip`. -/
@@ -142,7 +120,6 @@ theorem normChange_bounds (n : ℝ → ℕ) (eps gv dg xlow : ℝ → ℝ) (heps
     unfold EQ
     simp only [integral_const, smul_eq_mul, probReal_univ, one_mul] at this
     linarith
-
 
 /-- **The RMS norm's change from its Lipschitz bound**: `DeltaHyp.normRms` for a real norm (uniform gain gv ~ σ,
     gain step dg ~ μ in the shared channel, ε ≥ 0), given that its input's mean square is at least xlow > 0 for every
