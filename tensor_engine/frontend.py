@@ -451,8 +451,8 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
             try:
-                forward.append(float(linear_effective_positions(x, y.grad)))
-                backward.append(float(linear_effective_positions(y.grad, x)))
+                forward.append(float(linear_effective_positions([(x, y.grad)])))
+                backward.append(float(linear_effective_positions([(y.grad, x)])))
             except ValueError as exc:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
         op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
@@ -2155,9 +2155,7 @@ class _Builder:
         output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_layout")
         order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs["source_batch_axis"] = 0
-        shape = tuple(
-            "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(source, k)[0]
-            for k, axis in enumerate(x.axes))
+        shape = self.physical_shape(source, x.axes)
         output.producer.attrs["physical_shape"] = tuple(shape[k] for k in order)
         if order != list(range(len(order))):
             output = self.g.reshape(output, self.feat_dims(x.axes), n.name + suffix + "_layout_permute",
@@ -2165,6 +2163,17 @@ class _Builder:
         return replace(x, tensor=output,
                        physical_axes=[axis.role for axis in x.axes],
                        storage_axes=tuple(axis.role for axis in x.axes))
+
+    def physical_shape(self, node, axes, indices=None):
+        """Physical shape with a single nontrivial position extent inferred at execution."""
+        indices = range(len(axes)) if indices is None else indices
+        shape = ["batch" if axes[k].role == "batch" else axes[k].dim if axes[k].role == "feat"
+                 else self.sizes(node, k)[0] for k in indices]
+        positions = [j for j, k in enumerate(indices)
+                     if axes[k].role == "pos" and self.sizes(node, k)[0] != 1]
+        if len(positions) == 1:
+            shape[positions[0]] = "infer"
+        return shape
 
     def add_table(self, n, x: Value, x_node, table_node) -> Value:
         """x + T for a fixed table T of O(1) entries (a buffer, or computed from buffers only): an offset like
@@ -2343,9 +2352,8 @@ class _Builder:
                 tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
                                         n.name + "_key_singletons")
                 tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                tensor.producer.attrs["physical_shape"] = tuple(
-                    "batch" if b.axes[k].role == "batch" else b.axes[k].dim if b.axes[k].role == "feat"
-                    else self.sizes(n.args[1], k)[0] for k in kept)
+                shape = self.physical_shape(n.args[1], b.axes, kept)
+                tensor.producer.attrs["physical_shape"] = tuple(shape)
                 b = Value(tensor, [b.axes[k] for k in kept],
                           physical_axes=[b.axes[k].role for k in kept])
             a = self.canonical_operand(n, a, "_query_canonical")
@@ -2371,9 +2379,8 @@ class _Builder:
                 tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
                                         n.name + "_value_singletons")
                 tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                tensor.producer.attrs["physical_shape"] = tuple(
-                    "batch" if b.axes[k].role == "batch" else b.axes[k].dim if b.axes[k].role == "feat"
-                    else self.sizes(n.args[1], k)[0] for k in kept)
+                shape = self.physical_shape(n.args[1], b.axes, kept)
+                tensor.producer.attrs["physical_shape"] = tuple(shape)
                 b = Value(tensor, [b.axes[k] for k in kept],
                           physical_axes=[b.axes[k].role for k in kept])
             v = self.canonical_operand(
@@ -2473,9 +2480,8 @@ class _Builder:
             output = self.g.reshape(x.tensor, new, n.name)
             output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
                 if x.physical_axes is not None else 0)
-            output.producer.attrs["physical_shape"] = tuple(
-                "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(n, k)[0]
-                for k, axis in enumerate(axes))
+            shape = self.physical_shape(n, axes)
+            output.producer.attrs["physical_shape"] = tuple(shape)
             result = Value(output, axes)
             if not self.standard_layout(result):
                 result.physical_axes = [axis.role for axis in axes]
