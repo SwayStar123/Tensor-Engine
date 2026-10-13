@@ -376,19 +376,20 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted,
-                                        Kronecker)
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,)
+    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
+                                        POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted, Kronecker)
+    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
     assert Elementwise(power=2).assumes == ()
     assert Elementwise(damped=False).assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, FLAT_SPECTRUM)
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, *orthogonal)
     assert transforms(ADAM) == ()
     assert transforms(LION) == (POST_FILTER_NORMALISATION_FIXED_BETA,)
     assert transforms(Chain(Kronecker())) == ()
@@ -497,12 +498,42 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
-    from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
-    assert Orthogonal(rank="one").assumes == ()
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
+    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    assert Orthogonal(rank="one").assumes == common
+    assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
+
+
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer()])
+def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
+    from tensor_engine.calculus import (Elementwise, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH)
+    geometry = param_geometry(graph)
+    stated = derive_for(graph, MUON, init_independent_of=("depth",)).stated
+    for name, param in graph.params.items():
+        if not param.trainable:
+            continue
+        transform = MUON.transform_for(param, geometry[name])
+        if isinstance(transform, Orthogonal):
+            assert ORTHOGONAL_SATURATED_BRANCH in transform.assumes, name
+            assert ORTHOGONAL_INPUT_CAPTURE in transform.assumes, name
+            assert ORTHOGONAL_SATURATED_BRANCH in stated, name
+            assert ORTHOGONAL_INPUT_CAPTURE in stated, name
+        elif isinstance(transform, Elementwise):
+            assert ORTHOGONAL_SATURATED_BRANCH not in transform.assumes, name
+            assert ORTHOGONAL_INPUT_CAPTURE not in transform.assumes, name
+        else:
+            pytest.fail(f"{name}: unexpected Muon transform {transform}")
+
+
+@pytest.mark.parametrize("z", [Fraction(1, 3), Fraction(1), Fraction(5, 2)])
+def test_input_capture_correction_keeps_symbolic_output_action_order_one(z):
+    kappa = Mono.of(width=-z)
+    lr_correction = Mono.of(width=z / 2)
+    assert lr_correction * 2 + kappa == Mono()
 
 
 def test_manifold_names_are_str_enums():

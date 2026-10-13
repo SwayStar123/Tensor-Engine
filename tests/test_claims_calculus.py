@@ -505,6 +505,40 @@ def test_executed_newton_schulz_orbit_and_band():
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 
+def test_one_large_singular_value_does_not_make_the_update_polar_like():
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
+    gain = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+    linear_crossover = gain ** -1
+    tail = linear_crossover / 100
+    normalised = torch.full((32,), tail, dtype=torch.float64)
+    normalised[0] = math.sqrt(1 - 31 * tail ** 2)
+    assert normalised.max() > linear_crossover
+    mapped = torch.tensor([newton_schulz_polynomial(float(t)) for t in normalised])
+    assert 17 / 25 <= mapped[0] <= 121 / 100
+    assert torch.all(mapped[1:] < 0.02)
+    assert mapped.square().sum() < 2
+
+
+def test_marchenko_pastur_knee_and_nesterov_effective_sample_range():
+    from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
+    a, k = NEWTON_SCHULZ[0], NEWTON_SCHULZ_STEPS
+    knee = a ** (2 * k)
+    below, above = knee / 100, knee * 100
+    assert newton_schulz_polynomial(below ** -0.5) >= 17 / 25
+    assert newton_schulz_polynomial(above ** -0.5) < 0.11
+    assert 2.3e5 < knee < 2.4e5
+    assert 9.4e5 < 4 * knee < 9.5e5
+
+    mu = 0.95
+    s2 = (1 + mu) ** 2 + mu ** 4 / (1 - mu ** 2)
+    s4 = (1 + mu) ** 4 + mu ** 8 / (1 - mu ** 4)
+    n_cov_per_token = s2 ** 2 / s4
+    assert n_cov_per_token == pytest.approx(8.194, rel=1e-4)
+    width, batch = 4096, 1024
+    assert width < batch * n_cov_per_token
+    assert 16 * width > batch * n_cov_per_token
+
+
 def test_executed_soap_first_step_counts_rotated_entries():
     """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`torch_precond.chain_direction('soap')`, its own
     eigenbases) has ||S||_F^2 = sum Phi(R)^2 <= #{R != 0}, R = QL^T G QR. For a rank-r G with distinct nonzero singular

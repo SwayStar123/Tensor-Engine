@@ -1,4 +1,7 @@
 # Done
+- **P0.10.8 Muon width assumptions, partial (2026-10-13).** `Orthogonal` now states the fixed-quintic linear
+  crossover, its flat-spectrum premise, and joint evaluated-input/update capture. Structural certificates remain open.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

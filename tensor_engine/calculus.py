@@ -45,6 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -494,6 +495,31 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
+_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
+ORTHOGONAL_SATURATED_BRANCH = Stated(
+    "orthogonal saturated Newton-Schulz branch",
+    "The width rule reads the fixed-depth quintic as a saturated, polar-like map. With the executed linear "
+    f"coefficient a={NEWTON_SCHULZ[0]:g} and K={NEWTON_SCHULZ_STEPS} steps, a^K={_NS_LINEAR_GAIN:.6g}; this "
+    "assumes a flat relevant spectrum: every one of the r singular directions used by the width rule has "
+    "s_i/||Y||F = Theta(r^-1/2) and min_i s_i/||Y||F >> a^-K = "
+    f"{_NS_LINEAR_CROSSOVER:.6g}. Hence r << a^(2K) = {_NS_LINEAR_GAIN ** 2:.6g}. For an isotropic "
+    "Marchenko-Pastur spectrum the bulk knee is p approximately a^(2K) (the square upper edge reaches it near "
+    "4 a^(2K)); MP does not bound the smallest singular values and therefore does not replace the flat-spectrum "
+    "hypothesis. With weighted token gradients, N_cov = B S2^2/S4, where S2 and S4 are the sums of squared and "
+    "fourth-power filter weights: the MP range also requires the matrix width not to exceed N_cov, while "
+    "width much larger than N_cov is token-limited and needs the flat-spectrum hypothesis directly. Below the "
+    "linear crossover the map is approximately a^K Y/||Y||F.")
+ORTHOGONAL_INPUT_CAPTURE = Stated(
+    "orthogonal input-covariance capture",
+    "Condition on the update-time history that fixes the executed update U, and draw the evaluation-time input x "
+    "from its conditional law. Define C_in = E[x x^T | history] and "
+    "H_U = E[||U x||^2 | history] = tr(U C_in U^T). "
+    "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
+    "not either marginal scale or the update's entry RMS. If kappa_in ~ n^-z, output action is proportional to "
+    "lr^2 kappa_in, so the learning-rate width exponent receives +z/2. The graph does not determine this joint "
+    "alignment and capture, so it is stated rather than inferred from a parameter role.")
+
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
@@ -530,7 +556,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (FLAT_SPECTRUM,)  # one singular value is trivially flat
+        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
     def variants(cls):
