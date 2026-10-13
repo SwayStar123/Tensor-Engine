@@ -586,6 +586,17 @@ def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
                         training=TrainingScale())["W_h1"].one_minus_beta1 == Mono()
 
 
+def test_anytime_rejects_undetermined_schedules():
+    from tensor_engine.sde import anytime
+
+    crossover = schedule(True, TrainingScale(epsilon_response="undetermined"))
+    below = schedule(True, TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration"),
+                     memory_class="fixed")
+    for unresolved in (crossover, below):
+        with pytest.raises(ValueError, match="undetermined schedule"):
+            anytime(unresolved, 4000, 1000)
+
+
 def test_anytime_rendering_of_the_duration_rules():
     """No planned length: lr ~ t^-1/2 (noise regime; also SGD at fixed batch: the total injected noise
     is held fixed, not Robbins-Monro's 1/t), 1 - beta ~ 1/t (growing-window average); nothing moves

@@ -1,9 +1,4 @@
-"""Batch-size and training-duration exponent rules.
-
-Running-second-moment transforms use the exact two-moment clock change with
-``a=max(A, sigma/sqrt(D))`` and ``b=max(A, sigma/sqrt(B))``.  Other transforms retain the
-SDE injected-noise rule.  Results multiply the width/depth rules.
-"""
+"""Batch and duration exponents from a transform's response and memory assumptions (multiplying width / depth rules)."""
 from __future__ import annotations
 
 import itertools
@@ -313,13 +308,10 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
 
 
 def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float) -> dict[str, float]:
-    """Render planned-duration exponents at the current token count, relative to
-    ``tokens_at_start``; ratios before the start are clamped to one. This is the adiabatic anytime
-    approximation described in ``docs/research/adam_clock_rule.md``.
-
-    Returns the multipliers of lr, eps, weight_decay and both beta complements relative to their values at
-    ``tokens_at_start``.
-    """
+    """Render the adiabatic planned-duration factors at the current token count (clamped at ``tokens_at_start``)."""
+    unresolved = {name: str(value) for name, value in vars(exps).items() if isinstance(value, Undetermined)}
+    if unresolved:
+        raise ValueError(f"no anytime factors for an undetermined schedule: {unresolved}")
     ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
 
     def factor(m: Mono | None) -> float:
