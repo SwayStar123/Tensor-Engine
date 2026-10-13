@@ -803,30 +803,44 @@ def _expect(fn, *args) -> tuple | str:
 
 def _helper_queries(queries: dict) -> None:
     n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
+
+    def add(name, fn, **fields):
+        """One helper call; a piecewise result is compared along rays (`_rays`), every argument projected."""
+        def encode(v):
+            return _l(v) if isinstance(v, list) else v if isinstance(v, str) else _o(v)
+
+        def at(v, rates):
+            return [at(x, rates) for x in v] if isinstance(v, list) else v if isinstance(v, str) else _along(v, rates)
+
+        expected = _expect(fn, *fields.values())
+        if expected == ERROR or not any(isinstance(m, Envelope) for m in expected[0]):
+            queries[_query(name, {k: encode(v) for k, v in fields.items()})] = expected
+            return
+        monos = [m for v in fields.values() for m in (v if isinstance(v, list) else [v]) if isinstance(v, (list, Mono))]
+        for rates in _rays(sorted({a for m in monos if m is not None for a in m.axes})):
+            projected = {k: at(v, rates) for k, v in fields.items()}
+            queries[_query(name, {k: encode(v) for k, v in projected.items()})] = _expect(fn, *projected.values())
+
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
     hows = ["aligned", "independent", "diluted", "1/2", "1/3", "0", "2"]
     for size in sizes:
         for how in hows:
             for dil in (Mono(), P, n + P):
-                queries[_query("sum_gains", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules.sum_gains, size, how, dil)
-                queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
-                queries[_query("effective_count", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules._effective_count, size, how, dil)
+                add("sum_gains", rules.sum_gains, size=size, how=how, diluted=dil)
+                add("init_gain", rules.init_gain, size=size)
+                add("effective_count", rules._effective_count, size=size, how=how, diluted=dil)
     for fi in sizes:
         for fo in sizes:
             for how in ["aligned", "independent", "sign", "flat", "1/2", "diluted"]:
                 for pos in (Mono(), P):
                     for rank in (None, Mono(), P):
-                        fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
-                        queries[_query("update_gains", fields)] = _expect(rules.update_gains, fi, fo, how, pos, rank)
+                        add("update_gains", rules.update_gains, fi=fi, fo=fo, how=how, positions=pos, rank=rank)
             for share in (None, Mono(), n * Fraction(-1, 2), L * -1, n * -2 + L * Fraction(-1, 2), P * -1):
-                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), "share": _o(share)})] = \
-                    _expect(rules.propagation_gain, fi, fo, share)
+                add("propagation_gain", rules.propagation_gain, fi=fi, fo=fo, share=share)
     term_lists = [[n, n], [n, L], [n + L, n, L], [Mono(), n * -1, n], [n * Fraction(1, 2) + P, n * Fraction(1, 2), n],
                   [L, n, L, n + L, Mono()]]
     for terms in term_lists:
-        queries[_query("prune", {"terms": _l(terms)})] = _expect(rules._prune, list(terms))
+        add("prune", rules._prune, terms=list(terms))
 
 
 def _run_lean(queries: list[str]) -> list[str]:
@@ -1887,9 +1901,12 @@ def _attribute_encoding_witnesses():
                 if attr == "over":
                     pair = tuple((value,) for value in pair)
                 calls = []
-                for value in pair:
-                    owner.attrs[attr] = value
-                    calls.append(_call(*args))
+                try:
+                    for value in pair:
+                        owner.attrs[attr] = value
+                        calls.append(_call(*args))
+                except _Piecewise:
+                    continue                  # no witness here: this context's mutated answer is piecewise
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
