@@ -143,7 +143,7 @@ def test_sde_weight_decay_is_the_same_principle(e, p):
 
     This algebraic check does not cover Muon/normalised momentum, whose post-filter normalisation violates that premise.
     """
-    s = schedule(scale=TrainingScale("noise"), update_power=e, eps_power=p)
+    s = schedule(scale=TrainingScale(), update_power=e, eps_power=p)
     sigma = Mono.of(batch=F(-1, 2))
     tau = (s.lr + sigma - sigma * (1 - e)) * 2
     (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=tau / 2, lr=s.lr)
@@ -269,9 +269,9 @@ def test_adam_ema_correlation_closed_form():
     (Sphere(ADAM, per="row", step="raw"), (False, False, True, True)),
     (Sphere(MUON, edge=ADAM), (False, False, True, True)),
     (Sphere(MUON, edge=ADAM, exclude_input=True), (True, False, True, True)),
-    (calculus.Chain(calculus.Grafted(calculus.Elementwise(), calculus.Kronecker())),
+    (calculus.Chain(calculus.Grafted(calculus.Elementwise(), calculus.Elementwise())),
      (False, False, True, False)),
-    (calculus.Chain(calculus.Grafted(calculus.Identity(), calculus.Orthogonal())),
+    (calculus.Chain(calculus.Grafted(calculus.Orthogonal(), calculus.Orthogonal())),
      (False, False, True, False)),
 ], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
 def test_plain_step_matches_each_optimizer_geometry(opt, expected):
