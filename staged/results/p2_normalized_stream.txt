@@ -1,0 +1,97 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to P2 (alpha = 1/2 for an nGPT-style normalised
+residual stream with learned per-coordinate steps). Bundle (not available here): proofs.md, normalized_residual_results.zip,
+all_runs.csv.
+
+MAIN: depth-independent init of the step a_l is compatible with stable, nonzero stream learning at alpha = 1/2; the extra
+L^-1/2 is not required. Three distinct requirements: (i) bounded activations and finite-step updates (normalisation makes
+this easy; even depth-independent lrs satisfy it); (ii) a depth-uniform, non-saturating response to the base lr under
+coherent nondegenerate learning: eta_a ~ L^(alpha-1), eta_A, eta_B ~ L^(alpha-1)/n; (iii) order-one own-parameter
+feature change in every block at fixed block input: needs an EFFECTIVE residual exponent 1 (at imposed alpha = 1/2,
+another L^-1/2 in a_l(0) is one way). The extra factor is justified only by (iii).
+
+1. EXPONENTS. RMS coordinates <x,y>_n = x^T y/n, N(x) = x/||x||_n; c = L^-alpha, k_L = L^(alpha-1), L c k_L = 1;
+a_l(0) = a0 1 (separately trainable coordinates). Table (alpha = 1/2 | alpha = 1): a_l(0) Theta(1) | Theta(1); matrix init
+sd Theta(n^-1/2) | Theta(n^-1/2); Adam gate lr Theta(L^-1/2) | Theta(1); hidden-matrix lr Theta(L^-1/2/n) | Theta(1/n);
+matched raw Adam eps (gate and active matrices) Theta(L^-1/2/n) | Theta(L^-1/n); own-parameter normalised-branch change
+at fixed input Theta(L^-1/2) | Theta(1); aggregate stream change Theta(1) | Theta(1). Smaller eps also non-dominating.
+The lr rows are the non-saturating coherent-learning boundary, not necessary for finite activations: Adam's coordinate
+bound |Delta W_ij| <= C_t eta_W gives ||Delta W||_op <= C_t lambda even at eta_W = lambda/n, eta_a = lambda; a compiler using
+only amplitude bounds cannot reject larger depth rates because the final stream-change bound saturates.
+nuGPT (arXiv 2604.27077) derives L^(alpha-1)/n for a simplified normalised network (signGD, unaligned-transport
+assumption) and prescribes effective alpha = 1 (context, not a proof here).
+Effective gate p_l = c a_l: p_l(0) ~ L^-alpha, eta_p ~ L^-1, eps_p ~ 1/n; gauge eta_a = eta_p/c, eps_a = c eps_p.
+
+2. NORMALISATION CANCELLATION. u = N(F(h)), s = c a0, q = <h,u>_n; h+ = ((1-s)h + s u)/rho, rho^2 = (1-s)^2 + s^2 + 2s(1-s)q;
+(1) N((1-s)h + s u) = N(h + (s/(1-s)) u) for s < 1; P_h = I - h h^T/n: (2) h+ - h = s P_h u + s^2[(1-q) P_h u - ((1-q^2)/2) h]
++ O(s^3): no first-order -s h drift, a second-order curvature drift (matters at alpha = 1/2).
+Gaussian init (fresh Gaussian output projection: normalised output uniform on the sphere; covers Gaussian linear and
+two-matrix ReLU blocks): q -> 0 width first; rho = sqrt((1-s)^2 + s^2), A = (1-s)/rho, B = s/rho; H_{l+1} = A H_l + B Z_l;
+(3) <h_L, h_0>_n -> A^L -> e^(-a0^2/2) (alpha = 1/2), 1 (alpha = 1): nondegenerate with constant a0.
+(4) tangent transport: squared multiplier ((1-s)^2 + s^2 chi)/((1-s)^2 + s^2) = 1 + (chi - 1) B^2; square Gaussian linear chi = 1;
+F = B phi(A h), Var A_ij = sigma_A^2/n: chi = sigma_A^2 E[phi'(sigma_A Z)^2]/E[phi(sigma_A Z)^2] (ReLU 1); bounded chi gives
+exp(O(L s^2)) not exp(O(L s)). Forward-adapted init result only (optimizer sources depend on backward signals).
+
+3. DIRECT COHERENCE. Fixed-input active Adam update: delta_F = ||D_theta N(F)[Delta theta]||_n ~ n eta_W; gate scale eta_a;
+injections c a0 delta_F and c eta_a. (5) ||N(F + DF) - N(F)||_n <= min{2, 2||DF||_n/||F||_n} (using only 2 loses the
+L^(alpha-1) dependence). Loss -f, f = <v, h_L>_n, d_l the local first-order source from the actual first Adam increment,
+z_l = T_{L,l+1} d_l; first Adam update Delta theta_p = -eta_p g_p/(|g_p| + eps_p); (6) <v, z_l>_n = sum_{p in l} eta_p g_p^2/(|g_p|
++ eps_p) >= 0. If scores Theta(1/L) and ||z_l|| = O(1/L): (7) ||sum z||^2/sum ||z||^2 = Theta(L). Non-saturating boundary
+L c n eta_W = Theta(1), L c eta_a = Theta(1). Larger rates make first-order sensitivity grow with depth; the executed state
+stays bounded. Vs pre-norm: same direct boundary (eta_A, eta_B ~ k_L/n, gains ~ k_L); normalisation removes first-order
+radial drift, projects into changing tangent spaces, adds a coherent second-order curvature term (L s^2 = Theta(1) at
+alpha = 1/2): one propagated-coherence exponent mixing centred first-order noise with it is too coarse.
+
+4. PROVED ACTUAL-ADAM THEOREM (structured dense linear blocks). n even; F_l(h) = W_l h, W_l(0) = R_l, (8) R_l^T = -R_l,
+R_l^T R_l = I (dense, entries ~ n^-1/2: Haar-conjugated canonical skew-orthogonal; all entries trainable; NOT an iid
+Gaussian MLP theorem). 0 < a0 <= 1/4, normalised Gaussian input, independent Gaussian readout v, loss -<v, h_L>_n, actual
+bias-corrected Adam, zero moments, no decay; (9) eta_W = lambda k_L/n, eta_a = lambda k_L, eps_W = e_W c/n, eps_a = e_a c/n.
+Init: h perp R_l h, Phi_l^0(h) = Q_l h, Q_l = ((1-s)I + s R_l)/rho, (10) Q_l^T Q_l = I (exact isometry on the sphere).
+For 0 <= lambda <= 1/16, every even width and depth: (11) ||h_L^1 - h_L^0||_n <= 8 lambda; (12) ||h_L^1 - h_L^0 - lambda hdot_L||_n
+<= 740 lambda^2 (executed network). G(sigma, e) = E[(sigma Z1 Z2)^2/(|sigma Z1 Z2| + e)]; (13) <v, hdot_L>_n -> G(sqrt2/rho, e_a)
++ G(a0/rho, e_W) in probability for fixed L; mu_a = 2 sqrt2/pi, mu_W = 2 a0/pi; (14) d* = mu_a^2/(mu_a + e_a) + mu_W^2/(mu_W + e_W)
+lower-bounds (13) (rho <= 1, Jensen); (15) f^1 - f^0 >= d* lambda - 740 lambda^2 - o_P(1); for 0 < lambda <= min{1/16, d*/1480}
+at least d* lambda/2 - o_P(1); stream movement bounded below and above by depth-independent multiples of lambda at both
+alpha. Works with matrices or gates frozen (drop the term). a0 = 1/4, e_a = e_W = 0.05: d* >= 0.9740548, lambda <= 0.000658145
+(not optimised); keep lambda <= a0/2 for nonnegative gates. Constants: first-step ||Delta W_l||_op <= lambda k_L, ||Delta a_l||_inf
+<= lambda k_L; (16) ||Phi_l(t,h) - Q_l h||_n <= 8 c t k_L, ||D_h Phi_l - Q_l||_tangent <= 80 c t k_L, ||d_t^2 Phi_l||_n <= 200 c k_L^2;
+||h_l(t) - h_l(0)||_n <= 8 t l/L; remainder 640 t^2 + 100 k_L t^2 <= 740 t^2 (L c k_L = 1 makes it depth-uniform).
+Two steps: (17) |U_2| <= C2 = sqrt((1+beta2)(1 + beta1^2/beta2))/(1+beta1) (= 1.00113257445 at (0.9, 0.99)); if (1 + C2) lambda
+<= 1/16: (18) ||h_L^2 - h_L^0||_n <= 8(1 + C2) lambda, (19) ||h_L^2 - h_L^1||_n <= 8(2 + C2) lambda (stability only; step-2
+positivity not claimed: g1 = -beta1 g0 cancels the first moment). Binary logistic: replace e_a, e_W by 2e_a, 2e_W.
+
+5. ORDINARY MLP, CONDITIONAL. F_l = B_l ReLU(A_l h); along the actual parameter interpolation: ||F_l(h_l)||_n >= r_F > 0,
+||h_l + c a_l (u_l - h_l)||_n >= r_z > 0, operator norms <= M, ||a_l||_inf <= a*, tangent suffix transports <= K; eta_a =
+lambda_a k_L, eta_A = lambda_A k_L/n, eta_B = lambda_B k_L/n: (20) max_l ||h_l^new - h_l^old||_n <= (K C_t/r_z)[2 lambda_a +
+(a* M/r_F)(lambda_A + lambda_B)]. The unresolved hypothesis for a trained Gaussian stack is the pathwise transport bound
+K = O(1), not an extra init power for a_l. Response certificate: Gamma = (n/c) g, eps = (c/n) e; (21) R_group = average
+Gamma^2/(|Gamma| + e); (22) >= p g*^2/(g* + e) if a fraction p has |Gamma| >= g*. Attention: same depth multiplier after the
+role's local tangent-response scale; width exponents need head scaling, logit normalisation, leading-zero Q/K gradients,
+post-normalisation capture.
+
+6. GENERALISATIONS. a0 ~ L^-beta, A = alpha + beta in [1/2, 1]: (23) eta_W ~ L^(A-1)/n, eta_a ~ L^(alpha-1); (24) eps_W ~ L^-A/n,
+eps_a ~ L^-alpha/n (a0 enters matrix gradients, not the gate's own). At imposed alpha = 1/2: beta = 0 aggregate learning
+Theta(1) with own-parameter change O(L^-1/2); beta = 1/2 effective A = 1, order-one own-parameter change with eta_W ~ 1/n
+(a different valid regime). Scalar init matters: P_h diag(a)(u - h) has a -P_h diag(a) h term unless a is scalar;
+F(h) = -h, diagonal gate: h_L ~ (I - 2c diag(a))^L h_0, coordinate ratios exp(-2Lc(a_i - a_j)): exp(Theta(sqrt L)) at
+alpha = 1/2 for depth-independent anisotropy; learned anisotropy at k_L has budget L c k_L = 1. Input-dependent a_l adds
+c diag(u - h) D_h a_l. Normalisation does not guarantee stable transport: at a fixed point N(F(h)) = h with
+D N(F)(h) v = kappa v, D Phi v = [1 + s(kappa - 1)] v, amplification exp(Theta(L s)). Matrix init powers are partly gauge
+(exact homogeneous normalisation removes an overall scale; p = s theta: eta_theta = eta_p/s, eps_theta = s eps_p).
+Positive-eps RMS norm: output not exactly on a sphere; track radii; denominators bounded away from zero.
+Muon: raw spectral update U with ||D_W N(F)[U]||_n = Theta(1): (25) eta_Muon ~ L^(alpha-1) (no 1/n); divide by q(n) for an
+implementation's size multiplier; capture checked after projection (P_u(x) U x/||F(x)||_n); Muon Frobenius-normaliser
+eps is O(c) for O(c/n)-entry square gradients. Conditional; no Muon experiments.
+
+7. FLOAT64 (two actual torch.optim.Adam steps, both normalisations in backprop). F = B ReLU(A h), A, B ~ N(0, 1/n),
+a_l(0) = 0.5, eta_A = eta_B = 0.1 k_L/n, eta_a = 0.1 k_L, eps = 0.05 c/n, betas (0.9, 0.99), wd 0, input and readout frozen; three
+seeds, n = 128 (alpha, L: step-1 stream movement, step-2, fixed-input branch change step 1, direct-source coherence / L):
+1/2, 16: 0.1790, 0.1667, 0.02843, 0.702; 1/2, 64: 0.1695, 0.1581, 0.01422, 0.694; 1/2, 256: 0.1549, 0.1453, 0.00698, 0.714;
+1, 16: 0.1538, 0.1435, 0.11058, 0.773; 1, 64: 0.1488, 0.1389, 0.11046, 0.775; 1, 256: 0.1490, 0.1406, 0.11075, 0.776. Without
+the depth correction at alpha = 1/2: step-1 movements 0.5888, 0.8288, 0.9599 at L = 16, 64, 256 (not blowups: growing,
+bounded angular response). Also widths 64, 256, gate-only / matrix-only, effective-alpha-1, Gaussian linear and
+structured blocks, normalisation eps 1e-6 and 1e-3. Tangent-identity (6) max discrepancy 1.39e-16. 120 two-step runs,
+240 step records; no attention experiment.
+COMPILER (source): do not turn ||Delta h||_n <= 2 into infeasibility; separate certificates for amplitude stability,
+tangent transport, nonzero optimizer response, non-saturating lr sensitivity. Scalar init, imposed alpha = 1/2, usual
+muP roles: a_l(0) ~ 1, eta_a ~ L^-1/2, eta_W ~ L^-1/2/n, eps_Adam ~ L^-1/2/n; acceptance for trained MLPs depends on transport
+and response certificates; reserve a_l(0) ~ L^-1/2 for the stronger effective-alpha-1 regime.

@@ -1,0 +1,71 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to P3 (attention propagated coherence at
+alpha = 1/2 after one actual Adam step). Bundle (not available here): PROOFS.md, check_attention.py,
+attention_coherence_results.zip.
+
+MAIN: deterministic reduction: at the boundary rates the contribution of the changing Q/K/V/O and norm gains already
+satisfies the O(1/L) input-normalised Gram bound (no independence needed). Remaining open: the INITIAL-weight attention
+map acting on the actual Adam-moved inputs, for nonzero independent Gaussian Q/K/V/O (not proved). The proposed Gram
+alternative needs a factor 1/L. An exact actual-Adam example (zero-initialised O, so not a counterexample to the
+nondegenerate Gaussian setting) has kappa_P = Theta(L) with a stable O(1/L) Gram.
+
+1. GRAM NORMALISATION. D_{j,t} = max_{s<=t} ||x^1_{j,s} - x^0_{j,s}||_n, R_{j,t} = P_{j,t}/D_{j,t} (0 if D = 0), B^(m,t)_jk =
+<R_j, R_k>_n, j, k < m. Since P_j contains c = L^-1/2, the local bound ||P_{j,t}|| <= c K_Lip D_{j,t} gives (1)
+lambda_max(B^(m,t)) <= tr B <= (m/L) K_Lip^2 <= K_Lip^2: the O(1) target is already true and does not close the recursion.
+Needed: (2) lambda_max(B^(m,t)) <= K*/L, or the trajectory-specific (3) ||sum_{j<m} P_{j,t}||^2 <= (K*/L) sum_{j<m} D_{j,t}^2;
+with direct + embedding movement prefix norm <= A: (4) D_{m,t}^2 <= 2A^2 + (2K*/L) sum D^2 <= 2A^2 e^(2K*). Counterexample to the
+weak bound: z_{j+1} = (1 + c) z_j: B = c^2 11^T, lambda_max = m/L <= 1, z_L = (1 + L^-1/2)^L z_0 unbounded.
+
+2. PATHWISE REDUCTION. f_j^a(X) = Attn_{theta_j^a}(gamma_j^a . N_eps(X)), a in {0, 1}. (5) P_j = Q_j + E_j, (6) Q_j =
+c[f_j^0(X_j^1) - f_j^0(X_j^0)] (initial map), (7) E_j = c[(f_j^1 - f_j^0)(X_j^1) - (f_j^1 - f_j^0)(X_j^0)]; X_j^1 the actual
+post-Adam input. (8) first Adam step Delta theta_i = -eta_i g_i/(|g_i| + eps_i) (exact). (9) n x n matrix at eta_W = a_W c/n:
+||Delta W||_op <= ||Delta W||_F <= n eta_W = a_W c; (10) gain at eta_gamma = a_gamma c: ||Delta gamma||_inf <= a_gamma c (no
+independence needed). Smooth constant: effective operators <= M, changes <= delta = A c, input ball max_s ||U_s||_n <= R,
+logits q^T k/d: (11) ||D Attn_theta1(U) - D Attn_theta0(U)|| <= delta C_att(M, R), (12) C_att = 2M + 10 M^3 R^2 + 8 M^5 R^4
+(prefix-maximum RMS to output RMS; no prefix-length dependence). Softmax (13) ||Dp(s)[a]||_1 <= ||a||_inf, ||D^2 p(s)[a,b]||_1
+<= 2||a||_inf ||b||_inf (D^2 p[a,b]_i = p_i[(a_i - E_p a)(b_i - E_p b) - Cov_p(a,b)]); logits ||Delta s||_inf <= 2 M R^2 delta,
+||D_U s|| <= 2 M^2 R, ||Delta D_U s|| <= 4 M R delta; head output ||D_U y|| <= M(1 + 2M^2 R^2), ||Delta D_U y|| <= delta(1 + 8M^2 R^2
++ 8M^4 R^4). With ||N_eps(X)||_n <= 1, Lip(N_eps) <= eps^-1/2: (14) ||E_{j,t}||_n <= (C_E/L) D_{j,t}, C_E = (A/sqrt eps)(2M + 10M^3
++ 8M^5) (finite width, pathwise, actual Adam). (15) endpoint constants: M0 initial head-projection / O norms, a* matrix lr
+constants, gamma init 1, G = 1 + a_gamma: A = max{a_O, a* G + M0 a_gamma}, M = max{M0 + a_O, (M0 + a*) G} (independent of n, L,
+T for fixed H if the initial operator norms are). (16) lambda_max(B^E) <= m C_E^2/L^2; (17) sqrt lambda_max(B) <=
+sqrt lambda_max(B^Q) + C_E sqrt(m)/L; (18) lambda_max(B^Q) <= K0/L implies lambda_max(B) <= (sqrt K0 + C_E)^2/L; same for (3).
+
+3. REMAINING STATEMENT: bound (19) Q_j = c[f_j^0(X_j^1) - f_j^0(X_j^0)] with the actual Adam X_j^1. Independent Gaussian weights
+do not make it incoherent (inputs can depend on transposed uses of the same weights): W_j iid N(0, 1/n), ||s||_n = 1,
+u_j = W_j^T s, P_j = c W_j u_j: ||u_j||^2 -> 1, B -> c^2(I + 11^T), (20) lambda_max(B) -> (L+1)/L, kappa_P -> (L+1)/2 (u_j not
+asserted to be Adam stream changes; identifies the proof obligation). Stability vs kappa: with a response-energy floor
+(21) sum ||P_{j,t}||^2 >= (nu/L) sum D_{j,t}^2, (22) kappa_P <= (sqrt K0 + C_E)^2/nu; without it the Gram can be small and kappa large.
+
+4. ZERO-O EXAMPLE (actual Adam; not the nonzero-Gaussian case). T = 1, no MLP, N(x) = x/sqrt(||x||_n^2 + 1), Q/K/V iid N(0, 1/n),
+O_j^0 = 0, trainable embedding e_i iid N(0,1), Rademacher scalar head s, loss -<s, x_L>_n (no final RMS norm). (23)
+eta_QKVO = c/n, eps_QKVO = c/n, eta_gamma = c, eps_gamma = c/n, eta_e = 2, eps_e = 1/n; zero decay, any betas in [0,1). Streams start
+at e; z_j = V_j N(e); g_O = -(c/n) s z_j^T, g_e = -s/n, Q/K/V and gain gradients vanish; (24) O_j^1 = (c/n) s phi(z_j)^T,
+phi(z) = z/(|z| + 1), e^1 = e + s (exact, finite width). x_j^1 = e + t_j s; width first (25) t_0 = 1, t_{j+1} = t_j +
+K/(L sqrt(2 + t_j^2)); (26) P_j = (K/L)[1/sqrt(2 + t_j^2) - 1/sqrt2] s; (27) K = E G^2/(|G| + sqrt2) > 0 (~0.349324595539). K <=
+sqrt(2/pi) gives 1 <= t_j <= t_max = 1 + 1/sqrt(pi); b- = 1/sqrt2 - 1/sqrt3, b+ = 1/sqrt2 - 1/sqrt(2 + t_max^2); same-sign
+coefficients, K b-/L <= ||P_j|| <= K b+/L; (28) (b-/b+)^2 m <= kappa_{P,m} <= m, (b-/b+)^2 > 0.3104; D_j = t_j; (29) rank-one Gram,
+lambda_max(B^(m)) <= K^2 b+^2/L: kappa_P = Theta(L) and lambda_max(B) = O(1/L).
+
+5. QK-NORM AND GROWING HEADS. Headwise R_eps(z) = z/sqrt(||z||_d^2 + eps): (30) ||D R_eps|| <= eps^-1/2, ||D^2 R_eps|| <= 6/eps;
+same E_j <= C_E L^-1 D_j bound with constants depending on the normalisation eps. Growing H: uniform only if operator and
+mixed-derivative constants are H-uniform; QKV normalisation bounds forward features but not the mixed derivative;
+growing-head old-map certificate not established. Zero-O example with QKV normalisation (headwise value normalisation
+nu > 0, O's Adam eps zero, positive eps on zero-gradient groups), n = H d, fixed d, H -> inf: t_{j+1} = t_j + A_d(t_j)/L, P_j =
+((A_d(t_j) - mu_d)/L) s, mu_d = A_d(0) > 0, (31) A_d(t) = E[sign(G1)(G1 + t Z1)/sqrt(||G + tZ||_d^2 + nu(2 + t^2))]; (32) 0 < A_d(t)
+<= sqrt(2/3) mu_d for d >= 1, t >= 1 (conditioning, negative covariance); (33) (1 - sqrt(2/3))^2 m <= kappa_{P,m} <= m,
+lambda_max(B^(m)) <= 1/L; lower coefficient ~ 0.03367.
+
+6. FLOAT64 (forward, backward, torch.optim.Adam.step(), P_j = c[f^1(X^1) - f^1(X^0)] with the same updated parameters; Q_j, E_j
+recorded). Max discrepancy of the executed Adam update vs (8): 8.88e-16. Nonzero Gaussian init (numerical only): n = 256,
+T = 4, H = 2, two seeds, stream RMS eps 1e-3, matrix lr c/n, gain lr c, zero Adam eps on branch parameters, loss minus a
+frozen Rademacher readout at the last position, embeddings trained, no final RMS norm or MLP; max over partial depths,
+positions, seeds (L: plain kappa_P, plain L lambda_max(B), QK-norm kappa_P, QK-norm L lambda_max(B)): 8: 1.255, 1.445, 1.266,
+1.438; 32: 1.482, 1.069, 1.485, 1.069; 128: 1.407, 1.528, 1.406, 1.527. QKV-normalised n = 256, L = 64, T = 4, H = 1, 4, 16, 64:
+max coherence <= 1.309, max L lambda_max(B) <= 1.528. Zero-O (L: width-limit kappa_P, float64 n = 256 two seeds, float64
+L lambda_max(B)): 8: 7.9569, 7.656-7.725, 0.00275-0.00366; 32: 31.8313, 30.338-30.558, 0.00285-0.00324; 128: 127.3307,
+119.856-120.417, 0.00286-0.00314. QKV-normalised zero-O n = 256, L = 64, H = 1..64: coherence 61.04-61.52, L lambda_max(B)
+0.0135-0.0151.
+COMPILER (source): actual trained attention propagation = initial-map propagation on actual moved inputs + a pathwise
+O(L^-1) D_j remainder (already O(1/L) Gram). The remaining attention certificate should target ||sum_{j<m} Q_{j,t}||^2 <=
+(K0/L) sum D_{j,t}^2 (or its spectral strengthening), not kappa_P unless a response-energy floor is available. Unproved
+for nonzero Gaussian init.

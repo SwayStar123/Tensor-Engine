@@ -1,0 +1,97 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to P1 (positive-eps finite Sinkhorn mixing in
+mHC). Bundle (not available here): REPORT.md, mhc_finite_sinkhorn_audit.zip.
+
+MAIN: fixed K and positive eps admit a depth-uniform UPPER bound on copy deviations (analyse mixing modulo the consensus
+subspace; exact row normalisation unnecessary). Limitations: row defects can produce a cumulatively growing MEAN LEAKAGE
+while deviations stay O(L^-alpha); neither small row defects nor bounded deviations identify a two-sided mixing-gate lr
+exponent (needs the derivative of the defect and the propagated response to the executed update).
+
+1. INVARIANT (exact final column normalisation, 1^T M = 1^T, P = M^T, P1 = 1). J = 11^T/r, Q = I - J, mu = 1^T X/r, D = QX,
+U_l = w_l f_l, f_l = F_l(read_l(X_l)), delta_l = M_l 1 - 1. (1) D_{l+1} = Q P_l Q D_l + c Q U_l; (2) mu_{l+1} = mu_l +
+(1/r) delta_l^T D_l + c wbar_l f_l (exact, state-dependent gates allowed). The mean does not force deviations.
+Norm ||x||_H = ||x||_2/sqrt n, copy diameter d(X) = max_ij ||X_i - X_j||_H; tau(P) = (1/2) max_ij sum_k |P_ik - P_jk|;
+(3) d(PX) <= tau(P) d(X) (common-mass coupling). M_ij >= m > 0 gives tau <= 1 - r m =: rho < 1. u_l = (max w - min w)||f_l||_H.
+(4) d(D_L) <= (prod rho_j) d(D_0) + c sum_i u_i prod_{j>i} rho_j; (5) with u <= W, rho_l <= rho, gamma = 1 - rho:
+d(D_l) <= rho^l d(D_0) + (cW/gamma)(1 - rho^l); (6) from identical copies d(D_l) <= (W/gamma) L^-alpha (pathwise, width-
+and depth-uniform, no independence). (7) ||D||_F/sqrt n <= sqrt((r-1)/2) d(D). Products R of row-stochastic mixers:
+||R||_inf = 1, ||R||_2 <= sqrt r (multiplying Euclidean norms loses structure; pure mixing path only).
+
+2. MEAN LEAKAGE. E_L = mu_L - mu_0 - c sum wbar_l f_l (on the executed trajectory). 1^T delta = 0 gives
+||(1/r) delta^T D||_H <= (||delta||_1/(2r)) d(D); (8) ||E_L||_H <= sum (||delta_l||_1/(2r)) d(D_l); (9)-(10) with
+||delta||_inf <= Delta: ||E_L||_H <= (Delta/(2 gamma)) d(D_0) + (Delta W/(2 gamma)) L^(1-alpha). Worst case needs
+c sum ||delta_l||_inf = O(1): c = L^-1/2 needs Delta_L = O(L^-1/2); c = L^-1 needs Delta = O(1).
+Sharpness (11): two copies P = [[p, 1-p],[q, 1-q]], rho = p - q, e = p + q - 1, U = (1,-1)^T, X_0 = 0: d_{l+1} = rho d_l + c,
+mu_{l+1} = mu_l + e d_l; d_L = c(1 - rho^L)/(1 - rho), mu_L = (e c/(1-rho))[L - (1 - rho^L)/(1-rho)]: deviations O(c),
+leakage Theta(e L^(1-alpha)). Randomness improves only with a stochastic certificate (deterministic mixers and gates on
+martingale-difference outputs; or a fixed pi with pi^T P_l = pi^T); zero-mean branch outputs alone are insufficient for
+adaptive mixers (a later mixer can rectify differences into coherent drift).
+
+3. K, eps, LOGIT BOUND. Algorithm: A = exp(Z); K times (row-normalise with + eps, column-normalise with + eps); final
+M = A / column sums (no eps). A_0 entries in [a, b], R = b/a; ||Z||_inf <= H gives R = e^(2H).
+(12) M_ij >= 1/(r R^2) for every K and eps >= 0 (diagonal-scaling ratio invariance); (13) gamma = R^-2 = e^(-4H). Logit
+bound must be uniform in depth and width.
+(14) for 0 <= eps < 1: t0 = min(r^2 a, 1 - eps), s0 = t0/(r R^3), theta_r = s0/(s0 + eps), theta_c = s0/(s0 + eps(r + eps)),
+q = 1 - theta_r theta_c/R^2 < 1, T = 2 log R + |log((1-eps)/(r sqrt(ab)))|: ||M_K 1 - 1||_inf <= min{r - 1,
+exp(T q^(K-1)) - 1}; exponential init: T = 4H + log(r/(1-eps)). Conservative. Proof: fixed point (1-eps)S (S the doubly
+stochastic scaling); mass >= t0; log diagonal-scaling sweep is monotone, translation-equivariant, oscillation contracts
+by q; final column normalisation gives entry ratios within e^(+-T q^(K-1)). Also covers softmax_row(Z) + eps initialiser
+(a = 1/(1 + (r-1)e^(2H)) + eps, b = 1/(1 + (r-1)e^(-2H)) + eps).
+(15) K >= 1 + max{0, log[T/log(1 + d_L)]/(-log q)} suffices for target defect d_L: K = O(log L) enforces the leakage
+condition at fixed H, r, eps < 1. No O(eps) defect floor with exact final column normalisation; shrinking eps alone at
+fixed K does not remove truncation error. No positive lower bound on mixing-gate learning follows.
+
+4. GRADIENTS. Z_l = B_l + a_l G_l(X_l), a_l = alpha_res,l; E_{l+1} = dL/dX_{l+1}; T_l = DS_K(Z_l) (actual finite map).
+(16) g_Z,l = T_l*[D_l E_{l+1}^T], g_B = g_Z, g_a = <g_Z, G_l>_F (1^T T_l[Zdot] = 0 annihilates the consensus part;
+residual-mixing submatrix only). Onset is a forward-state property: unequal initial writes make D_1 = c Q w_0 f_0 nonzero
+on the first pass (later mixing gates move at step 1); identical inputs everywhere give zero first gradients and updates;
+(17) D_l^(1) = c sum_{j<l} A_{l-1}^(1)...A_{j+1}^(1) Q U_j^(1), A_j = Q P_j Q: step 2 is the earliest possible onset, not
+guaranteed (frozen uniform writes keep copies identical). (18) centred write changes O(h), h = L^(alpha-1): d(D^(1)) =
+O(ch/gamma) = O(1/L). (19) Adam step 2 with first gradient 0: Delta = -eta (sqrt(1+beta2)/(1+beta1)) g/(|g| + eps_A
+sqrt(1+beta2)) (counter advancing on zero gradients; skipped parameters use local time 1). Muon: zero gradient and
+momentum give zero update; first active step is a positive multiple of the gradient direction.
+
+5. ENGINE RULES. (20) local mixer injection I_l = (DM_l[Zdot_l])^T D_l. (21) exponential init: ||DP_l[Zdot]||_inf <= (4K + 2)
+||Zdot||_inf; (22) ||I_l||_max,H <= (C_SK/2) d(D_l) ||Zdot_l||_inf, C_SK = 4K + 2 (or K-independent 2 + 4/(1-q)). (23) with a
+certified full downstream impulse gain A*, ||G|| <= G0, d(D) <= cW/gamma, displacements <= nu: ||Delta X_L|| <=
+(A* C_SK W/(2 gamma)) L c nu. Sufficient coherent-family UPPER rules (not maximal): B_res, alpha_res (G = O(1)), branch
+out-projection (certified local response): lr factor L^-1/2 at alpha = 1/2, 1 at alpha = 1; out-projection attaches to the
+1/n width factor (Muon keeps its own convention). Exposure d(D) = O(L^-beta) gives nu = O(L^(beta-1)); the symmetric-copy
+onset exposure (18) supports constant mixing-gate steps under the same certificate.
+Propagation hypothesis cannot be omitted: x -> x + c tanh(k x) has derivative (1 + c k)^L at the zero trajectory (not
+depth-uniform for alpha < 1); alpha = 1 gives e^(C c L) <= e^C; alpha = 1/2 needs extra structure.
+(24) undetermined coefficient C_mix(L) = || sum_l J_{L<-l+1}[(DM_l[Zdot_l])^T D_l] || (executed direction): no positive lower
+bound or unique exponent (copies coincide, objective blind to differences, nullspace directions, cancellation). The
+engine should report the maximal / non-lazy lr exponent of B_res and alpha_res (and their gradient and Adam-eps
+exponents) as undetermined, keeping a conditional upper-safe rule like (23). Storage: G' = s G, a' = a/s needs
+eta_a' = eta_a/s, eps_a' = s eps_a (bounded a G does not fix a raw scalar-gate exponent).
+
+6. DEFECT DERIVATIVE. (25) chi_l = sup_{||Zdot||<=1} ||D(M_l 1)[Zdot]||_1/(2r); direct mean injection <= chi d(D) ||Zdot||.
+Small delta does not imply small chi (symmetric two-copy logits: delta = 0, nonzero derivative). (26) with E = 1 Ebar + E_c:
+directional derivative <E_c, (DM[Zdot])^T D> + <Ebar, [D(M1)[Zdot]]^T D>; only an identically doubly stochastic map kills
+the second term. (27) mean-only outputs: ||Delta mu_L|| <= A* sum eta_l d(D_l)[chi_l + C_SK b C_T/(1 - rho*)]; b <= Delta/2 +
+C_F c; (28) ||Delta mu_L|| = O(L c eta [chi + Delta + c]); exactly balanced: O(L c^2 eta). At alpha = 1/2 constant gate
+steps can be upper-safe; at alpha = 1 bounded gate displacements have O(1/L) effect on a mean-only output; no lower
+bound either way (arXiv 2610.06653).
+
+7. REPAIR. (29) Mtilde = M - delta 1^T/r has both marginals one; positive if ||delta||_inf < r m; (30) Q Mtilde^T Q = Q M^T Q
+(same centred mixing, no leakage, no defect Jacobian). (31) always positive: Mhat = (M - delta 1^T/r + dJ)/(1 + d),
+d >= max delta_i, d >= 0 (d = r - 1 always works). Architectural changes.
+
+8. EPS IN THE FINAL COLUMN STEP. Megatron's fused mHC kernel divides by column_sum + eps (not exact). General M:
+a = M^T 1 - 1, b = M 1 - 1; (32) D' = Q P D + (Q a) mu + c Q U; mu' = (1 + abar) mu + (1/r) b^T D + c Ubar: mean-to-difference
+forcing exists and gradients at identical copies need not vanish. Equal-eps denominators without exact final
+normalisation: limit (1-eps)S, common-channel gain ~ (1-eps)^L (K cannot fix it; eps L = O(1) needed). Floating-point
+residuals are a column-defect term; implementing mu + M^T D preserves consensus explicitly.
+
+9. FLOAT64: 1620 finite-Sinkhorn matrices, 22 three-step training configurations (r = 4, n = 24, depths to 128,
+alpha = 1/2, 1, K = 2 and selected K = 20). Max errors: deviation recurrence 5.6e-16, gradient identity 4.5e-16, Adam
+step-2 formula 1.4e-17. Forced stack Z = [[2, -1.2],[-0.7, 1.5]], K = 2, eps = 1e-6: |e| ~ 0.0394068, rho ~ 0.868420; mean
+leakage (L: alpha = 1/2, alpha = 1): 64: -2.11144, -0.263930; 256: -4.64958, -0.290598; 4096: -19.1318, -0.298934; (11) agrees
+to ~1.3e-12. Onset (equal copies, learnable writes, L = 16, alpha = 1/2, K = 2): Adam first B_res gradient / update exactly
+zero, step-2 gradient norm 1.6427e-6, update norm 0.017977; Muon zero, 1.6299e-6, 0.11457; uniform-write controls exactly
+inactive; unequal writes activate later gates at step 1. Symmetric two-copy logits K = 2, eps = 1e-6: row defect exactly
+zero, row-defect Jacobian inf->inf norm 0.185521.
+ENGINE CONCLUSION (source): certify the deviation upper bound now; keep a separate mean-leakage budget; distinguish exact
+column normalisation from eps-final normalisation; leave the maximal mixing-gate lr and its gradient / eps exponents
+undetermined until (24) is certified; the branch out-projection depth rule L^(alpha-1) can stay under its existing
+propagation and capture assumptions.
