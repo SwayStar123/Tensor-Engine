@@ -41,6 +41,12 @@ couplings, routing, the norm and the interior GELU). The differential test compa
 Lean-defined example whose engine scales are piecewise (rank-capped Muon, max(n^-1/2, positions^-1/2)) is checked as a
 bound: its componentwise values (a true theorem, now not tight) bound the engine's on every ray.
 
+Not every fixed point is a piecewise power law. A residual stream whose change climbs by a ray-dependent step per sweep
+until a norm caps it (`slow_stream`: width^1/8 depth^-1/2 per sweep) reaches the cap above width = 4 depth and never
+moves below it: discontinuous on the cone. Its symbolic sweep loop cannot settle; the evaluation stops at its cap,
+reports it (`Derivation.settled`), and reads propagation shares as the whole change built rather than deriving them from
+it (before, those rounds compounded the unsettled exponents 200-fold and normalisation stalled). Along any ray it is exact.
+
 Derivation golden (no coefficient changes, checked with member order canonicalised): `deep_modern_tied_pos`, all five
 optimizers: tensor gradients follow the returned residual multiplier min(L^-1/2, L^-1 positions^1/2) (were the product
 L^-1 n^-1; `grad tokens` max(n^-1/2, positions^-1/2), was 1). Both LoRA presets now derive (master: case-split limit),

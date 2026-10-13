@@ -165,6 +165,7 @@ class Derivation(DesiderataReport):
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
+    settled: bool = True        # the residual streams' fixed points were reached (else `issues` says which not)
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -1488,6 +1489,7 @@ class _EvalContext(_Channels):
         self.assumptions = assumptions
         self.factors = factors
         self.issues: list[str] = []
+        self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
@@ -1565,6 +1567,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     weight = Fraction(1)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = step(replace(assumptions, propagation=shares))
+        if not derivation.settled:
+            break                                # shares read off an unsettled evaluation would be meaningless
         derived = derive_propagation(derivation)
         if derived == shares:
             return derivation
@@ -1580,9 +1584,12 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if derive_propagation(derivation) == limit:
                     return derivation
         shares = damp_propagation(shares, derived, weight)
-    derivation = step(replace(assumptions, propagation=Propagation()))
-    derivation.issues.append(f"the built shares of the changes did not settle ({shares}): read as the whole change "
-                             "built (the operator-norm bound)")
+    why = ("are not derived: the residual streams did not settle" if not derivation.settled
+           else f"did not settle ({shares})")
+    if shares != Propagation():
+        derivation = step(replace(assumptions, propagation=Propagation()))
+    derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
+                             "operator-norm bound)")
     return derivation
 
 
@@ -1601,6 +1608,7 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         streams = updated
     else:
         # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
+        ctx.settled = False
         ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                           f"sweeps: {updated}")
     return ctx, fwd, change, streams
@@ -1654,7 +1662,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       issues=ctx.issues, factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
-                      scales=scales, evaluated_factors=dict(factors))
+                      scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
 
 
 def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:
@@ -1839,6 +1847,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 break
             streams = updated
         else:
+            ctx.settled = False
             ctx.issues.append(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                               f"sweeps: {updated}")
         for t, value in noise.items():
@@ -1878,10 +1887,12 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
+            ctx.settled = False
             ctx.issue(f"residual stream gradients change by {step} per sweep (twice in a row): stopped unconverged "
                       f"at {updated}")
             return grad
         growth, streams = step, updated
+    ctx.settled = False
     ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
                       f"{streams}")
     return grad

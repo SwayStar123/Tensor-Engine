@@ -25,11 +25,11 @@ from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
 from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import along_scale
-from tensor_engine.model_zoo.models import dropout_stack
+from tensor_engine.model_zoo.models import dropout_stack, slow_stream
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
-from tensor_engine.assumptions import Assumptions
+from tensor_engine.assumptions import Assumptions, Propagation
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -322,3 +322,15 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
         solve._noise_terms = real
     built = [why for _, why in rows if why in known_reads]
     assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
+
+
+def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
+    """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
+    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
+    the evaluation stops at its sweep cap, says so, and does not derive propagation shares from it."""
+    g, scales = slow_stream(-5)
+    d = evaluate(g, scales)
+    assert not d.settled
+    assert any(i.startswith("residual stream changes did not reach a fixed point") for i in d.issues)
+    assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
+    assert d.assumptions.propagation == Propagation()

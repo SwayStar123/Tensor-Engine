@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
-from functools import reduce
+from functools import lru_cache, reduce
 from math import gcd, lcm
 from typing import Iterable, Mapping, Union
 
@@ -248,7 +248,8 @@ def ray_label(rates: Mapping[str, Fraction]) -> str:
 
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     """A ray on which ``x`` exceeds ``y`` (None: x <= y on every ray)."""
-    return _violation(_groups(x), _groups(y))
+    ray = _violation(_groups(x), _groups(y))
+    return None if ray is None else dict(ray)
 
 
 def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
@@ -264,10 +265,15 @@ def _key(m: Mono):
     return m.powers
 
 
-def _normal(groups: list[list[Mono]]) -> Scale:
+def _normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
+    return _normal_form(_sorted(groups))
+
+
+@lru_cache(maxsize=1 << 16)
+def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     reduced = []
-    for g in _sorted(groups):
+    for g in groups:
         g = [m for m in g if not any(o.le(m) and o != m for o in g)]
         for m in list(g):                     # one at a time: two terms can each be redundant given the other
             rest = [o for o in g if o != m]
@@ -314,6 +320,7 @@ def _same(f, g) -> bool:
     return _violation(f, g) is None and _violation(g, f) is None
 
 
+@lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
 def _violation(f, g) -> dict[str, Fraction] | None:
     """A ray on which max-of-mins ``f`` exceeds max-of-mins ``g`` (both as groups), or None. min F > max_k min H_k
     holds at w iff for every k some h in H_k lies below every m of F at w: a linear feasibility problem per choice,

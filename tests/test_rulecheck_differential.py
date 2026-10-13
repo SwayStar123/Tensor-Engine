@@ -939,10 +939,13 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                              ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
         builtin(name, _final_evaluation(GRAPHS[gname](), opt, Assumptions()))
     builtin("cat_norm_adam", _final_evaluation(M.cat_norm(), ADAM, Assumptions()))
-    _, expected = _sweep_query((*M.slow_stream(-5), Assumptions(), None))
-    # 40 sweeps to converge: unconverged at a cap below 40
+    # 40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
+    # at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
+    # solve stops at its cap there and the Lean model's componentwise values are checked as a bound
+    slow = (*M.slow_stream(-5), Assumptions(), None)
+    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
     assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
-    queries[_query("sweep_builtin", {"name": "slow_stream", "strict": "0", "cap": cap})] = expected
+    builtin("slow_stream", slow)
     # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
     # alpha = 1/2 imposed with init independent of depth (Depth-muP)
     for name, scale, iio in (("prenorm_stack_adam", None, ()),
