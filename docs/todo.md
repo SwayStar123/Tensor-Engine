@@ -21,9 +21,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
    (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
    explicitly, and derive `deep_alpha_half` as α = ½. Add storage-covariance tests for the optimizer maps in
-   `hdepth_one_step.md`'s sixth follow-up. Normalised streams (external, ninth follow-up): the infeasibility comes from
-   a saturating norm-change bound and is wrong; with scalar a_l(0) ~ 1 the α = ½ rule is η_a ~ L^−½, η_W ~ L^−½/n,
-   ε ~ L^−½/n (aggregate learning Θ(1), own-block change O(L^−½)); a_l(0) ~ L^−½ is the separate effective-α = 1 regime.
+   `hdepth_one_step.md`'s sixth follow-up. Normalised streams: the reported infeasibility stays open; verify the
+   external candidate rates and effective branch scale (ninth follow-up), including its transport hypothesis for MLP blocks.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -465,12 +464,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
       the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
       `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. External answer
-      (`hdepth_one_step.md` eleventh follow-up): certify the copy-deviation upper bound (contraction modulo
-      consensus, gap e^−4H independent of K), budget the mean leakage separately (needs c Σ‖δ_l‖ = O(1); K = O(log L)
-      suffices), distinguish exact from ε-final column normalisation, and report the maximal mixing-gate lr (B_res,
-      α_res, their gradient and ε exponents) as undetermined with a conditional upper rule; resume the branch on that
-      design;
+      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation for the shipped ε-final
+      column normalisation (`torch_ops.sinkhorn`), whose mean-to-difference forcing the external exact-normalisation
+      bound (eleventh follow-up, unverified) does not cover;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

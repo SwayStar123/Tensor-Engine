@@ -219,9 +219,10 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   change at fixed input, which needs effective exponent 1 (a_l(0) ~ L^−½ at imposed α = ½).
 - The normalisation cancels the first-order −s·h drift (N((1−s)h + su) = N(h + s/(1−s)·u)) but leaves a coherent
   second-order curvature term, which matters at α = ½. Direct sources stay coherent (κ ~ L), as for pre-norm.
-- **Proved** for structured skew-orthogonal linear blocks with actual Adam: one-step stream movement bounded above and
-  below by depth-independent multiples of λ at both α; two-step stability. Ordinary MLP stacks: conditional on a
-  pathwise transport bound. A saturating bound (‖Δh‖ ≤ 2) must not be read as infeasibility.
+- The source claims a proof for structured skew-orthogonal linear blocks under actual Adam at α ∈ {½, 1} (with
+  a_l(0) ~ 1): the one-step stream movement lies between depth-independent multiples of the base lr λ, and the second
+  step stays bounded. Ordinary MLP stacks are conditional on a pathwise transport bound. A saturating bound
+  (‖Δh‖ ≤ 2) must not be read as infeasibility.
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
@@ -240,14 +241,17 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
 
 Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed transcription).
 
-- **Source claims:** with exact final column normalisation, copy deviations obey D_{l+1} = Q P_l Q D_l + c Q U_l and
-  contract by the Dobrushin coefficient (gap e^−4H for logits bounded by H, any K, ε): d(D_L) ≤ (W/γ) L^−α
-  pathwise. Row defects leak into the mean (‖E_L‖ ≤ Δ W L^(1−α)/(2γ), sharp), so a separate leakage budget
-  c Σ ‖δ_l‖ = O(1) is needed; the row defect decays geometrically in K, so K = O(log L) suffices.
+- Iteration: A = exp(Z), ‖Z‖_∞ ≤ H; K rounds of row then column normalisation, each dividing by sum + ε (Sinkhorn
+  stabiliser ε ≥ 0); a final exact column normalisation (no ε), so M is column-stochastic and P = Mᵀ row-stochastic.
+- **Source claims:** copy deviations obey D_{l+1} = Q P_l Q D_l + c Q U_l (Q the centring projector). Every entry
+  of M is ≥ 1/(r e^4H) for any K, ε (diagonal-scaling ratio invariance), so P's Dobrushin coefficient is ≤ 1 − e^−4H =:
+  1 − γ, which needs only P1 = 1: d(D_L) ≤ (W/γ) L^−α pathwise. Row defects δ_l = M_l1 − 1 leak into the mean
+  (‖E_L‖ ≤ Δ W L^(1−α)/(2γ), sharp), so a separate budget c Σ ‖δ_l‖ = O(1) is needed; δ decays geometrically in K,
+  so K = O(log L) suffices.
 - The maximal mixing-gate lr (B_res, α_res) is undetermined: it depends on the executed propagated coefficient,
   which can vanish; an upper-safe rule exists (lr factor L^−½ at α = ½, 1 at α = 1 with D = O(c)). A small row defect
-  does not bound its derivative. An ε-final column normalisation (as in Megatron's kernel) adds mean-to-difference
-  forcing. Subtracting δ1ᵀ/r restores both marginals without changing the centred mixing.
+  does not bound its derivative. Dividing the final column step by sum + ε (as Megatron's kernel and `torch_ops.sinkhorn` do) breaks
+  column-stochasticity and adds mean-to-difference forcing; the bound above does not cover it. Subtracting δ1ᵀ/r restores both marginals without changing the centred mixing.
 
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
