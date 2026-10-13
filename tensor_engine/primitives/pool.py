@@ -183,6 +183,9 @@ class Pool(Primitive):
         block = builder.dim(*(int(r) for r in builder.literal(node, 2, "ratio")))
         overlap = bool(builder.literal(node, 4, "overlap", False)[0])
         axes = list(values.axes)
+        source = axes[1].runtime_position
+        if source is not None:
+            axes[1] = Axis("pos", runtime_position=("floordiv", source, block))
         if overlap:
             axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
         bias = _argument(builder, node, args, 3, "bias")

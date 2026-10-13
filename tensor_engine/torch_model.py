@@ -89,6 +89,21 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
+
+        def validate_lineage(value, op):
+            if not isinstance(value, tuple):
+                return
+            if value and value[0] == "input":
+                if value[1] not in graph_inputs:
+                    raise ValueError(f"{op.output.name}: runtime extent source {value[1]!r} is not a graph input")
+                return
+            for operand in value[1:]:
+                validate_lineage(operand, op)
+
+        for op in graph.ops:
+            for extent in op.attrs.get("physical_shape", ()):
+                validate_lineage(extent, op)
         self.base_std = dict(base_std or {})
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.blocks = roles.blocks(graph)
@@ -129,7 +144,12 @@ class GraphModel(torch.nn.Module):
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
-                           dtype=self._dtype_anchor.dtype)
+                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size)
+
+    def _runtime_size(self, name: str, axis: int) -> int:
+        if name not in self._runtime_shapes:
+            raise ValueError(f"runtime extent source input {name!r} was not provided")
+        return self._runtime_shapes[name][axis]
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
@@ -268,6 +288,7 @@ class GraphModel(torch.nn.Module):
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
         given = dict(inputs or {})
+        self._runtime_shapes = {name: tuple(value.shape) for name, value in given.items()}
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
                 values[inp] = given[inp.name]
@@ -280,7 +301,9 @@ class GraphModel(torch.nn.Module):
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
             value = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
             dtype = next(self.parameters(), value).dtype
-            values[inp] = value.to(dtype) if value.is_floating_point() else value
+            value = value.to(dtype) if value.is_floating_point() else value
+            values[inp] = value
+            self._runtime_shapes[inp.name] = tuple(value.shape)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
