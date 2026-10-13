@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
+from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import FrontendError, trace
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -115,12 +116,13 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, h
     assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
     assert hdit_derivation.coupled == []
     coupled = hdit_half_derivation.coupled
-    assert coupled and all(c.startswith(("mu[time_in]", "mu[map", "grad[time_in]", "grad[map")) for c in coupled)
+    assert coupled and all(c.startswith(("mu[time_in]", "mu[map")) for c in coupled)
     # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
     # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
     # the shallower one dominate before the sum over blocks was counted)
-    grads = [c for c in coupled if c.startswith("grad[")]
-    assert grads and all("max(depth_outer^(1/2) n^-1, depth_mid^(1/2) n^-1)" in c for c in grads)
+    shared = [r for name, r in hdit_half_derivation.params.items() if name.startswith(("time_in", "map"))]
+    expected = mono_max([Mono.of(depth_outer="1/2", width=-1), Mono.of(depth_mid="1/2", width=-1)])
+    assert shared and all(r.grad == expected for r in shared)
 
 
 @pytest.mark.slow
