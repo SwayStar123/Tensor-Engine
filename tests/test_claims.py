@@ -18,6 +18,7 @@ from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 
 GENERATED = claims.generated_files()
+REPO = Path(__file__).parents[1]
 
 
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
@@ -27,6 +28,24 @@ def test_generated_lean_is_current(path):
 
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
+
+
+def test_no_references_to_deleted_torch_preconditioners():
+    """Claims and supporting prose name the transform method that the shipped optimizer executes."""
+    names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
+    stale = re.compile(
+        rf"torch_precond(?:\.py)?\._?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
+        r"shipped `_(?:adam|lion|muon|sgd)`"
+    )
+    paths = (
+        path
+        for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
+        for path in (REPO / root).rglob("*")
+        if path.is_file() and path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
+    )
+    found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
+             if (match := stale.search(path.read_text(encoding="utf-8")))]
+    assert not found, "deleted torch_precond references:\n" + "\n".join(found)
 
 
 def test_every_claim_states_its_theorems():
@@ -83,7 +102,7 @@ class _Ctx:
 
 def test_new_claims_drive_their_rules(monkeypatch):
     """The norm, rope and attend rules take their exponents from their claims (no literals of their own)."""
-    from tests.models import attention_block, deep_transformer
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer
     graph = deep_transformer(modern=True)
     ctx, F = _Ctx(), Fraction
     n = Mono.of(width=1)

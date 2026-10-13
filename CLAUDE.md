@@ -19,8 +19,8 @@ recipe. The engine fixes every width / depth / batch / duration exponent; the pe
 statistics (residual-weighted curvature spectrum, gradient-noise law, tracking of moving conditional optima), not
 architecture constants, so "one global scalar is left" is false in general (`docs/research/per_group_constants.md`).
 Hypothesis: an lr-free method should take the engine's exponents as given and estimate per-group geometry online
-(curvature normalisation, exposure, tracking demand) under one shared adaptive schedule, not a best constant-rate
-vector. Status in `docs/findings.md`.
+(curvature normalisation, exposure, the drift of each group's conditional optimum and its covariance with own noise)
+under one shared adaptive schedule, not a best constant-rate vector; marginal tracking statistics (q/r) are not enough. Status in `docs/findings.md`.
 
 ## The derivation recipe
 

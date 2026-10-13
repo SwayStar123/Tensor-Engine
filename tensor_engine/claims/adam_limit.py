@@ -11,7 +11,7 @@ another gauge and validates the limit numerically.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "AdamLimit"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Adam.Limit",)
@@ -19,7 +19,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network (`Programs.AdamMlp`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε)): x ↦ "
         "f = ⟨v, act(W act(U x)/√n)⟩_n (`GenX.netOut`, readout multiplier 1/n, U : n × 2, W : n × n, v : n), "
-        "trained on x0 = (1, 0) by T steps of the shipped Adam (`torch_precond._adam`: m ← β₁ m + (1 − β₁) g, "
+        "trained on x0 = (1, 0) by T steps of the shipped Adam (`calculus.Elementwise.execute`: m ← β₁ m + (1 − β₁) g, "
         "w ← β₂ w + (1 − β₂) g·g, update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + ε_p) = `Training.adamUpd`), with the μP "
         "learning rates and epsilons of this gauge: lr η, eps ε/n on U and v; lr η/√n, eps ε/(n√n) on W "
         "(`AdamMlp.step`, `AdamMlp.run`); the gradients are `GenX.netGradU/W/V`, the coordinate derivatives of "
@@ -268,4 +268,4 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
 CLAIMS: tuple[Claim, ...] = (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT,
                              ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

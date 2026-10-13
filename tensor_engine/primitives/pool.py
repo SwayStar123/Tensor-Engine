@@ -46,9 +46,9 @@ SPREAD_POOLING = Stated(
 class Pool(Primitive):
     kind = "pool"
     first_step_excluded = (
-        "the output has seq / r positions (one per block), so the parameters downstream are used at fewer "
-        "positions than `StepContext.uses` assumes, and its block-softmax weights have no first-step energy "
-        "yet")
+        "its output has T / ratio positions while StepConstants.uses remains batch * seq_len; its softmax-weight "
+        "and centered-value second moments depend on the logits and positional bias laws; "
+        "overlap also gives the boundary block a different number of finite entries")
 
     claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_POOLING,)

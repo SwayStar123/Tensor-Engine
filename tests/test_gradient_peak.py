@@ -16,7 +16,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 GAUGE = PRESETS["mup"].gauge
 

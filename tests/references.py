@@ -52,7 +52,7 @@ KNOWN_DISAGREEMENTS = {
 }
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
-# adding heads at fixed head_dim. Keys: (param, quantity) using tests.models.transformer names.
+# adding heads at fixed head_dim. Keys: (param, quantity) using tensor_engine.model_zoo.models.transformer names.
 COMPLETE_D_P_TRANSFORMER = {
     ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
     ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),
@@ -158,3 +158,13 @@ MSSP_ROUTER_REGIME_I = {
 MSSP_ROUTER_REGIME_III = {
     "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE, "adam_lr": n(-1), "adam_eps": n(-1),
 }
+
+# Attention-logit multiplier on q.k when head_dim grows with width (heads fixed). TP5 Def 4.1 (`docs/papers/tp5.md:46`);
+# u-muP's attention op (`docs/papers/u_mup.md:94,101`); Bordelon et al., Result 1: a stable feature-learning N -> infinity
+# limit requires alpha_A = 1 (`docs/papers/multihead_limits.md:13,96-107`). Unit Scaling (`docs/papers/unit_scaling.md:82`)
+# and muS (`docs/papers/munit.md:24`) use 1/sqrt(d) but state no growing head_dim, so they claim nothing here; with head_dim
+# growing, 1/sqrt(d) at muP rates blows the logits up (findings 2026-10-12).
+ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)}
+# With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP
+# (`docs/papers/dit_mup.md:32`).
+ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}

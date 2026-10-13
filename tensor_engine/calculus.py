@@ -15,8 +15,7 @@ that uses it, `solve.derive_for`), ``vectors`` (the transform its vector paramet
 (display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
 history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
 (its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
-them), ``execute`` (the update direction on torch tensors; the torch code is in `torch_precond`, imported only
-when executing), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
+them), ``execute`` (the lazily imported torch implementation of the update direction), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
 interval), ``momentum_filter`` and
 ``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
 (whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
@@ -34,6 +33,7 @@ import dataclasses
 import itertools
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
@@ -90,8 +90,13 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
+<<<<<<< HEAD
     def below_damping_degree(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).below_damping_degree
+=======
+    def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
+        raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")
+>>>>>>> master
 
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
@@ -194,7 +199,13 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+<<<<<<< HEAD
     below_damping_degree = None
+=======
+    def below_damping_degree(self) -> int | None:
+        """Gradient homogeneity where this transform's damping dominates; None when undamped."""
+        raise NotImplementedError(f"transform {self}: below-damping degree is not specified")
+>>>>>>> master
 
     def vectors(self) -> Transform:
         """The transform vector parameters (biases, gains) run under this optimizer."""
@@ -299,6 +310,9 @@ class Identity(Transform):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
         return out
 
+    def below_damping_degree(self):
+        return None
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -307,8 +321,12 @@ class Identity(Transform):
         return self
 
     def execute(self, g, state, t, betas, eps):
-        from .torch_precond import _sgd
-        return _sgd(g, state, t, betas)
+        import torch
+
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(betas[0]).add_(g)
+        return state["m"].clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -389,13 +407,27 @@ class Elementwise(Transform):
         (root,) = ADAM_DAMPING.exponent(grad=g)       # the exponent of sqrt(v); Adafactor's v is its power
         return root if self.power == 1 else root * self.power
 
+    def below_damping_degree(self):
+        return 1 if self.damped else None
+
     def vectors(self):
         return self
 
     def execute(self, g, state, t, betas, eps):
         self._executed()
-        from .torch_precond import _adam, _lion
-        return _adam(g, state, t, betas, eps) if self.damped else _lion(g, state, t, betas)
+        import torch
+
+        b1, b2 = betas
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+            state["v"] = torch.zeros_like(g)
+        if not self.damped:
+            update = torch.sign(state["m"] * b1 + g * (1 - b1))
+            state["m"].mul_(b2).add_(g, alpha=1 - b2)
+            return update
+        state["m"].mul_(b1).add_(g, alpha=1 - b1)
+        state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
+        return (state["m"] / (1 - b1 ** t)) / ((state["v"] / (1 - b2 ** t)).sqrt() + eps)
 
     def limit_rule(self):
         if not (self.damped and self.power == 1):
@@ -407,7 +439,9 @@ class Elementwise(Transform):
         """Adam's first step (m_hat / (sqrt(v_hat) + eps)) is the sign of the gradient at eps = 0 and Lion's always: the gain
         is ||G||_1 and the step has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the
         gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only
-        lowers it (claim `positions_step_bound`)."""
+        lowers it (`positions_step_bound`). In the epsilon-dominant linearisation, `positions_linear_step` gives the
+        same relative 1/P_eff coherent term, while the total second moment also carries w/eps^2. The engine makes that
+        factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`)."""
         if self.power != 1:
             raise NotImplementedError(f"first-step coefficients of transform {self}")
         from .step_constants import StepResponse
@@ -548,12 +582,20 @@ class Orthogonal(Transform):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
     def execute(self, g, state, t, betas, eps):
-        from .torch_precond import _muon
-        return _muon(g, state, t, eps, self.momentum)
+        import torch
+
+        from .newton_schulz import orthogonalise
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(self.momentum).add_(g)
+        return orthogonalise(g + self.momentum * state["m"], eps=eps)
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -703,16 +745,40 @@ class Kronecker(Transform):
         (out,) = KRONECKER_DAMPING.exponent(lam=self._lam(g, fi, fo))
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
     def transposed(self):
         return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
 
+    @staticmethod
+    def inverse_root(stat, power: float, eps: float):
+        import torch
+
+        eye = torch.eye(stat.shape[0], device=stat.device, dtype=stat.dtype)
+        vals, vecs = torch.linalg.eigh(stat + eps * eye)
+        return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
+
     def execute(self, g, state, t, betas, eps):
         self._executed()
-        from .torch_precond import _shampoo
-        return _shampoo(g, state, t, betas, eps, self.e_left, self.e_right, self.stat_beta, self.every)
+        import torch
+
+        b1 = betas[0]
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+            state["L"] = torch.zeros(g.shape[0], g.shape[0], device=g.device, dtype=g.dtype)
+            state["R"] = torch.zeros(g.shape[1], g.shape[1], device=g.device, dtype=g.dtype)
+        state["L"].mul_(self.stat_beta).add_(g @ g.T, alpha=1 - self.stat_beta)
+        state["R"].mul_(self.stat_beta).add_(g.T @ g, alpha=1 - self.stat_beta)
+        state["m"].mul_(b1).add_(g, alpha=1 - b1)
+        if (t - 1) % self.every == 0:
+            correction = 1 - self.stat_beta ** t
+            state["PL"] = self.inverse_root(state["L"] / correction, self.e_left, eps)
+            state["PR"] = self.inverse_root(state["R"] / correction, self.e_right, eps)
+        return state["PL"] @ (state["m"] / (1 - b1 ** t)) @ state["PR"]
 
     def first_step(self, law):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
@@ -838,6 +904,9 @@ class Rotated(Transform):
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
+    def below_damping_degree(self):
+        return 1
+
     def vectors(self):
         return Elementwise()
 
@@ -849,8 +918,27 @@ class Rotated(Transform):
 
     def execute(self, g, state, t, betas, eps):
         self._executed()
-        from .torch_precond import _soap
-        return _soap(g, state, t, betas, eps, self.stat_beta, self.every)
+        import torch
+
+        b1, b2 = betas
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+            state["v"] = torch.zeros_like(g)
+            state["L"] = torch.zeros(g.shape[0], g.shape[0], device=g.device, dtype=g.dtype)
+            state["R"] = torch.zeros(g.shape[1], g.shape[1], device=g.device, dtype=g.dtype)
+        state["L"].mul_(self.stat_beta).add_(g @ g.T, alpha=1 - self.stat_beta)
+        state["R"].mul_(self.stat_beta).add_(g.T @ g, alpha=1 - self.stat_beta)
+        state["m"].mul_(b1).add_(g, alpha=1 - b1)
+        if (t - 1) % self.every == 0:
+            left_eye = torch.eye(g.shape[0], device=g.device, dtype=g.dtype)
+            right_eye = torch.eye(g.shape[1], device=g.device, dtype=g.dtype)
+            state["QL"] = torch.linalg.eigh(state["L"] + eps * left_eye)[1]
+            state["QR"] = torch.linalg.eigh(state["R"] + eps * right_eye)[1]
+        ql, qr = state["QL"], state["QR"]
+        rotated = ql.T @ g @ qr
+        state["v"].mul_(b2).addcmul_(rotated, rotated, value=1 - b2)
+        m_rotated = ql.T @ (state["m"] / (1 - b1 ** t)) @ qr
+        return ql @ (m_rotated / ((state["v"] / (1 - b2 ** t)).sqrt() + eps)) @ qr.T
 
     def first_step(self, law):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
@@ -918,6 +1006,10 @@ class Grafted(Transform):
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
+
+    def below_damping_degree(self):
+        probe = Mono.of(gradient=1)
+        return (self.norm.entry(probe, ONE, ONE) + self.direction.entry(probe, ONE, ONE)).get("gradient")
 
     @property
     def spectral(self):
@@ -1018,6 +1110,9 @@ class Chain(Optimizer):
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
+    def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
+        return self._for(param, geometry).below_damping_degree()
+
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).normalises_after_filter
 
@@ -1051,6 +1146,16 @@ SOAP = Chain(Rotated(True, True), "soap")
 
 # ----- manifolds -------------------------------------------------------------------------------------------
 
+class ManifoldPer(StrEnum):
+    MATRIX = "matrix"
+    ROW = "row"
+
+
+class ManifoldStep(StrEnum):
+    NORMALIZED = "normalized"
+    RAW = "raw"
+
+
 @dataclass(frozen=True)
 class Manifold:
     """A matrix kept at a fixed radius (its init norm) and retracted after every step: the hypersphere.
@@ -1062,12 +1167,15 @@ class Manifold:
     A sphere needs a radius: a zero-initialised matrix (e.g. LoRA's B) is not kept on it. Weight decay is redundant
     on a sphere (it only reparameterises the lr). The damping inside the direction (Adam's sqrt(v) + eps, Muon's
     ||G|| + eps) still tracks the stored gradient, so eps is the transform's."""
-    per: str = "matrix"
-    step: str = "normalized"
+    per: ManifoldPer = ManifoldPer.MATRIX
+    step: ManifoldStep = ManifoldStep.NORMALIZED
 
     def __post_init__(self):
-        if self.per not in ("matrix", "row") or self.step not in ("normalized", "raw"):
-            raise ValueError(f"unknown sphere per={self.per!r} / step={self.step!r}")
+        try:
+            object.__setattr__(self, "per", ManifoldPer(self.per))
+            object.__setattr__(self, "step", ManifoldStep(self.step))
+        except ValueError as error:
+            raise ValueError(f"unknown sphere per={self.per!r} / step={self.step!r}") from error
 
     @staticmethod
     def holds(param) -> bool:
@@ -1087,6 +1195,10 @@ class Manifold:
     def normalises_after_filter(self, inner: bool) -> bool:
         """A normalised manifold rescales the filtered direction; a raw one preserves its transform."""
         return self.step == "normalized" or inner
+
+    def below_damping_degree(self, inner: int | None) -> int | None:
+        """A normalised step is rescaled to lr * radius whatever its damping."""
+        return None if self.step == "normalized" else inner
 
 
 class Assignment(Optimizer):
@@ -1138,7 +1250,12 @@ class Assignment(Optimizer):
 
     def below_damping_degree(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
+<<<<<<< HEAD
         return optimizer.below_damping_degree(param, geometry) if manifold is None or manifold.step == "raw" else 0
+=======
+        inner = optimizer.below_damping_degree(param, geometry)
+        return inner if manifold is None else manifold.below_damping_degree(inner)
+>>>>>>> master
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
@@ -1155,11 +1272,12 @@ class Sphere(Assignment):
     ``per``, ``step``: the manifold. ``exclude_input``: keep matrices with a fixed fan-in (one-hot embeddings, patch
     and stem projections) off the sphere, running ``edge`` (HyperP keeps the token embedding free).
     """
-    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
-                 step: str = "normalized", exclude_input: bool = False):
+    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: ManifoldPer = ManifoldPer.MATRIX,
+                 step: ManifoldStep = ManifoldStep.NORMALIZED, exclude_input: bool = False):
         sphere = Manifold(per, step)
         name = f"sphere({direction.name}" + (f", edge {edge.name}" if edge else "") + \
-            (", rows" if per == "row" else "") + (", raw" if step == "raw" else "") + \
+            (", rows" if sphere.per is ManifoldPer.ROW else "") + \
+            (", raw" if sphere.step is ManifoldStep.RAW else "") + \
             (", input free" if exclude_input else "") + ")"
         edge = edge or direction
         rules = [(is_vector, direction, None)]

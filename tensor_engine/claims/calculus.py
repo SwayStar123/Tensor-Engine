@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .core import F, Claim, PROBABILITY  # noqa: F401
+from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 
 AREA = "Calculus"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
@@ -180,7 +180,7 @@ KRONECKER_RANK_ONE = Claim(
                "function on the spectrum {0, lambda}): f(L) G h(R) = f(lambda) h(lambda) G (exact; "
                "f(0), h(0) drop out because G lives on the eigenvalue-lambda eigenspaces). With "
                "f(x) = (x + eps)^-e_left, h(x) = (x + eps)^-e_right (Shampoo's damped inverse roots, "
-               "eps >= 0, executed as `torch_precond._inverse_root`) this gives "
+               "eps >= 0, executed as `calculus.Kronecker.inverse_root`) this gives "
                "Q(G) = (lambda + eps)^-(e_left + e_right) G. Entry exponent (eps = 0): entry - e lambda with "
                "e = e_left + e_right and lambda's exponent as in `gram_eigenvalue` read for the singular "
                "value ||G||_F (the rule passes lam_power = e * lambda's exponent). Matrix powers are "
@@ -396,7 +396,7 @@ ORTHOGONAL_DAMPING = Claim(
 
 KRONECKER_DAMPING = Claim(
     name="kronecker_damping",
-    used_by=("calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, `torch_precond._inverse_root`; "
+    used_by=("calculus.Kronecker.eps (Shampoo: eps is added to the eigenvalues of L and R, `calculus.Kronecker.inverse_root`; "
              "exponent = lambda's)"),
     statement=("Shampoo's damped inverse root of an eigenvalue is f(lambda) = (lambda + eps)^-e. The eigenvalue "
                "lambda = sigma^2 is homogeneous of degree 2 in the gradient (`gram_eigenvalue`), so eps must be "
@@ -607,4 +607,4 @@ CLAIMS: tuple[Claim, ...] = (
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

@@ -25,7 +25,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tests.patching import patch_claim
-from tests.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
 
 F = Fraction
 ONE = Mono()

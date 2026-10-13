@@ -60,7 +60,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from experiments.models import ResNet, ViT
 from experiments.models.lora import load_base, lora_gpt
 from experiments.xarch_adamg import AdamG
-from tests.torch_models import GPT
+from tensor_engine.model_zoo.torch_models import GPT
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "references" / "prodigy"))

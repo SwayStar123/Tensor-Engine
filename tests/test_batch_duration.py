@@ -3,7 +3,7 @@ from tensor_engine import SGD, ADAM, Mono, MUON, TrainingScale, derive, paramete
 from tensor_engine.sde import schedule
 
 from . import references as ref
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 
 def test_complete_d_p_schedule_factors():
@@ -92,7 +92,7 @@ def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
     from tensor_engine.param_geometry import is_vector
     from tensor_engine.update_norms import Balanced, UnitRMS
 
-    from .models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     d = derive_for(mlp(biases=False), Chain(UnitRMS(Identity(), by="actual")))
     assert POST_FILTER_NORMALISATION_FIXED_BETA in d.stated
@@ -154,7 +154,7 @@ def test_batch_rules_come_from_the_optimizer_calculus():
     from tensor_engine import derive_for
     from tensor_engine.calculus import ADAFACTOR, SHAMPOO, SHAMPOO2
 
-    from .models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     def w_h1(opt):
         return parameterize(derive_for(mlp(biases=False), opt), opt, training=TrainingScale())["W_h1"]

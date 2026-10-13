@@ -15,7 +15,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives import linear as linear_module
-from tests.models import deep_transformer, lookup_mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
 
@@ -233,7 +233,7 @@ def test_tied_head_is_derived_coherent():
     """The default is derived from the graph (provenance.init_coherence): a tied head reads its own embedding, so its
     init logits are O(1) (Tensor Programs limit: 2.27), not n^-1/2; an untied head stays CLT."""
     from tensor_engine import ADAM, derive_for
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     tied = derive_for(deep_transformer(tied=True), ADAM)
     assert tied.assumptions.init_coherent == (tied.graph.tensors["unembed"],)
     assert tied.forward["unembed"] == Mono()
@@ -247,7 +247,7 @@ def test_evaluate_resolves_init_coherence_like_derive():
     """`solve.evaluate` with default assumptions derives init_coherent from the graph as `derive` does (one helper)."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.solve import evaluate
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     d = derive_for(deep_transformer(tied=True), ADAM)
     e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
                  d.factors)
@@ -312,7 +312,7 @@ def test_coherent_reading_is_checked_against_the_own_component():
     res = derive_for(g, ADAM)
     assert res.assumptions.init_coherent == (res.graph.tensors["unembed"],)
     assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
-    from tests.models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]
 
 

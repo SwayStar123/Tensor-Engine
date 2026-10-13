@@ -26,7 +26,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 SEQ = 128
 

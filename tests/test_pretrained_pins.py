@@ -84,7 +84,7 @@ def test_the_limit_agrees_a_pretrained_head_starts_at_order_one():
     from tensor_engine import parameterize
     from tensor_engine.tp.compare import convention, engine_orders, tp_orders, verdicts
 
-    from .models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     for pretrained, order in ((True, 0), (None, -0.5)):
