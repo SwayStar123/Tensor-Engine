@@ -266,10 +266,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
-          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
-          sixth follow-ups), other losses under Adam, the joint ray
-
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
@@ -552,9 +548,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
-    5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
-       done, as is the non-uploading release package check (`tools/package_check.py`; `docs/done.md`). Open: a
-       separately authorized versioned PyPI release, which needs a license and absolute README links.
+    5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
+       check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
+       README links.
     6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
        transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
        scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so

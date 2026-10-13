@@ -27,7 +27,8 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import ManifoldPer, ManifoldStep, Optimizer, group_transform, with_settings
+from .calculus import MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform, with_settings
+from .exponents import ONE, Mono
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
@@ -137,6 +138,21 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
         super().__init__(groups, defaults)
+        probe = Mono.of(gradient=1)
+        self.beta_duration_rules = []
+        for group in self.param_groups:
+            transform = group["transform"]
+            post_filter = (group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
+                           or transform.normalises_after_filter)
+            damping = transform.eps(probe, ONE, ONE)
+            self.beta_duration_rules.append(schedule(
+                update_power=0 if post_filter else transform.entry(probe, ONE, ONE).get("gradient"),
+                damping_homogeneity=None if damping is None else transform.damping_homogeneity,
+                normalises_after_filter=post_filter,
+                second_moment_normalised=not post_filter and transform.second_moment_normalised,
+                memory_class=group["memory_class"],
+                output_homogeneity=(0, 0) if post_filter else transform.output_homogeneity,
+            ))
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
@@ -208,6 +224,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
             self.duration_rules = schedule(normalises_gradient=True)
+            self.base_betas = [tuple(group["betas"]) for group in self.param_groups]
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
             self.average_powers = powers
             self.t0, self.eta0, self.etas = None, None, []
@@ -224,6 +241,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             raise ValueError(f"param group {group.get('name', '')!r} has a 'kind' (the removed ChainOptimizer's key); "
                              "groups carry a 'transform' (or name it by 'direction')")
         group = dict(group)
+        if "memory_class" in group:
+            raise ValueError(f"param group {group.get('name', '')!r}: memory_class is configured on its transform")
         if "per" in group:
             group["per"] = ManifoldPer(group["per"]).value
         if "step" in group:
@@ -234,6 +253,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
+        resolved = (MemoryClass.FIXED if (group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
+                                         or group["transform"].normalises_after_filter)
+                    else group["transform"].memory_class)
+        group["memory_class"] = resolved.value
         self._validate_decay(group)
 
     @staticmethod
@@ -244,12 +267,13 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     def _lr_free_config(self) -> dict:
         """What a saved lr-free state must have been built with to be loaded here."""
+        betas = self.base_betas if self.anytime else [tuple(g["betas"]) for g in self.param_groups]
         config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
-                  "groups": [{"betas": tuple(g["betas"]), "transform": repr(g["transform"]),
+                  "groups": [{"betas": tuple(base), "transform": repr(g["transform"]),
                               "per": g["per"], "side": g["side"], "out_ndim": g["out_ndim"],
                               "eps": g["eps"], "sphere": g["sphere"], "step": g["step"],
                               "shapes": [tuple(p.shape) for p in g["params"]]}
-                             for g in self.param_groups]}
+                             for g, base in zip(self.param_groups, betas)]}
         if self.anytime:
             config |= {"window": self.window, "check_every": self.check_every, "average_powers": list(self.average_powers)}
         return config
@@ -371,6 +395,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         for group, ratio, decay in zip(self.param_groups, self.ratios, self.weight_decays):
             group["lr"] = ratio * eta
             group["weight_decay"] = decay * decay_factor
+        if rule is not None:
+            for group, base, duration in zip(self.param_groups, self.base_betas, self.beta_duration_rules):
+                factors = anytime(duration, self.t + 1, self.t0)
+                group["betas"] = tuple(1 - (1 - beta) * factors[f"one_minus_beta{i}"]
+                                         for i, beta in enumerate(base, 1))
         self._step()
         self.t += 1
         if self.anytime:
