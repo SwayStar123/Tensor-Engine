@@ -4,6 +4,9 @@
    (`relu_t_steps_out`, horizon outIdx T T: up to the last output f_T), under `NonDegenerateG`; the full horizon
    (the moments ⟨δh2_r, δh2_T⟩ of the last block) also needs a nonzero pivot of the last forward use of W
    (`relu_t_steps_full`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.TrainKinks
 import TensorEngine.Proofs.Programs.NonSmooth.Thm
 

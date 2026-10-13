@@ -1,6 +1,7 @@
 /- Repeated inputs, batch Muon: the m-fold repetition of every sample of a batch with a nonsingular Gram matrix has the
    same infinite-width limit of the executed output, although its own Gram matrix is singular (`muon_batch_limit` does not
    apply to it). A witness family on the whole ray of batch sizes. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 

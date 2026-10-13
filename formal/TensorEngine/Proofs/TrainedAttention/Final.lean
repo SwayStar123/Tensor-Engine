@@ -7,6 +7,7 @@
      fed to the rule model's soundness theorems `attnHd_adam_bounds` / `attn_plain_adam_bounds`.
    * `attnHd_adam_trained` (head_dim growing, bounded heads: per-head conditions DERIVED) and `attn_plain_adam_trained`
      (heads growing: per-head conditions and score bounds are hypotheses). -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.TrainedAttention.Claims6
 
 set_option linter.unusedSimpArgs false

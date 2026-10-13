@@ -17,6 +17,7 @@
    ⟨act h1_r, act h1_s⟩ (r < cut s), N is W forward on act(h1_s) (`fIdx`), N + 1 hosts f_s (`outIdx`), N + 2 + r
    host ⟨δh2_r, δh2_s⟩ (r < cut s), 2N + 2 is W transposed on δh2_s (`bIdx`, s < N). Every instruction that is not a
    use of W has its own fresh matrix with the constant input 1. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

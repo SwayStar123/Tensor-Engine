@@ -6,7 +6,19 @@
      same with a function A of an independent factor entering g (Fubini over A);
    * `adam_step_lower`: the Adam first step ψ(g) = g / (|g| + ε) has g ψ(g) >= |g| - ε, `adam_step_half`: |ψ(g)| >= 1/2 where
      |g| >= ε and g ≠ 0. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.CDF
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
 
 open MeasureTheory ProbabilityTheory Set
 

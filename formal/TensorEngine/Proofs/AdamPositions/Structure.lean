@@ -1,7 +1,19 @@
 /- The effective number of positions P_eff = S_qq w / γ² as a functional of the positions' covariance and the
    backward signals: Cauchy-Schwarz (P_eff ≥ 1), independent positions, equally correlated positions, and the size
    certificate of the gain. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Sign
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.AdamPositions.Model
 
 open MeasureTheory ProbabilityTheory

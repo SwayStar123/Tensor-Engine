@@ -1,5 +1,8 @@
 /- A checkable sufficient condition for `NonDeg`: bounded loss derivative and a small learning rate
    (area TrainingNoAtom). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.TrainingNoAtom.Limit
 
 open MeasureTheory ProbabilityTheory Finset

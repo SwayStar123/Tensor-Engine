@@ -11,6 +11,10 @@
    and at R** (the others 2 e_0, value 0) (`sr_condMean_star`, `sr_condMean_star2`, `continuousAt_srCond`), hence not
    a.e. constant, and the token average converges in probability to NO constant (`sr_no_deterministic_limit`). So the
    load of an expert at init is random (it depends on the router draw) and does not concentrate with more tokens. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeTopK
 import TensorEngine.Proofs.Blocks.FixedKV
 

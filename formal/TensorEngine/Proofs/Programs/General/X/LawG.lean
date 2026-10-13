@@ -7,6 +7,8 @@
    part of an independent copy of the matrices. One step (`fibreG`) is rank-one conditioning: a forward use reveals
    W q (independent of W (I − q qᵀ), `rank_one`), a transposed use reveals Wᵀ q (independent of (I − q qᵀ) W,
    `col_rest`). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.Umat
 
 open MeasureTheory ProbabilityTheory Finset

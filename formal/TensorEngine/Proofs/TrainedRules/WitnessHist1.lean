@@ -10,6 +10,8 @@
    same gradient is used at every one of the t steps (the true gradient at step s would be evaluated at the updated
    weights; the theorem's form allows arbitrary gradient sequences, so this is a legitimate instance of the form but
    not the trajectory of gradient flow). Adam / Muon then act on these gradients (`adamStep`, `muonStep`). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.HistoryStep
 import TensorEngine.Proofs.TrainedRules.HistoryMlp2

@@ -1,6 +1,8 @@
 /- The T-step multi-head program is T executed SGD steps (part 3): one executed step (all weights, the embedding
    included) preserves the invariant, so for every t ≤ T the executed forward and backward passes are the program's
    forms and moments (`exec_*`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Exec3
 
 open Finset

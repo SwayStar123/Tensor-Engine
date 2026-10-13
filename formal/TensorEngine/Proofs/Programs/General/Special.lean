@@ -4,6 +4,10 @@
      (`netsorGen_reduces_to_reuse`).
    * Class `FwdThenBwd`: wherever both master theorems apply, their limits coincide (`netsorGen_agrees_fwdThenBwd`,
      by uniqueness of limits in probability). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.RowCvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

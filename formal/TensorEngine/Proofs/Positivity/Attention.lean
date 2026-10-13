@@ -2,7 +2,18 @@
    any scores (Cauchy-Schwarz), so attention keeps the values' noise term; at init (constant scores) the softmax
    backward loses only the mean of its input; a self-contraction's diagonal attains its mean in RMS (Jensen). Built on
    the exact identities of `Proofs/Attention.lean`. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Positivity.NonCancel
 

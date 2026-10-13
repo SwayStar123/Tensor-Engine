@@ -7,7 +7,15 @@
    * the general bound of `adam_step_bound` is at most (1 - b1) / ((1 - b1/√b2) √(1 - b2)) for every t when b1² < b2;
    * a gradient whose direction is fixed across steps, g_t = α_t G: m_t = G m^α_t, v_t = G² v^α_t, and the step is
      m̂^α G / (|G| √v̂^α + ε); at ε = 0 it is sign(G) · ρ_t with ρ_t = m̂^α / √v̂^α (the step-1 sign update scaled). -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.Basic.Real.Sign
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
 
 namespace TensorEngine.AttnCalc2
 

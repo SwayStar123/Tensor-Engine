@@ -1,5 +1,8 @@
 /- The operator-norm event of the one-step bound: all L hidden blocks of the network (the program's matrices
    0, ..., L - 1) have ‖W_l/√n‖ ≤ 8 except with probability ≤ L (81 e^(-8))^n → 0 (union bound over the blocks). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ResidualLimit.ExecProg
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 

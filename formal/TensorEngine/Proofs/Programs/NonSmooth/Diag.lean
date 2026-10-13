@@ -3,6 +3,10 @@
    earlier use t of the other direction of the matrix of k), the limit row map is diagonal: Z_c = ℓ_c ξ_c with
    ℓ_c² = E x̃^c(Z)² (independent centred Gaussians, Yang's GIA). Any nonlinearities (measurability is not even
    needed: the statement is about the limit parameters, defined by integrals). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MPivot
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 

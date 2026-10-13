@@ -6,6 +6,9 @@
    Lipschitz Adam map), x1_t, the forward outer event (`close_fwd_event`), h2_t, v_t, the output f_t (an average,
    `avg_close`), ℓ'(f_t) act(h2_t), δh2_t = ℓ'(f_t) (v_t act'(h2_t)), the transposed outer event and δx1_t. Then
    every G-var column is close (`gvars_close`) and the executed outputs approach the ideal ones (`out_close`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.CloseBase
 import TensorEngine.Proofs.Programs.Stability.Program
 

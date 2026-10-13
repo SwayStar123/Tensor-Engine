@@ -7,6 +7,8 @@
    implied by the operator-norm event (a change can concentrate in one head; engine finding of round 5, see the claim
    `trained_attention_heads_finding`). The softmax needs bounded base scores |S| ≤ M0 and score changes |dS| ≤ M1,
    which the per-head conditions give (`scores_bounds`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Quant
 
 set_option linter.unusedSimpArgs false

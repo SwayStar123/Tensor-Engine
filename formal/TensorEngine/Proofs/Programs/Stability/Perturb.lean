@@ -5,7 +5,10 @@
    Since g^k − g'^k = (1/√n) W (x̃^k − x̃'^k), on the event that W/√n has operator norm ≤ C,
    ms(g^k − g'^k) ≤ C² ms(x̃^k − x̃'^k) (`ms_op_sub_le`, also for transposed uses: `opNormLe_transpose`).
 
-   STATEMENTS FOR USERS (namespace `TensorEngine.Programs.Stab`; `import TensorEngine.Proofs.Programs.Stability.Perturb`
+   STATEMENTS FOR USERS (namespace `TensorEngine.Programs.Stab`; `import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Programs.Stability.Perturb`
    gives all of them; they live in Stability/Basic.lean (ms lemmas, `OpNormBoundC`, `MsApprox`, `BddInProb`,
    squeeze lemmas `tendsto_measure_zero_of_subset` (S ⊆ A ∪ B) / `tendsto_measure_zero_of_subset'` (S ⊆ A)),
    Stability/Transfer.lean (averages) and this file (programs). `OpNormBound M` is DISCHARGED:

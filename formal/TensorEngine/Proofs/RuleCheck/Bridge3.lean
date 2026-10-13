@@ -1,5 +1,6 @@
 /- The backward bridge: `BwdHyp` (the hypotheses of each per-op backward theorem besides the output gradient's
    scale) and the backward graph theorem instantiated by the per-op theorems. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Bridge2
 
 set_option linter.unusedSimpArgs false

@@ -7,6 +7,7 @@
    (`piv_shift_fI`: v_t and the output event f_(t,b) are unchanged); δh2_(t,b) = ℓ_b'(f_(t,b)) v_t act'(h2_(t,b)) then
    depends on that coordinate (act' not constant, ℓ_b' ≠ 0, v_t ≠ 0 at a row with large v_0), so by the later-use pivot
    lemma (`GenX.pivot_ne_of_dep`) its pivot is nonzero given the earlier transposed pivots. -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.Rank
 import TensorEngine.Proofs.Programs.General.X.MPivot
 

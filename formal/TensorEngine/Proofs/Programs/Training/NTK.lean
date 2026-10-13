@@ -3,6 +3,10 @@
    is bounded uniformly in n (`ntk_out_tight`, Chebyshev), so χ = ℓ'(f) stays bounded in probability for any
    continuous ℓ' (e.g. f − y, squared loss), and the feature change, which carries n^(-1/2), vanishes:
    ms(h̄' − h̄) → 0 in probability (`featureChange_ntk_limit_cont`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Limit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

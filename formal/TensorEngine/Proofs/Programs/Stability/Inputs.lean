@@ -18,6 +18,9 @@
    * `hin_of_split`: `hin` holds if X's input map is stable (X applied to the two programs' stage-k arrays is
      close whenever their columns are) and X' agrees with X along the second program up to an error → 0.
    * `hin_rowwise`: the non-vacuity witness: X rowwise Lipschitz (x̃^k_i = φ_k(row_i)), X' = X + error → 0. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Perturb
 
 open MeasureTheory ProbabilityTheory Filter Finset

@@ -1,4 +1,6 @@
 # Done
+- **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
@@ -177,8 +179,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   into their owning primitives.
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
-- **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
-  migration was too large for this machine and remains recorded.
+- **P0.9 L2 (2026-10-07).** Initially gated broad imports behind a shared subset; the 2026-10-13 import-memory work
+  subsequently replaced that subset with focused per-module imports.
 - **P0.9 T8 (2026-10-07).** Reformatted the frozen execution rules with one parameter rule per line, with parsed JSON unchanged.
 
 - **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust

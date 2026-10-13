@@ -2,7 +2,20 @@
    helpers): double sums over matrix entries, the damped elementwise pairing g * g / (|g| + eps), Frobenius inner
    products of rotated / SVD-form matrices, positive-definite pairing, the clamped damped inverse root (Shampoo),
    Newton-Schulz of zero, and the second moment of a sum of pairwise independent terms. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Sign
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.Updates

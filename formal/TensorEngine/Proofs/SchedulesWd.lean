@@ -2,6 +2,9 @@
    the principle "equilibrium radius = the weight's own scale". (a) the exact norm recursion of coupled decay with
    orthogonal updates of constant norm and its limit, (b) the decay that puts the equilibrium at a given radius and its
    two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling. Imported by `Proofs/Schedules.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Schedules
 import TensorEngine.Proofs.Common
 

@@ -2,6 +2,7 @@
    probability of anything -- `Scales` (sizes Θ(N), the engine's init scales and Adam learning rates as upper bounds,
    the lower bounds of the two norm inputs), `Struct`, `AdamNet` (nonzero history of every matrix and gain) and
    `GaussInit` (the init matrices are the scaled Gaussian arrays). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedAttention.GaussMeas
 import TensorEngine.Proofs.TrainedAttention.Witness
 

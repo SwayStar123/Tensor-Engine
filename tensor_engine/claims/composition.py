@@ -18,7 +18,14 @@ from .elementwise import ACT_RELU_FORWARD
 AREA = "Composition"
 # the executable ops the statements use: relu / reluVjp / residualStack / residualAdd (Elementwise); linear,
 # linearT, rmsnormGain, meanSquare come with TensorEngine.OpsReal
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise",)
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+    "TensorEngine.OpsReal.Elementwise",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- two-layer MLP at init ----------------------------------------------------------------------------
 

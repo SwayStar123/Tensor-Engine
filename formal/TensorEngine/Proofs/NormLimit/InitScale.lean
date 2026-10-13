@@ -1,6 +1,9 @@
 /- At initialisation the limit of the norm input's mean square is the Gaussian second moment of the activation:
    μ*_0 = E act(Z)², Z ~ N(0, 1) (`momStarN_mu_zero`). The first-layer pre-activation h1_0 = g_0 is the first use of its matrix
    with constant input 1, so its limit coordinate is the standard Gaussian coordinate ξ_0. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Limits
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 

@@ -9,7 +9,15 @@
    vanishing pattern and that it is nonzero); it does not evaluate `attnMomStar`: the calculus is validated by the Monte
    Carlo of the NETSOR⊤+ limit row map and by finite-width runs (tests/test_claims_attention_limit.py,
    experiments/attn_step2.py), not derived from `GenX.momStar` in Lean. -/
-import Mathlib
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Data.Fin.VecNotation
+import Mathlib.Data.Finset.Basic
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.FinCases
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

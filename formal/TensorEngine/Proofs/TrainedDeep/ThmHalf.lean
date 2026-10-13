@@ -6,6 +6,9 @@
    a_j ≤ A0 + 4 k² κ G Σ_{l<j} a_l closes with k² = O(1/L). Without the depth-sum hypothesis only the coherent bound
    holds, whose Gronwall factor exp(4 k² L² G) = exp(O(L)) is not uniform in depth (`prenorm_prop_alpha`: the engine's
    coherent prop reading has no stable alpha = 1/2 parameterization). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Meas
 
 set_option linter.unusedSimpArgs false

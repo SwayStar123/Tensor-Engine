@@ -8,7 +8,21 @@
    uncorrelated with the stream, the hidden pre-activation's second moment, the exact one-step recursion
    E ms(x_{l+1}) = E ms(x_l) + a² k2² s2² Σ_j E act(h_j)², the depth bound, and (flip class, symmetric U, eps = 0,
    a.s. nonzero stream) the exact closed form. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
 import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory

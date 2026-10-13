@@ -1,4 +1,5 @@
 /- The executable Sinkhorn definitions over reals, with fold sums exposed as `Finset` sums. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Sinkhorn
 

@@ -16,7 +16,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Stability"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.General.X.Base")
+LEAN_IMPORTS = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
+                "TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.General.X.Base")
+LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _MATS = ("M square n x n matrices with iid N(0, 1) entries (one iid family over all entries, `Programs.matsLaw`), "
