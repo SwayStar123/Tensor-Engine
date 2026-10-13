@@ -94,7 +94,10 @@ Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed
 
 - **Learned gains break HDEPTH at an order-one gain step:** per-coordinate gains after the RMS norm, one actual Adam
   step, every group's rate positive (gain rate λ_γ fixed, matrices λc/n), gains staying in [0.5, 1.5]: κ_L = Θ(L) for
-  the full trained channel and E(X_L)² = Θ(√L). The gain's own gradient update makes A's input respond at order one
+  the post-step channel
+  P_l = c B_l^1 [ReLU(A_l^1 (γ_l^1 ⊙ U_l^1)) − ReLU(A_l^1 (γ_l^1 ⊙ U_l^0))], which uses the trained gain,
+  A and B at both operands, and E(X_L)² = Θ(√L). This differs from the pre-step-parameter channel, which uses γ^0,
+  A^0 and B^0 at both operands. The gain's own gradient update makes A's input respond at order one
   to A's backward query (projection λ_γ(2/π)√(q/(q + ε)), no factor c).
 - **Gain rate ∝ c restores it (one step):** η_γ = λ_γ c with any fixed finite normalised gain / embedding ε and bounded
   retentions gives a depth-uniform κ bound (explicit, coarse ≈ 5.4·10⁵ in the example). For c = c0 L^−α, ½ ≤ α < 1,
