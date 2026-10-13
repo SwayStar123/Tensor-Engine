@@ -291,7 +291,6 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
-
     @property
     def name(self):
         return "sgd"
@@ -357,6 +356,10 @@ class Elementwise(Transform):
     structure = Structure.SIGN
     entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
+
+    @property
+    def below_damping_degree(self):
+        return (1 if self.damped else 0) if self.executable else None
 
     @property
     def normalises_after_filter(self):
@@ -525,7 +528,6 @@ class Orthogonal(Transform):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     spectral = True
-
     @property
     def name(self):
         return "muon"
@@ -685,7 +687,6 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
 
     spectral = True
-
     @property
     def name(self):
         return "shampoo"

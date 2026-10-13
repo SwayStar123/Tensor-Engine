@@ -39,6 +39,7 @@ class Sinkhorn(Primitive):
         "iterations)")
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
     doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 

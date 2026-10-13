@@ -10,6 +10,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+- [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -107,6 +108,13 @@ before they are relied on.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+- **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
+  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
+  attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
+  2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
+  claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
+  the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
+  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.

@@ -300,12 +300,12 @@ class Encoding:
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
     ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
-    return F.one_hot(ids, size).float()
+    return F.one_hot(ids, size).to(torch.get_default_dtype())
 
 
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
-    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).float(),
+    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                         lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
                         from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index

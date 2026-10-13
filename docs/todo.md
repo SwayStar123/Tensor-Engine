@@ -127,6 +127,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
+   - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
+     unknowns is done).
+     Open:
+     - preregister prospective damping criteria in reachable history before treating later measurements as
+       confirmatory; the current criteria are post-hoc and the measurements are descriptive;
+     - systematically record `sqrt(v_hat) / eps` for every Adam parameter group before treating any earlier
+       base-eps-1 validation as normalized-Adam evidence;
+     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
+       init-gradient part the INIT reading misses;
+     - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
+       built term undetermined;
+     - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
+
    - longer-horizon depth checks in the limit, after explaining the measured residual slopes below;
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
