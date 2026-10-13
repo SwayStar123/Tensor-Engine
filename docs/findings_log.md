@@ -150,6 +150,11 @@ A sufficient boundary for a batch positivity statement is an isolating direction
 `u · x_b0 > 0` and `u · x_b < 0` for all other examples (linearly independent inputs suffice), together with a
 nonzero first loss derivative for the isolated example. This condition is not needed when the batch has one example.
 
+## 2026-10-11 — Fixed-count reductions require verified physical axis roles
+
+Fixed-count reductions require verified physical axis roles; growing counts, unsupported output dimensions, and
+covariance-dependent statistics reject explicitly.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size
