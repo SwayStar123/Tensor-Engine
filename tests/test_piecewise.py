@@ -23,7 +23,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
 from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import dropout_stack, slow_stream
 from tensor_engine.primitives.route import moe_block
@@ -334,3 +334,27 @@ def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterate
     assert any(i.startswith("residual stream changes did not reach a fixed point") for i in d.issues)
     assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
     assert d.assumptions.propagation == Propagation()
+
+
+def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
+    """The median of k axes as a max of pairwise mins grows with k; past `MAX_MONOMIALS` it is refused."""
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(9)]
+    with pytest.raises(ScaleTooComplex):
+        mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def test_a_coupled_rule_is_returned_only_if_its_evaluation_is_clean(monkeypatch):
+    """If the evaluation at the coupled envelopes does not settle, the per-axis product is returned, and said."""
+    real = solve._evaluated
+
+    def unsettled_at_envelopes(graph, scales, *args):
+        out = real(graph, scales, *args)
+        if any(isinstance(s.mu, Envelope) for s in scales.values()):
+            out.settled = False
+        return out
+
+    monkeypatch.setattr(solve, "_evaluated", unsettled_at_envelopes)
+    d = derive_for(_mlp_with_positions(), ADAM)
+    assert not isinstance(d.params["W_h"].mu, Envelope)
+    assert d.params["W_h"].mu == d.scales["W_h"].mu
+    assert any(c.startswith("coupled rules not returned") for c in d.coupled)

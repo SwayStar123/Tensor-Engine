@@ -1085,7 +1085,8 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
                   for name, s in d.scales.items()}
         try:
             returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
-            failed = [] if returned.settled and (d.issues or not returned.issues) else returned.issues
+            clean = returned.settled and (d.issues or not returned.issues)
+            failed = [] if clean else returned.issues or ["its residual streams did not settle"]
         except ScaleTooComplex as error:
             failed = [str(error)]
         if failed:
