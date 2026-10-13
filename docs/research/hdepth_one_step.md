@@ -145,6 +145,29 @@ Supersedes the fourth follow-up's "Engine" bullet.
 - **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
   entrywise error must be O(L^(2α−2))).
 
+## Sixth follow-up: non-laziness at the boundary rates, Adam's storage covariance (same source, unverified)
+
+Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condensed transcription).
+
+- **Non-lazy (one step, width first, ReLU, loss −y, explicit residual c = c0 L^−α, h = L^(α−1), rates A, B ∝ h/n, gains
+  ∝ h, bounded normalised ε):** split x_L¹ − x_L⁰ = Δe + Σ O_ℓ + Σ P_ℓ exactly (O: own update at the old input, P:
+  propagated). The direct pieces are Θ(1/L) each and coherent (κ_own = Θ(L)), so Σ O_ℓ = Θ(1); the final stream and its
+  normalised features move Θ(1), also with a frozen embedding. At α = ½ the propagated sum is Θ(1) with κ_P = O(1).
+  HDEPTH constrains the propagated channel only.
+- **Maximal direct update:** the source lower-bounds ‖Σ O_ℓ‖ by a sum of per-group terms c·(d_A n η_A + d_B n η_B +
+  d_γ η_γ) with d_A, d_B, d_γ > 0 (its sign argument: every group's descent projection has the same sign), so for
+  uniform schedules and bounded normalised ε, bounded direct movement requires n η_A, n η_B, η_γ = O((Lc)^−1), and at
+  equality each group with a positive base rate contributes: A, B lr L^(α−1)/n, gains L^(α−1), matched ε L^−α/n (stored C = cB: lr 1/(Ln)).
+  These are the engine's depth-independent-init α = ½ rules.
+- **Local linearisation:** for α < 1 each block is linear in its own increment up to O(√h) (summed), not globally lazy;
+  at α = 1 not forced (the CompleteP paper's complete-feature-learning distinction).
+- **Adam storage covariance (exact, every step):** W = sV needs η_V = η_W/|s|, ε_V = |s| ε_W (s² inside the sqrt),
+  decoupled decay w_V = |s| w_W, init σ_V = σ_W/|s|; SGD η/s²; coupled L2 λ s². The linear symmetry group is coordinate
+  scalings and permutations only (dense rotations are not Adam symmetries). Exponent invariants for a compiler test:
+  p+i, p+ℓ, e−p, d−p, ℓ+d (p = exponent of s; i, ℓ, e, d of init, lr, ε, decay).
+- **Source's float64 (n = 64, α = ½, pooled):** final-change mean square 0.83–0.88 at L = 16 … 1024; direct κ 6.9 / 25.8 /
+  102 / 400; propagated κ 1.02–1.05; two steps at L = 256: propagated κ 0.93 (total), 1.13 (increment), numerical only.
+
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
   step and at α ≠ ½; other losses for Adam.
