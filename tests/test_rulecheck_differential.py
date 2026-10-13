@@ -1663,7 +1663,7 @@ def test_grouped_routing_encodes_absent_valid_and_invalid_distinctly():
     graph = grouped_routed_graph()
     op = next(op for op in graph.ops if op.kind == "grouped")
     xs = [Mono.of(width=Fraction(-2, 7))]
-    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5)))
+    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None)     # one term: not piecewise
     queries = {}
     valid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
                             Assumptions(), "shared")
@@ -1870,8 +1870,12 @@ def _attribute_encoding_witnesses():
         if op.kind not in reads:
             continue
         actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-        # Replay cached contexts so injected helper reads are discovered too.
-        _instrument_attribute_call(args, actual_reads)
+        # Replay cached contexts so injected helper reads are discovered too (a piecewise answer raises only when it
+        # is encoded, after the rule made its reads).
+        try:
+            _instrument_attribute_call(args, actual_reads)
+        except _Piecewise:
+            pass
         for owner, attrs in actual_reads.items():
             for attr in attrs:
                 upstream = (op.kind, getattr(owner, "kind", None), attr)
