@@ -571,10 +571,12 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
-    let k ← residualFactor op p (← ctxFactor ctx)
+    let factor ← ctxFactor ctx
+    let k ← residualFactor op p factor
     let own := match mu with
       | none => []
-      | some m => overDepth.flatMap fun gain => xs.map fun x' => sumOpt [some m, some gain, some x']
+      | some m => overDepth.flatMap fun gain => xs.map fun x' =>
+        sumOpt [some factor, some m, some gain, some x']
     return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
   if kind == "dropout" then
     let r ← ctxFactor ctx
@@ -989,9 +991,14 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "gain" then
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
                                                      ("noise", one)]) a
-  if op.kind == "lerp" || op.kind == "residual" then
+  if op.kind == "lerp" then
     let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  if op.kind == "residual" then
+    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
+    let activation ← pick (← GAIN_PARAM_GRADIENT.exponent
+      [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+    return factor.add activation
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"
