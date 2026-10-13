@@ -1,6 +1,4 @@
 # Done
-- **Learned-gain depth experiment fix (2026-10-13).** The external bisection now exposes the single P0.1 engine derivation; interpretation in findings 2026-10-13.
-
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 

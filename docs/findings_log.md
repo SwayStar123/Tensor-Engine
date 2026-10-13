@@ -3,26 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-13 — The imposed-alpha engine derivations now coincide
-
-P0.1 makes an imposed α = ½ residual scale determine the effective forward scale in the default derivation. The
-external bisection therefore has one engine arm: the former default and explicitly depth-independent engine arms now
-derive the same α = ½ initialization and rates. This corrects the superseded two-arm comparison below.
-
-## 2026-10-13 — Normalised residuals expose an unresolved imposed-scale constraint
-
-The imposed-scale dependency rule must include a primitive's own parameter when it scales the marked input; explicit
-initialization now rejects that conflict for a normalised residual's learned step. Automatically pinning that step to
-depth-independent initialization remains infeasible: the current saturated norm-change bound requires its old L^-1/2
-initialization. P0.1 remains open; the earlier completion entry below is superseded.
-
 ## 2026-10-13 — Imposed op scales now determine effective forward scales
 
-The solver previously maximised upstream initialization before learning rates, so its stability objective put an
-extra L^−½ in a branch writer even when the residual op already imposed L^−½. Axis-dependent op multipliers marked as
-imposed now make initialization independent of those axes: `deep_transformer` and the gained pre-norm MLP stack therefore keep
-unit-in-depth branch initialization and derive the α = ½ rates. An explicit incompatible initialization is an error
-naming the scaled op and parameter. The solver mechanism applies to every marked op and scaling axis, not names or layer roles.
+An axis-dependent op multiplier marked as imposed pins the initialization exponents of the parameters that can absorb
+it (including the primitive's own learned step) to zero on those axes; an explicit conflicting initialization is an
+error naming the op and parameter. `deep_transformer` and the gained pre-norm MLP stack now derive the α = ½ rates, so
+the external bisection's two engine arms coincide. Open (P0.1): a normalised residual's learned step cannot yet be
+pinned (its saturated norm-change bound needs the old L^−½ init), so that derivation reports infeasibility.
 
 ## 2026-10-13 — An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent
 

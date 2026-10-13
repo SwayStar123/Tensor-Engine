@@ -9,9 +9,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The imposed-alpha engine derivations now coincide](findings_log.md#2026-10-13--the-imposed-alpha-engine-derivations-now-coincide)
-
-- [Normalised residuals expose an unresolved imposed-scale constraint](findings_log.md#2026-10-13--normalised-residuals-expose-an-unresolved-imposed-scale-constraint)
 - [Imposed op scales now determine effective forward scales](findings_log.md#2026-10-13--imposed-op-scales-now-determine-effective-forward-scales)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
