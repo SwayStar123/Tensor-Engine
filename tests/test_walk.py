@@ -97,6 +97,7 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
 
 
+@pytest.mark.slow
 def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
     """A shape's sampled correlation map is a fixed seeded prefix, not a cache-history-dependent estimate."""
     shapes = ((16, 24), (24, 16), (20, 20))

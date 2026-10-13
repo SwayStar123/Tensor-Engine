@@ -1,4 +1,12 @@
 # Done
+- **Test runtime, Adam-position probes (2026-10-12).** Batched the shipped first-step calculation across trials while
+  retaining the exact per-trial action and squared-term reductions.
+
+- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
+  rulecheck corpora are reused with fixture isolation. Sampled-map draws remain streamed to bound memory. The production
+  permutation regression exceeded a 600 s local timeout both before and after restoring streaming; the non-slow walk
+  tests took 152.81 s after. Remaining profiling: P0.12.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

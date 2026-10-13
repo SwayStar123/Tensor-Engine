@@ -8,6 +8,8 @@ graph (`tp.program`, which the engine's reading did not enter) and (2) finite-wi
 (`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
 """
 from fractions import Fraction
+from functools import cache
+import pickle
 
 import numpy as np
 import pytest
@@ -52,14 +54,20 @@ def _limit(trainable, optimizer, lr, virtual):
     return cmp.rows[(1, ("grad V", 0))]
 
 
-def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
+@cache
+def _serialized_series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
     graph = M.copy_sum(trainable, grow_slot)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
                        base_eps=None).train(tokens, targets, 2)
-    return trace.grads[1][("V", 0)], trace.resolution
+    result = trace.grads[1][("V", 0)], trace.resolution
+    return pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
+    return pickle.loads(_serialized_series(trainable, optimizer, lr, virtual, seed, grow_slot))
 
 
 def _rms(series, e):
