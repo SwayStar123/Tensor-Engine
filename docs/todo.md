@@ -555,6 +555,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
        Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
        obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
+    9. **Batch / duration rules for every memory class** (external, `adam_clock_rule.md` eighth and ninth follow-ups;
+       after P0.10.6). Emit η, λ ∝ √(B/D) for fixed-β Muon, Lion and momentum sign under a stated centred weak-noise
+       assumption, B/D when signal-dominated or under horizon memory; for fixed-β Adam state the centring condition
+       (B ≫ √D for a skewed token law) and report a biased drift instead of another exponent; mark slow momentum as
+       an augmented (OU) state rather than a parameter diffusion; branch on the ε crossover (J/√Γ fixed). Each rule
+       carries its corrector status. Validation: the two-microbatch skew estimator and, on the GPU, the B^0.64 / B^0.28
+       signatures that a true 0.36 batch exponent would need.
+    10. **CompleteP α = ½ comparison.** Add a source-anchored CompleteP reference (`docs/papers/completep.md`) to
+        `tests/references.py` for both α columns and record each disagreement with its cause. Known: at α = ½ the
+        engine keeps lr·wd constant (wd ∝ L^½ n) while CompleteP's AdamW λ has no depth factor (lr·λ ∝ L^−½); at
+        α = 1 they agree.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
