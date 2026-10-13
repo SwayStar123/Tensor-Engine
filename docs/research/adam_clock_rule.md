@@ -264,6 +264,31 @@ checks are not retained.
   rφ(r)/(2Φ(r)−1), 0.36 at filtered SNR r ≈ 0.978, and a fixed-β Adam quadratic gives 0.352 (numerical). A true 0.36
   transfer would need b_B ∝ B^0.64 and Γ_B ∝ B^0.28 (testable).
 
+## Ninth follow-up (external, 2026-10-13): Adam under asymmetric token noise
+
+Unverified condensed transcription (`external/2026-10-13g:staged/results/b2_adam_asymmetric.txt`); arithmetic checks are
+not retained. Notation: κ3 the standardised token third cumulant, e = ε √B / σ, h = B/D, A_D = σ a / √D the weak-force
+convention, b_{0,B} the stationary mean update at zero force, J its force response, Γ the integrated covariance.
+
+- **Fixed β is biased:** b_{0,B} = −κ3 C_skew(β1, β2, e)/√B + O(1/B) with C_skew > 0 (explicit integral; an explicit
+  fourth-moment remainder, no density assumption), so lr ∝ √h needs B ≫ √D for a skewed law. At B ~ c√D the limit gets
+  an extra drift −η0 κ3 C_skew / c; outside the centring regime the exponents are incompatible (2a − g = −1), so the
+  compiler should report a biased drift, not pick another lr exponent. κ3 = 0 is not sufficient at finite B (a
+  three-point law with κ3 = 0 gives b0 > 0.196 at B = 1). J ≥ max(β1, 2/π)/(1+e) and Γ ≥ J² > 0.
+- **Slow second moment removes the obstruction:** the bias is set by the overlap of numerator and denominator memories,
+  b0 ≈ −κ3 (1−β1)(1−β2) / (2(1+e)²(1−β1β2) √B), an extra factor h for hybrid (1−β2 ∝ h) and slow-both; no B ≫ √D
+  condition. J → 1/(1+e), Γ → 1/(1+e)².
+- **Slow momentum keeps a state:** with 1−β1 = k1 h the limit is an integrated Ornstein–Uhlenbeck momentum, not a
+  parameter diffusion. For stationary momentum at zero force Var(θ_T − θ_0) = η0²/(1+e)² · [T − (1 − exp(−k1 T))/k1],
+  a factor exp(1) ≈ 2.7 below the Brownian value at k1 T = 1 (checked with Adam: 0.301 vs 0.304); a zero-initialised
+  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The lr exponent stays ½.
+- **Exponents (e fixed):** fixed (centring certified), hybrid and slow-both all give η, λ ∝ √(B/D), raw ε ∝ B^−½ (decay as
+  (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
+- **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,
+  s_B = σ/√B, and take m′ from an independent second batch at the same parameters; then E[d²(m − m′)]/s_B³ = κ3/√B
+  estimates the skew (d alone is symmetric). Certifying the weak force at scale s_B √h needs ~D/B independent batches,
+  which the source shows is unavoidable (Gaussian mean testing).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
