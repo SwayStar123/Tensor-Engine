@@ -25,8 +25,7 @@ def _report(graph, optimizer, steps=3):
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
 def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
-    """head_dim growing: W_q / W_k's gradient is a CLT sum at init (n^-3/2) against its training scale n^-1, where the
-    damping (and SGD's lr) sit; one step of every other parameter builds the training-scale term."""
+    """The first retained attention gradient is damped."""
     r = _report(attention_graph(scale_heads=False), optimizer)
     assert r.damped == {"W_q": [1], "W_k": [1]}
     for p in ("W_q", "W_k"):
@@ -176,8 +175,7 @@ def test_qk_norm_gains_are_damped_at_the_first_step():
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():
-    """Nothing else trains: the only changes W_q's gradient reads are the damped updates of W_q and W_k themselves, so
-    the built term is as damped as they are and the deficit persists at every finite step."""
+    """Self-built gradients remain damped."""
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
