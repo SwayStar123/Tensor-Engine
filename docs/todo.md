@@ -501,7 +501,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, calculus:**
     - K3's per-head UnitRMS constant (block vs full-matrix max fan, a factor 1.31 in K3);
     - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
-
     - a `geometry` preset for K3 (Muon on every matrix incl. per-head blocks, by an assignment predicate on
       `Param.group_dims`);
   - **Open, all new primitives:**
@@ -513,9 +512,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
       global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
-    - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) should be rechecked with the
-      positions as an axis (P_eff ∝ width).
-
     - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) still need rechecking with
       P_eff ∝ width. The shipped K3 graph/path now supports that joint ray and smaller base widths, but even the
       width 16, depth 1, P = 1 pilot did not reach its first finite run promptly on CPU; a container-sized frontier
