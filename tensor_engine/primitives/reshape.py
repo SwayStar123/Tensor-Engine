@@ -83,7 +83,8 @@ class Reshape(Primitive):
         if "order" in op.attrs:
             return xs[0].permute(op.attrs["order"])
         if "physical_shape" in op.attrs:
-            shape = [ctx.size(value) if isinstance(value, Dim) else value for value in op.attrs["physical_shape"]]
+            shape = [-1 if value == "infer" else ctx.size(value) if isinstance(value, Dim) else value
+                     for value in op.attrs["physical_shape"]]
             if "batch" not in shape:
                 return xs[0].reshape(*shape)
             batch = shape.index("batch")

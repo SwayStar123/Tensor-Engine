@@ -3157,6 +3157,27 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
+def test_physical_reshape_infers_runtime_position_extent():
+    from types import SimpleNamespace
+    from tensor_engine.graph import Dim, Graph
+    from tensor_engine.primitives.reshape import Reshape
+
+    graph = Graph()
+    feature = Dim("feature", Mono.of())
+    x = graph.input("x", (feature,), encoding="dense")
+    y = graph.reshape(x, (feature,), "layout")
+    y.producer.attrs.update(
+        physical_shape=("batch", 1, "infer", feature),
+        source_batch_axis=0,
+    )
+    value = torch.arange(24).reshape(2, 4, 3)
+
+    actual = Reshape().run(y.producer, [value], None, SimpleNamespace(size=lambda _: 3))
+
+    assert actual.shape == (2, 1, 4, 3)
+    assert torch.equal(actual[:, 0], value)
+
+
 @pytest.mark.parametrize("form", ["operator", "torch", "method"])
 def test_rotary_negation_preserves_outputs_and_gradients(form):
     class Rotary(nn.Module):
