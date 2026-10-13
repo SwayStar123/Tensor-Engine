@@ -174,9 +174,7 @@ class Symmetry:
                           self.invariance.get(op.output.name, frozenset()))
 
     def param_centered(self, op: Op, xs: list, g: Mono, centered_out: dict, activation: Mono, a) -> dict:
-        """Per copy axis indexing a per-copy parameter, the centered part of its gradient (the output gradient times its
-        activation): the output gradient's centered part, and the gradient times the relative deviation of an input on
-        the flow that the activation reads (`rules.param_activation` probed)."""
+        """Return centered parameter-gradient scales by copy axis."""
         out = {}
         probe = Mono.of(probe=1)
         for f in self.flows:
