@@ -650,6 +650,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     ~230 proofs import; splitting hubs or claim files moved declarations without reducing either count. A real
     reduction needs proofs to depend on the claims they use rather than on the whole rule model.
 
+12. **Test runtime follow-up.** Profile and reduce the remaining uncached rulecheck corpus build and sampled-walk
+    refinement without caching mutable objects or replacing call-history probes with expected results.
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).

@@ -350,7 +350,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
   emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
   Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
-- [x] Differential test (`tests/test_rulecheck_differential.py`): the model equals rules.py exactly on every rule call of
+- [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries
   after the init-coherence / rank-cap change, incl. a rank-capped Muon and `solve._delta_terms`). rules.py and the model must change together

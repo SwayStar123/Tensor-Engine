@@ -24,7 +24,8 @@ from tests.lean_runner import LEAN_SKIP_REASON
 # node ids (file::test, without parameters) of the tests that take more than ~10 s (measured serially in the full run
 # of the maintenance pass and review cleanup, on this machine; the Lean tests are `lean`, not listed here)
 SLOW = frozenset(f"tests/{name}" for name in (
-    "test_behaviour_dump.py::test_behaviour_matches_golden",
+    "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
+    "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
     "test_claims_adam_limit.py::test_adam_t_steps_limit",
     "test_claims_adam_relu.py::test_limit_has_no_atom_at_the_kinks",
@@ -46,7 +47,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
-    "test_rulecheck_differential.py::test_lean_rule_model_equals_rules_py",
+    "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
 ))
 
 
