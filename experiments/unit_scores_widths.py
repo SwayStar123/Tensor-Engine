@@ -20,20 +20,12 @@ import torch
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
+from experiments._context import default_dtype
 from tests.tp_models import attention_graph, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM}
 LR = {"sgd": 0.5, "adam": 0.02}
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
-
-
-def float64_inputs():
-    """The one-hot token encoding is hard-coded float32; make it follow the default dtype for this float64 run."""
-    import torch.nn.functional as F
-    from tensor_engine import torch_ops
-    enc = torch_ops.ENCODINGS["one_hot"]
-    torch_ops.ENCODINGS["one_hot"] = type(enc)(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
-                                               enc.moments, enc.selects, from_ids=enc.from_ids)
 
 
 def data():
@@ -65,6 +57,7 @@ def score_stats(values, steps):
             [rms(values[t][("scores", 0)] - values[t - 1][("scores", 0)]) for t in range(1, steps + 1)])
 
 
+@default_dtype(torch.float64)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opt", default="sgd", choices=list(OPTS))
@@ -75,8 +68,6 @@ def main():
     ap.add_argument("--eps", type=float, default=1e-12, help="base epsilon of Adam (the engine's rules scale it per parameter)")
     ap.add_argument("--limit", action="store_true", help="also run the infinite-width limit (slow)")
     args = ap.parse_args()
-    torch.set_default_dtype(torch.float64)
-    float64_inputs()
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
     o, d, rules = rules_for(args.opt, g, args.naive)
     for k in ("W_q", "W_k"):
