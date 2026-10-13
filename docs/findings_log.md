@@ -3,6 +3,28 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Composite transforms require one memory clock
+
+Every stateful component advanced with a composite transform's shared betas must declare the same memory class.
+Grafting therefore rejects mismatched norm and direction clocks, and actual-RMS normalisation rejects a stateful inner
+transform unless that inner transform is fixed too; reporting only one component would silently misstate execution.
+
+## 2026-10-12 — Optimizer memory is transform configuration
+
+The beta clocks and their response assumptions are properties of the executed optimizer recurrence. The transform is
+therefore their sole configuration source: training scales cannot override memory, and parameterization and execution
+read the same configured transform. Adam supports slow, hybrid and fixed recurrences; SGD supports slow and fixed;
+post-filter normalisers are fixed only.
+
+## 2026-10-12 — Batch / duration transfer depends on transform memory and response
+
+External follow-up, implemented but not empirically verified (`docs/research/adam_clock_rule.md`): optimizer memory is
+slow, hybrid or fixed per parameter group, with separate beta1/beta2 clocks, and slow-memory lr/decay follow the
+transform's declared output homogeneity. Adam's slow and post-filter normalisers' fixed defaults are unchanged.
+Fixed-memory factors require the transform's own centred stationary response, integrated covariance and nonzero
+susceptibility; sign response can vanish. Lion direct-gradient, rotating-frame and sphere-retraction terms remain
+undetermined where no such response is stated.
+
 ## 2026-10-12 — Adam's batch / duration rule is a two-moment normalisation with three regimes
 
 External; neither derivation nor checks reproduced here (`docs/research/adam_clock_rule.md`). An exact AdamW change of

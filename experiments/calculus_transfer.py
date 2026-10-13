@@ -33,8 +33,7 @@ def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondi
     """``groups`` (`param_groups`, one per parameter, no descriptor) made to run the transform called ``kind``
     (`calculus.transform_named`; Shampoo / SOAP refresh their bases every ``precondition_every`` steps) for
     `EngineOptimizer`: matrices the transform, vectors its vector rule, never on a sphere."""
-    transform = transform_named(kind, stat_beta=0.99, momentum=0.95, e_left=0.25, e_right=0.25,
-                                every=precondition_every)
+    transform = transform_named(kind, momentum=0.95, e_left=0.25, e_right=0.25, every=precondition_every)
     for g in groups:
         name = g["name"].rsplit("__", 1)[0]
         g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
