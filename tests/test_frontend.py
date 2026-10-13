@@ -1,6 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import math
-from contextlib import nullcontext
 from dataclasses import replace
 
 import pytest
@@ -289,6 +288,13 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
     traced = trace(BatchNorm, example, (8, 16), {"x": layout})
     model = BatchNorm(8)
     _assert_traced_input_gradient(traced, model, example(model))
+
+
+def test_batch_norm_statistics_must_agree_between_builds():
+    """A build in eval mode with running statistics is not modelled by its training-mode base build."""
+    build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
+    with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
+        trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"}, check=False)
 
 
 def test_batch_norm_native_reduction_matches_through_residual_stack():
@@ -1448,15 +1454,6 @@ def test_adaptive_pooling_rejects_growing_output_with_fixed_input(functional, mo
 
     with pytest.raises(FrontendError, match="pooling an input|pools over positions"):
         trace(Pool, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-
-
-def test_batchnorm_channel_layout_check_modes():
-    for check in (False, True):
-        for training in (False, True):
-            with pytest.raises(FrontendError, match="BatchNorm2d in eval mode applies its running statistics") \
-                    if not training else nullcontext():
-                trace(lambda width: CNN(width).train(training), lambda _: (torch.randn(2, 3, 8, 8),),
-                      (8, 16), {"x": "BCHW"}, check=check)
 
 
 class MeanPooled(nn.Module):

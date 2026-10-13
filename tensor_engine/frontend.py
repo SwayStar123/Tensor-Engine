@@ -1576,9 +1576,12 @@ class _Builder:
             batch_norm = isinstance(mod, _BatchNorm)
             if batch_norm:
                 # each channel normalised over the batch and the positions: the same scale rules as a feature norm
-                # (`Graph.norm` stats); in eval mode torch applies the running statistics instead, when it has them
-                # (torch/nn/modules/batchnorm.py, `bn_training`)
-                if not mod.training and (mod.running_mean is not None or mod.running_var is not None):
+                # (`Graph.norm` stats) when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
+                batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
+                                    for m in self.modules}
+                if len(batch_statistics) != 1:
+                    raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
+                if not batch_statistics.pop():
                     raise FrontendError(f"{path}: {type(mod).__name__} in eval mode applies its running statistics, "
                                         "a fixed per-channel affine map the frontend does not represent; trace the "
                                         "model in training mode")
@@ -1598,7 +1601,7 @@ class _Builder:
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
-            kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"
+            kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
             eps = mod.eps
             default_eps = eps is None
             if default_eps:
