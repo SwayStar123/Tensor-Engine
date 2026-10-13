@@ -453,6 +453,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
       0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
       blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
+      the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
+      `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
+      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Decide first how
+      the engine represents that coefficient (undetermined field vs a sound upper bound) and how callers consume it;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
