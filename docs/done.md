@@ -1,4 +1,7 @@
 # Done
+- **P0.1 imposed effective scales (2026-10-13).** Axis-dependent op multipliers marked as imposed prevent
+  initialization from absorbing that axis; incompatible explicit initialization names the op and parameter.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 

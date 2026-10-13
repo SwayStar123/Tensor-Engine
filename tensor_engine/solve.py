@@ -859,9 +859,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         Primitive rules plus ``assumptions`` define the result. The solver reports
         undetermined or infeasible quantities rather than fitting or silently skipping them.
 
-    Initialization independence is a design choice, not a consequence of the desiderata: with it,
-    an imposed residual scale L^-1/2 gives Depth-muP / alpha=1/2; without it, the
-    engine may move depth scaling into the branch's last weight instead.
+    An axis-dependent multiplier marked by its primitive as imposed is an effective scale. Initialization
+    cannot absorb that exponent; an incompatible explicit initialization is rejected.
 
     Initialization overrides let you ask which learning rates follow from an existing init.
     Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
@@ -974,6 +973,23 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
     fixed = {name: sigma for name, (sigma, _) in pretraining.items() if sigma is not None}
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
+    for op in graph.ops:
+        pending = [op.inputs[index] for index in op.attrs.get("imposed_scale_inputs", ())]
+        upstream = set()
+        while pending:
+            producer = pending.pop().producer
+            if producer is None:
+                continue
+            if producer.param is not None:
+                upstream.add(producer.param.name)
+            pending.extend(producer.inputs)
+        conflict = next((name for name in upstream if name in fixed and
+                         any(fixed[name].get(axis) for axis in op.factor.axes)), None)
+        if conflict is not None:
+            raise DerivationError(
+                f"{op.kind} op {op.output.name!r}: imposed scale cannot be honoured because parameter "
+                f"{conflict!r} has axis-dependent initialization"
+            )
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
@@ -1125,6 +1141,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
     alpha_axes = {Var("alpha", op.output.name): op.free_axes for op in graph.free_scales}
+    # Sigma precedes mu in `_objective_order`; without this pin that objective cancels the imposed factor in init.
+    imposed_axes = {axis for op in graph.ops if op.attrs.get("imposed_scale_inputs")
+                    for axis in op.factor.axes}
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
     def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
@@ -1143,7 +1162,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         steps = {op.param.name for op in graph.ops
                  if op.param is not None and primitives.of(op).param_is_multiplier(op)}
         pinned = {v: Fraction(0) for v in order
-                  if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
+                  if v.kind == "sigma" and (axis in init_independent_of or axis in imposed_axes)
+                  and v.owner not in steps}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
         for op in graph.free_scales:
             free_axes = op.free_axes
