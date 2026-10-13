@@ -145,12 +145,11 @@ def same_qk_delta_rule_graph() -> Graph:
     return g
 
 
-def diluted_depth_graph() -> Graph:
-    """A depth push with independently growing depth and dilution."""
+def depth_push_graph() -> Graph:
+    """A depth push onto a stack growing along depth."""
     g = Graph()
     d = g.dim("hidden", width=1)
-    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1),
-                          dilution=Mono.of(positions=1))
+    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
     g.loss(g.depth_push(stack, g.input("entry", d), "push"))
     return g
 
@@ -292,6 +291,7 @@ GRAPHS = {
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
     **SHARED_GRAPHS,
+
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
     # (the `cc` assumption: common part present / absent)
     "deep_tied": lambda: M.deep_transformer(tied_depth=True),
@@ -341,6 +341,7 @@ ASSUME = {
     # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
     "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
                                                             for name in ("W_out", "unembed", "Wout", "W_side")))),
+
 }
 # also run with every assumption set
 FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_heads",
@@ -388,7 +389,6 @@ def _assumption_fields(a: Assumptions) -> dict:
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": rules.prop_depth_alignment(a),
             "vi": a.value_independence,
             # a name's cap is the last entry of the dict; the sentinel `POSITIONS_RANK` goes in its own list
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != POSITIONS_RANK) or "-",
@@ -414,7 +414,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth", "dilution"):
+    for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
@@ -422,7 +422,6 @@ def _op_fields(op) -> dict:
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
         f["depth"] = _m(start.attrs["depth"])
-        f["dilution"] = _o(start.attrs.get("dilution"))
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
@@ -704,18 +703,16 @@ def _expect(fn, *args) -> tuple | str:
 def _helper_queries(queries: dict) -> None:
     n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
-    hows = ["aligned", "independent", "diluted", "1/2", "1/3", "0", "2"]
+    hows = ["aligned", "independent", "1/2", "1/3", "0", "2"]
     for size in sizes:
         for how in hows:
-            for dil in (Mono(), P, n + P):
-                queries[_query("sum_gains", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules.sum_gains, size, how, dil)
-                queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
-                queries[_query("effective_count", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules._effective_count, size, how, dil)
+            queries[_query("sum_gains", {"size": _m(size), "how": how})] = _expect(rules.sum_gains, size, how)
+            queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
+            queries[_query("effective_count", {"size": _m(size), "how": how})] = \
+                _expect(rules._effective_count, size, how)
     for fi in sizes:
         for fo in sizes:
-            for how in ["aligned", "independent", "sign", "flat", "1/2", "diluted"]:
+            for how in ["aligned", "independent", "sign", "flat", "1/2"]:
                 for pos in (Mono(), P):
                     for rank in (None, Mono(), P):
                         fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
@@ -1015,7 +1012,7 @@ def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
         assert _mismatches(queries())
     from tensor_engine.primitives import residual
     with monkeypatch.context() as m:
-        m.setattr(residual, "_tied", lambda op, a: False)                        # every stream read as untied
+        m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
         assert _mismatches(queries())
 
 
@@ -1431,31 +1428,12 @@ def test_depth_read_delta_separates_query_contributions(contribution, monkeypatc
                                      assumptions=assumptions))
 
 
-@requires_lean
-def test_depth_push_delta_uses_growing_dilution(monkeypatch):
-    """Diluted depth alignment reads the stack's independently growing dilution exponent."""
-    graph = diluted_depth_graph()
-    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="aligned")
-    xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
-    dxs = [None, Mono.of(batch=Fraction(1, 7), width=Fraction(3, 10))]
-    queries = _direct_query(graph, "depth_push", "delta", xs, dxs=dxs, assumptions=assumptions)
-    assert not _mismatches(queries)
-    real = rules.sum_gains
-
-    def undiluted(size, how, diluted_by=Mono()):
-        return real(size, how, Mono())
-
-    monkeypatch.setattr(rules, "sum_gains", undiluted)
-    assert _mismatches(_direct_query(graph, "depth_push", "delta", xs, dxs=dxs,
-                                     assumptions=assumptions))
-
-
 @pytest.mark.parametrize("changed", (0, 1))
 @requires_lean
 def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
     """The inherited stack and pushed entry changes are each observable alone."""
-    graph = diluted_depth_graph()
-    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="independent")
+    graph = depth_push_graph()
+    assumptions = Assumptions()
     xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
     dxs = [None, None]
     dxs[changed] = Mono.of(batch=Fraction(changed + 1, 7), width=Fraction(changed + 3, 10))
@@ -1598,8 +1576,7 @@ class _AttributeReads(dict):
 
 
 def _attribute_rule_args(impl, op):
-    assumptions = (*ASSUME.values(), Assumptions(depth_alignment="diluted",
-                                               propagation=Propagation(default=None)))
+    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
     for fn in impl:
         for a in assumptions:
             for alignment in ("aligned", "sign", "flat"):
@@ -1713,7 +1690,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
 @functools.cache
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
-    factories = [*GRAPHS.values(), growing_mix_graph, diluted_depth_graph, routed_linear_graph,
+    factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
                  asymmetric_grouped_graph]
     graphs = [factory() for factory in factories]
     candidates = [(graph, op) for graph in graphs for op in graph.ops]

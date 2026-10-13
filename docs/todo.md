@@ -60,8 +60,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      not that the number is the network's coefficient, and some lower enclosures are tiny (e.g. `mu[W_o]` ≥ 2.9e-25).
      The 9 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
      `mu[k_norm]` (the gradient through attention, and the sum over K attended positions, not rank one) and
-     `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the
-     `depth_alignment` assumption, the depth-coherence question of P0.7.4, not a per-op constant). Next:
+     `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
+     depth coherence, P0.7.4, not a per-op constant). Next:
      - attention backward at init: all 7 remain open. Aggregate damped-Adam pairing is now proved insufficient by an
        exact cancellation witness. Missing per row: the value
        gradient joint-law bound (W_v); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
@@ -251,10 +251,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         exponent.
       - Done 2026-10-03 (T1, findings, `docs/done.md`): depth for α ∈ [½, 1) in the pre-norm relu-MLP stack. α = 1 holds for
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
-        gradient-based training HDEPTH remains a hypothesis. The depth-uniform one-step bound is conditional on κ and on a
-        backward bound D, and its constant exp(128 κ0 c0² A² 4γ²/ε) is numerically void at ε = 1e-12. κ measures 1.0-1.5 at
-        the depths tested (no growth to L = 32), so both exponents transfer there; nothing in the engine's rules determines κ.
+        gradient-based training HDEPTH remains a hypothesis. The external, unverified width-first calculation in
+        `docs/research/hdepth_one_step.md` proves depth-uniform κ for the full untied propagated channel at one step,
+        with a learning-rate-dependent constant; its grown-weight piece is O(c²), so its possible Theta(L) coherence
+        changes the constant, not the exponent. Multistep training and the joint width-depth ray remain open.
       - Open from T1:
+        - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
+          a joint width-depth ray, or construct a diverging witness. The engine continues to expose whole-channel
+          coherence as a stated policy rather than importing the external calculation as a derivation.
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
           included) after one SGD or first-step Adam step, and after two SGD steps for tanh (fixed finite nonnegative
@@ -276,6 +280,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
+
+
+        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
+          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
+          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
+          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
+          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
+          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
+          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
+          rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
+          engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
+          gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
+          (0, 1] in Lean;
           mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
@@ -284,11 +302,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine: for untied streams κ is still an input (`prop_depth_alignment`, default INDEPENDENT); tied streams derive
-          ALIGNED (T9). With the non-laziness desideratum stated (T8), α = 1 follows given that blocks' own updates add
-          coherently (`depth_alignment`, default DILUTED = aligned asymptotically) and α = ½ given they add incoherently, so
-          deriving the two alignments (own updates, propagated changes) from the graph (Tensor Programs style) is what decides
-          α = 1 against ½ (see also 7.1).
+        - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
+          specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
+          stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later
+          histories remains a stated assumption rather than a structural derivation.
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the
@@ -438,7 +455,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
     bounds unless witnessed (a 2026-10-12 attempt was reverted);
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
+  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
+    fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
+
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
   `delta_rule`, `hyper_residual` and `sinkhorn` are done, `docs/done.md`; findings 2026-10-03 "Frontier
   architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,

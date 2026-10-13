@@ -119,7 +119,7 @@ def headNorm (name : String) (i : Nat) : GOp :=
     parameter, size d_model, init and step depth^-1), multiplier 1. -/
 def residual (name step : String) (i j : Nat) : GOp :=
   { op := { kind := "residual", fn := "-", paramName := some step, paramFanOut := width 1, normKind := "-",
-            depth := some (depth 1), dilution := some Exp.one, normalized := true,
+            depth := some (depth 1), normalized := true,
             inputSizes := [width 1, width 1], outputSize := width 1, outputName := name },
     inputs := [i, j], p := some { sigma := some (depth (-1)), mu := some (depth (-1)), grown := some (depth (-1)) },
     ctx := { assumptions, factor := some Exp.one, exact := some Exp.one }, stream := some "stream" }
@@ -172,7 +172,7 @@ def ops (start : Rat) : List GOp :=
    linear a "W_a" 2 (width 1) (width (1/2)) (width (-3/2)) (width (-100)),
    normNoGain a "nb" 3 (width (1/2)) (exact := width (-1)),
    linear a "W_b" 4 (width (1/2)) (width 1) (width (-3/8)) (width (-100)),
-   { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1), dilution := some Exp.one,
+   { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1),
              inputSizes := [width 1, width 1], outputSize := width 1, outputName := "res" },
      inputs := [2, 5], p := none, ctx := { assumptions := a, factor := some (depth (-1)), exact := some Exp.one },
      stream := some "stream" },

@@ -41,8 +41,8 @@ from .graph import Op
 class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
-    LOCAL = "local"     # update-driven, then rotated by a random init matrix: a random sum over blocks
-    PROP = "prop"       # inherited from the residual stream: a random sum over blocks
+    LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
+    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -54,20 +54,25 @@ CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
+def sum_grows(size: Mono) -> bool:
+    """Whether a repeated sum's number of terms grows along any scaling axis."""
+    return any(power > 0 for _, power in size.powers)
+
+
 def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     """The assumptions a noise channel's rules run under: a perturbation of an input moves the output as a change
     does, so the noise channels use the change rules, read with the noise's own coherence; no primitive needs a rule
     of its own for it.
 
-    A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight
-    (CLT, nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the
-    noises of different blocks are independent (depth sums are random sums). A per-coordinate mask (``NOISE``) is also independent of every grown
-    part and every other activation, so every update structure and activation contraction is read as independent:
-    even a sum aligned with the signal adds the noise incoherently (claims.DROPOUT_NOISE_SUM). A per-example mask
-    (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
-    does (the assumptions' own update structures and activation alignment)."""
-    independent = dict(propagation=Propagation(default=None), depth_alignment=Coherence.INDEPENDENT,
-                       local_depth_alignment=Coherence.INDEPENDENT, prop_depth_alignment=Coherence.INDEPENDENT)
+    A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight (CLT,
+    nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
+    of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask
+    (``NOISE``) is also independent of every grown part and every other activation, so every update structure and
+    activation contraction is read as independent: even a sum aligned with the signal adds the noise incoherently
+    (claims.DROPOUT_NOISE_SUM). A per-example mask (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so
+    within a block it sums exactly as the signal does (the assumptions' own update structures and activation
+    alignment)."""
+    independent = dict(propagation=Propagation(default=None))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
                            structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
@@ -117,36 +122,48 @@ def init_coherent(op: Op, assumptions: Assumptions) -> bool:
     return any(output.source is op.output.source for output in assumptions.init_coherent or ())
 
 
-def sum_gains(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> list[Mono]:
+def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
     Every sum in the engine is modelled the same way: each term is a common (coherent) direction
     of relative size K_eff^-1/2 plus an independent fluctuation, so the sum is
     K / sqrt(K_eff) + sqrt(K), i.e. max(K - K_eff/2, K/2) in exponents. ``how`` sets K_eff:
-    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), "diluted"
-    ``diluted_by`` (a shared direction diluted by that many independent contributions, e.g. the
-    graph's P_eff positions), or a fraction beta: K^beta.
-    When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
-    the min-of-power-laws rule (`solve._couplings`).
+    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), or a fraction beta: K^beta.
     """
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
-    # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of "diluted" / beta is assumed.
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how, diluted_by)))
+    # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how)))
 
 
-def _effective_count(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> Mono:
+def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     """K_eff of a sum of K = `size` terms (see `sum_gains`); ``how`` a `Coherence` or a fraction beta."""
     how = coherence(how)
     if how == Coherence.ALIGNED:        # c = 1 = K^-aligned_fraction (claims.EQUICORRELATED_SUM)
         return size * EQUICORRELATED_SUM.value("aligned_fraction")
     if how == Coherence.INDEPENDENT:    # c = 0, read as K_eff = K^independent_fraction
         return size * EQUICORRELATED_SUM.value("independent_fraction")
-    effective = diluted_by if how == Coherence.DILUTED else size * frac(how)
+    effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
     if isinstance(effective, Mono) and not ONE.le(effective):
         raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
+
+
+def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
+    """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
+    blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
+    coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
+    propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
+    blocks share their weights (``tied``); a noise drawn per block is independent."""
+    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+        return Coherence.ALIGNED
+    return Coherence.INDEPENDENT
+
+
+def stream_depth_tied(op, assumptions) -> bool:
+    """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
+    return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 
 def _prune(terms: list) -> list:
@@ -198,7 +215,7 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
     if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
-    return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...); validates ``how``
+    return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
@@ -216,12 +233,6 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     if share is None:
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
     return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
-
-
-def prop_depth_alignment(a: Assumptions):
-    """The depth coherence of a residual's propagated changes (`Assumptions.prop_depth_alignment`; underived assumptions
-    read it as independent blocks, the default of a graph without depth-tied blocks)."""
-    return Coherence.INDEPENDENT if a.prop_depth_alignment is None else a.prop_depth_alignment
 
 
 def built_share(a: Assumptions, op: Op) -> Mono | None:
@@ -307,13 +318,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
-    Channels differ in how they add up over the L blocks of a residual stack:
-    * "shared": set directly by a parameter update (dW @ x, a bias or gain update). Its
-      direction comes from the backward signal, which all blocks share, so blocks add
-      coherently.
-    * "local": update-driven change that has since passed through a random init matrix
-      (W @ dx). Each block's W is independent, so this adds like a random sum.
-    * "prop": change inherited from the residual stream itself; also a random sum.
+    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`):
+    * "shared": set directly by a parameter update (dW @ x, a bias or gain update); coherent.
+    * "local": update-driven change that has since passed through a random init matrix (W @ dx); read coherently.
+    * "prop": change inherited from the residual stream itself; a random sum over untied blocks.
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
     another channel with ``ctx.emit``.
