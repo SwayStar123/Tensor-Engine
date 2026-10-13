@@ -1,0 +1,77 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to H2 (two actual Adam steps with learned norm
+gains at the boundary rates). Bundle (not available here): h2_two_step_checks.zip, summary.csv, proof_notes.md.
+
+STATUS (source): experiments pass; the unconditional H2 theorem is NOT established and no admissible counterexample was
+found. Proved: an exact decomposition of the executed two-step history, explicit fixed-time upper bounds for the own
+updates, a finite-width conditional coherence theorem. Remaining gaps: specific backward-projection and temporal-innovation
+lower bounds, not the size of the learned-gain updates. The last-forward noise is isolated without a surrogate: its
+conditional variance is an explicit activation-history Schur complement, checked numerically.
+
+1. NUMERICS. P^{0->2}_l = c[f^2(U^2) - f^2(U^0)], P^{1->2}_l = c[f^2(U^2) - f^2(U^1)] (actual step-two parameters at both
+inputs). Baseline rho = c0 = 1, a = b = lambda = eta = 0.2, betas (0.9, 0.999), RMS eps 0.1, normalised Adam eps e = 0.1,
+gain retention 1; A ~ N(0,1/n), B ~ N(0,1/m), e^0, V ~ N(0,1); embedding and gains trained, head V/n fixed; float64,
+torch.optim.Adam, gradients recomputed at executed checkpoints; 8 seeds; pooled ratios; seed-bootstrap intervals
+(exploratory). alpha = 1/2 (n, L: kappa_P^{1->2} [95%], kappa_P^{0->2}, kappa_O^{1->2}/L, RMS x^2-x^1, RMS x^2-x^0):
+64, 64: 0.949 [0.853, 1.043], 1.013, 0.407, 0.379, 0.805; 64, 256: 0.914 [0.804, 1.061], 0.971, 0.400, 0.362, 0.774;
+64, 1024: 1.007 [0.865, 1.142], 1.067, 0.399, 0.373, 0.803; 128, 64: 1.050 [0.976, 1.123], 1.095, 0.404, 0.375, 0.805;
+128, 256: 1.057 [0.974, 1.148], 1.106, 0.400, 0.371, 0.801.
+Positive-label logistic loss (n = 64, L = 256): kappa_P^{1->2} = 1.019, incremental movement 0.328. Rate constants 1 instead of
+0.2: 1.912, movement 1.241. n = 64, L = 1024: alpha = 3/4 gives 2.174, alpha = 1 gives 22.047 (compatible with O(sqrt L), O(L)).
+Max discrepancy of executed vs independent bias-corrected Adam formula over 144 runs 7.11e-15; max decomposition error 1.61e-14.
+
+2. ADAM BOUNDS (unconditional). Second-step response (1) A_2(z0, z1) = ((beta1 z0 + z1)/(1+beta1)) / (sqrt((beta2 z0^2 + z1^2)/
+(1+beta2)) + eps); (2) |A_2| <= C2, C2^2 = ((1+beta2)/(1+beta1)^2)(beta1^2/beta2 + 1); C2 = 1.0013579161, S2 = 1 + C2. (3)
+||A^2 - A^0||_op <= a sqrt(rho) h S2, same for B with b, ||gamma^2 - 1||_inf <= lambda h S2, ||e^2 - e^0||_n <= eta S2.
+Own-update bound: with max ||A^0||_op <= A*, ||B^0||_op <= B*, Abar = A* + a sqrt(rho) S2, Bbar = B* + b sqrt(rho) S2,
+G = 1 + lambda S2: (4) ||O_l^{r->2}||_n <= D_O(tau)/L, (5) D_O = c0 tau [b sqrt(rho) Abar G + Bbar (a sqrt(rho) G + Abar
+lambda)], tau = S2 (0->2) or C2 (1->2); (6) sum ||O||^2 <= D_O^2/L, ||sum O|| <= D_O. No lower bound. Retention qualification:
+retention 1 or |p_s - 1| = O(h) needed; p_1 = 1/2 gives O_l^{0->1} = Theta(c) at alpha = 1/2.
+
+3. EXACT CONDITIONING ON THE EXECUTED HISTORY. H_2 = the two forward/backward traces; matrices accessed through adaptive linear
+queries (A^s v = A^0 v + (A^s - A^0) v). For B_l^0: Q_l = [r^0, r^1] historical hidden activations, D_l = [d^0, d^1] historical
+backward vectors; (7) E[B^0 | H_2] = B^0 Pi_Q + Pi_D B^0 Pi_Q^perp; (8) residual =d Pi_D^perp G Pi_Q^perp, G_ij ~ N(0, 1/m).
+Hidden difference before the final B query (9) delta_l = relu(A^2(gamma^2 U^2)) - relu(A^2(gamma^2 U^1)). (10)-(11)
+P_l = F_l + K_l + T_l + xi_l: F = c B^0 Pi_Q delta (reused forward), K = c Pi_D B^0 Pi_Q^perp delta (backward-reuse correction),
+T = c (B^2 - B^0) delta (Adam increment), xi = c Pi_D^perp B^0 Pi_Q^perp delta (fresh innovation); E[xi | history] = 0,
+(12) Cov(xi | history) = c^2 v_l Pi_D^perp, v_l = ||Pi_Q^perp delta_l||_m^2; (13) E||xi||_n^2 = c^2 E[(1 - rank D/n) v_l];
+innovations of distinct layers martingale-orthogonal. Required floor (14) (1/L) sum ||Pi^perp_{span(r^0, r^1)} delta_l||_m^2 >=
+nu > 0 (not a lower bound on ||U^2 - U^1|| or ||delta||: delta can lie in the old activation span).
+Check (n = 64, L = 1024, alpha = 1/2): sum ||xi||^2 / sum c^2 (1 - rank D/n) v = 1.00301; innovation-only coherence 1.02650;
+mean v ~ 0.00535 vs sum ||P^{1->2}||^2/(L c^2) ~ 0.02081 (numerical, not a proved floor).
+
+4. CONDITIONAL THEOREM. M_F, M_K, M_T = L2 norms of sum F, sum K, sum T; V = sum E||xi||^2; sum E||P||^2 >= V; E||sum P||^2 <=
+2(M_F + M_K + M_T)^2 + 2V; (15) kappa_P,pooled <= 2 + 2(M_F + M_K + M_T)^2/V. If (width-limit self-averaging) M_F + M_K +
+M_T <= M and (1/L) sum v_l >= nu uniformly: (16) kappa_P <= (2 + 2M^2/(c0^2 nu)) L^(2alpha-1).
+(17) M_T <= c0 b rho S2 R_delta if ||delta||_m <= R_delta; (18) R_delta = 2 Abar G/sqrt(rho) valid. (19) K_{B,l} =
+range(Pi_Q^perp B^0T D); (20) ||K_l||_n <= c sqrt(rho) ||B^0||_op ||Proj_{K_B} delta||_m; if (21) ||Proj_{K_B} delta||_m <=
+C_{B,2}(h + c) then (22) M_K <= sqrt(rho) B* C_{B,2}(c0 + c0^2) (L c (h + c) = c0 + c0^2 L^(1-2alpha)); (21) NOT proved.
+A-input obstruction: (23) K_{A,l} = range(Pi_{Q_A}^perp A^0T D_A); (24) ||Proj_{K_A}(gamma^2 U)|| <= ||Proj_{K_A} U|| +
+lambda S2 h; the missing term ||Proj_{K_A} U^2|| is not bounded by O(h + c) by gain or stream bounds.
+Forward memory: (25) lambda_min of the 2x2 temporal Gram of (r^0, r^1) >= g* > 0 (assumed self-averaging); (26) regression
+coefficients <= A_reg = sqrt2 R_delta/sqrt(g*); (27) B^0 r^1 = q B^0 r^0 + Z^1 + zeta^1; |q| <= R/r* if ||r^0|| >= r*; (28) if the
+first-step backward correction satisfies sup_{|w|<=1} ||sum c w_l Z_l^1|| <= M1, then (29) M_F <= A_reg[c0 R (2 + R/r*) + M1].
+Initial r* = 1/sqrt(2(1 + eps_RMS)) (q_{l+1} = q_l + (c^2/2) q_l/(q_l + eps_RMS), q_0 = 1). Unproved: uniform temporal Gram,
+second-step backward projection, final Schur floor; (28) stronger than the one-step coherence supplied. Finite-width random
+regression coefficients may anticipate innovations; measured raw layerwise total variation grows 5.2 (L = 16) to 201
+(L = 1024) while coherence stays ~1. Tensor Programs IVb smoothness assumptions are not a free justification for ReLU training.
+
+5. FINITE-WIDTH CERTIFICATE. t completed steps; d_l = F + K + T. (30) n >= max{2t, t + 16 log(2L/delta)}; then outside
+probability delta, (31) nu L <= sum v_l <= R^2 L and ||sum d_l||_n <= M imply (32) kappa_P <= (8M^2/(c0^2 nu)) L^(2alpha-1) +
+(64 R^2/nu)(log 5 + log(2/delta)/n). Denominator: shifted isotropic Gaussian in dimension >= n - t, chi-square lower tail:
+(33) sum ||P||^2 >= (c^2/4) sum v_l. Numerator: 1/2-net (5^n points), exponential martingale, stopping: (34) ||sum xi||^2 <=
+8 c^2 L R^2 (log 5 + log(2/delta)/n). Log width controls only fresh-noise concentration (not (31)).
+Entrywise route: |Ghat - G| <= r sqrt(G_ll G_kk) => (35) kappa(Ghat) <= (kappa(G) + rL)/(1 - r); needs r = O(L^(2alpha-2));
+r <= C sqrt(log(L/delta)/n) would need n >~ L^(4-4alpha) log(L/delta) (not proved).
+
+6. DIRECT COHERENCE / NON-LAZINESS: numerics strong (kappa_O/L ~ 0.4), upper bound (4) does not prove it. Cone certificate (36)
+sum <w, O_l> >= d > 0 with (4) gives (37) (d^2/D_O^2) L <= kappa_O <= L; needs a new executed-history argument at step 2. Fixed head:
+(38) ||x_L^new - x_L^old||_n >= |y^new - y^old| / ||V||_n (a depth-uniform logit-increase bound would give non-laziness; not proved).
+Logistic: loss slope >= 1/(1 + e^Y) if y <= Y; does not settle the lower bounds.
+
+7. FIXED t. (39) C_s^2 = ((1-beta1)/(1-beta1^s))^2 ((1-beta2^s)/(1-beta2)) sum_{k<s} (beta1^2/beta2)^k, S_t = sum_{s<=t} C_s; (3)-(6)
+extend with S_t; the decomposition extends with up to t historical vectors per layer; the induction needs depth-uniform temporal
+regression conditioning, residualised backward projections of executed channel inputs, and the next-forward Schur complement.
+ENGINE (source): proved: fixed-time Adam update bounds, O(1/L) own-update upper bounds, exact executed-history decomposition,
+conditional pooled and finite-width certificates; numerical only: two-step propagated coherence, direct coherence,
+non-laziness, positive final innovation energy; still required: step-two projection bounds, a uniform temporal Gram /
+innovation lower bound, a lower bound preventing loss of direct coherence or cancellation of total movement.

@@ -1,0 +1,87 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to A1 (width- and depth-uniform bounds for a trained
+causal attention sublayer inside a pre-norm residual stack). Bundle (not available here): THEOREMS.md,
+attention_a1_certificates_and_checks.zip.
+
+RESULT: the four local attention bounds hold for fixed head count with constants independent of width n, depth L and
+sequence length T, through any fixed number of well-defined Adam steps; they are global in the residual input (no recursion
+ball needed when RMSNorm has eps_R > 0). Not proved: one-step width-first attention depth coherence (a conditional depth
+theorem and an input-normalised propagation certificate are given). Fixed head size with growing head count is different: a
+Gaussian-init counterexample has propagated mean-square Lipschitz constant >~ log n; QK-norm alone does not fix it;
+normalising values per head too gives a width-, head- and T-uniform alternative.
+
+1. NORM. ||v||_n = ||v||_2/sqrt n; D_i(X, X') = max_{j<=i} ||x'_j - x_j||_n. (1) ||f_i(X'; theta') - f_i(X; theta')||_n^2 <=
+Lambda D_i^2 (a bound with only ||x'_i - x_i|| is false: earlier keys/values move output i). Depth recursion uses D_l =
+max_{i<=T} ||x'_{l,i} - x_{l,i}||_n (prefix maximum, not a token average).
+
+2. GLOBAL INEQUALITIES. R_eps(x) = x/sqrt(||x||_n^2 + eps_R), N_gamma = diag(gamma) R; ||gamma||_inf <= G: (2) ||N(x)||_n <= G,
+||N(x') - N(x)||_n <= (G/sqrt(eps_R)) ||x' - x||_n (DR has eigenvalues 1/r and eps_R/r^3); (3) ||N_{gamma'}(x) - N_gamma(x)||_n <=
+||gamma' - gamma||_inf. Tighter: a certified lower bound on r along the whole input chord (endpoints insufficient).
+(4) ||softmax(s') - softmax(s)||_1 <= osc(s' - s)/2 <= ||s' - s||_inf (J_p = diag(p) - p p^T, ||J_p z||_1 = E_p|z - E_p z| <=
+sqrt(Var_p z) <= osc/2), independent of prefix length; singleton prefix J_p = 0. Unrestricted dot-product attention is not
+globally Lipschitz (arXiv 2006.04710), softmax is.
+
+3. FIXED-HEAD CONSTANTS. n = H d; q_h, k_h, v_h = ||W^h||_op, o = ||W_o||_op; B_V = (sum v_h^2)^(1/2);
+(5) K_U = o [sum_h v_h^2 (1 + 2 H q_h k_h G^2)^2]^(1/2) (Lipschitz in normalised inputs, ||u_j||_n <= G).
+(6) ||f_i||_n <= o G B_V, F = o^2 G^2 B_V^2. (7) |s_ij| <= H q_h k_h G^2. (8) max_{j<=i} |s'_ij - s_ij| <= 2 H q_h k_h G^2
+min{1, D_i/sqrt(eps_R)}. (9) Lambda = (G^2/eps_R) K_U^2 (proof via (10): value route v_h E plus probability route
+2 H v_h q_h k_h G^2 E), global. Common envelope A: (11) F <= H A^4 G^2, Lambda <= (H A^4 G^2/eps_R)(1 + 2 H A^2 G^2)^2;
+independent of n, L, T for fixed H; worst case.
+
+4. OWN-CHANGE TELESCOPE (exact). Hybrids at the old input theta -> O' -> (O',V') -> (O',V',Q') -> (O',V',Q',K') -> theta';
+(12) f(X'; theta') - f(X; theta) = C_O + C_V + C_Q + C_K + C_gamma + P. Bounds (RMS, every position): b_O = delta_o G (sum v_h^2)^(1/2);
+b_V = o' G (sum delta_v_h^2)^(1/2); b_Q = o' G^3 [sum (v'_h H delta_q_h k_h)^2]^(1/2); b_K = o' G^3 [sum (v'_h H q'_h delta_k_h)^2]^(1/2);
+b_gamma = K_U(theta', G) ||gamma' - gamma||_inf. (13) U0 = (b_O + b_V)^2, U1 = (b_Q + b_K + b_gamma)^2; total own <= 2(U0 + U1).
+(14) ||sum_j (p'_j - p_j) v_j||_2 <= (diam{v_j}/4) osc(delta s): Q/K channels vanish at the first causal position and when the
+prefix values coincide.
+
+5. OPTIMIZER ENVELOPES. Bias-corrected Adam, zero initial moments: (15) C_s^2 = ((1-beta1)^2/(1-beta1^s)^2)((1-beta2^s)/(1-beta2))
+sum_{k<s} (beta1^2/beta2)^k; (16) |m_hat/(sqrt v_hat + eps)| <= C_s for every history (weighted Cauchy-Schwarz). (17) p x q matrix:
+||Delta W_s||_op <= ||Delta W_s||_F <= eta_s C_s sqrt(pq); (18) n x n at lr lambda_W L^(alpha-1)/n: <= lambda_W C_s L^(alpha-1);
+(19) d x n head slice: <= lambda_W C_s L^(alpha-1)/sqrt H; (20) gain <= lambda_gamma C_s L^(alpha-1). (21) b_* = O(L^(alpha-1)),
+U0 + U1 = O(L^(2alpha-2)) with no assumption on gradients, data or loss. Zero eps needs a 0/0 -> 0 convention; varying betas need
+uniform C_s.
+Init event (22) P(max_{l, W in QKVO} ||W_l^0||_op <= 2 + a) >= 1 - 4L e^(-n a^2/2) (Vershynin 1011.3027); A_t = 2 + a +
+lambda_max sum C_s; not uniform in L at fixed n (needs log L vs n).
+Muon: (23) p(s) = 3.4445 s - 4.775 s^3 + 2.0315 s^5 maps [0, 1.21] into itself (max 1.202368605163, stationary points ~0.55452879,
+1.05013608); Frobenius normalisation puts singular values in [0,1], so ||U||_op <= 1.21 for any number of iterations; (24)
+||Delta W||_op <= 1.21 eta s_W (shape factor included). Upper envelope only; does not say Muon and Adam share a 1/n lr.
+
+6. DEPTH. M = 2L sublayers, unscaled Lipschitz K, own-change amplitude A L^(alpha-1). alpha = 1: D_{j+1} <= (1 + cK) D_j +
+c A L^(alpha-1); (25) max D_j <= e^(2 c0 K)(D_0 + 2 c0 A), no smallness condition (attention bound is global).
+alpha = 1/2: if for every partial depth k and position i (26) ||sum_{j<k} c P_{j,i}||^2 <= kappa0 sum c^2 ||P_{j,i}||^2, then with
+Lambda = K^2 (27) max D_j^2 <= 2(D_0 + 2 c0 A)^2 exp(4 kappa0 c0^2 Lambda) (discrete Gronwall). Required for all partial depths
+and positions. Not established after one Adam step for Gaussian attention (new weights and moved inputs depend jointly on the
+backward pass through the same block). Float64 one-step mean attention kappa (3 seeds, 2 heads; n: L = 4, 16, 32): 64: 1.337,
+1.524, 1.722; 128: 1.337, 1.440, 1.517; 256: 1.254, 1.454, 1.537; max over all partial depths and positions 2.036; QK-norm similar.
+
+7. BETTER CONDITION. (28) R_{j,i} = P_{j,i}/D_j, B^(i)_{jk} = <R_{j,i}, R_{k,i}>; (29) lambda_max(B^(i)) <= B0 uniformly gives (30)
+||sum_{j<k} c P_{j,i}||^2 <= (c0^2 B0/L) sum D_j^2, so (27) holds with B0 for kappa0 Lambda: allows coherent but small propagated
+channels. Example (T = 1, W_v = I, W_o = 0, zero MLP, gain 1, RMS eps 1, input 1, readout 1^T/n through final RMSNorm, loss
+-output, one sign-Adam step at lr 1/(n sqrt L)): W_o' = 1 1^T/(n sqrt L); (31) a_{l+1} = a_l + r(a_l)/L, r(a) = a/sqrt(a^2+1);
+(32) c P_l = ((r(a_l) - r(1))/L) 1; kappa = Theta(L), 1 <= a_L <= 2, but (33) lambda_max(B) <= 1/8. Positive-eps Adam (L: kappa,
+lambda_max): 4: 2.685, 0.0570; 16: 12.343, 0.0717; 64: 50.754, 0.0754; 256: 204.345, 0.0763. Not a counterexample to Gaussian
+attention; shows bounded kappa is not necessary for stability.
+
+8. GROWING T: sections 3-5 hold for any T(n) (deterministic over sequences and prefixes; prefix-maximum norm).
+GROWING H, d = 1: H = n, T = 2, x_1 = sqrt n e_1, x_2 = sqrt n e_2, gain 1, Gaussian QKVO; r = sqrt(1 + eps_R); p = sigma(q_2(k_1 - k_2)),
+z = p v_1 + (1-p) v_2; (34) D_{x1} z = (1/r)[p v_perp + p(1-p) q_2 (v_1 - v_2) k_perp] on perturbations perpendicular to
+span{x_1, x_2}; some head has bounded Q/K responses and |v_1 - v_2| >~ sqrt(log n): (35) ||D_{x1} f_2|| >~ sqrt(log n),
+Lambda >~ log n. Explicit (36): >= (m(4/r^2)/(4 r^3)) sqrt(log n), m(b) = e^b/(1+e^b)^2, with probability >= 1 - (1 - p_g p_v(n))^n
+- 2 e^(-(n-2)/16), p_g = (Phi(2) - Phi(1))(2 Phi(1) - 1)^2, p_v = 2[1 - Phi(sqrt(log n/2))]. Regularised QK-norm s = tau nu(q) nu(k)
+leaves a bounded-below prefactor: same obstruction. Raw score change on a fixed ball: |Delta s_21|/n -> delta^2/(1 + delta^2 + eps_R).
+
+9. QKV-NORMALISED ATTENTION: qbar, kbar, vbar = per-head R_eps of Qu, Ku, Vu (fixed eps_q, eps_k, eps_v > 0), s = (tau/d) qbar^T kbar:
+(37) F <= A_O^2; (38) K_U <= A_O [e^tau A_V/sqrt(eps_v) + 2 tau A_Q/sqrt(eps_q) + 2 tau e^tau A_K/sqrt(eps_k)], Lambda <= (G^2/eps_R) K_U^2
+(concatenated operator norms; independent of n, H, d, T, L). Proof: scores in [-tau, tau], p_ij <= e^(2 tau)/i, (39) Jensen across heads;
+||vbar - z||_2 <= 2 sqrt d; sqrt d cancels. (40) b_O = ||Delta O||_op, b_V = A_O' e^tau G ||Delta V||/sqrt(eps_v), b_Q = 2 tau A_O' G
+||Delta Q||/sqrt(eps_q), b_K = 2 tau e^tau A_O' G ||Delta K||/sqrt(eps_k), b_gamma = K_U ||Delta gamma||_inf. Architecture change.
+
+10. FLOAT64: full attention-then-MLP stack trained by autograd (embedding, gains, final norm, readout), 50 optimizer transitions,
+2640 attention-position evaluations, 5 steps of Adam or float64 Muon (actual momentum / Nesterov / quintic; bfloat16 cast avoided).
+Attention telescope max error 1.11e-16; whole-stack 2.75e-15; largest own-channel actual/bound 0.5753; propagated 0.00848; softmax
+oscillation 0.9999998; executed Muon operator norm 1.2023655 < 1.21; largest propagated mean-square ratio 1.7843. QKV-normalised
+variant checked after training (own channels, finite perturbations, JVPs, telescope): largest own actual/bound 0.8117.
+ENGINE (source): (1) local upper certificate from executed-optimizer envelopes + global attention formulas + exact telescope;
+(2) depth: alpha = 1 deterministic composition; alpha = 1/2 needs a cross-block result or a certified input-normalised propagated
+Gram bound, not initialization independence or a final-position kappa; (3) head regime: fixed-head ordinary attention covered;
+growing-head ordinary attention not (QK-norm insufficient); QKV normalisation is a head-uniform primitive.
