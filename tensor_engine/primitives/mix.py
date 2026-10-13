@@ -213,7 +213,10 @@ class Mix(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return mix_values(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
+        values = xs[1]
+        if "values_order" in op.attrs:
+            values = values.permute(op.attrs["values_order"])
+        return mix_values(xs[0], values, len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None,
                           n_targets=len(op.attrs.get("targets", ())))
 
     def predict(self, op, xs, ctx):
@@ -283,7 +286,20 @@ class Mix(Primitive):
         if any(values.axes[k].role == "feat" for k in pairs):
             raise FrontendError(f"{node.name}: mix weights broadcast over a feature axis of the values")
         keys = builder.g.seq if pairs else None
+        if pairs:
+            kept = [k for k in range(len(weights.axes)) if k not in pairs]
+            tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),
+                                       node.name + "_broadcast_source")
+            tensor.producer.attrs["source_batch_axis"] = weights.storage_axes.index("batch")
+            tensor.producer.attrs["physical_shape"] = tuple(
+                "batch" if weights.axes[k].role == "batch" else weights.axes[k].dim
+                if weights.axes[k].role == "feat" else builder.sizes(w_node, k)[0] for k in kept)
+            weights = Value(tensor, [weights.axes[k] for k in kept])
         y = builder.g.mix(weights.tensor, values.tensor, over, node.name, keys=keys)
+        roles = [a.role for a in values.axes]
+        order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(values.axes) if axis.role == role]
+        if roles != [roles[k] for k in order]:
+            y.producer.attrs["values_order"] = tuple(order)
         return Value(y, list(values.axes[:lead]) + list(values.axes[lead + 1:]))
 
     # ----- validation ----------------------------------------------------------------------------------------------

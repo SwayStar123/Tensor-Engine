@@ -78,6 +78,8 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
+    "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }
@@ -90,6 +92,8 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
+    "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",

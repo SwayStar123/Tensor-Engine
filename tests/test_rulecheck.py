@@ -54,7 +54,7 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FIXED_SUM_ANNIHILATION"}
 PARTIALLY_MODELLED_KINDS = {
     "hyper_residual": {"FIXED_SUM_ANNIHILATION"},  # fixed-sum fields and deviation are not in the protocol
 }
-NOT_YET_MODELLED_KINDS = set()
+NOT_YET_MODELLED_KINDS = {"position_mean", "spatial_pool"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()

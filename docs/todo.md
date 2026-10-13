@@ -127,6 +127,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
+   - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
+     unknowns is done).
+     Open:
+     - preregister prospective damping criteria in reachable history before treating later measurements as
+       confirmatory; the current criteria are post-hoc and the measurements are descriptive;
+     - systematically record `sqrt(v_hat) / eps` for every Adam parameter group before treating any earlier
+       base-eps-1 validation as normalized-Adam evidence;
+     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
+       init-gradient part the INIT reading misses;
+     - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
+       built term undetermined;
+     - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
+
    - longer-horizon depth checks in the limit, after explaining the measured residual slopes below;
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
@@ -257,14 +270,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
+
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
+          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
+          α = ½, other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
-          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
-          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
-          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
+        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
+          recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
+          (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
+          (external: Λ ≳ log n at fixed head size) and α = ½ propagated coherence for attention remain open;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
@@ -504,7 +518,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm running statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
+       BatchNorm running statistics, exact feature slices, and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
@@ -520,19 +534,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        so LoRA's desiderata case split stays within the certified limit.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
-       Keyword tuple inputs are supported (P0.10.3; `docs/done.md`). Open:
-       Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
-       physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
-       scalar-buffer multiplication preserves metadata-only singleton axes), runtime-ID comparison execution,
+    3. **Frontend reach.** The community-model corpus records trace outcomes.
+       Keyword tuple inputs, canonical ID reshapes/views and recorded reduction-layout guards are done
+       (P0.10.3; `docs/done.md`). Open:
+       feature-reduction output dimensions, physical layout propagation through remaining primitives,
+       noncanonical reduction layout support,
+       growing-count scaling rules,
+       concatenation over physical axes, spatial-pool TP physical layouts and max-pool rules,
+       position-mean covariance-aware fluctuation transforms/first-step statistics
+       and spatial-pool moment/first-step statistics; TP position_mean with keepdim=False
+       and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
+       fixed TP linear-map axis-order validation remains open;
+       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
+       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       runtime-ID comparison execution,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
-       Golden ViT default execution remains open: embedding IDs are registered, but position mean pooling is not executed.
-       Embedding outputs regrouped after a scalar multiply crash with StopIteration in `regroup` (must execute or raise
-       FrontendError); chunk / split / tensor_split after unsqueeze + scalar multiply reject (strict xfails in
-       `test_frontend_constructs_scalar_buffer_layout_composition`).
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
@@ -567,6 +587,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
        Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
        obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
+    9. **Fixed-filter and asymmetric-noise batch / duration outputs** (external, `adam_clock_rule.md` eighth and ninth
+       follow-ups; extends P0.10.6). Fixed-coefficient Muon, Lion and momentum sign in centred weak noise: η, λ ∝ √(B/D);
+       signal-dominated fixed coefficients or horizon memory: η ∝ B/D, λ ∝ 1. Fixed-β Adam: state the centring condition
+       (B ≫ √D for a skewed token law) and report a biased drift instead of another exponent. Slow momentum: an
+       augmented (OU) state, not a parameter diffusion. ε crossover: branch on J/√Γ. Each rule carries its corrector
+       status. Validation: the skew statistic E[d²(m − m′)]/s_B³ from two independent half-batches plus an independent
+       second-batch mean, and on the GPU the B^0.64 / B^0.28 signatures a true 0.36 batch exponent would need.
+    10. **CompleteP α = ½ comparison** (after P0.1's `deep_alpha_half` correction). Add a source-anchored CompleteP
+        reference (`docs/papers/completep.md`) to `tests/references.py` for both α columns and record each disagreement
+        with its cause. Known: for hidden weights at α = ½ the engine keeps lr·wd constant (lr ∝ L^−½ n^−1,
+        wd ∝ L^½ n) while CompleteP's AdamW λ has no depth factor (lr·λ ∝ L^−½); at α = 1 they agree.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
@@ -583,6 +614,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
+
+    6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
+       corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
+       (`docs/done.md`). Parked 2026-10-12 after two rounds. Missing: against `rsA` / `trajA`, prove a positive-measure
+       moving event for every finite `t >= 1` under executable Adam hyperparameters `0 <= b1 < 1`, `0 < b2 < 1`,
+       `eps > 0`, with a nondegenerate Gaussian witness and ReLU/GELU/SiLU corollaries. The proposed route is the
+       large-preactivation tail and its nonzero `z|z|` cusp, detected by the four-point contrast. For the six-input
+       batch counterexample, prove the conjectured population cancellation as an exact every-step width-limit invariant;
+       the finite-width regression reports only four-width fitted slopes and does not prove a rate or that invariant.
+    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
+      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
@@ -594,6 +636,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;
     profile and reduce those engine costs without caching mutable objects or replacing call-history probes with expected results.
+    Lean incremental cost is structural (parked 2026-10-13 after three rounds, branch `impl3-leanimp-1629b`): a
+    generated claim rebuilds ~350 modules and a rule-model edit ~230 because every claim feeds the rule model that
+    ~230 proofs import; splitting hubs or claim files moved declarations without reducing either count. A real
+    reduction needs proofs to depend on the claims they use rather than on the whole rule model.
 
 ## P1 — the lr-free recipe
 

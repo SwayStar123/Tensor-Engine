@@ -28,6 +28,7 @@ class Sinkhorn(Primitive):
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
     assumes = (BOUNDED_LOGITS,)
+    built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 
