@@ -97,6 +97,22 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
 
 
+@pytest.mark.slow
+def test_sampled_walk_is_bitwise_stable_when_its_cache_grows():
+    """A sampled walk is an immutable prefix when later callers request more precision."""
+    shapes = ((16, 24), (24, 16), (20, 20))
+    sampled_map._NULL_MAPS.clear()
+    for shape in shapes:
+        transform = transform_named("muon")
+        source = sampled_map.null_correlation_map(transform, *shape)
+        result = walk.noise_walk(*shape, group("muon"), WINDOWS)
+        count = len(source.values)
+        source.refine(walk.WALK_MAP_ERROR / 2)
+        assert len(source.values) > count
+        assert walk.noise_walk(*shape, group("muon"), WINDOWS) == result
+
+
+@pytest.mark.slow
 def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
     """A shape's sampled correlation map is a fixed seeded prefix, not a cache-history-dependent estimate."""
     shapes = ((16, 24), (24, 16), (20, 20))
@@ -119,6 +135,55 @@ def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
     baseline = {shape: walk.noise_walk(*shape, group("muon"), WINDOWS) for shape in shapes}
     for order in permutations(shapes):
         assert run(order) == baseline
+
+
+def test_sampled_map_chunks_are_independent_of_rng_dtype_and_construction_history(monkeypatch):
+    def identity(value):
+        return value
+
+    original_dtype = torch.get_default_dtype()
+    sampled_map._GAUSSIAN_CHUNKS.clear()
+    try:
+        torch.set_default_dtype(torch.float32)
+        expected = sampled_map.SampledMap(identity, 3, 5, lambda rho: rho).values.copy()
+
+        def unexpected_randn(*args, **kwargs):
+            raise AssertionError("Gaussian cache miss")
+
+        monkeypatch.setattr(torch, "randn", unexpected_randn)
+        torch.set_default_dtype(torch.float64)
+        cached = sampled_map.SampledMap(identity, 3, 5, lambda rho: rho).values.copy()
+        np.testing.assert_array_equal(cached, expected)
+
+        monkeypatch.undo()
+        torch.randn(17, generator=torch.Generator().manual_seed(0))
+        sampled_map._GAUSSIAN_CHUNKS.clear()
+        fresh = sampled_map.SampledMap(identity, 3, 5, lambda rho: rho).values.copy()
+        np.testing.assert_array_equal(cached, fresh)
+    finally:
+        torch.set_default_dtype(original_dtype)
+        sampled_map._GAUSSIAN_CHUNKS.clear()
+
+
+def test_sampled_map_reapplies_a_mutated_callable():
+    class Power:
+        exponent = 1
+
+        def __call__(self, value):
+            return value ** self.exponent
+
+    direction = Power()
+    sampled_map._GAUSSIAN_CHUNKS.clear()
+    try:
+        first = sampled_map.SampledMap(direction, 3, 5, lambda rho: rho).values.copy()
+        direction.exponent = 3
+        changed = sampled_map.SampledMap(direction, 3, 5, lambda rho: rho).values.copy()
+        sampled_map._GAUSSIAN_CHUNKS.clear()
+        fresh = sampled_map.SampledMap(direction, 3, 5, lambda rho: rho).values.copy()
+        assert np.any(changed != first)
+        np.testing.assert_array_equal(changed, fresh)
+    finally:
+        sampled_map._GAUSSIAN_CHUNKS.clear()
 
 
 def test_raw_steps_are_not_derived():

@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
+SAMPLE_DTYPE = torch.float32
 
 # input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
 # the correction to the stated map is interpolated linearly, zero at 0 and 1). The correction is convex at
@@ -25,12 +26,17 @@ RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, includi
 # interpolation error is ~1e-4.
 NULL_MAP_GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
 
+# Sampling is deterministic and shape-local. Keep Gaussian chunks across map constructions; transforms are always
+# applied afresh because a callable's behaviour need not be fixed by its identity.
+_GAUSSIAN_CHUNKS: dict[tuple, bytes] = {}
+
 
 class SampledMap:
     """Prefix-stable sample store for a correlation map; statistics belong to :class:`SampledMapView`."""
 
     def __init__(self, direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
                  seed: int = 0, device="cpu"):
+        self.direction = direction
         self.rows, self.cols, self.base, self.device, self.seed = rows, cols, base, device, seed
         self.batched = torch.func.vmap(direction)       # the executed function, per sample (bit-identical)
         self.grid = np.array(NULL_MAP_GRID)
@@ -57,33 +63,13 @@ class SampledMap:
             return u / u.norm(dim=(1, 2), keepdim=True)
 
         rows, cols = self.rows, self.cols
-        # Chunk lengths are multiples of 16. Splitting their flat CPU randn streams at aligned boundaries
-        # preserves the former single-draw values; sample boundaries need not be aligned (odd shapes).
-        def stream():
-            for chunk_index in chunk_indices:
-                gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
-                remaining = self.chunk_size * 2 * rows * cols
-                while remaining:
-                    size = min(remaining, RANDN_SLICE)
-                    yield torch.randn(size, generator=gen, device=self.device)
-                    remaining -= size
-
-        draws = iter(stream())
-        pending = next(draws)
-        offset = 0
+        draws = torch.cat([self._gaussian_chunk(index) for index in chunk_indices])
         results = []
         total = len(chunk_indices) * self.chunk_size
         for start in range(0, total, self.batch_size):
             count = min(self.batch_size, total - start)
-            flat = torch.empty(count * 2 * rows * cols, device=self.device)
-            filled = 0
-            while filled < flat.numel():
-                if offset == pending.numel():
-                    pending, offset = next(draws), 0
-                size = min(flat.numel() - filled, pending.numel() - offset)
-                flat[filled:filled + size].copy_(pending[offset:offset + size])
-                filled += size
-                offset += size
+            first = start * 2 * rows * cols
+            flat = draws[first:first + count * 2 * rows * cols]
             batch = flat.reshape(count, 2, rows, cols)
             a, z = batch[:, 0], batch[:, 1]
             ua = unit(self.batched(a))
@@ -91,6 +77,21 @@ class SampledMap:
                                     .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
         values = np.concatenate(results)
         return list(np.split(values, len(chunk_indices)))
+
+    def _gaussian_chunk(self, chunk_index: int) -> torch.Tensor:
+        key = (self.rows, self.cols, SAMPLE_DTYPE, self.seed, self.chunk_size,
+               str(torch.device(self.device)), RANDN_SLICE, chunk_index)
+        if key not in _GAUSSIAN_CHUNKS:
+            gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
+            remaining = self.chunk_size * 2 * self.rows * self.cols
+            parts = []
+            while remaining:
+                size = min(remaining, RANDN_SLICE)
+                parts.append(torch.randn(size, generator=gen, device=self.device, dtype=SAMPLE_DTYPE))
+                remaining -= size
+            _GAUSSIAN_CHUNKS[key] = torch.cat(parts).cpu().numpy().tobytes()
+        array = np.frombuffer(_GAUSSIAN_CHUNKS[key], dtype=np.float32)
+        return torch.from_numpy(array.copy()).to(self.device)
 
     def _draw_chunk(self, chunk_index: int) -> np.ndarray:
         return self._draw_chunks([chunk_index])[0]

@@ -1,4 +1,12 @@
 # Done
+- **Test runtime, Adam-position probes (2026-10-12).** Batched the shipped first-step calculation across trials while
+  retaining the exact per-trial action and squared-term reductions.
+
+- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached;
+  rulecheck corpora and deterministic sampled-map Gaussian draws are cached as immutable bytes with an explicit sampling
+  dtype, while transforms run afresh on every construction. Regressions cover cache growth, construction order,
+  unrelated RNG/default-dtype changes, mutable transform state and fixture isolation. Remaining work: P0.12.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
