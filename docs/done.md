@@ -1,4 +1,7 @@
 # Done
+- **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
+  (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
