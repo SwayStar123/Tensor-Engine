@@ -12,8 +12,9 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
-  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend, step-constant, and sampled-walk
+  tests for loadfile distribution; replaced whole-corpus serialization with isolated read-set copies, and vectorized
+  Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
