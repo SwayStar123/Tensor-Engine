@@ -241,10 +241,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains (external: an order-one gain rate breaks HDEPTH; gain rate ∝ c with matrix rates c/n, fixed
-          normalised ε and bounded retentions restores it for one step at α = ½; the engine's `deep_alpha_half / adam`
-          gives the gains lr 1 and ε L^−1 n^−1, possibly the divergent regime: map the parametrisations, then check κ
-          numerically on the shipped rules), other losses under Adam, the joint ray
+          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains and the engine's α = ½ Adam rates (external, fifth follow-up: in a scalar-output ReLU stack with
+          loss −y, one step, width first and selected base constants, the exponents the engine gives the analogous two
+          matrices and gain (W_a n^−1, W_b L^−½ n^−1, gains 1) give κ_L = Θ(L), and CompleteP's gauge-equivalent L^(α−1)
+          rates are sufficient; the shipped stack measures κ ≈ 1 up to L = 256 at the same exponents: reconcile first,
+          then compare the engine's whole α = ½ column (lr, ε, gains) with CompleteP's table in `docs/papers/completep.md`,
+          adding a sourced CompleteP reference to `tests/references.py` and recording each disagreement with its cause), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
@@ -542,7 +544,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        assumption with its validity range (N5, MP knee p ≈ a¹⁰, N_cov = B S2²/S4). The lr exponent is set by the
        input-weighted H_U = tr(U C_in Uᵀ), not entry RMS: check whether the engine's Muon lr rule rests on entry RMS or
        on the output change, and state the joint x / δ model it assumes. External: the current exponent is right iff
-       κ_in = H_U / tr C_in = Θ(1) on the evaluated input law (correction +z/2 for κ_in ∝ n^−z); state that assumption.
+       κ_in = H_U / tr C_in = Θ(1) on the evaluated input law (correction +z/2 for κ_in ∝ n^−z); state that assumption. External (sixth follow-up): the assumption is role-specific (unrotated, separately
+       orthogonalised K is blind to a shared input mean on the fresh law; SwiGLU's down input has mean fraction
+       ≈ 0.70/r_eff at independent init; O reads the attention-output covariance), and the depth factor L^(α−1) needs
+       transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:

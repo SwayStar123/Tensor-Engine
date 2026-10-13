@@ -120,6 +120,28 @@ Spot-checked: the score example (42), the softmax bound (43) and A_t² for fixed
   with decay 0.1: 1.01, 0.98. Frozen matrices, gains and embedding at 0.5: κ 1.36 / 4.18 / 20.26 at L = 64 / 256 /
   1024, matching width-limit quadrature 1.37 / 4.11 / 19.12.
 
+## Fifth follow-up: the optimizer-gauge map, G0, boundary rates (same source, unverified)
+
+Raw text `external/2026-10-13b:staged/results/hdepth_g0_gauge.txt` (commit 3f3e19b1; condensed transcription).
+Supersedes the fourth follow-up's "Engine" bullet.
+
+- **Gauge map (exact, finite width, multistep):** storing C = cB scales Adam's state (m_B = c m_C, v_B = c² v_C), so the
+  same training needs η_B = η_C / c, ε_B = c ε_C, decay w_B = c w_C (SGD: η_B = η_C / c²).
+- **The engine's α = ½ Adam rules are outside the restored regime:** stored W_a lr a/n, W_b lr b c/n (c = L^−½), gains
+  lr Θ(1) and gain ε c²/n unfold to matrix multipliers a/c, b/c (√L larger than the earlier theorem's c/n) and a
+  sign-like gain step. Theorem A (one step, width first, ReLU, loss −y, a = b = 10⁻³, gain and embedding rates ½, raw ε
+  c²/n): κ_L = Θ(L) for the full trained channel. Theorem B: fixing only the gain rate (∝ c) still gives Θ(L) with
+  W_a lr ½/n. Neither says every base constant diverges.
+- **Boundary sufficiency (Theorem C, one step, α ∈ [½, 1]):** stored η_A ∝ L^(α−1)/n, η_C ∝ L^−1/n, η_γ ∝ L^(α−1)
+  give κ_L ≤ K L^(2α−1) with K explicit and independent of L, n, α. Under C = L^−α B these are CompleteP's hidden
+  L^(α−1)/n and pre-LN L^(α−1) rates (`docs/papers/completep.md`).
+- **Source's float64 (n = 64, pooled seeds):** Theorem A instance κ 1.23 / 4.01 / 18.3 / 89.3 at L = 64 / 256 /
+  1024 / 4096; a = b = ½: 4.24 / 20.6 / 94.6 at L = 64 / 256 / 1024; boundary rates 0.99 (L = 64), 1.04 (L = 256).
+- **Disagreement with the shipped model:** `experiments.prenorm_depth_alpha`'s engine arm (these exponents, base ½,
+  loss softplus(−y), final norm) measures step-1 κ 0.9–1.4 at n = 64, L = 16–256. Unresolved (todo HDEPTH).
+- **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
+  entrywise error must be O(L^(2α−2))).
+
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
   step and at α ≠ ½; other losses for Adam.
