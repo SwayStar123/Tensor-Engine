@@ -1,0 +1,109 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to HDEPTH follow-up H1 (non-laziness at the
+boundary rates; gauge covariance). Bundle files named by the source (not available here): HDEPTH_nonlazy_and_gauge.md,
+hdepth_nonlazy_research_bundle.zip, NUMERICAL_RESULTS.md, compiler.py.
+
+RESULT: the corrected boundary rates are non-lazy by the final-stream criterion: after one actual Adam step
+||x_L^1 - x_L^0||_RMS = Theta(1) width first; also with the embedding frozen if at least one branch group trains.
+At alpha = 1/2: direct/own update at the old input: per block Theta(1/L), sum Theta(1), coherence Theta(L); full propagated
+update: per block Theta(L^-1/2), sum Theta(1), coherence O(1) (propagated lower bounds use a positive embedding rate).
+Direct updates are coherent; HDEPTH constrains the propagated channel, not the direct one. For alpha < 1 each block becomes
+linear in its own small parameter increment (stream and normalised features still move a finite distance): nonvanishing
+feature movement, not "complete nonlinear feature learning in every layer" (cf. arXiv 2310.02244).
+
+1. SETTING. c = c0 L^-alpha, h = L^(alpha-1), 1/2 <= alpha <= 1. Explicit-residual storage, (1) eta_A = a h/n, eta_B = b h/n,
+eta_gamma = lambda h, eta_e = eta; a, b, lambda, eta >= 0, a + b + lambda > 0 for branch-driven movement. Loss -y, Gaussian
+embedding variance q0 > 0, scalar head V/n, independent Gaussian blocks, ReLU, no decay (covariance theorem includes decay).
+(2) normalised eps bounded: eps_A,raw = c e_A/n, eps_B,raw = c e_B/n, eps_gamma,raw = c e_gamma/n, eps_e,raw = e_e/n,
+0 <= e_g <= E_g (zero, matched, smaller; not every fixed unscaled positive eps).
+f_l^s(u) = B_l^s ReLU(A_l^s(gamma_l^s . u)); (3) O_l = c[f^1(U^0) - f^0(U^0)], P_l = c[f^1(U^1) - f^1(U^0)];
+(4) x_L^1 - x_L^0 = Delta e + sum O_l + sum P_l exactly at finite width. Norms ||X||_2^2 = E X^2 (limit coordinates);
+width-first limits agree with 1_E versions; no joint limit.
+Theorem 1: explicit d > 0, C_O < inf independent of L, alpha: (5) c0 sqrt(g-) d / L <= ||O_l|| <= c0 C_O / L;
+(6) c0 sqrt(g-) d <= ||sum O|| <= c0 C_O; (7) g- d^2/C_O^2 L <= kappa_own <= L.
+Theorem 2: explicit chi > 0, Q < inf, a_e >= 0: (8) ||(X_L^1 - X_L^0) - (X_0^1 - X_0^0)|| >= c0 chi sqrt(g-) d;
+(9) sqrt(g-)(a_e + c0 chi d) <= ||X_L^1 - X_L^0|| <= sqrt Q + sqrt q_max; (10) ||U_L^1 - U_L^0|| >= sqrt(g-)(a_e + c0 chi d)
+/ sqrt(Q + eps). Not merely an embedding update, not merely a radial rescaling.
+
+2. PROOF. Z_l = limit of n x initial adjoint; q_max = q0 + c0^2/2, g- = 1/(q_max + eps), g+ = 1/q0; (11) Cov(Z_i, Z_k) =
+g_max(i,k). Block: z ~ N(0, s_l), R ~ N(0, g_{l+1}/rho) independent. (12) old-input trained preactivation p = z + tau 1{z>0} R
++ sigma G - a h 1{z>0} j(R), tau <= 0, j odd increasing. (13) for centred symmetric noise, x, k >= 0: E ReLU(x+k+sigma G) -
+E ReLU(x-k+sigma G) >= k (equality at x = 0, convexity). Pairing R = +-r: gain and A updates both project negatively on the
+backward signal, no cancellation. (14) E[ReLU(p) | z] >= ReLU(z): B update has a nonzero descent projection.
+(15) -E[Z_L O_l]/g_L >= c h d; L c h = c0; projection onto Z_L gives (6) (coherence enters here).
+Propagation: X^1 = Y + H (Y Gaussian independent of backward, H odd decreasing functions); E[X^0 Y] >= q0; with the upper
+bound Q gives chi; (16) -E[Z_L (X_L^1 - X_L^0)]/g_L >= a_e + c0 chi d. Upper envelope and sign argument precede HDEPTH (not
+circular).
+Constants: s- = q0/(q0+eps), J(u,E) = u^2/(u+E); u_A = (2/pi) sqrt(g- s-/rho), u_gamma = (2/pi) sqrt(g- s-/2),
+u_B = (1/pi) sqrt(g- s-); (17) d = a rho J(u_A,E_A)/(4 g+) + lambda J(u_gamma,E_gamma)/(2 g+) + b rho J(u_B,E_B)/g+.
+K_p = lambda(1 + rho^-1/2) + a; (18) C_O = sqrt(1+rho) K_p + b rho (2^-1/2 + K_p).
+(19) G = 1 + lambda; J_n = c0/sqrt(2(q0+eps)) + 2 lambda/pi; H = G + J_n/sqrt(rho) + a G; C_t = J_n + sqrt(rho) a G + b rho H;
+Q = q0 + c0^2 H^2 + (eta + c0 C_t)^2. (20) chi = q0 sqrt(q0+eps)/(q_max sqrt(Q+eps)); a_e = eta E[G0^2 1{|G0|<=2}]/(2 sqrt(g+)
++ E_e). Example q0 = c0 = rho = 1, RMS eps 0.1, multipliers 0.5, normalised eps 0.1: E(sum O)^2 >= 0.024959,
+E(X_L^1 - X_L^0)^2 >= 0.025746, E(U_L^1 - U_L^0)^2 >= 0.000970 (conservative analytic bounds).
+Exactly solvable: train only B, first-step sign Adam, rest frozen (true gradients): (21) O_l = -(c0 b rho/L) sqrt(s_l/(2pi))
+sign(Z_{l+1}); (22) E[sign(Z_{i+1}) sign(Z_{k+1})] = (2/pi) arcsin sqrt(g_{k+1}/g_{i+1}) for i < k, bounded below.
+
+3. MAXIMAL UPDATE. Criterion: the aggregate old-input direct channel stays O(1). (23) ||sum O|| >= sqrt(g-) sum_l c [d_A n
+eta_A,l + d_B n eta_B,l + d_gamma eta_gamma,l]; uniform schedules, bounded normalised eps: bounded direct movement requires
+(24) n eta_A, n eta_B, eta_gamma = O((L c)^-1); upper bounds prove sufficiency; at equality every active group contributes.
+Maximal-direct-update rule (c = L^-alpha): embedding init 1, lr 1, eps 1/n; A init n^-1/2, lr L^(alpha-1)/n, eps L^-alpha/n;
+B (explicit c) init m^-1/2, lr L^(alpha-1)/n, eps L^-alpha/n; gain init 1, lr L^(alpha-1), eps L^-alpha/n; scalar-head vector o
+init 1/n, lr 1/n, eps 1. Stored C = cB: (25) init c m^-1/2, eta_C ~ 1/(L n), eps_C ~ 1/n. Head stored as V = n o: init and lr
+order one, eps 1/n. Exact maximal direct-update exponents under the stated criterion; not a classification of every
+cancellation-enabled algorithm, eps-dominated regime or residual architecture. With kappa_P <= K L^(2alpha-1): at alpha = 1/2
+the boundary rates give both nonvanishing final features and bounded propagated coherence.
+Theorem 3 (local linearisation): T_l = c[Delta B h^0 + B^0 1{a^0>0}(Delta A U^0 + A^0(Delta gamma . U^0))] (26);
+(27) ||sum (O_l - T_l)|| <= c0 [sqrt(1+rho) C_R sqrt h + b rho K_p h]: vanishes for alpha < 1. Proof: |ReLU(z+ht) - ReLU(z) -
+h 1{z>0} t| <= h|t| 1{|z| <= h|t|}; bounded third moment per sign cell gives O(h^(3/2)) RMS; L c h^(3/2) = c0 sqrt h; grown-B
+cross term O(h). Local linearisation in own parameters, not global lazy training. At alpha = 1 (h = 1) not forced.
+
+4. GAUGE COVARIANCE (Theorem 4, exact, finite width, every step). W = s V, s != 0 (monomial, may be negative), same loss,
+data, randomness, steps, betas; eps outside sqrt: V = W/s; sigma_V = sigma_W/|s|; g_V = s g_W; m_V = s m_W; v_V = s^2 v_W;
+eta_V = eta_W/|s|; eps_V = |s| eps_W; decoupled decay w_V = |s| w_W; retention 1 - eta w unchanged; betas, step count, bias
+correction unchanged; parameter EMA / step-unit buffer divided by s. Warm starts obey the same. Proof: chain rule, induction,
+m_hat/(sqrt v_hat + eps) transforms by sign(s). (28) C = cB: eta_B = eta_C/c, eps_B = c eps_C, w_B = c w_C.
+Qualifications: eps inside sqrt(v + eps) transforms by s^2; AMSGrad max state by s^2; linear homogeneous numerators share
+the covariance; step-unit buffers transform by 1/s. Momentum SGD eta_V = eta_W/s^2; degree-r homogeneous update eta_V =
+eta_W/|s|^(r+1). Coupled L2 penalty lambda_V = s^2 lambda_W (not AdamW's map; arXiv 1711.05101). Global clipping not
+covariant under heterogeneous group scalings (pull back to canonical coordinates). Time-varying scales need moment transport.
+Full linear invariance group with per-coordinate hyperparameters: (R^x)^d x| S_d (coordinate scalings and permutations);
+one scalar lr/eps/decay per group needs constant |s| within the group. Maximal among invertible linear storage maps
+preserving coordinatewise Adam for every history (29): large generic gradient -> sign; jumps across hyperplanes force every
+column of T proportional to a coordinate vector: T monomial. Dense rotations are not Adam storage symmetries.
+
+5. COMPILER TEST. Decode every storage choice to a canonical graph (explicit residual multiplier c, fan-in init for A, B, gain
+init 1, declared head multiplier) before validating depth exponents. For canonical W = s V compare (30) |s| sigma_V,
+|s| eta_V, eps_V/|s|, w_V/|s|, eta_V w_V plus init law, betas, steps, loss normalisation, decoded graph. Exponent vectors
+p, i, l, e, d of s, sigma, eta, eps, w: invariants (31) p+i, p+l, e-p, d-p, l+d (e-2p for eps inside sqrt); exact zero is a
+separate symbolic value. Folded C: s = 1/c; correct eta_C = c h/n = 1/(L n) decodes to h/n; eta_C = c/n decodes to 1/n; ratio
+1/h = L^(1-alpha). A and gain storage unchanged: a toggle permitting depth factors in another parameter's init cannot justify
+changing their canonical rates. compiler.py checks these with exact rationals (standalone). Runtime test: coupled initial
+samples, several nonproportional steps, positive eps, nonzero decay; compare parameters, gradients, both moments, streams,
+full channels at every step (a single zero-eps sign step is insufficient). Rewrites through RMSNorm change its activation eps:
+N(s x; eps) = sign(s) N(x; eps/s^2).
+
+6. FLOAT64 (true autograd, 1 thread, independent blocks, q0 = c0 = rho = 1, RMS eps 0.1, loss -y, multipliers 0.5,
+normalised eps 0.1; pooled ratios).
+alpha = 1/2 corrected rates, n = m = 64 (L: seeds; final change MS; direct sum MS; direct diagonal sum; direct kappa;
+propagated kappa): 16: 0-15; 0.835931; 0.194181; 0.0282555; 6.8723; 1.02005. 64: 0-15; 0.876877; 0.188575; 0.0073154;
+25.7777; 1.04923. 256: 0-15; 0.834975; 0.190225; 0.0018616; 102.1812; 1.02910. 1024: 0-7; 0.829345; 0.187883; 0.0004696;
+400.0546; 1.03758. Propagated-sum MS 0.123-0.133.
+Frozen embedding: final-change MS 0.252538 (L = 64), 0.249093 (L = 256), seeds 0-15.
+B-only exact (n, L, predicted, measured direct kappa; seeds 0-15): 256, 16, 12.76808, 12.71450; 128, 64, 50.86151, 50.17219;
+64, 256, 203.31522, 201.74125.
+Own linearisation (L: mean own-preactivation MS; summed own Taylor remainder MS): 16: 0.0218962, 9.253e-4; 64: 0.0054868,
+1.388e-4; 256: 0.0013695, 2.478e-5; 1024: 0.0003454, 5.408e-6. alpha = 1: own-preactivation MS ~ 0.363 at L = 64 and 256.
+Gauge: seed 20261013, n = m = 12, L = 9, four Adam steps, explicit vs folded vs signed monomial rescalings in every group,
+eps 0 / 0.07, decay 0 / 0.1: max parameter < 1.89e-15, stream < 1.89e-15, channel < 1.03e-15. Seven-coordinate checks
+(permutations, eps inside/outside, AMSGrad, mixed momentum numerator, parameter EMA, loss rescaling): max 1.11e-15. Omitting one
+folded conversion: stream discrepancy ~ 0.596 (lr), 0.0588 (eps), 0.00523 (decay). Six tests passed; max channel-split
+residual 1.20e-14.
+Two steps (numerical only), n = 64, L = 256, seeds 0-15: total 0->2 stream-change MS 1.94050, propagated kappa 0.93476;
+increment 1->2: 0.34562, 1.13337. Two-step learned-gain HDEPTH proof not completed; finite-width growing-depth certificate
+separate.
+
+CONCLUSION (source): at alpha = 1/2 the boundary rule gives both finite feature movement and bounded propagated coherence;
+its direct channel is coherently accumulated. Three obligations: storage covariance (exact, architecture-independent);
+maximal direct movement (boundary exponents necessary and sufficient for this stack under matched eps); propagated coherence
+and complete local nonlinearity (separate). Allowing depth-dependent init should only change how the canonical rule is
+encoded, not the canonical optimizer.
