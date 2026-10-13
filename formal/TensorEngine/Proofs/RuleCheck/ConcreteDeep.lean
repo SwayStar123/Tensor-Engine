@@ -59,7 +59,7 @@ theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : C
 theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 3 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
@@ -120,7 +120,7 @@ def Deep.ods : Fin 3 → List Exp
 def Deep.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5, 14, 19].contains i
 
 theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by decide)).op (Deep.ops[13]'(by decide)).ctx.assumptions c)
-    ((Deep.ops[13]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
+    one = pure (Deep.ods c) := by
   intro c
   match c with
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
@@ -128,7 +128,7 @@ theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by dec
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by decide)).op (Deep.ops[18]'(by decide)).ctx.assumptions c)
-    ((Deep.ops[18]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
+    one = pure (Deep.ods c) := by
   intro c
   match c with
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)

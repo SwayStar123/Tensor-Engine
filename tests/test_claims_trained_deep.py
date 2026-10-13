@@ -3,8 +3,8 @@ pre-norm residual relu-MLP stack with depth as a growing axis (no gradient indep
 
 Numerical validation (float64, CPU, one thread) of what the Lean theorems state, on the real stack trained by the shipped
 Adam (`EngineOptimizer`) with the engine's derived parameterization (`derive_for` / `parameterize` of
-`tensor_engine/model_zoo/models.py: prenorm_mlp_stack`), alpha = 1 (derived) and alpha = 1/2 (imposed, init independent of depth):
-  * the claims' scales are the engine's rules, and the alpha statement (`prop_depth_alignment`): the coherent prop
+`tensor_engine/model_zoo/models.py:prenorm_mlp_stack`), alpha = 1 (derived) and alpha = 1/2 (imposed, init independent of depth):
+  * the claims' scales are the engine's rules, and the alpha statement (`rules.depth_coherence`): the coherent prop
     reading gives the same rules at alpha = 1 and none at alpha = 1/2;
   * the model's channel decomposition of the trained network (exactly the Lean definitions `PNNet.state`, `db`, ...:
     base point = init, the last step and the grown part of every block) has the engine's exponents: the stream's change
@@ -14,19 +14,13 @@ Adam (`EngineOptimizer`) with the engine's derived parameterization (`derive_for
 """
 from __future__ import annotations
 
-import functools
-
 import numpy as np
 import pytest
-import torch
 
-from tensor_engine import ADAM, Assumptions, DerivationError, Mono, derive_for, parameterize
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine import DerivationError, Mono
+from .patching import patch_depth_coherence
+from .prenorm_scaffolding import PrenormStack, adam_rules, derive_adam, loglog_slope, mean_square
 
-from tensor_engine.model_zoo.models import prenorm_mlp_stack
-
-from .prenorm_scaffolding import (ALPHAS, BETAS, D, EPS0, EPS_NORM, ETA, PrenormStack,
-                                   loglog_slope, mean_square)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -44,20 +38,12 @@ def test_claims_registered():
             "prenorm_trained_nonvacuous", "prenorm_trained_nonvacuous_history"} <= names, names
 
 
-@functools.lru_cache(maxsize=None)
-def _rules(alpha: str, prop: str = "independent"):
-    scale, iio = ALPHAS[alpha]
-    d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(prop_depth_alignment=prop), init_independent_of=iio)
-    assert d.issues == []
-    return parameterize(d, ADAM), d
-
-
 def test_claim_scales_are_the_derived_rules():
     """The scales the Lean theorems are stated with (`Rules/PreNormStack.lean`): init W_e 1, W_a / W_b width^-1/2,
     W_out width^-1; Adam lr W_e 1, blocks width^-1 (times depth^-1/2 at alpha = 1/2), W_out width^-1; branch multiplier
     depth^-1 derived at alpha = 1."""
     for alpha, block_lr_depth in (("1", 0), ("1/2", -0.5)):
-        rules, d = _rules(alpha)
+        rules, d = adam_rules(alpha)
         val = lambda m, n, L: m.value({"width": float(n), "depth": float(L)})       # noqa: E731
         for name, init_w, lr_w, lr_d in (("W_e", 0, 0, 0), ("W_a", -0.5, -1, block_lr_depth),
                                          ("W_b", -0.5, -1, block_lr_depth), ("W_out", -1, -1, 0)):
@@ -68,14 +54,15 @@ def test_claim_scales_are_the_derived_rules():
             assert d.factors["res"] == Mono.of(depth=-1)
 
 
-def test_prop_alignment_alpha_statement():
+def test_prop_alignment_alpha_statement(monkeypatch):
     """Python side of `prenorm_prop_alpha`: the coherent prop reading leaves the alpha = 1 rules unchanged and admits no
-    stable parameterization at alpha = 1/2 (the Lean model gives the stream change depth^1/2 there)."""
-    r1 = {k: (v.lr, v.eps, v.init_std) for k, v in _rules("1", "aligned")[0].items()}
-    r2 = {k: (v.lr, v.eps, v.init_std) for k, v in _rules("1")[0].items()}
+    stable parameterization at alpha = 1/2 (the Lean model rejects the tied forward bound there)."""
+    r2 = {k: (v.lr, v.eps, v.init_std) for k, v in adam_rules("1")[0].items()}
+    patch_depth_coherence(monkeypatch, prop="aligned")
+    r1 = {k: (v.lr, v.eps, v.init_std) for k, v in derive_adam("1")[0].items()}
     assert r1 == r2
     with pytest.raises(DerivationError):
-        _rules("1/2", "aligned")
+        derive_adam("1/2")
 
 
 def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
@@ -85,10 +72,13 @@ def _measure(n, L, alpha, seeds=2, steps=3, tied=False):
         dec = net.decomposition(net.train(steps))
         P = [db[2] for db in dec["db"]]
         diag = sum(mean_square(p) for p in P)
-        rows.append({"sL": mean_square(dec["sL"]), "s_avg": np.mean([mean_square(s) for s in dec["s"]]), "xL": mean_square(dec["xL"]),
-                     "s_max": max(mean_square(s) for s in dec["s"]), "x_max": max(mean_square(x) for x in dec["x"]),
-                     "db0": np.mean([mean_square(db[0]) for db in dec["db"]]), "db1": np.mean([mean_square(db[1]) for db in dec["db"]]),
-                     "db2": np.mean([mean_square(p) for p in P]), "cross": (mean_square(sum(P)) - diag) / diag})
+        rows.append({"sL": mean_square(dec["sL"]), "s_avg": np.mean([mean_square(s) for s in dec["s"]]),
+                     "xL": mean_square(dec["xL"]), "s_max": max(mean_square(s) for s in dec["s"]),
+                     "x_max": max(mean_square(x) for x in dec["x"]),
+                     "db0": np.mean([mean_square(db[0]) for db in dec["db"]]),
+                     "db1": np.mean([mean_square(db[1]) for db in dec["db"]]),
+                     "db2": np.mean([mean_square(p) for p in P]),
+                     "cross": (mean_square(sum(P)) - diag) / diag})
     return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
 
 

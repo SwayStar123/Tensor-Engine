@@ -218,8 +218,10 @@ class Tape:
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`)."""
-        out = x.value.map(fn)
         shape = tuple(fn(x.zeros(self.dtype)).shape)
+        if len(shape) != len(axes):
+            raise NotImplementedError(f"{name}: TP physical rank {len(shape)} does not match axes {axes}")
+        out = x.value.map(fn)
         node = Node(out, axes, shape, name)
 
         def vjp(g: Series):

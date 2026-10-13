@@ -247,23 +247,13 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr :
 /-- The depth coherence each channel sums its blocks with (`rules.delta` for `residual`): the layers of a depth-tied stream
     (`Assumptions.depthTied`) add their propagated and rotated changes coherently. -/
 def chHow (op : OpInfo) (a : Assumptions) : Fin 3 → String
-  | 0 => a.depthAlignment
-  | 1 => if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment
-  | 2 => if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment
+  | c => opDepthCoherencePolicy op a (chName c)
 
 theorem chHow_spec (op : OpInfo) (ctx : Ctx) (c : Fin 3) :
-    (({ ctx with channel := chName c } : Ctx).channel = "shared" ∧
-        chHow op ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.depthAlignment) ∨
-      (({ ctx with channel := chName c } : Ctx).channel = "local" ∧
-        chHow op ctx.assumptions c = (if ({ ctx with channel := chName c } : Ctx).assumptions.depthTied.contains op.outputName
-          then "aligned" else ({ ctx with channel := chName c } : Ctx).assumptions.localDepthAlignment)) ∨
-      (({ ctx with channel := chName c } : Ctx).channel = "prop" ∧
-        chHow op ctx.assumptions c = (if ({ ctx with channel := chName c } : Ctx).assumptions.depthTied.contains op.outputName
-          then "aligned" else ({ ctx with channel := chName c } : Ctx).assumptions.propDepthAlignment)) := by
-  match c with
-  | 0 => exact Or.inl ⟨rfl, rfl⟩
-  | 1 => exact Or.inr (Or.inl ⟨rfl, rfl⟩)
-  | 2 => exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+    chHow op ctx.assumptions c =
+      opDepthCoherencePolicy op ({ ctx with channel := chName c } : Ctx).assumptions
+        ({ ctx with channel := chName c } : Ctx).channel := by
+  rfl
 
 /-- `delta` of a norm whose input has no change in this channel: only the gain's step. -/
 theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (x : Exp) (xr : List Exp)
@@ -537,7 +527,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residual {op : OpInfo} {ctx : Ctx} {q1 q2 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {k d : Exp}
       {ods : Fin 3 → List Exp} {kk : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = false) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
       (hkk : Upper A r kk k) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * D c N * chq q2 c N)) :
@@ -545,7 +535,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residualNormalized {op : OpInfo} {σs : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 q2 : ChangeQ} {qz : ChangeQ}
       {k d : Exp} {ods : Fin 3 → List Exp} {kk qa qmu : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
       (hmu : OptScale A r qmu mu) (hkk : Upper A r kk k) (hqa : Upper A r qa σs) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧
         ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)

@@ -148,6 +148,66 @@ Supersedes the fourth follow-up's "Engine" bullet.
 - **Open (source):** two corrected learned-gain steps, gain-free t = 3, a quantitative finite-width transfer (relative
   entrywise error must be O(L^(2α−2))).
 
+## Sixth follow-up: non-laziness at the boundary rates, Adam's storage covariance (same source, unverified)
+
+Raw text `external/2026-10-13c:staged/results/hdepth_nonlazy_gauge.txt` (condensed transcription).
+
+- **Non-lazy (one step, width first, ReLU, loss −y, explicit residual c = c0 L^−α, h = L^(α−1), rates A, B ∝ h/n, gains
+  ∝ h, bounded normalised ε):** split x_L¹ − x_L⁰ = Δe + Σ O_ℓ + Σ P_ℓ exactly (O: own update at the old input, P:
+  propagated). The direct pieces are Θ(1/L) each and coherent (κ_own = Θ(L)), so Σ O_ℓ = Θ(1); the final stream and its
+  normalised features move Θ(1), also with a frozen embedding. At α = ½ the propagated sum is Θ(1) with κ_P = O(1).
+  HDEPTH constrains the propagated channel only.
+- **Maximal direct update:** the source lower-bounds ‖Σ O_ℓ‖ by a sum of per-group terms c·(d_A n η_A + d_B n η_B +
+  d_γ η_γ) with d_A, d_B, d_γ > 0 (its sign argument: every group's descent projection has the same sign), so for
+  uniform schedules and bounded normalised ε, bounded direct movement requires n η_A, n η_B, η_γ = O((Lc)^−1), and at
+  equality each group with a positive base rate contributes: A, B lr L^(α−1)/n, gains L^(α−1), matched ε L^−α/n (stored C = cB: lr 1/(Ln)).
+  These are the engine's depth-independent-init α = ½ rules.
+- **Local linearisation:** for α < 1 each block is linear in its own increment up to O(√h) (summed), not globally lazy;
+  at α = 1 not forced (the CompleteP paper's complete-feature-learning distinction).
+- **Adam storage covariance (exact, every step):** W = sV needs η_V = η_W/|s|, ε_V = |s| ε_W (s² inside the sqrt),
+  decoupled decay w_V = |s| w_W, init σ_V = σ_W/|s|; SGD η/s²; coupled L2 λ s². The linear symmetry group is coordinate
+  scalings and permutations only (dense rotations are not Adam symmetries). Exponent invariants for a compiler test:
+  p+i, p+ℓ, e−p, d−p, ℓ+d (p = exponent of s; i, ℓ, e, d of init, lr, ε, decay).
+- **Source's float64 (n = 64, α = ½, pooled):** final-change mean square 0.83–0.88 at L = 16 … 1024; direct κ 6.9 / 25.8 /
+  102 / 400; propagated κ 1.02–1.05; two steps at L = 256: propagated κ 0.93 (total), 1.13 (increment), numerical only.
+
+## Seventh follow-up: two steps with learned gains (same source, unverified)
+
+Raw text `external/2026-10-13f:staged/results/hdepth_h2_two_step.txt` (condensed transcription).
+
+- **Not closed.** No unconditional two-step theorem and no counterexample. Numerically (α = ½, n = 64–128,
+  L = 64–1024, eight seeds, rate constants 0.2) the step-2 propagated coherence is 0.91–1.06 and the direct channel
+  stays coherent (κ_O ≈ 0.4 L); α = ¾ and 1 give 2.2 and 22 at L = 1024.
+- **Source claims (setting of the sixth follow-up: ReLU stack, loss −y, rates ∝ L^(α−1)/n and L^(α−1), bounded
+  normalised ε, gain retention 1):** bias-corrected Adam's step-s response is bounded by an explicit C_s for any
+  gradient history, so after t steps every own update is O(1/L); an exact decomposition of the step-2 propagated change on the executed history
+  into reused-forward, backward-correction, Adam-increment and fresh-Gaussian-innovation parts, with the innovation's
+  conditional covariance an explicit activation-history Schur complement (checked to 0.3%); and, CONDITIONAL on the
+  missing bounds below (M bounding the non-innovation parts' sum, ν the per-layer innovation floor), κ_P ≤
+  (2 + 2M²/(c0² ν)) L^(2α−1), with a finite-width version (probability 1 − δ) for width n ≳ t + log(L/δ).
+- **Missing:** a depth-uniform lower bound ν on the fresh innovation energy (the new hidden difference outside the old
+  activation span), the step-2 backward-projection bound (‖Proj ΔU‖ = O(h + c)), a temporal Gram lower bound, and a
+  lower bound keeping the direct channel coherent at step 2.
+
+## Eighth follow-up: the attention sublayer's bounds (same source, unverified)
+
+Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condensed transcription).
+
+- **Source claims, fixed head count (deterministic, given operator-norm bounds on W_q, W_k, W_v, W_o, a gain bound G
+  and RMS ε_R > 0; constants depend on H, G, ε_R and those bounds):** the four bounds of the depth recursion (forward F,
+  own changes U0 / U1, propagated Lipschitz Λ) for causal pre-norm attention, independent of n, L and T, globally in the input
+  (RMSNorm with ε_R > 0 is globally Lipschitz; softmax is globally 1-Lipschitz from ∞-norm to 1-norm), in a
+  prefix-maximum norm (a bound in the query position's own movement is false). Bias-corrected Adam's history-free
+  update bound and the quintic's invariant interval [0, 1.21] keep the operator-norm envelopes for any fixed number of
+  steps (the initial bounds hold on a Gaussian event of probability ≥ 1 − 4L e^(−n/2)); the own-change telescope over
+  O, V, Q, K, gains is exact.
+- **Depth:** at α = 1 the recursion closes without a smallness condition. At α = ½ it needs propagated coherence at
+  every partial depth and position, or the weaker input-normalised Gram bound λ_max(B) ≤ B0 (a designed example has
+  κ = Θ(L) but λ_max ≤ 1/8); the one-step Gaussian-attention coherence is not proved (measured ≤ 2.04).
+- **Growing head count at fixed head size is different:** at Gaussian init the propagated Lipschitz constant grows at
+  least like log n (one of n heads has an extreme value difference), with or without QK-norm; normalising values per
+  head as well gives constants uniform in n, H, d, T and L.
+
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
   step and at α ≠ ½; other losses for Adam.

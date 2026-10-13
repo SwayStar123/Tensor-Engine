@@ -39,7 +39,7 @@ theorem requireFold_run (f : Exp → Exp) (gs : List Exp) (s : Effects) :
 theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (s : Effects) :
+    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (s : Effects) :
     (forwardPrim op (x :: y :: rest) p ctx).run s
       = .ok ([one.add x], { requires := s.requires ++ gs.map (fun g => ((((k.add g).add y).sub x), one)),
                             emits := s.emits }) := by
@@ -54,7 +54,7 @@ theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn 
 theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (ts : List Exp) (s' : Effects)
+    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
@@ -65,12 +65,12 @@ theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h)
   obtain ⟨nx, ny, nk⟩ := h0
   -- the depth sum's scale: L^2 (aligned terms) is bounded by the model's terms
-  have heff : effectiveCount d "aligned" (op.dilution.getD one) = pure (d.smul 0) := by
+  have heff : effectiveCount d "aligned" one = pure (d.smul 0) := by
     simp [effectiveCount, Claim.value, EQUICORRELATED_SUM]
-  have hrun : (sumGains d "aligned" (op.dilution.getD one)).run {} = .ok (gs, {}) := by rw [hgs]; rfl
+  have hrun : (sumGains d "aligned" one).run {} = .ok (gs, {}) := by rw [hgs]; rfl
   have nL : Nonneg L := count_nonneg hL
   have hD : UpperSum A r (fun N => L N ^ 2) gs :=
-    sumGains_sound hr d (d.smul 0) (op.dilution.getD one) "aligned" heff {} gs {} hrun (fun N => L N ^ 2) L
+    sumGains_sound hr d (d.smul 0) one "aligned" heff {} gs {} hrun (fun N => L N ^ 2) L
       (fun _ => 1) hL (fun N hN => by simp) 1 (fun N hN => by
         have := nL N hN
         simp only [div_one, one_mul]

@@ -186,6 +186,11 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
     dims = tuple(range(x.dim() - n_over, x.dim()))
+    if batch_positions and kind == "layer" and feature_axis is not None:
+        axis = feature_axis % x.dim()
+        canonical = x.movedim(axis, 1)
+        out = F.batch_norm(canonical, None, None, gain, None, True, 0.0, eps)
+        return out.movedim(1, axis)
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
@@ -300,12 +305,12 @@ class Encoding:
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
     ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
-    return F.one_hot(ids, size).float()
+    return F.one_hot(ids, size).to(torch.get_default_dtype())
 
 
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
-    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).float(),
+    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                         lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
                         from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index

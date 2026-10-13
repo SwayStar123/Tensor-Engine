@@ -291,7 +291,6 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
-
     @property
     def name(self):
         return "sgd"
@@ -525,7 +524,6 @@ class Orthogonal(Transform):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     spectral = True
-
     @property
     def name(self):
         return "muon"
@@ -685,7 +683,6 @@ class Kronecker(Transform):
     every: int = 10          # executed: steps between inverse roots
 
     spectral = True
-
     @property
     def name(self):
         return "shampoo"

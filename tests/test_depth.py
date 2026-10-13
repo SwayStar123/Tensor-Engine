@@ -6,6 +6,7 @@ import pytest
 from tensor_engine import ADAM, Mono, derive, parameterize
 
 from tensor_engine.model_zoo.models import deep_transformer
+from .patching import patch_depth_coherence
 
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 BLOCK_VECTORS = ["b_q", "b_o", "b_down", "ln_attn", "ln_mlp", "q_norm", "k_norm"]
@@ -79,12 +80,11 @@ def test_width_rules_unchanged_by_depth():
         assert Mono.from_dict({"width": deep[name].lr.get("width")}) == ref.lr
 
 
-def test_incoherent_local_changes_limit_depth_correction_to_stream_writers():
-    """If update-driven changes rotated by a block's random weights add incoherently over depth,
-    alpha = 1/2 needs the L^-1/2 LR factor only on weights that write into the stream."""
-    from tensor_engine import Assumptions
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True),
-               Assumptions(local_depth_alignment="independent"), init_independent_of=("depth",))
+def test_incoherent_local_changes_limit_depth_correction_to_stream_writers(monkeypatch):
+    """Counterfactual change to the stated depth-coherence policy: if update-driven changes rotated by a block's random
+    weights added incoherently over depth, alpha = 1/2 would need the L^-1/2 LR factor only on stream writers."""
+    patch_depth_coherence(monkeypatch, local="independent")
+    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     for name in ("W_o", "W_down", "b_o", "b_down"):
@@ -93,20 +93,54 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers():
         assert rules[name].lr.get("depth") == 0
 
 
-def test_prop_depth_alignment_separates_alpha_one_from_alpha_half():
-    """The 'prop' channel (a stream change carried through each block's Jacobian) is read as a random sum over the L
-    blocks by default (`prop_depth_alignment`). The worst case, true for any trained stack, is a coherent sum
+def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
+    """The stated depth-coherence policy reads the 'prop' channel (a stream change carried through each block's
+    Jacobian) as a random sum over L untied blocks. The worst case, true for any trained stack, is a coherent sum
     (claims.RESIDUAL_DEPTH_SUMS). At alpha = 1 both readings give the same rules (so the trained-network theorems need
     no orthogonality of the propagated changes); at alpha = 1/2 the coherent reading has no stable parameterization:
     Complete(d)P's alpha = 1/2 rests on the blocks' propagated changes being orthogonal (docs/formalization.md,
     round 5; engine finding 8)."""
-    from tensor_engine import Assumptions, DerivationError
+    from tensor_engine import DerivationError
+
     def rules(alpha, prop):
-        d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True),
-                   Assumptions(prop_depth_alignment=prop), init_independent_of=("depth",))
+        patch_depth_coherence(monkeypatch, prop=prop)
+        d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True), init_independent_of=("depth",))
         assert d.issues == []
         return {k: (r.lr, r.eps, r.init_std) for k, r in parameterize(d, ADAM).items()}
     assert rules("-1", "aligned") == rules("-1", "independent")
     rules("-1/2", "independent")
     with pytest.raises(DerivationError):
         rules("-1/2", "aligned")
+
+
+def test_depth_coherence_recorded_reference_table_consistency():
+    """Check engine/table consistency and that the table's source metadata resolves."""
+    import re
+    from pathlib import Path
+    from tensor_engine import Assumptions, rules
+    from .references import DEPTH_COHERENCE_CLAIMS, DEPTH_COHERENCE_SOURCES, KNOWN_DISAGREEMENTS
+
+    papers = {paper for paper, _ in DEPTH_COHERENCE_CLAIMS}
+    assert DEPTH_COHERENCE_SOURCES.keys() == papers
+    for anchors in DEPTH_COHERENCE_SOURCES.values():
+        for anchor in anchors:
+            match = re.fullmatch(r"(.+):(\d+)(?:-(\d+))?", anchor)
+            assert match, anchor
+            path, first, last = match.group(1), int(match.group(2)), int(match.group(3) or match.group(2))
+            assert Path(path).is_file(), anchor
+            assert 1 <= first <= last <= len(Path(path).read_text().splitlines()), anchor
+
+    engine = {"own": rules.depth_coherence(rules.Channel.SHARED), "prop": rules.depth_coherence(rules.Channel.PROP)}
+    d = derive(deep_transformer(), init_independent_of=("depth",))
+    engine["multiplier"] = d.factors["res_attn"]
+    assert engine["multiplier"] == d.factors["res_mlp"] == Mono.of(depth=-1)
+    for (paper, quantity), claim in DEPTH_COHERENCE_CLAIMS.items():
+        if claim is not None and ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
+            assert engine[quantity] == claim, (paper, quantity)
+    disagreeing = {paper for _, paper, _ in (k for k in KNOWN_DISAGREEMENTS if k[0] == "DEPTH_COHERENCE_CLAIMS")}
+    assert all(DEPTH_COHERENCE_CLAIMS[(p, "multiplier")] == Mono.of(depth="-1/2") for p in disagreeing)
+    lazy = derive(deep_transformer(), Assumptions(desiderata=()), init_independent_of=("depth",))
+    choices = {(t.partner.owner, t.gain) for t in lazy.undetermined() if t.axis == "depth"}
+    assert {("res_attn", Fraction(-1, 2)), ("res_mlp", Fraction(-1, 2))} <= choices
+    half = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
+    assert half.issues == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
