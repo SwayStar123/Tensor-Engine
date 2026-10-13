@@ -6,15 +6,16 @@ import pytest
 import torch
 
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
-                           derive, derive_for, export_rules, load_rules, parameterize)
+                           Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, GradientScale
-from tensor_engine.calculus import POST_FILTER_NORMALISATION_FIXED_BETA
+from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
+from tensor_engine.torch_bridge import param_groups
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
 from .patching import patch_depth_coherence
@@ -60,6 +61,67 @@ def test_training_assumptions_reach_rules_export():
     assert loaded.rules == rules
 
 
+@pytest.mark.parametrize("optimizer,training,field,expected", [
+    (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
+    (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
+    (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration"),
+     "biased_drift", "finite skew-induced stationary drift"),
+])
+def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rules = parameterize(derivation, optimizer, training=training)
+    rule = rules["W_h1"]
+    value = getattr(rule, field)
+    assert (value.value if field == "corrector_status" else value) == expected
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert data["parameters"]["W_h1"]["diagnostics"][field] == expected
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert getattr(loaded.rules["W_h1"], field) == value
+
+
+def test_undetermined_skew_coefficients_survive_public_export():
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    optimizer = Chain(Elementwise(memory_class="fixed"))
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rules = parameterize(derivation, optimizer, training=training)
+    rule = rules["W_h1"]
+    assert isinstance(rule.lr, Undetermined)
+    assert isinstance(rule.eps, Undetermined)
+    assert isinstance(rule.weight_decay, Undetermined)
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert data["parameters"]["W_h1"]["entries"]["lr"] == {
+        "status": "undetermined",
+        "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
+        "depends_on": [],
+    }
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.rules["W_h1"].lr == rule.lr
+    data["parameters"]["W_h1"]["entries"]["lr"]["reason"] = ""
+    with pytest.raises(ValueError, match="W_h1.lr: undetermined reason must be a nonempty string"):
+        load_rules(data)
+    with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
+        param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
+
+
+@pytest.mark.parametrize("optimizer,training,reason", [
+    (ADAM, TrainingScale(epsilon_response="undetermined"),
+     "J/sqrt(Gamma) response ratio is not fixed"),
+    (Chain(Elementwise(memory_class="fixed")), TrainingScale(stationary_response="undetermined"),
+     "fixed-beta stationary response centring is undetermined"),
+])
+def test_other_undetermined_regimes_survive_public_export(optimizer, training, reason):
+    derivation = derive_for(mlp(biases=False), optimizer)
+    rules = parameterize(derivation, optimizer, training=training)
+    assert rules["W_h1"].lr == Undetermined(reason)
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert data["parameters"]["W_h1"]["entries"]["lr"]["reason"] == reason
+    assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].lr == Undetermined(reason)
+
+
 @pytest.mark.parametrize("optimizer", [LION, ADAM, MUON])
 def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     graph = mlp(zero_bias=False)
@@ -89,7 +151,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 5
+    assert data["schema_version"] == 6
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

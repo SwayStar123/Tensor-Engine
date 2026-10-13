@@ -77,7 +77,8 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(), TrainingScale(first_moment="signal", second_moment="signal")):
+                    for ts in (None, TrainingScale(stationary_response="centred"),
+                               TrainingScale(first_moment="signal", second_moment="signal")):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:

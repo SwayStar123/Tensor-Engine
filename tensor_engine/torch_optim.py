@@ -397,7 +397,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             group["weight_decay"] = decay * decay_factor
         if rule is not None:
             for group, base, duration in zip(self.param_groups, self.base_betas, self.beta_duration_rules):
-                factors = anytime(duration, self.t + 1, self.t0)
+                factors = anytime(duration, self.t + 1, self.t0,
+                                  coefficients=("one_minus_beta1", "one_minus_beta2"))
                 group["betas"] = tuple(1 - (1 - beta) * factors[f"one_minus_beta{i}"]
                                          for i, beta in enumerate(base, 1))
         self._step()

@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — Fixed-filter transfer requires two response scalings
+
+Centring certifies only zero stationary bias; it does not determine a fixed filter's response or noise scaling. Given
+user-stated stationary mean-response exponent `r`, integrated-covariance exponent `c` and `h = batch / tokens`, a
+scalar learning-rate rule exists only when `2r - c = h`, and then has exponent `h - r`. Missing or incompatible data
+are undetermined. This matching is conditional on the unverified external analysis in `adam_clock_rule.md`.
+
 ## 2026-10-12 — Composite transforms require one memory clock
 
 Every stateful component advanced with a composite transform's shared betas must declare the same memory class.

@@ -1,4 +1,9 @@
 # Done
+- **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Given explicit stationary mean-response and
+  integrated-covariance scalings, compatible fixed-filter rules follow both matching equations. Exports also carry
+  skew-drift, slow-OU and corrector diagnostics; regimes without a scalar rule remain
+  undetermined, and `anytime` rejects them.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
