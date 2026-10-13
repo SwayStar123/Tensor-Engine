@@ -371,6 +371,7 @@
   dim n32: n
   dim f9: 1
   dim n64: n
+  dim f8: 1
   dim f10: 1
   param conv1.weight: out=(n32) in=(f3,f9) zero=False
   param conv1.bias: out=(n32) in=() zero=False
@@ -393,7 +394,9 @@
   op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n64) stats=batch_positions
   op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias channel_axis=1
   op act (bn2.bias) -> relu_1[n64] param=None fn=relu
-  op linear (relu_1) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False
+  op spatial_pool (relu_1) -> pool[n64] param=None reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}
+  op reshape (pool) -> flat[n64] param=None physical_shape=('batch', Dim(name='n64', size=n)) source_batch_axis=0
+  op linear (flat) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (fc.weight) -> fc.bias[f10] param=fc.bias 
   loss ['fc.bias'] unit []
   sides [('conv1.weight', 'in'), ('conv2.weight', 'in'), ('fc.weight', 'in')]
@@ -736,8 +739,8 @@
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None slice=True
-  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None slice=True
+  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
   op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1025,8 +1028,8 @@
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None slice=True
-  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None slice=True
+  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
   op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1319,8 +1322,8 @@
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None slice=True
-  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None slice=True
+  op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
+  op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
   op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1611,7 +1614,8 @@
   op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
   op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64)
   op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
-  op linear (ln_f.bias) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
+  op position_mean (ln_f.bias) -> mean[n64] param=None keepdim=False mean_axes=(1,) reduced_dims=(1,)
+  op linear (mean) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (head.weight) -> head.bias[f10] param=head.bias 
   loss ['head.bias'] unit []
   sides [('blocks.0.fc1.weight', 'in'), ('blocks.0.fc2.weight', 'out'), ('blocks.0.proj.weight', 'out'), ('blocks.0.qkv.weight', 'in'), ('head.weight', 'in'), ('patch_embed.weight', 'out'), ('pos_embed.weight', 'out')]
@@ -1641,6 +1645,8 @@
   dim f3: 1
   dim n16: n
   dim f9: 1
+  dim f32: 1
+  dim f16: 1
   dim f10: 1
   param stem.weight: out=(n16) in=(f3,f9) zero=False
   param blocks.0.bn1.weight: out=(n16) in=() zero=False
@@ -1655,7 +1661,8 @@
   param head.bias: out=(f10) in=() zero=False
   input x: (f3) dense
   op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op stream (stem.weight) -> blocks.stream[n16] param=None depth=L
+  op spatial_pool (stem.weight) -> down[n16] param=None reduced_dims=(1, 1) spatial_pool={'kind': 'avg', 'kernel_size': 2, 'stride': 2, 'padding': 0, 'ceil_mode': False, 'count_include_pad': True, 'divisor_override': None}
+  op stream (down) -> blocks.stream[n16] param=None depth=L
   op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
   op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias channel_axis=1
   op act (blocks.0.bn1.bias) -> relu[n16] param=None fn=relu
@@ -1668,7 +1675,9 @@
   op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
   op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1
   op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
-  op linear (relu_2) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
+  op spatial_pool (relu_2) -> pool[n16] param=None reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}
+  op reshape (pool) -> flat[n16] param=None physical_shape=('batch', Dim(name='n16', size=n)) source_batch_axis=0
+  op linear (flat) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (head.weight) -> head.bias[f10] param=head.bias 
   loss ['head.bias'] unit []
   sides [('blocks.0.conv1.weight', 'in'), ('blocks.0.conv2.weight', 'out'), ('head.weight', 'in'), ('stem.weight', 'out')]

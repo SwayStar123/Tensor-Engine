@@ -252,13 +252,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
-          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
-          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
-          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
+        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
+          recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
+          (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
+          (external: Λ ≳ log n at fixed head size) and α = ½ propagated coherence for attention remain open;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
@@ -489,7 +486,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       BatchNorm running statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
+       BatchNorm running statistics, exact feature slices, and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
@@ -505,19 +502,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        so LoRA's desiderata case split stays within the certified limit.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes; ResNet graph execution still fails at its final matmul.
-       Keyword tuple inputs are supported (P0.10.3; `docs/done.md`). Open:
-       Other rejected frontend items: width-dependent fixed tables, unsupported physical-layout transitions (including
-       physical QKV slices; feature broadcast expansion with one batch and one position axis is supported;
-       scalar-buffer multiplication preserves metadata-only singleton axes), runtime-ID comparison execution,
+    3. **Frontend reach.** The community-model corpus records trace outcomes.
+       Keyword tuple inputs, canonical ID reshapes/views and recorded reduction-layout guards are done
+       (P0.10.3; `docs/done.md`). Open:
+       feature-reduction output dimensions, physical layout propagation through remaining primitives,
+       noncanonical reduction layout support,
+       growing-count scaling rules,
+       concatenation over physical axes, spatial-pool TP physical layouts and max-pool rules,
+       position-mean covariance-aware fluctuation transforms/first-step statistics
+       and spatial-pool moment/first-step statistics; TP position_mean with keepdim=False
+       and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
+       fixed TP linear-map axis-order validation remains open;
+       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
+       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
+       runtime-ID comparison execution,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
-       Golden ViT default execution remains open: embedding IDs are registered, but position mean pooling is not executed.
-       Embedding outputs regrouped after a scalar multiply crash with StopIteration in `regroup` (must execute or raise
-       FrontendError); chunk / split / tensor_split after unsqueeze + scalar multiply reject (strict xfails in
-       `test_frontend_constructs_scalar_buffer_layout_composition`).
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
@@ -574,6 +577,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
+
+    6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
+       corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
+       (`docs/done.md`). Parked 2026-10-12 after two rounds. Missing: against `rsA` / `trajA`, prove a positive-measure
+       moving event for every finite `t >= 1` under executable Adam hyperparameters `0 <= b1 < 1`, `0 < b2 < 1`,
+       `eps > 0`, with a nondegenerate Gaussian witness and ReLU/GELU/SiLU corollaries. The proposed route is the
+       large-preactivation tail and its nonzero `z|z|` cusp, detected by the four-point contrast. For the six-input
+       batch counterexample, prove the conjectured population cancellation as an exact every-step width-limit invariant;
+       the finite-width regression reports only four-width fitted slopes and does not prove a rate or that invariant.
+    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
+      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to

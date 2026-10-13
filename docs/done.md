@@ -32,6 +32,10 @@
 - **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
   their missing laws and position-count gaps explicitly.
 
+- **P0.10.3 layout execution (2026-10-12):** Execute fixed pools and position means, preserve supported feature
+  slicing and splitting across layouts, reject unsupported physical layouts explicitly, share singleton removal,
+  support canonical ID reshapes/views, and match native BatchNorm reductions in executable graph checks.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.
