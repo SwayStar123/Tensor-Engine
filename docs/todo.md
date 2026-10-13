@@ -45,7 +45,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
-   - the trained-stack leftovers of round 6 (HDEPTH for gradient-based histories, the attention sublayer's own bounds,
+   - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
      solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
@@ -273,29 +273,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
           α = ½, other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
-          recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
-          (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
-          (external: Λ ≳ log n at fixed head size) and α = ½ propagated coherence for attention remain open;
+        - attention in the stack: the fixed-head four bounds are proved and discharged at α = 1
+          (`attention_sublayer_bounds`, `prenorm_attn_mixed_stream`). Open: link the envelopes (`AttnEnv`) to the init
+          event and the Adam / Muon histories, as `Gs` does for the MLP; a growing head count at fixed head size (the
+          value routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
+          normalisation fixes it); α = ½ (propagated coherence at every partial depth and position, or an
+          input-normalised Gram bound λ_max(B) ≤ B0; external one-step measurement κ ≤ 2.04, not proved);
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
 
 
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
-          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
-          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
-          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
           rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
           engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
           gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
           (0, 1] in Lean;
           mixed optimizers beyond Muon matrices + Adam
-          gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
+          gains; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated

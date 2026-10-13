@@ -992,22 +992,24 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
-- [x] New area `TrainedStack` (11 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,MixedStack,SubWitness}.lean`):
+- [x] New area `TrainedStack` (13 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,MixedStack,SubWitness,AttnOps,AttnSub,AttnStack}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
   - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
     `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed
     statement have the zero history). The statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
     graph attributes the gain's change to the norm's shared channel, so it is not an equality with the engine's per-channel table;
-  - the sublayer stack: `substack_stream_bound`, `prenorm_attn_mixed_stream`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers (`Sub` /
-    `substate`) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with the MLP sublayer's bounds PROVED and the attention
-    sublayer's a stated hypothesis (not proved: that attention satisfies them with O(1) constants).
+  - the sublayer stack: `substack_stream_bound`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers on T tokens (`Sub` / `substate`,
+    norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
+  - attention: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_sublayer_bounds` (the shipped-op
+    sublayer's four bounds, global, fixed head count, Λ in the prefix norm, exact O/V/Q/K/gain telescope), `prenorm_attn_mixed_stream` (the
+    [attention, MLP] stack with both sublayers' bounds proved, uniform in depth at α = 1; the envelopes `AttnEnv` and `BlockGains` are hypotheses).
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
-  Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: the
-  attention sublayer's own bounds, mixed optimizers beyond Muon matrices + Adam gains, a nonzero Muon witness, the full-limit-object Θ(L^e) at training step 1.
+  Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
+  with growing heads or at α = ½, mixed optimizers beyond Muon matrices + Adam gains, a nonzero Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
-  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), attention in the stack (PARTIAL).
+  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), attention in the stack (fixed heads, α = 1).
 - Verification: a full `lake build` of the integration branch (9765 jobs) completed with no error; every new theorem's axiom list is
   [propext, Classical.choice, Quot.sound].
 

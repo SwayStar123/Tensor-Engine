@@ -1,15 +1,13 @@
 """Area TrainedStack, the stack with an attention sublayer (tensor_engine/claims/trained_stack.py, `substack_*`,
-`prenorm_attn_mixed_*`; T1 part C continued).
+`attention_*`, `prenorm_attn_mixed_stream`).
 
-The Lean theorems state the depth recursion for ARBITRARY sublayers under four pointwise bounds along the realised
-trajectory (output F, shared U0, local U1, prop Lipschitz Λ: ms db_P <= Λ ms s) and prove the MLP sublayer's; the attention
-sublayer's bounds are a HYPOTHESIS. Validated here (float64, CPU), on an executed pre-norm transformer stack with causal
-multi-head attention (QK-norm, heads growing with width as the engine's `deep_transformer`), the engine's derived rules, Adam:
-  * the executed attention sublayer's prop-channel Lipschitz ratio ms(d out) / ms(d stream), at init and after Adam steps, is
-    O(1) in width and depth (the hypothesis `hX` holds with Λ = O(1) in the measured regime);
-  * the executed stream's change after a few Adam steps is Theta(1) in width and depth at alpha = 1 (the conclusion's regime).
-The numerics measure the EXECUTED sublayer (not the Lean model's channel decomposition) and a finite set of sizes; they do
-not prove the hypothesis.
+The Lean theorems state the depth recursion for ARBITRARY sublayers on T tokens under four pointwise bounds (output F, shared
+U0, local U1, prop Lipschitz Λ in the largest token mean square) and prove them for the MLP sublayer and for plain causal
+pre-norm attention with a fixed head count (`attention_sublayer_bounds`, from `attention_ops_global`). Checked here on the
+shipped torch ops (float64): the two op inequalities hold with their sharp constants, the executed sublayer meets the four
+bounds with the Lean constants and its telescope is exact, and the prefix norm is needed. The executed QK-norm transformer
+with heads growing with width (the engine's `deep_transformer`, not covered by the proof) is measured: its prop-channel
+Lipschitz ratio and its stream change after Adam steps are O(1) in width and depth.
 """
 from __future__ import annotations
 
@@ -19,7 +17,9 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize, torch_ops
+from tensor_engine.primitives.attend import attend
+from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
@@ -34,7 +34,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 def test_claims_registered():
     from tensor_engine.claims import trained_stack
     names = {c.name for c in trained_stack.CLAIMS}
-    assert {"substack_stream_bound", "prenorm_attn_mixed_stream"} <= names
+    assert {"substack_stream_bound", "attention_ops_global", "attention_sublayer_bounds", "prenorm_attn_mixed_stream"} <= names
     for c in trained_stack.CLAIMS:
         assert c.lean_identity.strip() and len(c.statement) > 200, c.name
 
@@ -158,3 +158,134 @@ def test_transformer_stack_stream_change_is_order_one():
     and depth 2 -> 8 (alpha = 1, the engine's rules, QK-norm transformer; mean of 3 seeds)."""
     vals = [_measure(*c)[0] for c in CONFIGS]
     assert min(vals) > 1e-3 and max(vals) < 6 * min(vals), vals
+
+
+# ----- the attention sublayer's four bounds (Lean: `attention_ops_global`, `attention_sublayer_bounds`) ---------------------
+
+def _ms(x):
+    return (x ** 2).mean(-1)
+
+
+def test_rmsnorm_lipschitz_is_sharp():
+    """ms(N(x) - N(y)) <= ms(x - y)/eps for the executed RMS norm, with ratio -> 1 for inputs far below sqrt(eps)."""
+    gen = torch.Generator().manual_seed(0)
+    eps = 1e-2
+    for scale in (1e-3, 1e-1, 1.0, 30.0):
+        x, y = (scale * torch.randn(200, 64, generator=gen, dtype=D) for _ in range(2))
+        ratio = _ms(torch_ops.norm(x, 1, eps=eps) - torch_ops.norm(y, 1, eps=eps)) / (_ms(x - y) / eps)
+        assert float(ratio.max()) <= 1 + 1e-12, scale
+    tiny = 1e-4 * torch.randn(2, 64, generator=gen, dtype=D)
+    ratio = _ms(torch_ops.norm(tiny[:1], 1, eps=eps) - torch_ops.norm(tiny[1:], 1, eps=eps)) / (_ms(tiny[0] - tiny[1]) / eps)
+    assert 0.999 < float(ratio) <= 1 + 1e-12
+
+
+def test_causal_softmax_half_oscillation_is_sharp():
+    """sum_j |p_i(a + d)_j - p_i(a)_j| <= osc_{j <= i}(d)/2 for every query row of the executed causal softmax; equality is
+    approached by two keys at equal scores moved apart by a small amount."""
+    gen = torch.Generator().manual_seed(1)
+    Tn = 7
+    for scale in (0.01, 1.0, 10.0):
+        a = scale * torch.randn(50, Tn, Tn, generator=gen, dtype=D)
+        d = scale * torch.randn(50, Tn, Tn, generator=gen, dtype=D)
+        l1 = (causal_softmax(a + d) - causal_softmax(a)).abs().sum(2)
+        mask = torch.ones(Tn, Tn, dtype=torch.bool).tril()
+        osc = d.masked_fill(~mask, -torch.inf).amax(2) - d.masked_fill(~mask, torch.inf).amin(2)
+        assert bool((l1 <= osc / 2 + 1e-12).all()), scale
+    a = torch.zeros(1, 2, 2, dtype=D)
+    d = torch.tensor([[[0.0, 0.0], [1e-4, -1e-4]]], dtype=D)
+    l1 = (causal_softmax(a + d) - causal_softmax(a)).abs().sum(2)[0, 1]
+    assert 0.999 < float(l1 / 1e-4) <= 1
+
+
+def _attn(x, p, H, eps, kappa):
+    """The executed pre-norm causal attention sublayer (shipped ops) on x (T, n), head h the coordinates h*D .. h*D + D - 1."""
+    Tn, n = x.shape
+    u = torch_ops.norm(x[None], 1, gain=p["g"], eps=eps)
+    q, k, v = (torch_ops.linear(u, p[w], 1, 1).reshape(1, Tn, H, n // H) for w in "qkv")
+    z = attend(causal_softmax(torch_ops.contract(q, k, 1, kappa)), v).reshape(1, Tn, n)
+    return torch_ops.linear(z, p["o"], 1, 1)[0]
+
+
+def _constants(p, p1, H, n, eps, kappa):
+    """The Lean constants (`AttnConst.F / U0 / U1 / Λ`) of the step p -> p1, the envelopes the operator norms of both points."""
+    op = lambda w: float(torch.linalg.matrix_norm(w, ord=2))                                       # noqa: E731
+    G = max(float(p["g"].abs().max()), float(p1["g"].abs().max()))
+    aq, ak, av, ao = (max(op(p[w]), op(p1[w])) for w in "qkvo")
+    dq, dk, dv, do = (op(p1[w] - p[w]) for w in "qkvo")
+    dg = float((p1["g"] - p["g"]).abs().max())
+    nu = abs(kappa) * n
+    KU = 2 * H * ao ** 2 * av ** 2 * (1 + 4 * nu ** 2 * aq ** 2 * ak ** 2 * G ** 4)
+    F = H * ao ** 2 * av ** 2 * G ** 2
+    U0 = 2 * (H * do ** 2 * av ** 2 * G ** 2 + H * ao ** 2 * dv ** 2 * G ** 2)
+    U1 = 3 * (H * ao ** 2 * av ** 2 * G ** 2 * nu ** 2 * G ** 4 * (dq ** 2 * ak ** 2 + aq ** 2 * dk ** 2) + KU * dg ** 2)
+    return F, U0, U1, KU * G ** 2 / eps
+
+
+def _hybrids(p, p1):
+    """The telescope's points θ, O', (O', V'), (O', V', Q'), θ' with θ's gain, θ'."""
+    step = lambda keys: {w: (p1 if w in keys else p)[w] for w in "gqkvo"}                         # noqa: E731
+    return [p, step("o"), step("ov"), step("ovq"), step("ovqk"), p1]
+
+
+@pytest.mark.parametrize("n,H,Tn", [(16, 2, 5), (64, 4, 9), (48, 3, 17)])
+def test_attention_four_bounds_executed(n, H, Tn):
+    """The executed sublayer from θ to θ' (random matrices at 1/sqrt(n), gains near 1, steps of 10%) meets the four bounds with
+    the Lean constants at every position: the channels (O + V, Q + K + gain, prop) sum exactly to the total change, and the
+    prop channel at position i is at most Λ max_{j <= i} ms s_j."""
+    gen = torch.Generator().manual_seed(n + Tn)
+    eps, kappa = 0.1, 1.0 / (n // H)
+    rnd = lambda *s: torch.randn(*s, generator=gen, dtype=D)                                       # noqa: E731
+    p = {"g": 1 + 0.1 * rnd(n), **{w: rnd(n, n) / n ** 0.5 for w in "qkvo"}}
+    p1 = {w: p[w] + 0.1 * (rnd(n) if w == "g" else rnd(n, n) / n ** 0.5) for w in "gqkvo"}
+    F, U0, U1, Lam = _constants(p, p1, H, n, eps, kappa)
+    x, s = 2 * rnd(Tn, n), 0.5 * rnd(Tn, n)
+    f = [_attn(x, q, H, eps, kappa) for q in _hybrids(p, p1)]
+    shared, local, prop = f[2] - f[0], f[5] - f[2], _attn(x + s, p1, H, eps, kappa) - f[5]
+    torch.testing.assert_close(shared + local + prop, _attn(x + s, p1, H, eps, kappa) - f[0], rtol=0, atol=1e-12)
+    prefix = torch.cummax(_ms(s), 0).values
+    ratios = [_ms(f[0]) / F, _ms(shared) / U0, _ms(local) / U1, _ms(prop) / (Lam * prefix)]
+    for name, r in zip(("F", "U0", "U1", "Λ"), ratios):
+        assert float(r.max()) <= 1, (name, float(r.max()))
+
+
+def test_attention_output_bound_is_tight_in_the_head_count():
+    """F = H ao² av² G² is attained up to o(1): position h < H holds sqrt(n) e_h, the last position the all-ones vector; with
+    W_q = c I, W_k = W_v = W_o = I and D = 1, head h attends to position h as c grows, so z holds sqrt(n) in every head
+    (ms z = H) while each value has ms 1. Dropping the factor H from F would fail here."""
+    H = n = 8
+    Tn, eps = H + 1, 1e-6
+    x = torch.cat([n ** 0.5 * torch.eye(n, dtype=D), torch.ones(1, n, dtype=D)])
+    eye = torch.eye(n, dtype=D)
+    p = {"g": torch.ones(n, dtype=D), "q": 200.0 * eye, "k": eye, "v": eye, "o": eye}
+    F = _constants(p, p, H, n, eps, 1.0)[0]
+    ratio = float(_ms(_attn(x, p, H, eps, 1.0))[-1]) / F
+    assert 0.99 < ratio <= 1, ratio
+
+
+def test_attention_prop_bound_is_attained_up_to_two():
+    """Λ = KU G²/eps is attained up to its factor 2 (the value and probability routes are added as 2a² + 2b²): with inputs far
+    below sqrt(eps), W_q = W_k = 0 (uniform weights), W_v = W_o = I and every position moved by the same s, the output moves
+    by s/sqrt(eps). A Λ without the norm's G²/eps would fail here."""
+    gen = torch.Generator().manual_seed(4)
+    n, Tn, eps = 16, 5, 1e-2
+    eye, zero = torch.eye(n, dtype=D), torch.zeros(n, n, dtype=D)
+    p = {"g": torch.ones(n, dtype=D), "q": zero, "k": zero, "v": eye, "o": eye}
+    x = 1e-6 * torch.randn(Tn, n, generator=gen, dtype=D)
+    s = (1e-5 * torch.randn(n, generator=gen, dtype=D)).expand(Tn, n)
+    Lam = _constants(p, p, 1, n, eps, 1.0)[3]
+    ratio = _ms(_attn(x + s, p, 1, eps, 1.0) - _attn(x, p, 1, eps, 1.0)) / (Lam * _ms(s))
+    assert 0.49 < float(ratio.min()) and float(ratio.max()) <= 0.5, ratio
+
+
+def test_attention_prop_needs_the_prefix_norm():
+    """Moving only the first position moves the output at the last position: a prop bound in the query position's own movement
+    (ms s_i) is false, the prefix maximum is needed."""
+    gen = torch.Generator().manual_seed(3)
+    n, H, Tn = 16, 2, 6
+    rnd = lambda *s: torch.randn(*s, generator=gen, dtype=D)                                       # noqa: E731
+    p = {"g": torch.ones(n, dtype=D), **{w: rnd(n, n) / n ** 0.5 for w in "qkvo"}}
+    x = rnd(Tn, n)
+    s = torch.zeros(Tn, n, dtype=D)
+    s[0] = rnd(n)
+    moved = _ms(_attn(x + s, p, H, 0.1, 0.125) - _attn(x, p, H, 0.1, 0.125))
+    assert float(_ms(s)[-1]) == 0 and float(moved[-1]) > 1e-4, float(moved[-1])

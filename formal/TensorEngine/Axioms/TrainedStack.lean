@@ -15,6 +15,8 @@ namespace TensorEngine
 #print axioms prenorm_gain_muon_trained_identity_holds
 #print axioms prenorm_gain_trained_nonvacuous_identity_holds
 #print axioms substack_stream_bound_identity_holds
+#print axioms attention_ops_global_identity_holds
+#print axioms attention_sublayer_bounds_identity_holds
 #print axioms prenorm_attn_mixed_stream_identity_holds
 #print axioms substack_nonvacuous_identity_holds
 #print axioms Rules.TrainedDeep.muonStep_opBound
@@ -61,9 +63,28 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.SubOK.mono
 #print axioms Rules.TrainedDeep.PNNet.blk_gen
 #print axioms Rules.TrainedDeep.mixed_ok
-#print axioms Rules.TrainedDeep.mixed_ss_bound
-#print axioms Rules.TrainedDeep.mixed_xs_bound
 #print axioms Rules.TrainedDeep.normSub_ok
 #print axioms Rules.TrainedDeep.substack_normSub
+#print axioms Rules.TrainedDeep.ms_rmsnorm_lip
+#print axioms Rules.TrainedDeep.ms_rmsnormGain_lip
+#print axioms Rules.TrainedDeep.ms_rmsnormGain_gain
+#print axioms Rules.TrainedDeep.mad_le_half_osc
+#print axioms Rules.TrainedDeep.csr_l1_osc
+#print axioms Rules.TrainedDeep.csr_l1_sup
+#print axioms Rules.TrainedDeep.sq_comb_le
+#print axioms Rules.TrainedDeep.head_value
+#print axioms Rules.TrainedDeep.head_prob
+#print axioms Rules.TrainedDeep.attnCore_le
+#print axioms Rules.TrainedDeep.attnCore_lip
+#print axioms Rules.TrainedDeep.own_O
+#print axioms Rules.TrainedDeep.own_V
+#print axioms Rules.TrainedDeep.own_Q
+#print axioms Rules.TrainedDeep.own_K
+#print axioms Rules.TrainedDeep.own_gain
+#print axioms Rules.TrainedDeep.prop_le
+#print axioms Rules.TrainedDeep.attnSub_sum
+#print axioms Rules.TrainedDeep.attn_bounds
+#print axioms Rules.TrainedDeep.attnSub_ok
+#print axioms Rules.TrainedDeep.attn_mixed_stream
 
 end TensorEngine

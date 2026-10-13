@@ -1,4 +1,10 @@
 # Done
+- **P0.2 attention sublayer's four bounds (2026-10-13).** Lean `TrainedStack/{AttnOps,AttnSub,AttnStack}.lean`: RMSNorm
+  1/√ε-Lipschitz and the causal softmax's ½-oscillation ℓ1 bound on the shipped ops; the pre-norm causal multi-head
+  sublayer built from them, with an exact O/V/Q/K/gain telescope and global F, U0, U1 and prefix-norm Λ for a fixed head
+  count; the sublayer recursion runs on T tokens (largest token mean square) and `prenorm_attn_mixed_stream` holds with
+  the attention hypothesis discharged (α = 1). Remaining: P0.7.4.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
