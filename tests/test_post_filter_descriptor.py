@@ -2,6 +2,7 @@
 import inspect
 import statistics
 
+import pytest
 import torch
 
 import tensor_engine.calculus as calculus
@@ -14,12 +15,8 @@ from tensor_engine.model_zoo.models import mlp
 
 
 def _execute(transform, gradient, states, step, beta):
-    """Execute a transform, including the compositional definition of an unshipped graft."""
+    """Execute a shipped transform."""
     transform = calculus.with_settings(transform, momentum=beta)
-    if isinstance(transform, Grafted):
-        norm = _execute(transform.norm, gradient, states.setdefault("norm", {}), step, beta)
-        direction = _execute(transform.direction, gradient, states.setdefault("direction", {}), step, beta)
-        return direction * (norm.norm() / direction.norm())
     return transform.execute(gradient, states, step, (beta, 0.99), 1e-8)
 
 
@@ -47,8 +44,9 @@ def _probe_normalises(transform, normalise=False):
 def test_every_calculus_transform_and_combinator_derives_post_filter_normalisation():
     """Every calculus transform kind and descriptor composition agrees with its executed update-norm dependence."""
     transforms = [Identity(), Elementwise(), Elementwise(damped=False), Orthogonal(), Kronecker(), Rotated(),
-                  Grafted(Orthogonal(), Orthogonal()), Grafted(Identity(), Orthogonal()), UnitRMS(),
-                  UnitRMS(Identity(), by="actual"), Balanced()]
+                  Grafted(Orthogonal(), Orthogonal()),
+                  Grafted(Identity(memory_class="fixed"), Identity(memory_class="fixed")), UnitRMS(),
+                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced()]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
         if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls is not Transform
@@ -80,3 +78,38 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
     assert {type(descriptor) for descriptor, _, _ in descriptor_cases} == {Assignment, Sphere}
     for descriptor, executed, normalise in descriptor_cases:
         assert descriptor.normalises_after_filter(param, geometry) is _probe_normalises(executed, normalise), descriptor
+
+
+def test_graft_execute_rejects_incompatible_component_damping_exponents():
+    graft = Grafted(Elementwise(), Kronecker())
+    with pytest.raises(ValueError, match=r"graft adam#shampoo.*adam=graft_gradient.*shampoo=.*graft_gradient\^2"):
+        graft.execute(torch.randn(2, 3), {}, 1, (0.9, 0.99), 1e-8)
+
+
+@pytest.mark.parametrize("shape,scale", [((2, 3), 1e-2), ((3, 2), 1.0), ((4, 4), 1e2)])
+def test_graft_execute_matches_component_formula_with_shared_damping(shape, scale):
+    """The shipped graft uses each component with their common rendered damping in the stated formula."""
+    torch.manual_seed(7)
+    gradient = torch.randn(*shape, dtype=torch.double) * scale
+    graft = Grafted(Elementwise(), Elementwise())
+    eps = 3e-4 * scale
+    actual = graft.execute(gradient, {}, 1, (0.8, 0.95), eps)
+
+    norm = graft.norm.execute(gradient, {}, 1, (0.8, 0.95), eps)
+    direction = graft.direction.execute(gradient, {}, 1, (0.8, 0.95), eps)
+    expected = direction * (norm.norm() / direction.norm())
+    torch.testing.assert_close(actual, expected)
+
+
+def test_graft_execute_returns_zero_when_direction_and_requested_norm_are_zero():
+    graft = Grafted(Identity(), Identity())
+    actual = graft.execute(torch.zeros(2, 3), {}, 1, (0.9, 0.99), 1e-8)
+    torch.testing.assert_close(actual, torch.zeros(2, 3))
+
+
+def test_graft_execute_rejects_zero_direction_with_nonzero_requested_norm():
+    graft = Grafted(Identity(), Identity())
+    state = {"norm": {}, "direction": {}}
+    graft.norm.execute(torch.ones(1, 2), state["norm"], 1, (0.9, 0.99), 1e-8)
+    with pytest.raises(ValueError, match=r"graft sgd#sgd: zero direction with nonzero requested norm"):
+        graft.execute(torch.zeros(1, 2), state, 2, (0.9, 0.99), 1e-8)

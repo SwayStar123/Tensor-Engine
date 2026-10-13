@@ -1,4 +1,10 @@
 # Done
+- **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
+  scheduled betas retain cumulative products; a graft with one undamped component now uses its damped component's
+  epsilon exponent, while two incompatible damped components and undefined zero-direction rescaling reject.
+
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 
