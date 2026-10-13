@@ -15673,141 +15673,141 @@ unembed  vocab x d_model             n^-1               1         1         n^-1
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^-1 n^-1
-  grad act: L^-1 n^-1
-  grad W_up: L^-1 n^-1
-  grad gate: L^-1 n^-1
-  grad W_gate: L^-1 n^-1
-  grad ln_mlp: L^-1 n^-1
+  grad W_down: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad act: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_up: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_mlp: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad res_attn: n^-1
-  grad W_o: L^-1 n^-1
-  grad merge: L^-1 n^-1
-  grad attn: L^-1 n^-1
-  grad probs: L^-1 n^-1
-  grad scores: L^-1 n^-1
-  grad k_rope: L^-1 n^-1
-  grad q_rope: L^-1 n^-1
-  grad k_norm: L^-1 n^-1
-  grad q_norm: L^-1 n^-1
-  grad W_v: L^-1 n^-1
-  grad W_k: L^-1 n^-1
-  grad W_q: L^-1 n^-1
-  grad ln_attn: L^-1 n^-1
+  grad W_o: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad merge: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad probs: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad scores: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_v: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_k: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_q: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': min(L^-1 positions^(1/2), L^(-1/2)), 'res_mlp': min(L^-1 positions^(1/2), L^(-1/2)), 'unembed': n^-1}
-  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[ln_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_q]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_k]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_v]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[q_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[k_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[W_o]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[ln_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_gate]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_up]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_down]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)']
+  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))']
 --- rules mup None
 param    shape                       multiplier  init std  lr                                    eps  wd                                             1-beta
 -------  --------------------------  ----------  --------  ------------------------------------  ---  ---------------------------------------------  ------
 embed    d_model x vocab             1           1         n                                     -    n^-1                                           1     
-ln_attn  d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-q_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-k_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_o      d_model x d_model           1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-ln_mlp   d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_gate   d_ff x d_model              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_up     d_ff x d_model              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_down   d_model x d_ff              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+ln_attn  d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+q_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+k_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_o      d_model x d_model           1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+ln_mlp   d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_gate   d_ff x d_model              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_up     d_ff x d_model              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_down   d_model x d_ff              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
 ln_f     d_model                     1           1         n                                     -    n^-1                                           1     
 --- rules mup TrainingScale(regime='noise')
 param    shape                       multiplier  init std  lr                                                          eps  wd                                                               1-beta
 -------  --------------------------  ----------  --------  ----------------------------------------------------------  ---  ---------------------------------------------------------------  ------
 embed    d_model x vocab             1           1         B D^(-1/2) n                                                -    D^(-1/2) n^-1                                                    B D^-1
-ln_attn  d_model                     1           1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-q_norm   head_dim                    1           1         max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-k_norm   head_dim                    1           1         max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-ln_mlp   d_model                     1           1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+ln_attn  d_model                     1           1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+q_norm   head_dim                    1           1         max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+k_norm   head_dim                    1           1         max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+ln_mlp   d_model                     1           1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_gate   d_ff x d_model              1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
 ln_f     d_model                     1           1         B D^(-1/2) n                                                -    D^(-1/2) n^-1                                                    B D^-1
 --- rules mup TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                    eps  wd                                             1-beta
 -------  --------------------------  ----------  --------  ------------------------------------  ---  ---------------------------------------------  ------
 embed    d_model x vocab             1           1         n                                     -    n^-1                                           1     
-ln_attn  d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-q_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-k_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_o      d_model x d_model           1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-ln_mlp   d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_gate   d_ff x d_model              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_up     d_ff x d_model              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_down   d_model x d_ff              1           n^(-1/2)  max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+ln_attn  d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+q_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+k_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_o      d_model x d_model           1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+ln_mlp   d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_gate   d_ff x d_model              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_up     d_ff x d_model              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_down   d_model x d_ff              1           n^(-1/2)  max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
 ln_f     d_model                     1           1         n                                     -    n^-1                                           1     
 --- rules unit None
 param    shape                       multiplier  init std  lr                                    eps  wd                                             1-beta
 -------  --------------------------  ----------  --------  ------------------------------------  ---  ---------------------------------------------  ------
 embed    d_model x vocab             1           1         n                                     -    n^-1                                           1     
-ln_attn  d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_q      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_k      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_v      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-q_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-k_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_o      d_model x d_model           n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-ln_mlp   d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_gate   d_ff x d_model              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_up     d_ff x d_model              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_down   d_model x d_ff              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+ln_attn  d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+q_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+k_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_o      d_model x d_model           n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+ln_mlp   d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_gate   d_ff x d_model              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_up     d_ff x d_model              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_down   d_model x d_ff              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
 ln_f     d_model                     1           1         n                                     -    n^-1                                           1     
 --- rules unit TrainingScale(regime='noise')
 param    shape                       multiplier  init std  lr                                                          eps  wd                                                               1-beta
 -------  --------------------------  ----------  --------  ----------------------------------------------------------  ---  ---------------------------------------------------------------  ------
 embed    d_model x vocab             1           1         B D^(-1/2) n                                                -    D^(-1/2) n^-1                                                    B D^-1
-ln_attn  d_model                     1           1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-q_norm   head_dim                    1           1         max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-k_norm   head_dim                    1           1         max(B L positions^(-1/2) D^(-1/2), B L^(1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-ln_mlp   d_model                     1           1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         max(B L positions^(-1/2) D^(-1/2) n, B L^(1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+ln_attn  d_model                     1           1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_v      heads x head_dim x d_model  n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+q_norm   head_dim                    1           1         max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+k_norm   head_dim                    1           1         max(B L^(1/2) D^(-1/2), B L positions^(-1/2) D^(-1/2))      -    min(L^-1 positions^(1/2) D^(-1/2), L^(-1/2) D^(-1/2))            B D^-1
+W_o      d_model x d_model           n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+ln_mlp   d_model                     1           1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_gate   d_ff x d_model              n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_up     d_ff x d_model              n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
+W_down   d_model x d_ff              n^(-1/2)    1         max(B L^(1/2) D^(-1/2) n, B L positions^(-1/2) D^(-1/2) n)  -    min(L^-1 positions^(1/2) D^(-1/2) n^-1, L^(-1/2) D^(-1/2) n^-1)  B D^-1
 ln_f     d_model                     1           1         B D^(-1/2) n                                                -    D^(-1/2) n^-1                                                    B D^-1
 --- rules unit TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                    eps  wd                                             1-beta
 -------  --------------------------  ----------  --------  ------------------------------------  ---  ---------------------------------------------  ------
 embed    d_model x vocab             1           1         n                                     -    n^-1                                           1     
-ln_attn  d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_q      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_k      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_v      heads x head_dim x d_model  n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-q_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-k_norm   head_dim                    1           1         max(L positions^(-1/2), L^(1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
-W_o      d_model x d_model           n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-ln_mlp   d_model                     1           1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_gate   d_ff x d_model              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_up     d_ff x d_model              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
-W_down   d_model x d_ff              n^(-1/2)    1         max(L positions^(-1/2) n, L^(1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+ln_attn  d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+q_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+k_norm   head_dim                    1           1         max(L^(1/2), L positions^(-1/2))      -    min(L^-1 positions^(1/2), L^(-1/2))            1     
+W_o      d_model x d_model           n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+ln_mlp   d_model                     1           1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_gate   d_ff x d_model              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_up     d_ff x d_model              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
+W_down   d_model x d_ff              n^(-1/2)    1         max(L^(1/2) n, L positions^(-1/2) n)  -    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1     
 ln_f     d_model                     1           1         n                                     -    n^-1                                           1     
 === deep_modern_tied_pos / adam / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
   param ln_attn: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param q_norm: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2), L^(-1/2)) act=1 struct=sign
   param k_norm: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2), L^(-1/2)) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param ln_mlp: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_gate: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_down: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_gate: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
   forward tokens: 1
   forward embed: 1
@@ -15890,79 +15890,79 @@ ln_f     d_model                     1           1         n                    
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^-1 n^-1
-  grad act: L^-1 n^-1
-  grad W_up: L^-1 n^-1
-  grad gate: L^-1 n^-1
-  grad W_gate: L^-1 n^-1
-  grad ln_mlp: L^-1 n^-1
+  grad W_down: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad act: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_up: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_mlp: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad res_attn: n^-1
-  grad W_o: L^-1 n^-1
-  grad merge: L^-1 n^-1
-  grad attn: L^-1 n^-1
-  grad probs: L^-1 n^-1
-  grad scores: L^-1 n^-1
-  grad k_rope: L^-1 n^-1
-  grad q_rope: L^-1 n^-1
-  grad k_norm: L^-1 n^-1
-  grad q_norm: L^-1 n^-1
-  grad W_v: L^-1 n^-1
-  grad W_k: L^-1 n^-1
-  grad W_q: L^-1 n^-1
-  grad ln_attn: L^-1 n^-1
+  grad W_o: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad merge: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad probs: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad scores: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_v: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_k: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_q: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad stream: n^-1
   grad embed: n^-1
-  grad tokens: max(n^(-1/2), positions^(-1/2))
+  grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': min(L^-1 positions^(1/2), L^(-1/2)), 'res_mlp': min(L^-1 positions^(1/2), L^(-1/2)), 'unembed': n^-1}
-  coupled=['mu[W_q]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_k]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_v]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_o]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'alpha[res_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'mu[W_gate]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_up]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_down]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'alpha[res_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[ln_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_q]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_k]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_v]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[q_norm]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[k_norm]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[W_o]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[ln_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_gate]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_up]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_down]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)']
+  coupled=['mu[W_q]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_k]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_v]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_o]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'alpha[res_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'mu[W_gate]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_up]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_down]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))']
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps                                            wd                                1-beta
 -------  --------------------------  ----------  --------  -----------------------------------  ---------------------------------------------  --------------------------------  ------
 embed    d_model x vocab             1           1         1                                    n^-1                                           1                                 1     
 ln_attn  d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1                                 1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 q_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1                                 1     
 k_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1                                 1     
-W_o      d_model x d_model           1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 ln_mlp   d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1                                 1     
-W_gate   d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_up     d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_down   d_model x d_ff              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 ln_f     d_model                     1           1         1                                    n^-1                                           1                                 1     
 --- rules mup TrainingScale(regime='noise')
 param    shape                       multiplier  init std  lr                                                                     eps                                                              wd                                                                  1-beta
 -------  --------------------------  ----------  --------  ---------------------------------------------------------------------  ---------------------------------------------------------------  ------------------------------------------------------------------  ------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1                                                    B^(1/2) D^(-1/2)                                                    B D^-1
 ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  B^(1/2) D^(-1/2)                                                    B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
 q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))            B^(1/2) D^(-1/2)                                                    B D^-1
 k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))            B^(1/2) D^(-1/2)                                                    B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  B^(1/2) D^(-1/2)                                                    B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) D^(-1/2) n^(1/2), B^(1/2) positions^(-1/2) D^(-1/2) n)  B D^-1
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1                                                    B^(1/2) D^(-1/2)                                                    B D^-1
 --- rules mup TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                   eps                                            wd                                1-beta
 -------  --------------------------  ----------  --------  -----------------------------------  ---------------------------------------------  --------------------------------  ------
 embed    d_model x vocab             1           1         1                                    n^-1                                           1                                 1     
 ln_attn  d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1                                 1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 q_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1                                 1     
 k_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1                                 1     
-W_o      d_model x d_model           1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 ln_mlp   d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1                                 1     
-W_gate   d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_up     d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
-W_down   d_model x d_ff              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(n^(1/2), positions^(-1/2) n)  1     
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  max(positions^(-1/2) n, n^(1/2))  1     
 ln_f     d_model                     1           1         1                                    n^-1                                           1                                 1     
 --- rules unit None
 param    shape                       multiplier  init std  lr                                eps                                                    wd                                1-beta
@@ -15985,16 +15985,16 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ----------------------------------------------------------------  -----------------------------------------------------------------------  ----------------------------------------------------------------  ------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1                                                            B^(1/2) D^(-1/2)                                                  B D^-1
 ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)          B^(1/2) D^(-1/2)                                                  B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
 q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))                    B^(1/2) D^(-1/2)                                                  B D^-1
 k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))                    B^(1/2) D^(-1/2)                                                  B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
+W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)          B^(1/2) D^(-1/2)                                                  B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) D^(-1/2), B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2))  B D^-1
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
+W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
+W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1                                                            B^(1/2) D^(-1/2)                                                  B D^-1
 --- rules unit TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                eps                                                    wd                                1-beta
@@ -16107,32 +16107,32 @@ ln_f     d_model                     1           1         1                    
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^-1 n^-1
-  grad act: L^-1 n^-1
-  grad W_up: L^-1 n^-1
-  grad gate: L^-1 n^-1
-  grad W_gate: L^-1 n^-1
-  grad ln_mlp: L^-1 n^-1
+  grad W_down: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad act: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_up: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_mlp: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad res_attn: n^-1
-  grad W_o: L^-1 n^-1
-  grad merge: L^-1 n^-1
-  grad attn: L^-1 n^-1
-  grad probs: L^-1 n^-1
-  grad scores: L^-1 n^-1
-  grad k_rope: L^-1 n^-1
-  grad q_rope: L^-1 n^-1
-  grad k_norm: L^-1 n^-1
-  grad q_norm: L^-1 n^-1
-  grad W_v: L^-1 n^-1
-  grad W_k: L^-1 n^-1
-  grad W_q: L^-1 n^-1
-  grad ln_attn: L^-1 n^-1
+  grad W_o: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad merge: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad probs: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad scores: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_v: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_k: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_q: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': min(L^-1 positions^(1/2), L^(-1/2)), 'res_mlp': min(L^-1 positions^(1/2), L^(-1/2)), 'unembed': n^-1}
-  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[ln_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_q]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_k]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_v]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[q_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[k_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[W_o]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[ln_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_gate]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_up]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_down]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)']
+  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))']
 --- rules mup None
 param    shape                       multiplier  init std  lr       eps                                            wd        1-beta
 -------  --------------------------  ----------  --------  -------  ---------------------------------------------  --------  ------
@@ -16324,32 +16324,32 @@ ln_f     d_model                     1           1         1        n^-1        
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^-1 n^-1
-  grad act: L^-1 n^-1
-  grad W_up: L^-1 n^-1
-  grad gate: L^-1 n^-1
-  grad W_gate: L^-1 n^-1
-  grad ln_mlp: L^-1 n^-1
+  grad W_down: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad act: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_up: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_mlp: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad res_attn: n^-1
-  grad W_o: L^-1 n^-1
-  grad merge: L^-1 n^-1
-  grad attn: L^-1 n^-1
-  grad probs: L^-1 n^-1
-  grad scores: L^-1 n^-1
-  grad k_rope: L^-1 n^-1
-  grad q_rope: L^-1 n^-1
-  grad k_norm: L^-1 n^-1
-  grad q_norm: L^-1 n^-1
-  grad W_v: L^-1 n^-1
-  grad W_k: L^-1 n^-1
-  grad W_q: L^-1 n^-1
-  grad ln_attn: L^-1 n^-1
+  grad W_o: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad merge: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad probs: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad scores: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_v: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_k: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_q: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad stream: n^-1
   grad embed: n^-1
-  grad tokens: max(n^(-1/2), positions^(-1/2))
+  grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': min(L^-1 positions^(1/2), L^(-1/2)), 'res_mlp': min(L^-1 positions^(1/2), L^(-1/2)), 'unembed': n^-1}
-  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[ln_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_q]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_k]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_v]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[q_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[k_norm]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[W_o]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[ln_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_gate]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_up]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_down]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)']
+  coupled=['alpha[res_attn]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions): min(L^-1 positions^(1/2), L^(-1/2))']
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps                                            wd  1-beta
 -------  --------------------------  ----------  --------  --  ---------------------------------------------  --  ------
@@ -16449,16 +16449,16 @@ ln_f     d_model                     1           1         1   n^-1             
 === deep_modern_tied_pos / ngpt / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
   param ln_attn: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_q: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_k: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_v: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param q_norm: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2), L^(-1/2)) act=1 struct=sign
   param k_norm: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2), L^(-1/2)) act=1 struct=sign
-  param W_o: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param ln_mlp: sigma=1 mu=1 grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_gate: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_up: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
-  param W_down: sigma=n^(-1/2) mu=min(n^(-1/2), positions^(1/2) n^-1) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_gate: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=min(positions^(1/2) n^-1, n^(-1/2)) grad_out=min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1) act=1 struct=sign
   param ln_f: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
   forward tokens: 1
   forward embed: 1
@@ -16541,79 +16541,79 @@ ln_f     d_model                     1           1         1   n^-1             
   grad unembed: 1
   grad ln_f: n^-1
   grad res_mlp: n^-1
-  grad W_down: L^-1 n^-1
-  grad act: L^-1 n^-1
-  grad W_up: L^-1 n^-1
-  grad gate: L^-1 n^-1
-  grad W_gate: L^-1 n^-1
-  grad ln_mlp: L^-1 n^-1
+  grad W_down: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad act: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_up: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_gate: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_mlp: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad res_attn: n^-1
-  grad W_o: L^-1 n^-1
-  grad merge: L^-1 n^-1
-  grad attn: L^-1 n^-1
-  grad probs: L^-1 n^-1
-  grad scores: L^-1 n^-1
-  grad k_rope: L^-1 n^-1
-  grad q_rope: L^-1 n^-1
-  grad k_norm: L^-1 n^-1
-  grad q_norm: L^-1 n^-1
-  grad W_v: L^-1 n^-1
-  grad W_k: L^-1 n^-1
-  grad W_q: L^-1 n^-1
-  grad ln_attn: L^-1 n^-1
+  grad W_o: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad merge: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad probs: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad scores: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_rope: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad k_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad q_norm: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_v: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_k: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad W_q: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
+  grad ln_attn: min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)
   grad stream: n^-1
   grad embed: n^-1
-  grad tokens: max(n^(-1/2), positions^(-1/2))
+  grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': min(L^-1 positions^(1/2), L^(-1/2)), 'res_mlp': min(L^-1 positions^(1/2), L^(-1/2)), 'unembed': n^-1}
-  coupled=['mu[W_q]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_k]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_v]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_o]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'alpha[res_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'mu[W_gate]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_up]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'mu[W_down]: min of 2 power laws in (depth, positions, width): min(n^(-1/2), positions^(1/2) n^-1)', 'alpha[res_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[ln_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_q]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_k]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_v]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[q_norm]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[k_norm]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'grad[W_o]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[ln_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_gate]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_up]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)', 'grad[W_down]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)']
+  coupled=['mu[W_q]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_k]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_v]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_o]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'alpha[res_attn]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))', 'mu[W_gate]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_up]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_down]: min of 2 power laws in (depth, positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'alpha[res_mlp]: min of 2 power laws in (depth, positions, width): min(L^-1 positions^(1/2), L^(-1/2))']
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps                                            wd  1-beta
 -------  --------------------------  ----------  --------  -----------------------------------  ---------------------------------------------  --  ------
 embed    d_model x vocab             1           1         1                                    n^-1                                           -   1     
 ln_attn  d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1   1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 q_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1   1     
 k_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1   1     
-W_o      d_model x d_model           1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 ln_mlp   d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1   1     
-W_gate   d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_up     d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_down   d_model x d_ff              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 ln_f     d_model                     1           1         1                                    n^-1                                           1   1     
 --- rules mup TrainingScale(regime='noise')
 param    shape                       multiplier  init std  lr                                                                     eps                                                              wd                1-beta
 -------  --------------------------  ----------  --------  ---------------------------------------------------------------------  ---------------------------------------------------------------  ----------------  ------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1                                                    -                 B D^-1
 ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  B^(1/2) D^(-1/2)  B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
 q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))            B^(1/2) D^(-1/2)  B D^-1
 k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))            B^(1/2) D^(-1/2)  B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  B^(1/2) D^(-1/2)  B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) D^(-1/2) n^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^-1)  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)  -                 B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1                                                    B^(1/2) D^(-1/2)  B D^-1
 --- rules mup TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                   eps                                            wd  1-beta
 -------  --------------------------  ----------  --------  -----------------------------------  ---------------------------------------------  --  ------
 embed    d_model x vocab             1           1         1                                    n^-1                                           -   1     
 ln_attn  d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1   1     
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 q_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1   1     
 k_norm   head_dim                    1           1         1                                    min(L^-1 positions^(1/2), L^(-1/2))            1   1     
-W_o      d_model x d_model           1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 ln_mlp   d_model                     1           1         1                                    min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  1   1     
-W_gate   d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_up     d_ff x d_model              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
-W_down   d_model x d_ff              1           n^(-1/2)  min(n^(-1/2), positions^(1/2) n^-1)  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  min(L^-1 positions^(1/2) n^-1, L^(-1/2) n^-1)  -   1     
 ln_f     d_model                     1           1         1                                    n^-1                                           1   1     
 --- rules unit None
 param    shape                       multiplier  init std  lr                                eps                                                    wd  1-beta
@@ -16636,16 +16636,16 @@ param    shape                       multiplier  init std  lr                   
 -------  --------------------------  ----------  --------  ----------------------------------------------------------------  -----------------------------------------------------------------------  ----------------  ------
 embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1                                                            -                 B D^-1
 ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)          B^(1/2) D^(-1/2)  B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
 q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))                    B^(1/2) D^(-1/2)  B D^-1
 k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2), B^(-1/2) L^(-1/2))                    B^(1/2) D^(-1/2)  B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  min(B^(-1/2) L^-1 positions^(1/2) n^-1, B^(-1/2) L^(-1/2) n^-1)          B^(1/2) D^(-1/2)  B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) D^(-1/2), B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
+W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  min(B^(-1/2) L^-1 positions^(1/2) n^(-3/2), B^(-1/2) L^(-1/2) n^(-3/2))  -                 B D^-1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1                                                            B^(1/2) D^(-1/2)  B D^-1
 --- rules unit TrainingScale(regime='signal')
 param    shape                       multiplier  init std  lr                                eps                                                    wd  1-beta

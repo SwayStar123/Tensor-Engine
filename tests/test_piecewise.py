@@ -15,20 +15,24 @@ scaling ray, the LP's reading of negative dependencies (`solve._LPContext.sound`
 """
 from __future__ import annotations
 
+import itertools
 import random
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
 from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
 from tensor_engine.errors import DerivationError
+from tensor_engine.graph import along_scale
+from tensor_engine.model_zoo.models import dropout_stack
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
-AXES = ("width", "depth", "batch")
+AXES = ("width", "depth", "batch", "tokens")
 
 
 # ----- the algebra ---------------------------------------------------------------------------------------------------
@@ -36,7 +40,7 @@ AXES = ("width", "depth", "batch")
 def _tree(rng, depth):
     """A random expression over monomials: (symbolic scale, its exponent as a function of the ray)."""
     if depth == 0 or rng.random() < 0.25:
-        m = Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in AXES})
+        m = Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in rng.sample(AXES, 2)})
         return m, m.at
     op = rng.choice(("add", "sub", "max", "min", "scale"))
     a, fa = _tree(rng, depth - 1)
@@ -77,7 +81,23 @@ def test_a_scale_that_is_one_power_law_on_every_ray_is_a_mono():
     scores = mono_max([-N, -L])
     assert isinstance(scores, Envelope) and scores - scores == ONE
     assert mono_min([mono_max([N, L]), N + L]) == mono_max([N, L])      # max(n, L) <= n L on every ray
-    assert mono_max([mono_min([N, L]), L - N + N]) == L
+    assert mono_max([mono_min([N, L]), L]) == L
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_equal_scales_hash_alike_and_the_form_does_not_depend_on_order(seed):
+    rng = random.Random(seed)
+    (x, _), (y, _) = _tree(rng, 3), _tree(rng, 3)
+    assert str(x.max(y)) == str(y.max(x)) and str(x.min(y)) == str(y.min(x)) and str(x + y) == str(y + x)
+    z = (x + y) - y
+    assert z == x and hash(z) == hash(x)
+
+
+def test_monomials_that_are_never_the_scale_are_dropped():
+    """max(min(n, n^2 / L), min(n, L), min(B, D)) is max(n, min(B, D)): it does not depend on depth."""
+    B, D = Mono.of(batch=1), Mono.of(tokens=1)
+    x = mono_max([mono_min([N, N * 2 - L]), mono_min([N, L]), mono_min([B, D])])
+    assert x.groups == mono_max([N, mono_min([B, D])]).groups and "depth" not in x.axes
 
 
 def test_a_componentwise_max_is_exact_only_on_the_axes():
@@ -203,7 +223,7 @@ def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
     g = _act_on("gelu", None, interior=True)
     scales = {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)}
     assert _degenerate(evaluate(g, scales)) == [
-        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(n^-1, L^-1)), "
+        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(L^-1, n^-1)), "
         "but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
 
 
@@ -213,3 +233,92 @@ def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
     of its own (relu(c x) = c relu(x)), so a vanishing input does not linearise it."""
     d = derive_for(_act_on(fn, scale), ADAM)
     assert _degenerate(d) == [] and d.degenerate() == {}
+
+
+# ----- every scale is its projection on every ray ------------------------------------------------------------------
+
+def _mlp_with_positions() -> Graph:
+    graph = Graph(positions=Mono.of(positions=1))
+    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
+    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
+    graph.loss(graph.linear(value, d_out, "W_out"))
+    return graph
+
+
+def _along(d, rates):
+    """``d``'s evaluation redone on the graph in which the axes grow together at ``rates`` as one axis."""
+    g = d.graph.along(rates)
+    scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
+              for name, s in d.scales.items()}
+    factors = {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}
+    return solve._evaluated(g, scales, solve._along_assumptions(d.assumptions, rates, d.graph, g), factors)
+
+
+def _projected(d) -> dict:
+    out = {f"{kind}[{t}]": v for kind in ("forward", "delta", "grad") for t, v in getattr(d, kind).items()}
+    out.update({f"grad[{name}]": r.grad for name, r in d.params.items()})
+    return out
+
+
+def _derived(make, optimizer):
+    return lambda: derive_for(make(), optimizer)
+
+
+@pytest.mark.parametrize("make", [
+    _derived(_mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
+    lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
+    lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
+    lambda: evaluate(_act_on("gelu", None, interior=True), {"W_in": ParamScales(ONE, ONE),
+                                                          "W_out": ParamScales(-N, -N)}),
+    pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
+], ids=["positions", "routing", "norm", "gelu", "moe_muon"])
+def test_an_evaluation_projects_to_the_evaluation_on_every_ray(make):
+    """What makes the Lean rule model (single power laws) verify piecewise scales: on one ray every scale is one power
+    law, and the engine's piecewise evaluation, read on a ray, is the evaluation of the graph grown along that ray."""
+    d = make()
+    scales = _projected(d)
+    axes = sorted({a for v in scales.values() if v is not None for a in v.axes})
+    assert any(isinstance(v, Envelope) for v in scales.values())
+    rays = [dict(zip(axes, map(Fraction, w))) for w in itertools.product((0, 1, 2), repeat=len(axes)) if any(w)]
+    for rates in rays:
+        along = _projected(_along(d, rates))
+        assert along.keys() == scales.keys()
+        wrong = {k: (v.at(rates), along[k]) for k, v in scales.items()
+                 if (v is None) != (along[k] is None) or v is not None and along[k] != Mono.of(t=v.at(rates))}
+        assert not wrong, (rates, wrong)
+
+
+def test_derive_reports_scales_and_gradients_at_the_rules_it_returns():
+    """A coupled learning rate (an envelope larger than the per-axis product inside the cone) moves the gradients it
+    drives: they are evaluated at the returned rule, not at the product."""
+    d = derive_for(_mlp_with_positions(), ADAM)
+    assert isinstance(d.params["W_h"].mu, Envelope)
+    returned = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
+    assert d.scales["W_h"].mu == d.params["W_h"].mu
+    assert {n: r.grad for n, r in d.params.items()} == {n: r.grad for n, r in returned.params.items()}
+    assert d.delta == returned.delta and d.issues == returned.issues
+
+
+def test_noise_rows_built_from_the_previous_solve_are_frozen():
+    """A norm's noise term divides by its input's scale, read from the previous solve: its rows are `Frozen`."""
+    g = dropout_stack(1)
+    d = derive_for(g, ADAM)
+    known_reads = []
+    real = solve._noise_terms
+
+    def spy(op, xs, dxs, frozen, ctx, channel):
+        ctx.used_known = False
+        out = real(op, xs, dxs, frozen, ctx, channel)
+        if ctx.used_known:
+            known_reads.append(f"term of N{channel}[{op.output.name}]")
+        return out
+
+    solve._noise_terms = spy
+    try:
+        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+                                {n for n, p in g.params.items() if p.zero_init}, {})
+    finally:
+        solve._noise_terms = real
+    built = [why for _, why in rows if why in known_reads]
+    assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)

@@ -19,9 +19,9 @@ lower bound. docs/findings.md 2026-10-12.)
 """
 from __future__ import annotations
 
-import itertools
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import reduce
 from math import gcd, lcm
 from typing import Iterable, Mapping, Union
 
@@ -130,7 +130,8 @@ ONE = Mono()
 class Envelope:
     """A piecewise monomial that is not one monomial: the max over ``groups`` of the min of each group's monomials
     (every continuous piecewise-linear exponent on the cone has this form). Built by `mono_max` / `mono_min` and the
-    arithmetic, which return a `Mono` where one monomial holds on every ray. Equality is that of the functions."""
+    arithmetic, which return a `Mono` where one monomial holds on every ray, else an irredundant, sorted form (no
+    group or monomial can be dropped; not proven unique). Equality and hash are those of the functions."""
 
     groups: tuple[tuple[Mono, ...], ...]
 
@@ -160,7 +161,7 @@ class Envelope:
 
     def __add__(self, other):
         if isinstance(other, Mono):
-            return Envelope(tuple(tuple(m + other for m in g) for g in self.groups))
+            return Envelope(_sorted([[m + other for m in g] for g in self.groups]))
         if isinstance(other, Envelope):
             return _normal([[a + b for a in g for b in h] for g in self.groups for h in other.groups])
         return NotImplemented
@@ -168,16 +169,13 @@ class Envelope:
     __radd__ = __add__
 
     def __neg__(self) -> "Scale":
-        # -max_i min G_i = max over choices (one m_i per group) of min_i (-m_i)
-        return _normal([[-m for m in choice] for choice in itertools.product(*self.groups)])
+        # -max_i min G_i = min_i max(-G_i)
+        return mono_min(mono_max(-m for m in g) for g in self.groups)
 
     def __sub__(self, other):
         if isinstance(other, (Mono, Envelope)):
             return self + (-other)
         return NotImplemented
-
-    def __rsub__(self, other):
-        return (-self) + other
 
     def __mul__(self, k: Number) -> "Scale":
         k = frac(k)
@@ -185,7 +183,7 @@ class Envelope:
             return (-self) * -k
         if k == 0:
             return ONE
-        return Envelope(tuple(tuple(m * k for m in g) for g in self.groups))
+        return Envelope(_sorted([[m * k for m in g] for g in self.groups]))
 
     __rmul__ = __mul__
 
@@ -205,7 +203,8 @@ class Envelope:
         return isinstance(other, Envelope) and self.le(other) and other.le(self)
 
     def __hash__(self) -> int:
-        return hash(tuple(sorted((a, self.get(a)) for a in self.axes)))
+        # the nonzero values on the coordinate rays: a zero one's axis can be absent from an equal envelope
+        return hash(tuple(sorted((a, v) for a in self.axes if (v := self.get(a)) != 0)))
 
     def value(self, ratios: Mapping[str, float]) -> float:
         return max(min(m.value(ratios) for m in g) for g in self.groups)
@@ -229,11 +228,13 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
 
 
 def mono_min(items: Iterable[Scale]) -> Scale | None:
-    """The min of scales on every ray (None for no scales): min of maxes, distributed into the max-of-mins form."""
+    """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
+    each partial result in normal form."""
     items = list(items)
     if not items:
         return None
-    return _normal([[m for g in choice for m in g] for choice in itertools.product(*(_groups(x) for x in items))])
+    return reduce(lambda x, y: _normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
+                  _normal([list(g) for g in _groups(items[0])]))
 
 
 def ray_label(rates: Mapping[str, Fraction]) -> str:
@@ -253,24 +254,42 @@ def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
     return x.groups if isinstance(x, Envelope) else ((x,),)
 
 
+def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
+    """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
+    return tuple(sorted({tuple(sorted(set(g), key=_key)) for g in groups}, key=lambda g: [_key(m) for m in g]))
+
+
+def _key(m: Mono):
+    return m.powers
+
+
 def _normal(groups: list[list[Mono]]) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
     reduced = []
-    for g in groups:
-        g = list(dict.fromkeys(g))
+    for g in _sorted(groups):
         g = [m for m in g if not any(o.le(m) and o != m for o in g)]
         for m in list(g):                     # one at a time: two terms can each be redundant given the other
             rest = [o for o in g if o != m]
             if rest and _violation((tuple(rest),), ((m,),)) is None:
                 g = rest
-        reduced.append(tuple(g))
-    kept = list(dict.fromkeys(reduced))
+        reduced.append(g)
+    kept = list(_sorted(reduced))
     singles = [g[0] for g in kept if len(g) == 1]          # cheap first: a group with a member below a monomial
     kept = [g for g in kept if not any(m.le(h) and g != (h,) for m in g for h in singles)]
-    for g in list(kept):
-        rest = tuple(h for h in kept if h != g)
-        if rest and _violation((g,), rest) is None:
-            kept.remove(g)
+    changed = True
+    while changed:                            # drop groups, then monomials whose removal leaves the max unchanged
+        changed = False
+        for g in list(kept):
+            rest = tuple(h for h in kept if h != g)
+            if rest and _violation((g,), rest) is None:
+                kept.remove(g)
+        for i, g in enumerate(kept):
+            for m in g if len(g) > 1 else ():
+                fewer = tuple(o for o in g if o != m)
+                if _violation((fewer,), tuple(kept)) is None:
+                    kept[i] = g = fewer
+                    changed = True
+        kept = list(_sorted(kept))
     if len(kept) == 1 and len(kept[0]) == 1:
         return kept[0][0]
     envelope = Envelope(tuple(kept))
@@ -296,13 +315,26 @@ def _same(f, g) -> bool:
 
 def _violation(f, g) -> dict[str, Fraction] | None:
     """A ray on which max-of-mins ``f`` exceeds max-of-mins ``g`` (both as groups), or None. min F > max_k min H_k
-    holds at w iff for every k some h in H_k lies below every m of F at w: one linear feasibility problem per choice."""
+    holds at w iff for every k some h in H_k lies below every m of F at w: a linear feasibility problem per choice,
+    searched depth first, a partial choice that is already infeasible ending its branch."""
     for group in f:
-        for choice in itertools.product(*g):
-            rows = [m - h for h in choice for m in group]
-            w = _positive_ray(rows)
+        # an h that some m of F lies below on every ray can never be chosen
+        options = sorted(([h for h in hs if not any(m.le(h) for m in group)] for hs in g), key=len)
+        if all(options):
+            w = _choose(options, [], group)
             if w is not None:
                 return w
+    return None
+
+
+def _choose(options: list[list[Mono]], rows: list[Mono], group) -> dict[str, Fraction] | None:
+    for h in options[0]:
+        more = rows + [m - h for m in group]
+        w = _positive_ray(more)
+        if w is not None and len(options) > 1:
+            w = _choose(options[1:], more, group)
+        if w is not None:
+            return w
     return None
 
 

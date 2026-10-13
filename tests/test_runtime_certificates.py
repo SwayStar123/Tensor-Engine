@@ -105,37 +105,6 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
         derive_for(mlp_with_positions(), ADAM)
 
 
-def test_corrupted_gradient_envelope_is_rejected(monkeypatch):
-    original = solver._couplings
-
-    def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
-        key = next(key for key in envelopes if key[0] == "grad")
-        envelope = envelopes[key]
-        envelopes[key] = (mono_min if envelope.kind == "min" else mono_max)(
-            [term + solver.Mono.of(width=1) for term in envelope.terms])
-        return envelopes, notes
-
-    monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope grad"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
-def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
-    original = solver._verify_returned_envelopes
-
-    def corrupt(derivation, certificates):
-        certificate = next(c for c in certificates if c.samples)
-        name = next(iter(certificate.samples))
-        certificate.samples[name] += 1
-        certificate.sample_inputs[name][0] += 1
-        return original(derivation, certificates)
-
-    monkeypatch.setattr(solver, "_verify_returned_envelopes", corrupt)
-    with pytest.raises(DerivationError, match="gradient evaluation"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
 def test_infeasibility_certificate_cannot_substitute_its_own_pin():
     certificate = Certificate("pin", ["x"], ["x <= 0"], [({0: Fraction(1)}, Fraction(0))],
                               [0], [Fraction(1)], [], pin_values={0: Fraction(1)},

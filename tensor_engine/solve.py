@@ -150,8 +150,8 @@ class Derivation(DesiderataReport):
     noise: dict[str, Mono | None] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
-    # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter, as single power laws
-    # (`params` and `factors` may hold coupled envelopes instead): what `provenance.derive_propagation` re-evaluates
+    # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter (a derived one:
+    # the rules it returns, coupled envelopes included): what `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
     # the names of the tensors read through a saturating op, which `degenerate` checks, and (built on first use,
@@ -307,9 +307,17 @@ def _substitute(expr: Affine, values: dict) -> Affine:
     return out
 
 
+# upper-bound variables (each <= 1 by its own row): forward, trained, stream change, change and noise per channel
+BOUND_KINDS = frozenset({"F", "T", "S", *("D" + c for c in Channel), *("N" + c for c in Channel)})
+
+
 def _bound(v: Var) -> bool:
-    """Whether an LP variable is an upper-bound variable (each <= 1 by its own row), not a parameter's exponent."""
-    return v.kind not in ("sigma", "mu", "alpha")
+    """Whether an LP variable is an upper-bound variable, not a parameter's exponent or multiplier."""
+    if v.kind in BOUND_KINDS:
+        return True
+    if v.kind in ("sigma", "mu", "alpha"):
+        return False
+    raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
 def _nonpositive(expr: Affine) -> bool:
@@ -463,8 +471,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
             noise[out] = {}
             for c in noisy:
+                ctx.used_known = False
                 noise_terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t][c] for t in op.inputs],
                                            frozen.get(name), ctx, c)
+                ctx.frozen = ctx.used_known     # rows built from the previous solve's scales
                 if _in_stream(op):
                     stream = graph.stream_of(out).name
                     N = Affine.var(Var("N" + c, stream))
@@ -474,6 +484,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = N
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
+                ctx.frozen = ctx.used_known = False
     return ctx.rows, _pruned(desiderata), tuple(reads), tuple(exempt)
 
 
@@ -575,7 +586,6 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
-_gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -644,9 +654,13 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
         return run()
     key = (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
            axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
+    certificates = _solve_certificates.get()
     if key not in memo:
-        memo[key] = run()
-    return dict(memo[key])
+        before = len(certificates) if certificates is not None else 0
+        memo[key] = run(), [] if certificates is None else certificates[before:]
+    elif certificates is not None:
+        certificates.extend(memo[key][1])        # the reused solve's certificates certify this one too
+    return dict(memo[key][0])
 
 
 def _require_result_coordinates(result, order, pinned, axis):
@@ -947,14 +961,12 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
-    evaluator_token = _gradient_evaluators.set({})
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
         certificate_list = _solve_certificates.get() or []
         for request in _branch_requests.get() or []:
             certificate_list.append(_certify_branches(*request))
-        certificates = tuple(certificate_list)
-        _verify_returned_envelopes(derivation, certificates)
+        certificates = tuple({id(c): c for c in certificate_list}.values())      # a reused solve's once
         derivation.certificates = certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -963,25 +975,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         )
         return derivation
     finally:
-        _gradient_evaluators.reset(evaluator_token)
         _branch_requests.reset(branch_token)
         _solve_certificates.reset(certificate_token)
         _solve_memo.reset(token)
 
 
-def _gradient_sample(evaluated: Derivation, sample_name: str) -> Fraction:
-    """A ``grad[name]`` sample read off a derivation evaluated along one ray (0 for a parameter not in it)."""
-    parameter = sample_name.removeprefix("grad[").removesuffix("]")
-    return evaluated.params[parameter].grad.get("t") if parameter in evaluated.params else Fraction(0)
-
-
 def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[SolveCertificate, ...]) -> None:
     """Check every rendered envelope at every certified solve that maximised its variable."""
     rules = [(f"mu[{name}]", rule.mu) for name, rule in derivation.params.items()]
-    rules += [(f"grad[{name}]", rule.grad_out + rule.activation)
-              for name, rule in derivation.params.items() if rule.grad_out is not None]
     rules += [(f"alpha[{name}]", rule) for name, rule in derivation.factors.items()]
-    recomputed = {}     # per certificate: its primal evaluated again, independently of the sampled one
     for name, rule in rules:
         if not isinstance(rule, Envelope):
             continue
@@ -989,27 +991,12 @@ def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[Solve
         for certificate in certificates:
             if not isinstance(certificate, SolveCertificate):
                 continue
-            if name in certificate.samples:
-                certified = certificate.samples[name]
-                inputs = certificate.sample_inputs.get(name)
-                expected_inputs = {i: value for i, value in enumerate(certificate.point)}
-                if inputs != expected_inputs:
-                    raise CertificateValidationError(
-                        f"[{certificate.label}] gradient evaluation {name}: inputs differ from certified primal")
-                if id(certificate) not in recomputed:
-                    evaluator = (_gradient_evaluators.get() or {}).get(id(certificate))
-                    recomputed[id(certificate)] = None if evaluator is None else evaluator(certificate.point)
-                evaluated = recomputed[id(certificate)]
-                if evaluated is None or _gradient_sample(evaluated, name) != certified:
-                    raise CertificateValidationError(
-                        f"[{certificate.label}] gradient evaluation {name}: sample is not certified by its inputs")
-            elif name in certificate.names and certificate.names.index(name) in certificate.order:
+            if name in certificate.names and certificate.names.index(name) in certificate.order:
                 certified = certificate.point[certificate.names.index(name)]
             else:
                 continue
             covered = True
-            values = [term.at(certificate.weights) for term in rule.terms]
-            rendered = min(values) if rule.kind == "min" else max(values)
+            rendered = rule.at(certificate.weights)
             if rendered != certified:
                 raise CertificateValidationError(
                     f"[{certificate.label}] envelope {name}: rendered {rendered}, "
@@ -1070,16 +1057,19 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
                                                            fixed, grown, frozenset(), pinned_factors=pinned_factors)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
+            certificates = _solve_certificates.get()
+            start = len(certificates) if certificates is not None else 0
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 couplings=True, pinned_factors=pinned_factors)
+            if certificates is not None:      # the envelopes it returns, against the solves it made (not earlier ones)
+                _verify_returned_envelopes(derivation, tuple(certificates[start:]))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             applies = {"nondegenerate": bool(derivation.reads),
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
-            derivation.issues.extend(_at_returned_rules(graph, derivation).degenerate_issues())
-            return derivation
+            return _at_returned_rules(graph, derivation)
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")
 
@@ -1088,15 +1078,18 @@ MAX_FIXED_POINT_ITERATIONS = 10
 
 
 def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
-    """``d`` evaluated at the rules it returns: its own evaluation is at the product of the per-axis solutions, which
-    differs where the coupling pass returned an envelope (a learning rate or multiplier larger on some rays)."""
+    """``d`` with every evaluated quantity (scales, gradients, issues, degenerate reads) taken at the rules it returns:
+    its solves evaluated the product of the per-axis solutions, which differs where the coupling pass returned an
+    envelope (a learning rate or multiplier larger on some rays)."""
     mus = {name: r.mu for name, r in d.params.items()}
-    if not any(isinstance(m, Envelope) for m in [*mus.values(), *d.factors.values()]):
-        return d
-    scales = {name: s if s.mu is None else replace(s, mu=mus[name], grown=mus[name]) for name, s in d.scales.items()}
-    returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
-    returned.reads, returned.exempt = d.reads, d.exempt
-    return returned
+    if any(isinstance(m, Envelope) for m in [*mus.values(), *d.factors.values()]):
+        scales = {name: s if s.mu is None else replace(s, mu=mus[name], grown=mus[name])
+                  for name, s in d.scales.items()}
+        returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
+        for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "scales", "evaluated_factors"):
+            setattr(d, name, getattr(returned, name))
+    d.issues.extend(d.degenerate_issues())
+    return d
 
 
 def _same_scales(a: Derivation, b: Derivation) -> bool:
@@ -1328,8 +1321,6 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation
-    for name, r in derivation.params.items():
-        values[Var("grad", name)] = {a: r.grad.get(a) for a in r.grad.axes}
     envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
                                     desiderata if assumptions.desiderata else None, violated,
                                     unmet=derivation.coupled_unmet)
@@ -1339,8 +1330,6 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     for (kind, name), env in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = env
-        elif kind == "grad":
-            derivation.params[name].grad_out = env - derivation.params[name].activation
         elif name in derivation.params:
             setattr(derivation.params[name], kind, env)
     derivation.coupled = coupled
@@ -1375,27 +1364,20 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
     multiplier min(L^-1/2, sqrt(P_eff)/L) when block updates' shared direction is diluted by
     positions.
 
-    Gradient scales (which set Adam's epsilon and SGD's learning rates) follow from the solved
-    variables, so they are read off the same way: the graph is evaluated along each sampled
-    direction as a single axis (`Graph.along`), and their pieces extracted likewise (their
-    envelope can be a min or a max)."""
+    Everything else (gradient scales, which set Adam's epsilon and SGD's learning rates, forward and change scales)
+    follows from these rules: `derive` evaluates the graph at them, exactly on every ray (`_at_returned_rules`)."""
     envelopes, notes = {}, []
     candidates = [v for v in order if v.kind in ("mu", "alpha")]
-    grads = [Var("grad", name) for name in graph.params]
-    unconverged: list[str] = []     # rays whose evaluation's backward did not settle: no gradient sample to read
 
     def solve(w):
-        certificate_list = _solve_certificates.get()
-        before = len(certificate_list) if certificate_list is not None else 0
         solution = _solve_axis(rows, variables, order, w, pins(w))
-        d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
-        if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
+        if desiderata and violated(evaluate_at({v: {"t": x} for v, x in solution.items()}, w), {"t": Fraction(1)}):
             fallback = None
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 if not violated(e, {"t": Fraction(1)}):
-                    solution, d = enforced, e
+                    solution = enforced
                 else:
                     fallback = "enforced solution still violates the requested desiderata"
             except CertificateValidationError:
@@ -1403,30 +1385,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
                 fallback = getattr(error, "reason", str(error))
             if fallback is not None and unmet is not None:
-                ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
-                unmet[ray] = f"order solution kept: {fallback}"
-        if any(issue.startswith("residual stream gradients") for issue in d.issues):
-            unconverged.append(", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items())))
-        for name in graph.params:
-            solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
-        if certificate_list is not None:
-            for certificate in certificate_list[before:]:
-                if certificate.infeasible:
-                    continue
-                def evaluate_point(point, *, weights=w):
-                    return evaluate_at({v: {"t": point[i]} for i, v in enumerate(variables)}, weights)
-
-                evaluators = _gradient_evaluators.get()
-                assert evaluators is not None
-                evaluators[id(certificate)] = evaluate_point
-                evaluated = evaluate_point(certificate.point)
-                for name in graph.params:
-                    if name in d.params:
-                        sample_name = f"grad[{name}]"
-                        certificate.sample_inputs[sample_name] = {
-                            i: value for i, value in enumerate(certificate.point)
-                        }
-                        certificate.samples[sample_name] = _gradient_sample(evaluated, sample_name)
+                unmet[ray_label(w)] = f"order solution kept: {fallback}"
         return solution
 
     def product(v, w):
@@ -1452,7 +1411,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
     h = PIECE_STEP
     found_in: dict[Var, list] = {}     # per variable: (component axes, kind, pieces) where it is coupled
     for comp in (c for c in components.values() if len(c) > 1):
-        tracked = candidates + grads
+        tracked = candidates
         pieces = {v: set() for v in tracked}
         samples = {}
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
@@ -1475,12 +1434,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples:
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
-        if unconverged:
-            notes.append(f"gradients: the backward did not settle on {'; '.join(dict.fromkeys(unconverged))}; "
-                         "product kept")
         for v in tracked:
-            if v.kind == "grad" and unconverged:
-                continue
             if all(samples[ray][v] == product(v, dict(zip(comp, ray))) for ray in samples):
                 continue                                  # the product rule is exact
             env = _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()})
@@ -1489,8 +1443,8 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
                 continue
             found_in.setdefault(v, []).append((comp, *env))
 
-    # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
-    # a multiplier's depth x dilution rule and an update's width x positions rule): if the groups add
+    # A variable coupled within several independent groups of axes (e.g. a multiplier's depth x dilution rule and an
+    # update's width x positions rule): if the groups add
     # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
     # grow all the groups' axes together.
     for v, found in found_in.items():
@@ -1928,8 +1882,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
-            ctx.issues.append(f"residual stream gradients grow by {step} per sweep (twice in a row): stopped unconverged "
-                              f"at {updated}")
+            ctx.issue(f"residual stream gradients change by {step} per sweep (twice in a row): stopped unconverged "
+                      f"at {updated}")
             return grad
         growth, streams = step, updated
     ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "

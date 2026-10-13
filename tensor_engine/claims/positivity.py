@@ -588,15 +588,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
-    # ----- contract -----
-    # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
-    # instantiates the unconditional claim and therefore does not cover the self score.
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
+    # ----- contract -----
+    # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
+    # instantiates the unconditional claim and therefore does not cover the self score.
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
     # a self-contraction, or operands coherent at init (init_coherent: e.g. shared query / key projections): the claim's
     # own second part, (factor d rho)^2 <= E[S^2] for any a, b with E[a_qc b_kc] = rho, attains the coherent term when
@@ -689,7 +689,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
     ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
-    # ----- linear -----
     ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x1'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
@@ -909,7 +908,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('residual', 'param_activation', 'gain_param_gradient', 0, 'x1'):
         'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
     ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
-    # ----- rope -----
     ('residual', 'param_activation', 'gain_param_gradient', 1, 'x1'): 'exact',
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
