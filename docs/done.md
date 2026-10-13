@@ -472,8 +472,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
-    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
-    is non-lazy; the derivation dump is byte-identical.
+    `unmet()` says so) and a pinned SP init is non-lazy; the derivation dump is byte-identical.
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from

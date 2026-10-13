@@ -50,3 +50,11 @@ def test_readme_library_python_blocks_run():
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
         namespace["derive"](namespace["graph"]), namespace["ADAM"]))
+
+
+def test_format_table_has_no_line_end_padding():
+    from tensor_engine import Mono, Rule, format_table
+
+    rule = Rule("weight", "features", Mono(), Mono(), Mono(), None, Mono(), Mono(), plain_step=True)
+    table = format_table({"weight": rule})
+    assert all(line == line.rstrip() for line in table.splitlines())

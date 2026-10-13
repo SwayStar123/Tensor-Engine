@@ -16,6 +16,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+1. **Finish imposed-scale semantics** (findings 2026-10-13). Marked inputs identify upstream and own-parameter
+   initialization exponents, and explicit conflicts are rejected. Pinning a normalised residual's learned step is
+   still infeasible under the current saturated-norm change bound; resolve that bound without hiding derivation issues,
+   then derive the step at depth-independent initialization and retain unrelated depth-dependent initializations.
+
 1. **An imposed residual scale does not determine the effective branch scale** (findings 2026-10-13). Without
    `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
    the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
@@ -266,10 +271,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block-rate multipliers, positive embedding rate; linear, logistic or positive-ε normalised-probe loss) and after two actual-Adam steps on the ReLU stack (loss −y, zero or matched ε, no learned gains or weight
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
-          with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
-          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
-          sixth follow-ups), other losses under Adam, the joint ray
-
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
