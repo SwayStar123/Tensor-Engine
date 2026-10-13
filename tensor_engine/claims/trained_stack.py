@@ -19,8 +19,8 @@ step gain `W0 diag(G_g)` and `W0 diag(Delta_g)`), `PNNet.absorb`; the stack theo
 (`gains_absorb`, `gs_absorb`). With the matrices trained by Adam or by Muon (a mixed optimizer) this gives the engine's
 exponents for the absorbed stack at alpha = 1 (no further hypothesis) and at alpha = 1/2 (sign symmetry).
 
-Round 7 (P0.2) proves the attention sublayer's four bounds (`attention_sublayer_bounds`, from `attention_ops_global`) and
-discharges them in the [attention, MLP] stack (`prenorm_attn_mixed_stream`), for a fixed head count.
+The attention sublayer's four bounds are proved (`attention_sublayer_bounds`, from `attention_ops_global`) and discharged
+in the [attention, MLP] stack (`prenorm_attn_mixed_stream`), for plain causal attention with a fixed head count.
 
 NOT covered, and not claimed anywhere in this area: a growing head count, alpha = 1/2 for the attention stack, the gain's
 CHANNEL attribution of the engine's gain graph (the engine puts the gain's change in the norm's shared channel, the absorbed
@@ -353,7 +353,7 @@ PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
 )
 
 # ---------------------------------------------------------------------------------------------------------------------
-# the sublayer stack on a sequence stream (round 6) and the attention sublayer's bounds (round 7, P0.2)
+# the sublayer stack on a sequence stream and the attention sublayer's bounds
 # ---------------------------------------------------------------------------------------------------------------------
 
 _SUB = (
@@ -396,7 +396,7 @@ ATTENTION_OPS_GLOBAL = Claim(
              "globally Lipschitz, so the bounds need no ball on the stream's change"),
     statement=("Deterministic, global. (1) The executed RMS norm (`Ops.rmsnorm`, eps inside the square root) with eps > 0 is "
                "1/sqrt(eps)-Lipschitz in the mean-square norm: ms(N(x) - N(y)) <= ms(x - y) / eps for all x, y (its derivative has "
-               "eigenvalues 1/r and eps/r^3, r = sqrt(ms x + eps) >= sqrt(eps)); with a gain bounded by G the constant is G/sqrt(eps). "
+               "eigenvalues 1/r and eps/r^3, r = sqrt(ms x + eps) >= sqrt(eps)). "
                "(2) The executed causal softmax row (`Ops.causalSoftmaxRow`) is 1/2-oscillation Lipschitz from the scores' sup to the "
                "weights' l1: if the score change d lies in [m, M] on the unmasked keys j <= i, then "
                "sum_j |softmax_i(a + d)_j - softmax_i(a)_j| <= (M - m)/2, for every prefix length (mean value theorem; the derivative "
@@ -423,9 +423,10 @@ _ATTN = (
 
 ATTENTION_SUBLAYER_BOUNDS = Claim(
     name="attention_sublayer_bounds",
-    used_by=("the depth recursion of the residual rules for a transformer stack (`deep_transformer`): the attention sublayer "
-             "supplies the four bounds of `substack_stream_bound` with constants independent of width (at fixed ν), sequence "
-             "length and depth"),
+    used_by=("the depth recursion of the residual rules for a stack with plain (no QK-norm) causal pre-norm attention and a fixed "
+             "head count: the sublayer supplies the four bounds of `substack_stream_bound` with constants independent of "
+             "sequence length and depth, and of width when ν = |κ| n stays bounded (the 1/D score scale; not 1/sqrt(D)). "
+             "`deep_transformer` (QK-norm, heads growing with width) is not covered"),
     statement=("Deterministic, global in the stream and its change (no ball), fixed head count. " + _ATTN + "Statement, for every "
                "stream x, change s and position i: the three channels sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); "
                "ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and in the PREFIX norm, if ms s_j <= D for every j <= i then "
@@ -433,8 +434,9 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
                "softmax global Lipschitz (`attention_ops_global`), the value route (a causal row combines vectors without growth) "
                "and the probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
                "change by Cauchy-Schwarz per head. The value routes cost a factor H (each head attends to its own positions): a "
-               "growing head count at fixed head size is NOT covered. Against the external argument's constants "
-               "(docs/research/hdepth_one_step.md, eighth follow-up): F equal, U0 and Λ at most 2x, U1 at most 6x."),
+               "growing head count at fixed head size is NOT covered, and with the 1/sqrt(D) score scale ν = H sqrt(D) grows with "
+               "width. Witness: `AttnEnv` holds for any parameters with a and δ the operator norms of the matrices and steps; "
+               "nonzero instances are checked numerically (tests/test_claims_trained_substack.py), not in Lean."),
     terms=(),
     lean_identity="""∀ (T n H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin n ≃ Fin H × Fin D) (θ θ' : Rules.TrainedDeep.AttnPar n)
     (K : Rules.TrainedDeep.AttnConst), Rules.TrainedDeep.AttnEnv c θ θ' K → ∀ (x s : Fin T → Fin n → ℝ) (i : Fin T),
@@ -450,8 +452,9 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
 
 PRENORM_ATTN_MIXED_STREAM = Claim(
     name="prenorm_attn_mixed_stream",
-    used_by=("solve.evaluate on a deep transformer block [attention sublayer; relu-MLP sublayer] added to the pre-norm stream "
-             "(`deep_transformer`) at alpha = 1: the stream's change and the base stream stay Theta(1) through 2L sublayers"),
+    used_by=("solve.evaluate on a pre-norm stack of [attention sublayer; relu-MLP sublayer] blocks at alpha = 1: the stream's "
+             "change and the base stream stay Theta(1) through 2L sublayers given O(1) envelopes (`AttnEnv`, `BlockGains`; not "
+             "linked to an optimizer history); plain attention with a fixed head count, not `deep_transformer`"),
     statement=("Deterministic, pointwise. The stack is [A_0, MLP_0, A_1, MLP_1, ...] on T tokens (`PNNet.mixSub`): A_l the attention "
                "sublayer from θ_l to θ'_l (`attnSub`), MLP_l block l of a `PNNet` (norm, W_a, relu, W_b) applied to every token. " + _SUB
                + _ATTN + "Hypotheses: every MLP block has the gains (gA, sA, tA, gB, sB, tB) at the draw (what the operator-norm event "
@@ -459,15 +462,17 @@ PRENORM_ATTN_MIXED_STREAM = Claim(
                "k² (2L)² (Λ + blkG) <= c1, k² (2L)² (U0 + blkU0 + U1 + blkU1) <= c2. Statement: mxs s_i <= (4 mxs s_0 + 4 c2) exp(4 c1) "
                "for every i <= 2L and mxs x_j <= 2 mxs x_0 + 2 k² (2L)² (F + gB gA): the attention sublayers' bounds "
                "(`attention_sublayer_bounds`) discharge the stack's hypothesis globally, so at alpha = 1 (k = c/L) the recursion closes "
-               "uniformly in width (fixed head count, ν = O(1)), length and depth with no smallness condition. alpha = 1/2 is NOT "
+               "uniformly in length and depth with no smallness condition, and in width when the head count and ν = |κ| n "
+               "stay bounded (the 1/D score scale). The envelopes are hypotheses: nothing here links them to the init event or "
+               "to Adam / Muon histories. alpha = 1/2 is NOT "
                "covered: it needs the propagated changes' coherence at every partial depth and position, or an input-normalised Gram "
                "bound λ_max <= B0, which is not proved for trained attention."),
     terms=(),
     lean_identity="""∀ (Ω : ℝ → Type) (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3), 0 < M.eps →
   ∀ (N : ℝ) (ω : Ω N) (T H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin (n N) ≃ Fin H × Fin D)
     (θ θ' : ℕ → Rules.TrainedDeep.AttnPar (n N)) (K : Rules.TrainedDeep.AttnConst),
-  (∀ l, Rules.TrainedDeep.AttnEnv c (θ l) (θ' l) K) →
-  ∀ (k : ℝ) (x0 s0 : Fin T → Fin (n N) → ℝ) (L : ℕ), 0 < L → ∀ (gA sA tA gB sB tB c1 c2 : ℝ),
+  ∀ (L : ℕ), 0 < L → (∀ l < L, Rules.TrainedDeep.AttnEnv c (θ l) (θ' l) K) →
+  ∀ (k : ℝ) (x0 s0 : Fin T → Fin (n N) → ℝ) (gA sA tA gB sB tB c1 c2 : ℝ),
   (∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) →
   k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * (K.Λ c (n N) H + Rules.TrainedDeep.blkG M.eps gA sA tA gB sB tB) ≤ c1 →
   k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * ((K.U0 H + Rules.TrainedDeep.blkU0 gA sA tA gB sB tB)

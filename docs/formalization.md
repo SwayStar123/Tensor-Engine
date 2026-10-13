@@ -527,7 +527,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     history of the embedding and gains; WEAK: not Gaussian, attention / output / unembedding weights zero
   - Not covered: a Gaussian witness with nonzero attention weights (needs the Gaussian moments of fS / fZ / fU), the
     probability of `LowEv`, seq growing, Muon, attention inside the depth stack (round 6: the Gaussian witness and `LowEv`'s probability, T2;
-    attention inside the depth stack only under hypotheses, T1)
+    attention inside the depth stack: fixed heads, α = 1 since P0.2, `attention_sublayer_bounds`)
 - Open: graphs beyond the MLP without GIA (attention, residual, norms: their change channels need no independence, their
   forward values at a grown base point do; round 5 covers the pre-norm MLP stack and an attention block, above); nGPT's Σ c_l = O(1) and the embedding path's
   change lower bound (checked separately / assumed, not engine checks)
@@ -1003,15 +1003,15 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
   - attention: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_sublayer_bounds` (the shipped-op
     sublayer's four bounds, global, fixed head count, Λ in the prefix norm, exact O/V/Q/K/gain telescope), `prenorm_attn_mixed_stream` (the
-    [attention, MLP] stack with both sublayers' bounds proved, uniform in depth at α = 1; the envelopes `AttnEnv` and `BlockGains` are hypotheses).
+    [attention, MLP] stack with both sublayers' bounds proved, uniform in depth at α = 1, in width only for ν = |κ| n bounded (1/D scores);
+    the envelopes `AttnEnv` and `BlockGains` are hypotheses).
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
   with growing heads or at α = ½, mixed optimizers beyond Muon matrices + Adam gains, a nonzero Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
   for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), attention in the stack (fixed heads, α = 1).
-- Verification: a full `lake build` of the integration branch (9765 jobs) completed with no error; every new theorem's axiom list is
-  [propext, Classical.choice, Quot.sound].
+- Verification: a full `lake build` completes with no error; every theorem's axiom list is [propext, Classical.choice, Quot.sound].
 
 T2 (attention):
 - [x] The Gaussian attention witness (`claims/trained_attention.py`: `trained_attention_gaussian_witness`, `_chi_lower`, `_glin`, `_lower_event`;

@@ -1,15 +1,7 @@
 /- The pre-norm causal multi-head attention sublayer, built from the shipped ops (`rmsnormGain`, `linear`, `contract`,
-   `causalSoftmax`, `attendMap`; heads laid out by any e : Fin n ≃ Fin H × Fin D), and its FOUR BOUNDS for the depth
-   recursion (`Sub`, `SubOK`), deterministic and global in the stream and its change (no ball), for ε > 0:
-   * output F = H ao² av² G²;
-   * the own change, by an EXACT telescope over the hybrids θ → O' → (O', V') → (O', V', Q') → (O', V', Q', K') → θ'
-     (`attnSub_sum`): channel 0 (O, V) at most U0, channel 1 (Q, K, gain) at most U1;
-   * the prop channel (the stream moves by S at the trained point) in the PREFIX norm: if ms S_j ≤ D for every j ≤ i, then
-     ms P_i ≤ Λ D with Λ = KU G²/ε (a bound in S_i alone is false: earlier keys and values move output i).
-   KU = 2 H ao² av² (1 + 4 ν² aq² ak² G⁴) is the squared Lipschitz constant in the normalised inputs (value route plus
-   probability route), ν = |κ| n the score multiplier per unit mean square (ν = H for κ = 1/D). The constants depend on
-   the head count H, the envelopes and ε only, not on n (at fixed ν), T or the depth. The value routes cost a factor H
-   (each head attends to its own positions), so growing H at fixed head size is not covered. -/
+   `causalSoftmax`, `attendMap`; heads laid out by any e : Fin n ≃ Fin H × Fin D), and its four bounds for the depth
+   recursion (claim `attention_sublayer_bounds`): an exact telescope θ → O' → (O', V') → (O', V', Q') → (O', V', Q', K')
+   → θ' for the own changes, and the prop channel's Lipschitz bound in the prefix norm. -/
 import TensorEngine.Proofs.TrainedStack.AttnOps
 import TensorEngine.Proofs.TrainedStack.SubStack
 
@@ -142,6 +134,8 @@ noncomputable def U1 : ℝ :=
     + H * K.ao ^ 2 * K.av ^ 2 * K.G ^ 2 * (ν c n ^ 2 * K.aq ^ 2 * K.δk ^ 2 * K.G ^ 4) + K.KU c n H * K.δg ^ 2)
 
 noncomputable def Λ : ℝ := K.KU c n H * (K.G ^ 2 / c.eps)
+
+theorem ν_sq : ν c n ^ 2 = c.κ ^ 2 * (n : ℝ) ^ 2 := by simp only [ν, mul_pow, sq_abs]
 
 theorem KU_nonneg : 0 ≤ K.KU c n H := by unfold KU; positivity
 theorem F_nonneg : 0 ≤ K.F H := by unfold F; positivity
@@ -319,22 +313,17 @@ theorem attnCore_lip (K : AttnConst) {θ : AttnPar n} (hq : OpG n c.kq θ.q K.aq
       simp only [slice_sub]
       exact (slice_sq_le e _ h).trans (mul_le_mul_of_nonneg_left ((hW.sub _ _).trans
         (mul_le_mul_of_nonneg_left (hE j hj) (sq_nonneg _))) hn0)
-  have ssl : ∀ (k : ℝ) (W : Fin n → Fin n → ℝ) (a : ℝ), OpG n k W a → ∀ (V : Fin T → Fin n → ℝ), InBall n V K.G →
-      ∀ h j, ∑ o, slice e (linear k W (V j)) h o ^ 2 ≤ n * (a ^ 2 * K.G ^ 2) := fun k W a hW V hV h j =>
-    (slice_sq_le e _ h).trans (mul_le_mul_of_nonneg_left ((hW _).trans
-      (mul_le_mul_of_nonneg_left (hV j) (sq_nonneg _))) hn0)
   set Δ := Real.sqrt (4 * ν ^ 2 * K.aq ^ 2 * K.ak ^ 2 * K.G ^ 2 * E)
   have hΔ2 : Δ ^ 2 = 4 * ν ^ 2 * K.aq ^ 2 * K.ak ^ 2 * K.G ^ 2 * E := Real.sq_sqrt (by positivity)
   have hscore : ∀ h, ∀ j ≤ i, |attnS c e θ U' h i j - attnS c e θ U h i j| ≤ Δ := fun h j hj => by
     refine Real.abs_le_sqrt ((score_change_sq c e θ θ U U' h i j).trans ?_)
     have a1 := dsl _ _ _ hq h i le_rfl
-    have a2 := ssl _ _ _ hk U' hU' h j
-    have a3 := ssl _ _ _ hq U hU h i
+    have a2 := value_sq_le (e := e) hk hU' h j
+    have a3 := value_sq_le (e := e) hq hU h i
     have a4 := dsl _ _ _ hk h j hj
     have p1 := mul_le_mul a1 a2 (Finset.sum_nonneg fun o _ => sq_nonneg _) (by positivity)
     have p2 := mul_le_mul a3 a4 (Finset.sum_nonneg fun o _ => sq_nonneg _) (by positivity)
-    have hν : ν ^ 2 = c.κ ^ 2 * (n : ℝ) ^ 2 := by simp only [ν, AttnConst.ν, mul_pow, sq_abs]
-    rw [hν]
+    rw [AttnConst.ν_sq]
     have hκ := sq_nonneg c.κ
     calc c.κ ^ 2 * (2 * _ + 2 * _)
         ≤ c.κ ^ 2 * (2 * (n * (K.aq ^ 2 * E) * (n * (K.ak ^ 2 * K.G ^ 2)))
@@ -354,7 +343,7 @@ theorem attnCore_lip (K : AttnConst) {θ : AttnPar n} (hq : OpG n c.kq θ.q K.aq
     have r1 := head_value i (attnS c e θ U' h i) (fun j o => v' j o - v j o) (n * (K.av ^ 2 * E))
       fun j hj => dsl _ _ _ hv h j hj
     have r2 := head_prob i (attnS c e θ U h i) (attnS c e θ U' h i) v Δ (n * (K.av ^ 2 * K.G ^ 2))
-      (hscore h) fun j _ => ssl _ _ _ hv U hU h j
+      (hscore h) fun j _ => value_sq_le (e := e) hv hU h j
     calc ∑ o, slice e (fun b => attnZ c e θ U' i b - attnZ c e θ U i b) h o ^ 2
         ≤ ∑ o, (2 * (∑ j, p' j * (v' j o - v j o)) ^ 2 + 2 * (∑ j, (p' j - p j) * v j o) ^ 2) :=
           Finset.sum_le_sum fun o _ => by rw [split]; nlinarith [sq_nonneg (∑ j, p' j * (v' j o - v j o)
@@ -418,84 +407,71 @@ theorem own_V (hE : AttnEnv c θ θ' K) (X : Fin T → Fin n → ℝ) (i : Fin T
     exact head_value i _ _ _ fun j _ => value_sq_le hE.δv hU h j
   exact (hE.o'.sub _ _).trans (mul_le_mul_of_nonneg_left hz (sq_nonneg _))
 
-/-- The Q step at (O', V'): the weights move with the scores ⟨(Q' − Q) u_i, K u_j⟩ κ, at most ao² H av² G² ν² δq² ak² G⁴. -/
+/-- Two points with the same values and output matrix whose scores move by at most √X on the prefix: the output moves
+    by at most ao² H av² G² X (the probability route). -/
+theorem core_scores {θa θb : AttnPar n} {G av ao X : ℝ} (hv : θa.v = θb.v) (ho : θa.o = θb.o)
+    (hvb : OpG n c.kv θb.v av) (hob : OpG n c.ko θb.o ao) {U : Fin T → Fin n → ℝ} (hU : InBall n U G) (i : Fin T)
+    (hX : 0 ≤ X) (hs : ∀ h, ∀ j ≤ i, (attnS c e θb U h i j - attnS c e θa U h i j) ^ 2 ≤ X) :
+    ms n (fun a => attnCore c e θb U i a - attnCore c e θa U i a) ≤ ao ^ 2 * (H * (av ^ 2 * G ^ 2 * X)) := by
+  simp only [attnCore, ho]
+  refine (hob.sub _ _).trans (mul_le_mul_of_nonneg_left (ms_of_heads e _ _ (by positivity) fun h => ?_) (sq_nonneg _))
+  have split : ∀ o, slice e (fun b => attnZ c e θb U i b - attnZ c e θa U i b) h o
+      = ∑ j, (causalSoftmaxRow i (attnS c e θb U h i) j - causalSoftmaxRow i (attnS c e θa U h i) j)
+        * slice e (linear c.kv θb.v (U j)) h o := fun o => by
+    rw [← slice_sub, attnZ_slice, attnZ_slice, hv, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun j _ => by rw [sub_mul]
+  simp only [split]
+  have := head_prob i _ _ _ _ _ (fun j hj => Real.abs_le_sqrt (hs h j hj)) fun j _ => value_sq_le (e := e) hvb hU h j
+  rw [Real.sq_sqrt hX] at this
+  calc _ ≤ _ := this
+    _ = _ := by ring
+
+/-- The Q step at (O', V'): the scores move by ⟨(Q' − Q) u_i, K u_j⟩ κ, at most ao² H av² G² ν² δq² ak² G⁴. -/
 theorem own_Q (hE : AttnEnv c θ θ' K) (X : Fin T → Fin n → ℝ) (i : Fin T) :
     ms n (fun a => attn c e (hybQ θ θ') X i a - attn c e (hybV θ θ') X i a)
       ≤ K.ao ^ 2 * (H * (K.av ^ 2 * K.G ^ 2 * (AttnConst.ν c n ^ 2 * K.δq ^ 2 * K.ak ^ 2 * K.G ^ 4))) := by
-  rw [attn_hybQ, attn_hybV]
-  set U := attnIn c θ.g X
   have hU := attnIn_ball c hE.eps hE.g X
-  have hn0 : (0 : ℝ) ≤ n := Nat.cast_nonneg _
-  refine (hE.o'.sub _ _).trans (mul_le_mul_of_nonneg_left (ms_of_heads e _ _ (by positivity) fun h => ?_) (sq_nonneg _))
-  have hs : ∀ o, slice e (fun b => attnZ c e (hybQ θ θ') U i b - attnZ c e (hybV θ θ') U i b) h o
-      = ∑ j, (causalSoftmaxRow i (attnS c e (hybQ θ θ') U h i) j - causalSoftmaxRow i (attnS c e θ U h i) j)
-        * slice e (linear c.kv θ'.v (U j)) h o := fun o => by
-    rw [← slice_sub, attnZ_slice, attnZ_slice, attnS_hybV, ← Finset.sum_sub_distrib]
-    exact Finset.sum_congr rfl fun j _ => by rw [sub_mul]; rfl
-  simp only [hs]
-  have hscore : ∀ j ≤ i, |attnS c e (hybQ θ θ') U h i j - attnS c e θ U h i j|
-      ≤ Real.sqrt (AttnConst.ν c n ^ 2 * K.δq ^ 2 * K.ak ^ 2 * K.G ^ 4) := fun j _ => by
-    refine Real.abs_le_sqrt ?_
-    have e1 : attnS c e (hybQ θ θ') U h i j - attnS c e θ U h i j
-        = (∑ o, slice e (linear c.kq θ'.q (U i)) h o * slice e (linear c.kk θ.k (U j)) h o
-          - ∑ o, slice e (linear c.kq θ.q (U i)) h o * slice e (linear c.kk θ.k (U j)) h o) * c.κ := by
-      rw [attnS_hybQ]; simp only [attnS]; ring
-    have d1 := dot_sub_sq_le (slice e (linear c.kq θ.q (U i)) h) (slice e (linear c.kq θ'.q (U i)) h)
-      (slice e (linear c.kk θ.k (U j)) h)
-    have a1 : ∑ o, (slice e (linear c.kq θ'.q (U i)) h o - slice e (linear c.kq θ.q (U i)) h o) ^ 2
-        ≤ n * (K.δq ^ 2 * K.G ^ 2) := by
-      simp only [slice_sub, linear_subW]; exact value_sq_le hE.δq hU h i
-    have a2 := value_sq_le (e := e) hE.k hU h j
-    have hν : AttnConst.ν c n ^ 2 = c.κ ^ 2 * (n : ℝ) ^ 2 := by simp only [AttnConst.ν, mul_pow, sq_abs]
-    rw [e1, mul_pow, hν]
-    calc _ ≤ (n * (K.δq ^ 2 * K.G ^ 2)) * (n * (K.ak ^ 2 * K.G ^ 2)) * c.κ ^ 2 :=
-          mul_le_mul_of_nonneg_right (d1.trans (mul_le_mul a1 a2 (Finset.sum_nonneg fun o _ => sq_nonneg _)
-            (by positivity))) (sq_nonneg _)
-      _ = _ := by ring
-  have := head_prob i _ _ _ _ _ hscore fun j _ => value_sq_le (e := e) hE.v' hU h j
-  rw [Real.sq_sqrt (by positivity)] at this
-  calc _ ≤ _ := this
+  refine core_scores (θa := hybV θ θ') (θb := hybQ θ θ') rfl rfl hE.v' hE.o' hU i (by positivity) fun h j _ => ?_
+  set U := attnIn c θ.g X
+  have e1 : attnS c e (hybQ θ θ') U h i j - attnS c e (hybV θ θ') U h i j
+      = (∑ o, slice e (linear c.kq θ'.q (U i)) h o * slice e (linear c.kk θ.k (U j)) h o
+        - ∑ o, slice e (linear c.kq θ.q (U i)) h o * slice e (linear c.kk θ.k (U j)) h o) * c.κ := by
+    rw [attnS_hybQ, attnS_hybV]; simp only [attnS]; ring
+  have d1 := dot_sub_sq_le (slice e (linear c.kq θ.q (U i)) h) (slice e (linear c.kq θ'.q (U i)) h)
+    (slice e (linear c.kk θ.k (U j)) h)
+  have a1 : ∑ o, (slice e (linear c.kq θ'.q (U i)) h o - slice e (linear c.kq θ.q (U i)) h o) ^ 2
+      ≤ n * (K.δq ^ 2 * K.G ^ 2) := by
+    simp only [slice_sub, linear_subW]; exact value_sq_le hE.δq hU h i
+  have a2 := value_sq_le (e := e) hE.k hU h j
+  rw [e1, mul_pow, AttnConst.ν_sq]
+  calc _ ≤ (n * (K.δq ^ 2 * K.G ^ 2)) * (n * (K.ak ^ 2 * K.G ^ 2)) * c.κ ^ 2 :=
+        mul_le_mul_of_nonneg_right (d1.trans (mul_le_mul a1 a2 (Finset.sum_nonneg fun o _ => sq_nonneg _)
+          (by positivity))) (sq_nonneg _)
     _ = _ := by ring
 
 /-- The K step at (O', V', Q'): the scores move by ⟨Q' u_i, (K' − K) u_j⟩ κ, at most ao² H av² G² ν² aq² δk² G⁴. -/
 theorem own_K (hE : AttnEnv c θ θ' K) (X : Fin T → Fin n → ℝ) (i : Fin T) :
     ms n (fun a => attn c e (hybK θ θ') X i a - attn c e (hybQ θ θ') X i a)
       ≤ K.ao ^ 2 * (H * (K.av ^ 2 * K.G ^ 2 * (AttnConst.ν c n ^ 2 * K.aq ^ 2 * K.δk ^ 2 * K.G ^ 4))) := by
-  rw [attn_hybK, attn_hybQ]
-  set U := attnIn c θ.g X
   have hU := attnIn_ball c hE.eps hE.g X
-  have hn0 : (0 : ℝ) ≤ n := Nat.cast_nonneg _
-  refine (hE.o'.sub _ _).trans (mul_le_mul_of_nonneg_left (ms_of_heads e _ _ (by positivity) fun h => ?_) (sq_nonneg _))
-  have hs : ∀ o, slice e (fun b => attnZ c e θ' U i b - attnZ c e (hybQ θ θ') U i b) h o
-      = ∑ j, (causalSoftmaxRow i (attnS c e θ' U h i) j - causalSoftmaxRow i (attnS c e (hybQ θ θ') U h i) j)
-        * slice e (linear c.kv θ'.v (U j)) h o := fun o => by
-    rw [← slice_sub, attnZ_slice, attnZ_slice, ← Finset.sum_sub_distrib]
-    exact Finset.sum_congr rfl fun j _ => by rw [sub_mul]; rfl
-  simp only [hs]
-  have hscore : ∀ j ≤ i, |attnS c e θ' U h i j - attnS c e (hybQ θ θ') U h i j|
-      ≤ Real.sqrt (AttnConst.ν c n ^ 2 * K.aq ^ 2 * K.δk ^ 2 * K.G ^ 4) := fun j _ => by
-    refine Real.abs_le_sqrt ?_
-    have e1 : attnS c e θ' U h i j - attnS c e (hybQ θ θ') U h i j
-        = (∑ o, slice e (linear c.kk θ'.k (U j)) h o * slice e (linear c.kq θ'.q (U i)) h o
-          - ∑ o, slice e (linear c.kk θ.k (U j)) h o * slice e (linear c.kq θ'.q (U i)) h o) * c.κ := by
-      rw [attnS_hybQ]
-      simp only [attnS, mul_comm (slice e (linear c.kq θ'.q (U i)) h _)]
-      ring
-    have d1 := dot_sub_sq_le (slice e (linear c.kk θ.k (U j)) h) (slice e (linear c.kk θ'.k (U j)) h)
-      (slice e (linear c.kq θ'.q (U i)) h)
-    have a1 : ∑ o, (slice e (linear c.kk θ'.k (U j)) h o - slice e (linear c.kk θ.k (U j)) h o) ^ 2
-        ≤ n * (K.δk ^ 2 * K.G ^ 2) := by
-      simp only [slice_sub, linear_subW]; exact value_sq_le hE.δk hU h j
-    have a2 := value_sq_le (e := e) hE.q' hU h i
-    have hν : AttnConst.ν c n ^ 2 = c.κ ^ 2 * (n : ℝ) ^ 2 := by simp only [AttnConst.ν, mul_pow, sq_abs]
-    rw [e1, mul_pow, hν]
-    calc _ ≤ (n * (K.δk ^ 2 * K.G ^ 2)) * (n * (K.aq ^ 2 * K.G ^ 2)) * c.κ ^ 2 :=
-          mul_le_mul_of_nonneg_right (d1.trans (mul_le_mul a1 a2 (Finset.sum_nonneg fun o _ => sq_nonneg _)
-            (by positivity))) (sq_nonneg _)
-      _ = _ := by ring
-  have := head_prob i _ _ _ _ _ hscore fun j _ => value_sq_le (e := e) hE.v' hU h j
-  rw [Real.sq_sqrt (by positivity)] at this
-  calc _ ≤ _ := this
+  refine core_scores (θa := hybQ θ θ') (θb := hybK θ θ') rfl rfl hE.v' hE.o' hU i (by positivity) fun h j _ => ?_
+  set U := attnIn c θ.g X
+  have e1 : attnS c e (hybK θ θ') U h i j - attnS c e (hybQ θ θ') U h i j
+      = (∑ o, slice e (linear c.kk θ'.k (U j)) h o * slice e (linear c.kq θ'.q (U i)) h o
+        - ∑ o, slice e (linear c.kk θ.k (U j)) h o * slice e (linear c.kq θ'.q (U i)) h o) * c.κ := by
+    rw [attnS_hybQ]
+    simp only [attnS, hybK, mul_comm (slice e (linear c.kq θ'.q (U i)) h _)]
+    ring
+  have d1 := dot_sub_sq_le (slice e (linear c.kk θ.k (U j)) h) (slice e (linear c.kk θ'.k (U j)) h)
+    (slice e (linear c.kq θ'.q (U i)) h)
+  have a1 : ∑ o, (slice e (linear c.kk θ'.k (U j)) h o - slice e (linear c.kk θ.k (U j)) h o) ^ 2
+      ≤ n * (K.δk ^ 2 * K.G ^ 2) := by
+    simp only [slice_sub, linear_subW]; exact value_sq_le hE.δk hU h j
+  have a2 := value_sq_le (e := e) hE.q' hU h i
+  rw [e1, mul_pow, AttnConst.ν_sq]
+  calc _ ≤ (n * (K.δk ^ 2 * K.G ^ 2)) * (n * (K.aq ^ 2 * K.G ^ 2)) * c.κ ^ 2 :=
+        mul_le_mul_of_nonneg_right (d1.trans (mul_le_mul a1 a2 (Finset.sum_nonneg fun o _ => sq_nonneg _)
+          (by positivity))) (sq_nonneg _)
     _ = _ := by ring
 
 /-- The gain step at θ': the normalised inputs move by at most δg², so the output by at most KU δg². -/

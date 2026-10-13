@@ -15,8 +15,9 @@ variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ}
     mxs s_i <= (4 mxs s_0 + 4 c2) exp(4 c1) for every i <= 2L, and the base stream obeys
     mxs x_j <= 2 mxs x_0 + 2 k² (2L)² (F + gB gA). -/
 theorem attn_mixed_stream (M : PNNet Ω d0 n m d3) (heps : 0 < M.eps) {N : ℝ} (ω : Ω N) {T H D : ℕ} (c : AttnCfg)
-    (e : Fin (n N) ≃ Fin H × Fin D) (θ θ' : ℕ → AttnPar (n N)) (K : AttnConst) (hE : ∀ l, AttnEnv c (θ l) (θ' l) K)
-    (k : ℝ) (x0 s0 : Fin T → Fin (n N) → ℝ) (L : ℕ) (hL : 0 < L) {gA sA tA gB sB tB c1 c2 : ℝ}
+    (e : Fin (n N) ≃ Fin H × Fin D) (θ θ' : ℕ → AttnPar (n N)) (K : AttnConst) (L : ℕ) (hL : 0 < L)
+    (hE : ∀ l < L, AttnEnv c (θ l) (θ' l) K)
+    (k : ℝ) (x0 s0 : Fin T → Fin (n N) → ℝ) {gA sA tA gB sB tB c1 c2 : ℝ}
     (hg : ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB)
     (hc1 : k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * (K.Λ c (n N) H + blkG M.eps gA sA tA gB sB tB) ≤ c1)
     (hc2 : k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * ((K.U0 H + blkU0 gA sA tA gB sB tB)
@@ -42,10 +43,10 @@ theorem attn_mixed_stream (M : PNNet Ω d0 n m d3) (heps : 0 < M.eps) {N : ℝ} 
   set X : ℕ → Sub T (n N) := fun l => attnSub c e (θ l) (θ' l)
   set S0 := (4 * mxs T (n N) s0 + 4 * c2) * Real.exp (4 * c1)
   have hok := mixed_ok M heps ω X k x0 s0 L (S0 := S0) hg (K.F_nonneg H) (K.U0_nonneg H) (K.U1_nonneg c (n N) H)
-    (K.Λ_nonneg c (n N) H (hE 0).eps) hU0 hU1 hG
-    fun j _ _ => attnSub_ok (e := e) (M.mixSub_even N ω X j) (hE j) k x0 s0
+    (K.Λ_nonneg c (n N) H (hE 0 hL).eps) hU0 hU1 hG
+    fun j hj _ => attnSub_ok (e := e) (M.mixSub_even N ω X j) (hE j hj) k x0 s0
   have hss := substack_ss_uniform (M.mixSub N ω X) k x0 s0 (2 * L) (by omega) (add_nonneg (K.U0_nonneg H) hU0)
-    (add_nonneg (K.U1_nonneg c (n N) H) hU1) (add_nonneg (K.Λ_nonneg c (n N) H (hE 0).eps) hG) hc1 hc2 le_rfl hok
+    (add_nonneg (K.U1_nonneg c (n N) H) hU1) (add_nonneg (K.Λ_nonneg c (n N) H (hE 0 hL).eps) hG) hc1 hc2 le_rfl hok
   exact ⟨hss, fun j hj => substack_xs_bound (M.mixSub N ω X) k x0 s0 (2 * L) (add_nonneg (K.F_nonneg H) hgg)
     (fun l hl => hok l hl fun l' hl' => hss l' (by omega)) hj⟩
 

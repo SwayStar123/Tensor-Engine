@@ -70,8 +70,8 @@ theorem attention_sublayer_bounds_identity_holds : attention_sublayer_bounds_ide
     ⟨fun a => Rules.TrainedDeep.attnSub_sum c e θ θ' x s i a, Rules.TrainedDeep.attn_bounds (e := e) hE x s i⟩
 
 theorem prenorm_attn_mixed_stream_identity_holds : prenorm_attn_mixed_stream_identity :=
-  fun _ _ _ _ _ M heps _ ω _ _ _ c e θ θ' K hE k x0 s0 L hL _ _ _ _ _ _ _ _ hg hc1 hc2 =>
-    Rules.TrainedDeep.attn_mixed_stream M heps ω c e θ θ' K hE k x0 s0 L hL hg hc1 hc2
+  fun _ _ _ _ _ M heps _ ω _ _ _ c e θ θ' K L hL hE k x0 s0 _ _ _ _ _ _ _ _ hg hc1 hc2 =>
+    Rules.TrainedDeep.attn_mixed_stream M heps ω c e θ θ' K L hL hE k x0 s0 hg hc1 hc2
 
 theorem substack_nonvacuous_identity_holds : substack_nonvacuous_identity :=
   fun T n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub T n L hL heps c x0 s0

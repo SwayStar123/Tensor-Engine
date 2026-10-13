@@ -142,7 +142,7 @@ CONFIGS = ((32, 2), (128, 2), (64, 4), (64, 8))
 
 
 def test_attention_sublayer_executed_lipschitz_ratio_is_order_one():
-    """The prop-channel Lipschitz ratio of the executed attention sublayer (the hypothesis `Λ` of `substack_ss_bound`): at init and
+    """The prop-channel Lipschitz ratio of the executed QK-norm attention sublayer (the bound `Λ` of `substack_ss_bound`): at init and
     after 5 Adam steps with the engine's rules, the worst block's ms(d out)/ms(d stream) is below 3 and does not grow with width or
     depth (mean of 3 seeds, a 0.3-rms random stream perturbation)."""
     vals = {c: _measure(*c) for c in CONFIGS}
@@ -210,7 +210,8 @@ def _constants(p, p1, H, n, eps, kappa):
     """The Lean constants (`AttnConst.F / U0 / U1 / Λ`) of the step p -> p1, the envelopes the operator norms of both points."""
     op = lambda w: float(torch.linalg.matrix_norm(w, ord=2))                                       # noqa: E731
     G = max(float(p["g"].abs().max()), float(p1["g"].abs().max()))
-    aq, ak, av, ao = (max(op(p[w]), op(p1[w])) for w in "qkvo")
+    aq = op(p1["q"])                                                # only θ'.q enters (`AttnEnv.q'`)
+    ak, av, ao = (max(op(p[w]), op(p1[w])) for w in "kvo")
     dq, dk, dv, do = (op(p1[w] - p[w]) for w in "qkvo")
     dg = float((p1["g"] - p["g"]).abs().max())
     nu = abs(kappa) * n
@@ -229,9 +230,9 @@ def _hybrids(p, p1):
 
 @pytest.mark.parametrize("n,H,Tn", [(16, 2, 5), (64, 4, 9), (48, 3, 17)])
 def test_attention_four_bounds_executed(n, H, Tn):
-    """The executed sublayer from θ to θ' (random matrices at 1/sqrt(n), gains near 1, steps of 10%) meets the four bounds with
-    the Lean constants at every position: the channels (O + V, Q + K + gain, prop) sum exactly to the total change, and the
-    prop channel at position i is at most Λ max_{j <= i} ms s_j."""
+    """The executed sublayer from θ to θ' (random matrices at 1/sqrt(n), gains near 1, steps of 10%) satisfies the four bounds
+    with the Lean constants at every position (far from attained here: F, Λ sharpness is tested below), the channels
+    (O + V, Q + K + gain, prop) sum exactly to the total change, and the prop channel at i is at most Λ max_{j <= i} ms s_j."""
     gen = torch.Generator().manual_seed(n + Tn)
     eps, kappa = 0.1, 1.0 / (n // H)
     rnd = lambda *s: torch.randn(*s, generator=gen, dtype=D)                                       # noqa: E731

@@ -1,9 +1,6 @@
 # Done
-- **P0.2 attention sublayer's four bounds (2026-10-13).** Lean `TrainedStack/{AttnOps,AttnSub,AttnStack}.lean`: RMSNorm
-  1/√ε-Lipschitz and the causal softmax's ½-oscillation ℓ1 bound on the shipped ops; the pre-norm causal multi-head
-  sublayer built from them, with an exact O/V/Q/K/gain telescope and global F, U0, U1 and prefix-norm Λ for a fixed head
-  count; the sublayer recursion runs on T tokens (largest token mean square) and `prenorm_attn_mixed_stream` holds with
-  the attention hypothesis discharged (α = 1). Remaining: P0.7.4.
+- **P0.2 attention sublayer's four bounds (2026-10-13).** Proved for plain causal pre-norm attention with fixed heads on
+  the shipped ops and discharged in the T-token depth recursion at α = 1 (`attention_*`, `prenorm_attn_mixed_stream`).
 
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
@@ -397,7 +394,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
-      attention sublayer's as a stated hypothesis;
+      attention sublayer's as a stated hypothesis (proved since P0.2);
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event
