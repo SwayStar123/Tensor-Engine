@@ -11,7 +11,29 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
 - [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
+- [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
+- [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
+
+- [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
+
+
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
+
+- [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
+
+- [Stacked transforms use block geometry; clipping follows retained score coordinates](findings_log.md#2026-10-11--stacked-transforms-use-block-geometry-clipping-follows-retained-score-coordinates)
+
+- [The AttnRes later-step counts are uncalibrated](findings_log.md#2026-10-11--the-attnres-later-step-counts-are-uncalibrated)
+
+- [AttnRes depth drift is optimizer-dependent, not solely an init transient](findings_log.md#2026-10-11--attnres-depth-drift-is-optimizer-dependent-not-solely-an-init-transient)
+
+- [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
+
+- [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
+
+- [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
+
+- [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -59,6 +81,16 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-12)
 
+Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
+when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
+
+Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
+explicitly unsupported by the TP limit.
+
+The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
+the discrepancy is unexplained.
+
+
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
@@ -80,8 +112,9 @@ before they are relied on.
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
-  - Every frontier primitive has a conformance case. The deviations are explained in each primitive; AttnRes along
-    depth at init is whitelisted and unexplained (`tests/test_conformance.py`).
+  - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
+    uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
+    raw counts are not current beliefs.
 - **Formal verification** (`docs/formalization.md`). About 1,500 Lean theorems, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
@@ -98,7 +131,9 @@ before they are relied on.
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
     within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
   - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
-    preserves the loss process or final-loss-optimal decay. Power Lines fits
+    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
+    have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
+    2026-10-12). Power Lines fits
     $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
     validation remains open (findings 2026-10-10).
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
@@ -124,9 +159,23 @@ before they are relied on.
 
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
+  - α = 1 holds for any training history.
+  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
+    proved only for weight-independent histories.
+  - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
+    α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
+  asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
+  stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
+  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
+  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
+  - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
+    additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.
   - Update-RMS-matched Muon with one shared lr does not transfer across width: the engine wants hidden matrices
     ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, widths 64-256) one shared lr drifts about -0.8 to -1 octave per
     doubling; the engine's rules drift less than 0.5 (0 at 300 steps, -0.31 at 600: not resolved from 0). V4.1 and K3
@@ -165,9 +214,9 @@ before they are relied on.
     point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
     shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
-  - "Hidden tensors are Theta(1) where a saturating op reads them" and "blocks are not lazy" are constraints
-    (`Assumptions.desiderata`), not an order. For the 11 certified derivations every solve is order independent up to a
-    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
+  - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
+    "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
+    every solve is order independent up to a certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).

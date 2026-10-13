@@ -16,7 +16,7 @@ from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
                                       extrapolate_propagation)
 from tensor_engine.rules import ParamScales
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.propagation_cases import derived_from
 
 F = Fraction

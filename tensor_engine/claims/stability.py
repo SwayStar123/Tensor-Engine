@@ -13,7 +13,7 @@ exponent reading.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "Stability"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.General.X.Base")
@@ -193,4 +193,4 @@ PROGRAM_STABILITY_INPUTS = Claim(
 CLAIMS: tuple[Claim, ...] = (GAUSSIAN_MATRIX_OPERATOR_NORM, PROGRAM_STABILITY, PROGRAM_STABILITY_QUANTITATIVE,
                              PROGRAM_STABILITY_INPUTS)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

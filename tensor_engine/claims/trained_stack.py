@@ -27,7 +27,7 @@ theorems are about the pre-norm relu-MLP stack with Muon (or Adam) on every matr
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SEMANTICS, _binders
 
 AREA = "TrainedStack"
@@ -445,4 +445,4 @@ CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, 
                              PRENORM_GAIN_TRAINED_NONVACUOUS,
                              SUBSTACK_STREAM_BOUND, PRENORM_ATTN_MIXED_STREAM, SUBSTACK_NONVACUOUS)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

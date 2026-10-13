@@ -4,6 +4,7 @@
 import Mathlib
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.General
+import TensorEngine.Proofs.AdamPositions.Linear
 import TensorEngine.Proofs.AdamPositions.Structure
 
 open MeasureTheory ProbabilityTheory
@@ -66,6 +67,29 @@ theorem witness_two_positions (n : ℕ) :
     simp [Fin.sum_univ_two]; ring
   simp only [this]
   simp
+
+/-- A nondegenerate instance of the linear-step law on every positive width: the
+    tested row, summed gradient, and resulting action all have nonzero variance. -/
+theorem witness_two_positions_linear (n : ℕ) (hn : 0 < n) :
+    posGamma (idMat 2) (fun _ => (1 : ℝ)) 0 = 1 ∧
+    posVar (idMat 2) (fun _ => (1 : ℝ)) = 2 ∧
+    ∫ ω : NoiseSpace n 2, (∑ j, lin (idMat 2 0) (noise n 2 j) ω *
+        linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * lin (idMat 2 k) (noise n 2 j) ω)) ^ 2
+      = n * (n + 3) ∧
+    0 < ∫ ω : NoiseSpace n 2, (∑ j, lin (idMat 2 0) (noise n 2 j) ω *
+        linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * lin (idMat 2 k) (noise n 2 j) ω)) ^ 2 := by
+  have hlinear := (linear_positions (idMat 2) (fun _ => (1 : ℝ)) 0 (noise n 2)
+    (noise_stdNoise n 2) (noise_indep n 2) (by norm_num : (1 : ℝ) ≠ 0)).2.2.1
+  have heq : ∫ ω : NoiseSpace n 2, (∑ j, lin (idMat 2 0) (noise n 2 j) ω *
+        linearFirst 1 (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k * lin (idMat 2 k) (noise n 2 j) ω)) ^ 2
+      = n * (n + 3) := by
+    rw [hlinear, gram_idMat, posVar_idMat, posGamma_idMat]
+    simp
+    ring
+  rw [posGamma_idMat, posVar_idMat]
+  refine ⟨by simp, by simp, heq, ?_⟩
+  rw [heq]
+  positivity
 
 end AdamPositions
 end TensorEngine

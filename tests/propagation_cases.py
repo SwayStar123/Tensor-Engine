@@ -16,7 +16,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import DerivationError
 
-from . import models as M
+from tensor_engine.model_zoo import models as M
 from . import tp_models as T
 
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}

@@ -19,7 +19,7 @@ evaluation fail its forward stability bound. It does not derive either coherence
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedDeep.Witness5", "TensorEngine.Proofs.TrainedDeep.Uniform", "TensorEngine.Rules.PreNormStack",
@@ -474,4 +474,4 @@ CLAIMS: tuple[Claim, ...] = (PRENORM_PROP_ALPHA, PRENORM_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_HDEPTH_FROM_SYMMETRY, PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

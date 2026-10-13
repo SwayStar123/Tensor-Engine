@@ -46,6 +46,20 @@ def test_the_adapters_move_in_the_limit():
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
 
 
+@pytest.mark.slow
+def test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps():
+    """With scale-aware epsilon, B's first gradient and A's later gradient remain visible below the damping order."""
+    g = lora_stack()
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    trace = LimitModel(g, d, rules, ADAM, {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
+                       base_lr=0.02, base_eps=1.0, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
+    for name in ("W_up", "W_down"):
+        assert trace.updates[0][f"{name}_A__0"] is None
+        assert trace.updates[0][f"{name}_B__0"][0] == Fraction(-1, 2)
+        assert trace.updates[1][f"{name}_A__0"][0] == Fraction(-3, 2)
+
+
 @pytest.fixture(scope="module")
 def second_moments():
     """{(tensor, step): (limit's squares over seeds, finite width's)} of RMS^2: the limit with its sampled fixed-dimension

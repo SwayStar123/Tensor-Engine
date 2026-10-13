@@ -17,7 +17,7 @@ they have no exponent reading.
 from __future__ import annotations
 
 from .adam_limit import _PIVOT
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "StableDegree"
 LEAN_IMPORTS = ("TensorEngine.Proofs.StableDegree.Defs", "TensorEngine.Proofs.Programs.Stability.Defs",
@@ -304,4 +304,4 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
 CLAIMS: tuple[Claim, ...] = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE,
                              ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

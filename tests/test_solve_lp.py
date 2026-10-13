@@ -7,7 +7,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tests.models import mlp, transformer
+from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")

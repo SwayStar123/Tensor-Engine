@@ -1,5 +1,5 @@
 """The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(a tensor an op reads through a saturating function has init scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
+(a tensor an op reads through a saturating function has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
@@ -8,13 +8,14 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
-from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tests.tp_models import attention_graph, unit
 from tests.patching import patch_depth_coherence
 
 F = Fraction
@@ -73,12 +74,54 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit of a hand-written parameterization: pre-activations that vanish with width are reported."""
+    """The audit of a hand-written parameterization: pre-activations that vanish with width in training (at init and in
+    their change per step) are reported; ones that vanish only at init are not (the update brings them to Theta(1))."""
     g = mlp(depth=2, biases=False, act="tanh")
-    scales = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=Mono()) for name, p in g.params.items()}
-    d = evaluate(g, scales)
+    small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
+             for name, p in g.params.items()}
+    d = evaluate(g, small)
     assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
+    d = evaluate(g, late)
+    assert {"W_in", "W_h1"} <= set(d.vanishing()) and d.degenerate() == {} and not d.issues
     assert derive_for(g, ADAM).degenerate() == {}
+
+
+def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch):
+    """A relaxed D bound may be unit scale while every change term it bounds vanishes; the exact post-solve audit
+    rejects that candidate and reports the saturating read as nondegenerate-unmet."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    x = g.input("x", hidden)
+    left = g.linear(x, hidden, "left")
+    right = g.linear(x, hidden, "right")
+    merged = g.add(left, right, "merged")
+    h = g.act(merged, "tanh")
+    g.loss(g.linear(h, g.dim("out"), "readout"))
+
+    real = solve._solve_axis
+    relaxed_alternatives = []
+
+    def vanishing_candidate(*args, **kwargs):
+        result = real(*args, **kwargs)
+        desiderata = args[5] if len(args) > 5 else kwargs.get("desiderata", ())
+        if desiderata:
+            relaxed_alternatives.extend(desiderata)
+        for variable in result:
+            if variable.kind == "mu":
+                result[variable] -= 2
+        return result
+
+    monkeypatch.setattr(solve, "_solve_axis", vanishing_candidate)
+    assumptions = Assumptions(desiderata=("nondegenerate",))
+    small_init = {"left": Mono.of(width=-2), "right": Mono.of(width=-2)}
+    d = derive_for(g, ADAM, assumptions, init=small_init)
+
+    assert any(variable.kind.startswith("D") for item in relaxed_alternatives
+               for alternative in item.alternatives for variable, _ in alternative.coeffs)
+    assert d.delta["left"] == d.delta["right"] == d.delta["merged"] == Mono.of(width=-2)
+    assert d.enforced == ()
+    assert d.unmet() == {"nondegenerate": {"merged": Mono.of(width=-2)}}
 
 
 def test_a_forced_laziness_is_derived_and_reported():
@@ -92,12 +135,29 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert d.unmet()["non_lazy"] == d.lazy()
 
 
-def test_a_forced_degeneracy_is_reported_not_hidden():
-    """muP's attention logits vanish at init (the multiplier is 1/d): the nondegenerate desideratum cannot hold with
-    non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
-    d = derive_for(transformer(), ADAM)
-    assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
-        "scores0", "scores1"}
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_attention_logits_are_symbolically_nondegenerate_given_aligned_changes(optimizer):
+    """Under the aligned-change assumption, muP's vanishing initial logits have a symbolic Theta(1) change.
+
+    The finite-step experiment supports this result for SGD and Muon; Adam remains unresolved.
+    """
+    d = derive_for(transformer(), optimizer)
+    assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
+    assert d.delta["scores0"] == Mono() and d.unmet() == {} and d.enforced == ()
+    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
+def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
+    """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores
+    required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
+    lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
+    `experiments/attention_desiderata.py`, condition B."""
+    d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
+    half = Mono.of(width=F(-1, 2))
+    assert d.forward["scores"] == Mono() and d.factors["scores"] == half
+    assert d.unmet() == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():
@@ -106,7 +166,7 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     (larger learning rates) and keeps it because it satisfies the desiderata exactly. Measured along the width
     (`tests/test_dropout.py::test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata`, 3 seeds):
     the features' relative change falls like width^-0.45 (pure) and stays at width^+0.07 (default)."""
-    from tests.models import dropout_mlp
+    from tensor_engine.model_zoo.models import dropout_mlp
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)
     assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {} and on.enforced == ("width",)
@@ -323,20 +383,6 @@ def test_a_single_alternative_is_a_row():
     assert solve_with(1) == {A: 1} and solve_with(0) == {A: 0}
 
 
-@pytest.mark.parametrize("alignment, exponent", [(Coherence.ALIGNED, F(-1)), (Coherence.INDEPENDENT, F(-1, 2))])
-def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coherence_policy(
-        alignment, exponent, monkeypatch):
-    """alpha = 1 is not a free choice and not a separate postulate: a block's own change is bounded by the coherent depth
-    sum of the blocks' stable updates (L * own <= 1 when own updates add coherently), and non-laziness asks it to be at
-    least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
-    read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
-    (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
-    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
-    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
-    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
-    assert d.unmet() == {} and d.undetermined() == []
-
-
 def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
     """a <= b with b free above is unbounded, but (b <= 1 or b <= 2) bounds it: the maximum of the union is 2. Only a
     union all of whose pieces are unbounded is."""
@@ -388,3 +434,17 @@ def test_attainment_is_read_from_claims_not_from_primitives():
     from tensor_engine.primitives import base
     unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
     assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+
+
+@pytest.mark.parametrize("alignment, exponent", [(Coherence.ALIGNED, F(-1)), (Coherence.INDEPENDENT, F(-1, 2))])
+def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coherence_policy(
+        alignment, exponent, monkeypatch):
+    """alpha = 1 is not a free choice and not a separate postulate: a block's own change is bounded by the coherent depth
+    sum of the blocks' stable updates (L * own <= 1 when own updates add coherently), and non-laziness asks it to be at
+    least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
+    read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
+    (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
+    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
+    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
+    assert d.unmet() == {} and d.undetermined() == []

@@ -1,7 +1,7 @@
 """Nondegeneracy in training: descent pairing of each optimizer transform with the gradient (the first step's change is nonzero).
 
 For one linear op, a step dW = -eta T(G) changes the loss to first order by -eta <G, T(G)> (`first_step_descent`).
-Each calculus transform T (`tensor_engine/calculus.py`, executed by `torch_precond.EXECUTORS`) pairs positively
+Each calculus transform T (`tensor_engine/calculus.py`, executed by `calculus.executed_transforms`) pairs positively
 with the gradient at its first live step: <G, T(G)> > 0 whenever G != 0 (one claim per transform below), so the
 first step always does something. Momentum / Adam at later steps does NOT pair with the current gradient in
 general (`momentum_late_step_no_pairing`, plan risk R5): only step 1 (the onset step) is certified. A parameter
@@ -11,7 +11,7 @@ is for unconstrained parameters: on a sphere (retraction after the step) the fir
 can ascend (`sphere_step_no_pairing`).
 
 The claims are about the mathematical transforms (Mathlib matrices, `cfc`) and, where the code is executed, about
-the executed recursions of `torch_precond` (zero-initialised EMAs, bias correction by 1 - beta^t, the same operation
+the recursions of the transforms’ `execute` methods (zero-initialised EMAs, bias correction by 1 - beta^t, the same operation
 order) and the executable `Ops.orthogonalise` (Muon's Newton-Schulz). None has an exponent reading: they are
 lower bounds (nonvanishing) for the nondegeneracy workstream, not rules. tests/test_claims_pairing.py compares
 them with the executed code.
@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY  # noqa: F401
+from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Pairing"
@@ -70,8 +70,8 @@ FIRST_STEP_DESCENT = Claim(
 
 SGD_PAIRING = Claim(
     name="sgd_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Identity (SGD, executed `torch_precond._sgd`)",
-    statement=("SGD with the executed momentum buffer M_{t+1} = b M_t + G_t (zero-initialised, `torch_precond._sgd`, "
+    used_by=f"{_NOT_ROUTED}: calculus.Identity (SGD, executed `calculus.Identity.execute`)",
+    statement=("SGD with the executed momentum buffer M_{t+1} = b M_t + G_t (zero-initialised, `calculus.Identity.execute`, "
                "any b): the first step's direction is M_1 = G_0, so <G_0, M_1>_F = ||G_0||_F^2 >= 0, and > 0 "
                "whenever G_0 != 0 (exact). Without momentum (b = 0) every step pairs this way: <G_t, M_{t+1}> = "
                "||G_t||_F^2. With b > 0 later steps need not pair with the current gradient "
@@ -90,9 +90,9 @@ SGD_PAIRING = Claim(
 
 SIGN_PAIRING = Claim(
     name="sign_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Elementwise(damped=False) (sign descent / Lion, executed `torch_precond._lion`)",
+    used_by=f"{_NOT_ROUTED}: calculus.Elementwise(damped=False) (sign descent / Lion, executed `calculus.Elementwise.execute`)",
     statement=("The executed Lion / sign step u = sign(m b1 + g (1 - b1)) (torch.sign, sign(0) = 0; "
-               "`torch_precond._lion`) with b1 < 1, at the first step (zero-initialised m) or without momentum "
+               "`calculus.Elementwise.execute`) with b1 < 1, at the first step (zero-initialised m) or without momentum "
                "(b1 = 0): u = sign(G), so <G, u>_F = sum_ij |G_ij| = ||G||_1 (exact), which is >= ||G||_F "
                "((sum |G|)^2 >= sum G^2) and > 0 whenever G != 0. Later steps with b1 > 0 need not pair "
                "(`momentum_late_step_no_pairing`)." + _FREE),
@@ -107,10 +107,10 @@ SIGN_PAIRING = Claim(
 
 ADAM_FIRST_STEP_PAIRING = Claim(
     name="adam_first_step_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Elementwise (Adam, executed `torch_precond._adam`)",
+    used_by=f"{_NOT_ROUTED}: calculus.Elementwise (Adam, executed `calculus.Elementwise.execute`)",
     statement=("The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with "
                "zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 "
-               "(`torch_precond._adam`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
+               "(`calculus.Elementwise.execute`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
                "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
                "||G_0||_1 - nnz(G_0) eps (G^2/(|G|+eps) >= |G| - eps on nonzero entries, zero entries contribute 0; "
                "the weaker ||G_0||_1 - m n eps is kept as a corollary), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 "
@@ -199,11 +199,11 @@ ORTHOGONAL_PAIRING = Claim(
 
 KRONECKER_PAIRING = Claim(
     name="kronecker_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Kronecker (Shampoo, executed `torch_precond._shampoo` / `_inverse_root`)",
+    used_by=f"{_NOT_ROUTED}: calculus.Kronecker (Shampoo, executed `calculus.Kronecker.execute` / `_inverse_root`)",
     statement=("(i) For positive-definite preconditioners A (m x m) and B (n x n) (Mathlib `Matrix.PosDef`), "
                "<G, A G B>_F > 0 whenever G != 0 (exact: it is vec(G)^T (A kron B^T) vec(G), and the Kronecker "
                "product of positive-definite matrices is positive definite). (ii) The executed Shampoo step 1 "
-               "(`torch_precond._shampoo` at t = 1: zero-initialised EMAs, so the bias-corrected statistics are "
+               "(`calculus.Kronecker.execute` at t = 1: zero-initialised EMAs, so the bias-corrected statistics are "
                "G G^T and G^T G and the bias-corrected momentum is G; `_inverse_root(stat, e, eps)` = eigh(stat + "
                "eps I) with eigenvalues clamped below at eps and raised to -e, i.e. the continuous functional "
                "calculus cfc(x -> max(x + eps, eps)^-e) of stat) pairs strictly positively with G != 0 for any "
@@ -226,12 +226,12 @@ KRONECKER_PAIRING = Claim(
 
 ROTATED_PAIRING = Claim(
     name="rotated_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Rotated (two-sided SOAP, executed `torch_precond._soap`)",
+    used_by=f"{_NOT_ROUTED}: calculus.Rotated (two-sided SOAP, executed `calculus.Rotated.execute`)",
     statement=("SOAP's direction QL (R / D) QR^T with R = QL^T G QR the rotated gradient (QL, QR orthogonal: ANY "
                "eigenbases, fresh or stale, any rank of G) and an entrywise denominator D >= 0: <G, QL (R/D) QR^T>_F "
                "= sum_kl R_kl^2 / D_kl >= 0 (exact: the trace is invariant under the rotation), and > 0 whenever "
                "G != 0 and D_kl > 0 wherever R_kl != 0 (R = 0 iff G = 0). The executed step 1 "
-               "(`torch_precond._soap` at t = 1, as in `rotated_damping`: bias-corrected first moment G, second "
+               "(`calculus.Rotated.execute` at t = 1, as in `rotated_damping`: bias-corrected first moment G, second "
                "moment R^2, D = sqrt(R^2) + eps, eps >= 0) therefore pairs strictly positively with G != 0, and "
                "<G, step> >= ||G||_F - m n eps (sum |R| >= ||R||_F = ||G||_F). Without momentum (b1 = 0) the "
                "same holds at every step (D = sqrt(V) + eps >= 0 for any past second moment). With momentum, "
@@ -417,4 +417,4 @@ CLAIMS: tuple[Claim, ...] = (
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

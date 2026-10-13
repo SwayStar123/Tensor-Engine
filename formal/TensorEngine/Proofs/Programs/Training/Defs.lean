@@ -151,7 +151,7 @@ termination_by t
 
 /-! ### One Adam step -/
 
-/-- The shipped Adam direction at its first step (`torch_precond._adam` with t = 1, zero initial moments,
+/-- The shipped Adam direction at its first step (`calculus.Elementwise.execute` with t = 1, zero initial moments,
     bias correction): m = (1 − β₁) g, v = (1 − β₂) g², u = (m / (1 − β₁)) / (√(v / (1 − β₂)) + ε). -/
 def adamFirst (β₁ β₂ ε g : ℝ) : ℝ := ((1 - β₁) * g / (1 - β₁)) / (Real.sqrt ((1 - β₂) * (g * g) / (1 - β₂)) + ε)
 
@@ -237,7 +237,7 @@ def thetaStarB {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (�
 
 /-! ### Adam, T steps, batch -/
 
-/-- The shipped Adam update (`torch_precond._adam`) at step count t from the moments m, w:
+/-- The shipped Adam update (`calculus.Elementwise.execute`) at step count t from the moments m, w:
     (m / (1 − β₁^t)) / (√(w / (1 − β₂^t)) + ε). -/
 def adamUpd (β₁ β₂ ε : ℝ) (t : ℕ) (m w : ℝ) : ℝ := (m / (1 - β₁ ^ t)) / (Real.sqrt (w / (1 - β₂ ^ t)) + ε)
 

@@ -10,11 +10,7 @@ from tensor_engine.torch_optim import EngineOptimizer, _angle
 
 def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3, seed: int = 0, device="cpu",
                **kwargs) -> dict:
-    """Angle moved over each window of steps, in units of the step angle, by an `EngineOptimizer` step
-    configured like ``group`` (direction, sphere, ...) on pure-noise gradients, simulated: the test
-    oracle for the derived walk (`walk.noise_walk`). Step-angle units presume normalised steps; with
-    raw steps the result is the angle per unit lr at this simulation's radius (~1 per row), which is
-    why lr_free rejects them (`EngineOptimizer`)."""
+    """Simulate pure-noise updates and return each window's angle in step-angle units."""
     gen = torch.Generator(device=device).manual_seed(seed)
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, device=device) / math.sqrt(shape[1]))
     opt = EngineOptimizer([{**group, "params": [w], "lr": eta, "out_ndim": 1}], **kwargs)

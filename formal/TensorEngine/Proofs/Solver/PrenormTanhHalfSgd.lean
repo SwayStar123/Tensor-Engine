@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- Axis depth: 47 rows, 21 variables, 6 steps. -/
+/-- Axis depth: 46 rows, 21 variables, 6 steps. -/
 def lp0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -54,10 +54,9 @@ def lp0 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
     ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
     ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 43: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 44: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 45: v's own change is not below its init scale
   ]
   pins := []
   frozen := [10, 11]
@@ -66,13 +65,13 @@ def lp0 : Certificate where
   steps := [
     ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (44, 1)]⟩,  -- max sigma[W] = -1/2
     ⟨16, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -1/2
     ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = 0
     ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = 0
   ]
 
-/-- Axis width: 47 rows, 21 variables, 6 steps. -/
+/-- Axis width: 46 rows, 21 variables, 6 steps. -/
 def lp1 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -119,10 +118,9 @@ def lp1 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
     ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
     ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 46: v's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 43: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 44: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 45: v's own change is not below its init scale
   ]
   pins := []
   frozen := [10, 11]
@@ -132,12 +130,12 @@ def lp1 : Certificate where
     ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
     ⟨19, [(8, 1), (14, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W] = -1/2
-    ⟨16, [(17, 1), (24, 1), (25, 1), (44, 1)]⟩,  -- max mu[W] = -1
+    ⟨16, [(17, 1), (24, 1), (25, 1), (43, 1)]⟩,  -- max mu[W] = -1
     ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = -1
     ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Axis depth: 1, width: 1: 47 rows, 21 variables, 3 steps. -/
+/-- Axis depth: 1, width: 1: 46 rows, 21 variables, 3 steps. -/
 def lp2 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -184,10 +182,9 @@ def lp2 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
     ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
     ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 46: v's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 43: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], (1/2)⟩,  -- 44: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], (1/2)⟩  -- 45: v's own change is not below its init scale
   ]
   pins := [18, 19, 20]
   frozen := [10, 11]
@@ -199,7 +196,7 @@ def lp2 : Certificate where
     ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Axis search5Leaf0: 47 rows, 21 variables, 7 steps. -/
+/-- Axis search5Leaf0: 46 rows, 21 variables, 7 steps. -/
 def search5Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -246,10 +243,9 @@ def search5Leaf0 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
     ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
     ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 43: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 44: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 45: v's own change is not below its init scale
   ]
   pins := []
   point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
@@ -257,22 +253,22 @@ def search5Leaf0 : Certificate where
     ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
     ⟨14, [(33, 1)]⟩,  -- max S[stream] = 0
-    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (44, 1)]⟩,  -- max sigma[W] = -1/2
     ⟨16, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
     ⟨20, [(38, 1), (40, 1)]⟩,  -- max sigma[v] = 0
     ⟨17, [(39, 1), (40, 1)]⟩  -- max mu[v] = 0
   ]
 
 def search5 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
+  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
   pins := []
   pinValues := []
   objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
+  disjunctions := [[⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]]
   tree := SearchTree.leaf search5Leaf0
   result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
 
-/-- Axis search6Leaf0: 47 rows, 21 variables, 6 steps. -/
+/-- Axis search6Leaf0: 46 rows, 21 variables, 6 steps. -/
 def search6Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -319,28 +315,27 @@ def search6Leaf0 : Certificate where
     ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
     ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 41: U's own change is not below its init scale
     ⟨[(14, (-1))], 0⟩,  -- 42: ln's own change is not below its init scale
-    ⟨[], 0⟩,  -- 43: ln is Theta(1) at init (read by a)
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 43: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 44: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 45: v's own change is not below its init scale
   ]
   pins := []
   point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
   steps := [
     ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (45, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨19, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1), (44, 1)]⟩,  -- max sigma[W] = -1/2
     ⟨16, [(8, 1), (14, 1), (21, 1), (30, 1), (33, 1)]⟩,  -- max mu[W] = -1/2
     ⟨20, [(38, 1), (40, 1), (42, 1)]⟩,  -- max sigma[v] = 0
     ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = 0
   ]
 
 def search6 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
+  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
   pins := []
   pinValues := []
   objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
+  disjunctions := [[⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]]
   tree := SearchTree.leaf search6Leaf0
   result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0]
 
@@ -352,13 +347,9 @@ theorem search_checks : searches.all searchCheck = true := by decide +kernel
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 
-def envelopes : List EnvelopeRule := []
-
-/-- Every envelope rule reproduces its certified solves. -/
-theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
-
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: ln is Theta(1) in training (read by a)
 ]
 
 /-- max sigma[U] given the earlier objectives: at most 0 (leaf). -/
@@ -368,7 +359,7 @@ def u0_l0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 def u0_l1 : Bnd := ⟨[(15, 1)], [18], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- max sigma[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l2 : Bnd := ⟨[(19, 1)], [18, 15], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩
+def u0_l2 : Bnd := ⟨[(19, 1)], [18, 15], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (44, 1)]⟩
 
 /-- max mu[W] given the earlier objectives: at most -1/2 (leaf). -/
 def u0_l3 : Bnd := ⟨[(16, 1)], [18, 15, 19], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
@@ -386,7 +377,7 @@ def u0_b0 : Bnd := ⟨[(18, 1)], [], Proof.leaf [(0, 1), (1, 1)]⟩
 def u0_b1 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- sigma[W] given []: at most -1/2 (leaf). -/
-def u0_b2 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (45, 1)]⟩
+def u0_b2 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1), (44, 1)]⟩
 
 /-- mu[W] given []: at most -1/2 (leaf). -/
 def u0_b3 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩
@@ -437,6 +428,7 @@ def u0 : Uniqueness where
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: ln is Theta(1) in training (read by a)
 ]
 
 /-- max sigma[U] given the earlier objectives: at most 0 (leaf). -/
@@ -449,7 +441,7 @@ def u1_l1 : Bnd := ⟨[(15, 1)], [18], Proof.leaf [(2, 1), (3, 1)]⟩
 def u1_l2 : Bnd := ⟨[(19, 1)], [18, 15], Proof.leaf [(8, 1), (14, 1), (19, 1), (20, 1)]⟩
 
 /-- max mu[W] given the earlier objectives: at most -1 (leaf). -/
-def u1_l3 : Bnd := ⟨[(16, 1)], [18, 15, 19], Proof.leaf [(17, 1), (24, 1), (25, 1), (44, 1)]⟩
+def u1_l3 : Bnd := ⟨[(16, 1)], [18, 15, 19], Proof.leaf [(17, 1), (24, 1), (25, 1), (43, 1)]⟩
 
 /-- max sigma[v] given the earlier objectives: at most -1 (leaf). -/
 def u1_l4 : Bnd := ⟨[(20, 1)], [18, 15, 19, 16], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
@@ -467,7 +459,7 @@ def u1_b1 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 def u1_b2 : Bnd := ⟨[(19, 1)], [], Proof.leaf [(2, 1), (3, 1), (27, 1), (41, 1)]⟩
 
 /-- mu[W] given []: at most -1 (leaf). -/
-def u1_b3 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(17, 1), (24, 1), (25, 1), (44, 1)]⟩
+def u1_b3 : Bnd := ⟨[(16, 1)], [], Proof.leaf [(17, 1), (24, 1), (25, 1), (43, 1)]⟩
 
 /-- sigma[v] given []: at most -1 (leaf). -/
 def u1_b4 : Bnd := ⟨[(20, 1)], [], Proof.leaf [(38, 1), (40, 1), (42, 1)]⟩
@@ -515,6 +507,7 @@ def u1 : Uniqueness where
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u2_disj : List (List Row) := [
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: ln is Theta(1) in training (read by a)
 ]
 
 /-- max mu[U] given the earlier objectives: at most 0 (leaf). -/

@@ -11,7 +11,7 @@ from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
-from .models import mlp
+from tensor_engine.model_zoo.models import mlp
 
 n = Mono.of
 

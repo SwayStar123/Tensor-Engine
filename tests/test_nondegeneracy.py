@@ -9,7 +9,7 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.claims import solver_certificates as sc
 
-from tests.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
+from tensor_engine.model_zoo.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -339,7 +339,7 @@ def test_a_key_bias_is_invariant_through_the_softmax():
 
     from tensor_engine.parameterize import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
-    from tests.models import gpt
+    from tensor_engine.model_zoo.models import gpt
 
     graph = gpt(2)
     assert nd.onset(graph).unused == ["b_k0", "b_k1"]

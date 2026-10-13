@@ -13,7 +13,7 @@ the change of the executed op when its inputs move by their channel-c changes. `
 """
 from __future__ import annotations
 
-from .core import Claim, PROBABILITY
+from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RuleBundles.Real",)
@@ -372,4 +372,4 @@ CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEN
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

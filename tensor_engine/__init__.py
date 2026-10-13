@@ -7,10 +7,13 @@ entry points are loaded on first access so importing :mod:`tensor_engine` stays 
 """
 from importlib import import_module
 
+from ._version import __version__
+
 from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
-                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, Optimizer, Orthogonal, Rotated,
+                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, Optimizer,
+                       Orthogonal, Rotated,
                        Sphere, Transform)
 from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
@@ -20,9 +23,9 @@ from .sde import TrainingScale
 from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
 
 __all__ = [
-    "derive", "derive_for", "parameterize", "format_table",
+    "__version__", "derive", "derive_for", "parameterize", "format_table",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
-    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "DecayRadius",
+    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",

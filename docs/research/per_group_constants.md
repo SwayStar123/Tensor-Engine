@@ -29,5 +29,45 @@ measurements (vector +1.1 vs predicted −2.7 octaves, readout, W_v/W_o/W_k, Muo
 
 Exponents (the engine's job) and constants (task statistics) separate cleanly; the engine's scope is unchanged. The
 lr-free hypothesis is restated in `CLAUDE.md`; the decisive test is todo P1 "Tracking test for the vector constants".
-Open (follow-up asked): width limits of these statistics in a feature-learning μP model, endogenous tracking demand,
-and an lr-free optimizer with a guarantee against per-group-tuned constants.
+
+## Follow-up: feature learning, endogenous tracking, a guarantee (astra-pro, 2026-10-12)
+
+Unverified transcription of the source's statements (its proofs are not in the repo); numbers are the source's.
+
+- **Width transfer of constants.** Two-layer mean-field (μP) net, all groups trained (hidden, gain, bias, readout),
+  finite support, fixed horizon T, SGD or Adam with ε ∝ 1/n kept in the particle state: finite-width and limit
+  particles couple at O(1/n) in mean square, and the terminal risk converges uniformly over a compact set of constant
+  vectors: δ_n := sup_c |R_n(c) − R_∞(c)| = O(C_T √(log n / n)), R_n the init-averaged expected terminal risk. So
+  the width-n argmin is 2δ_n + 2δ_N suboptimal at width N. Constants transfer because the whole finite-horizon risk curve converges, not because a few statistics do.
+  C_T can grow exponentially in T (no duration transfer); the init-averaged optimum moves O(1/n), a seed's O(n^−½).
+  Standard mean-field coupling, stated for this setting; no depth, residual or attention.
+- **Marginal q/r is not enough.** Endogenous tracking (the conditional optimum moved by the other groups' own
+  updates) has a drift and a covariance with the group's own noise. Given the current error e (fixed),
+  e⁺ = (1 − a)e + aξ − Δ with ξ centred, r = Var ξ, d = EΔ, q = Var Δ, c = Cov(ξ, Δ); the unconstrained minimiser of
+  E(e⁺)² is a = (e² − ed + c)/(e² + r). At e = d = 0, Δ = ξ and Δ = −ξ both have q = r, but argmin_{a ≥ 0} is 1 and
+  the boundary 0. In a two-step model (hidden/readout rate tied, primary-target noise of s.d. σ, bias weight κ in the
+  loss, κ > 0 fixed), as σ → ∞ the optimal hidden/readout rate is ~1/((2 + κ)σ²) while the bias gain → 1: a
+  curvature-normalised separation ∝ σ².
+- **Degenerate optima.** With the w/a rates untied, the optimum freezes one factor (η_a = 0) at every tested σ. A
+  unique positive constant vector cannot be assumed (compare todo "nondegeneracy").
+- **A tuning-free guarantee, narrow model.** Gaussian location (Y_t = μ + ε_t, p ≥ 3, unknown σ²) realized by a
+  feature-learning net whose readout is transported (a solved by its Gram inverse so that F_t equals a positive-part
+  James–Stein estimate exactly, cancelling the realized feature drift): anytime expected risk ≤ the best
+  rotation-equivariant constant-rate rule + (2 − 2/p + O(1/T)) σ²/T. Excludes coordinatewise Adam; the readout alone
+  can express the target, so the net plays no statistical role.
+
+Duration and batch (second follow-up, same source): see findings 2026-10-12. Under the SDE factors the rescaled force
+√D·G diverges at a fixed task where G ≠ 0 (frozen-denominator scalar counterexample: fixed base rates have no
+terminal-risk limit, the optimum falls as D^−½; Complete(d)P's ε ∝ √(D/B) instead gives an ε-dominated, momentum-SGD
+limit). After a further D^−½ the dynamics and risk converge uniformly on a compact constant domain (error
+O(B/D + 1/D)), but an optimizer can leave that domain: a two-mode group's corrected optimum diverges while a one-mode
+group's converges. Batch transfer depends on each group's signal-to-noise B G_g²/Σ_gg (an exact two-step example
+breaks a common batch ratio). With
+long momentum the tracking statistic is the filtered response and lagged cross-covariance of the target motion,
+not fresh q/r (fresh q is O(h³)); in the two-layer model a bias/hidden ratio ≈ 112 survives as both constants vanish.
+
+Consequence: for this two-layer finite-support model, minimizers over a compact constant set transfer in init-averaged
+terminal risk at fixed T; nothing here covers seedwise, duration, depth, residual or attention transfer. Drift and its
+covariance with own noise can change a group's best gain, so an lr-free method should estimate them; whether
+covariance-aware adaptation or transport closes the gap in feature-learning nets is untested (transport is proved only
+in the Gaussian-location construction).

@@ -23,7 +23,7 @@ import torch
 from tensor_engine import ADAM, DerivationError, Mono, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import prenorm_mlp_stack
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from .patching import patch_depth_coherence
 
 D = torch.float64

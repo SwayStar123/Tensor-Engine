@@ -5,7 +5,7 @@ import pytest
 
 from tensor_engine import ADAM, Mono, derive, parameterize
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from .patching import patch_depth_coherence
 
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
@@ -74,7 +74,7 @@ def test_alpha_below_half_is_unstable():
 
 
 def test_width_rules_unchanged_by_depth():
-    from .models import transformer
+    from tensor_engine.model_zoo.models import transformer
     wide = parameterize(derive(transformer(scale_heads=True, qk_norm=True)), ADAM)
     deep = parameterize(derive(deep_transformer(), init_independent_of=("depth",)), ADAM)
     for name in ["W_q", "W_up", "unembed", "embed"]:

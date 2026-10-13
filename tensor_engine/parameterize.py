@@ -122,6 +122,6 @@ def format_table(rules: dict[str, Rule]) -> str:
                         cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
-    lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]
+    lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
     return "\n".join(lines)

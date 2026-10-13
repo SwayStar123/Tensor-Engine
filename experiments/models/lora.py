@@ -1,4 +1,4 @@
-"""LoRA adapters (Hu et al. 2021) for the small GPT of tests/torch_models.py.
+"""LoRA adapters (Hu et al. 2021) for the small GPT of tensor_engine/model_zoo/torch_models.py.
 
 ``LoRALinear`` wraps a (frozen) nn.Linear: y = base(x) + B(A(x)), A: d_in -> r, B: r -> d_out, B
 zero-initialised so the adapted model starts as the base model. The usual alpha / r factor is left
@@ -13,7 +13,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from tests.torch_models import GPT
+from tensor_engine.model_zoo.torch_models import GPT
 
 TARGETS = ("c_attn", "c_proj", "c_fc", "c_out")
 

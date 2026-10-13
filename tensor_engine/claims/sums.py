@@ -6,7 +6,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proof
 uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Sums"
 
@@ -93,4 +93,4 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "integral_sq_sum", "unco
                                    "equicorrelated_sum_uniform")
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

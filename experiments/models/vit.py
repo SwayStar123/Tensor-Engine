@@ -2,7 +2,7 @@
 
 Patch embedding by a strided convolution, a learned position table, pre-norm blocks (multi-head
 self-attention, GELU MLP), final LayerNorm, mean pool over patches, linear head. Widening adds heads
-at a fixed head size (as the GPT in tests/torch_models.py).
+at a fixed head size (as the GPT in tensor_engine/model_zoo/torch_models.py).
 
 Written to trace through the frontend as it is today:
   * positions are embedded with nn.Embedding over arange(n_patches) (a learned table added as a raw

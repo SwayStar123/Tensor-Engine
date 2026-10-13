@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 `formal/TensorEngine/Proofs/Composition.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_RELU_FORWARD
 
 AREA = "Composition"
@@ -500,4 +500,4 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 )
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

@@ -16,9 +16,9 @@ from tensor_engine.rules_data import _ablations
 from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 
-from .models import hdit_graph, mlp
+from tensor_engine.model_zoo.models import hdit_graph, mlp
 from .patching import patch_depth_coherence
-from .torch_models import GPT, MLP
+from tensor_engine.model_zoo.torch_models import GPT, MLP
 
 
 def _hand_graph(hidden=True):

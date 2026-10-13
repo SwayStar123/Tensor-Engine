@@ -50,10 +50,11 @@ from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
+from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
-from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gradient_graph
@@ -289,26 +290,14 @@ GRAPHS = {
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
-    "mlp2_relu": lambda: M.mlp(2),
-    "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
-    "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
-    "transformer": lambda: M.transformer(),
-    "transformer_heads_qk_glu": lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
-    "deep": lambda: M.deep_transformer(),
-    "deep_alpha_half": lambda: M.deep_transformer(branch_scale=Mono.of(depth="-1/2")),
-    "deep_modern_tied_pos": lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
-    "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
-    "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
+    **SHARED_GRAPHS,
+
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
     # (the `cc` assumption: common part present / absent)
     "deep_tied": lambda: M.deep_transformer(tied_depth=True),
     "deep_tied_modern": lambda: M.deep_transformer(modern=True, tied_depth=True),
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
-    "attn_plain": lambda: M.attention_block(),
-    "attn_scaled": lambda: M.attention_block("scaled"),
-    "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
-    "hdit": lambda: M.hdit_graph(),
     "structural": structural,
     # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
     # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
@@ -325,9 +314,6 @@ GRAPHS = {
     "dropout_stack_example_half": lambda: M.dropout_stack(Fraction(1, 2), per="example"),
     "dropout_stack_derived": lambda: M.dropout_stack(1, ratio=None),
     # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part's action
-    "pretrained_mlp": pretrained_mlp,
-    "pretrained_deep": pretrained_deep,
-    "pretrained_ngpt": pretrained_ngpt,
     # branches the architectures above never reach (the coverage gate in tests/test_rulecheck.py asks for each): the
     # identity and sin activations (output ~ input), weight sharing making the scores coherent at init, both kinds of
     # dropout mask in one graph, an op whose input never changes
@@ -343,8 +329,7 @@ GRAPHS = {
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
 }
-OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
-        "ngpt": Sphere(ADAM, per="row", step="raw"),
+OPTS = {**SHARED_OPTIMIZERS,
         # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
         # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
@@ -352,15 +337,14 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM
         # fixed shape-rescaling of Muon's entries; represented by the resulting parameter scales and flat structure
         "muon_rms": Chain(UnitRMS())}
 ASSUME = {
-    "default": Assumptions(),
-    "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
+    **SHARED_ASSUMPTIONS,
     # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
     "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
                                                             for name in ("W_out", "unembed", "Wout", "W_side")))),
-    "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
+
 }
 # also run with every assumption set
-FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
+FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_heads",
         "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
         "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",

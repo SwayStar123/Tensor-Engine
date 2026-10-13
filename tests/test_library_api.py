@@ -32,3 +32,11 @@ def test_readme_library_python_blocks_run():
         exec(compile(block, "README.md", "exec"), namespace)
     assert "W_h" in namespace["format_table"](namespace["parameterize"](
         namespace["derive"](namespace["graph"]), namespace["ADAM"]))
+
+
+def test_format_table_has_no_trailing_whitespace():
+    from tensor_engine import ADAM, derive_for, format_table, parameterize
+    from tensor_engine.model_zoo.models import mlp
+
+    table = format_table(parameterize(derive_for(mlp(), ADAM), ADAM))
+    assert all(line == line.rstrip() for line in table.splitlines())

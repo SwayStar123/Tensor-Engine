@@ -45,7 +45,7 @@ from typing import Callable
 
 import numpy as np
 
-from .core import PROBABILITY, Claim
+from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
@@ -372,4 +372,4 @@ CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_F
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())
