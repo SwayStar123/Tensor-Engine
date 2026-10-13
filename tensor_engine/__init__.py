@@ -32,7 +32,7 @@ __all__ = [
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Rule", "LoadedRules", "Envelope", "Mono",
-    "Graph", "export_rules", "load_rules", "linear_effective_positions",
+    "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
 
@@ -40,6 +40,7 @@ _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "FrontendError": ("frontend", "FrontendError"),
          "EngineOptimizer": ("torch_optim", "EngineOptimizer")}
 _LAZY["linear_effective_positions"] = ("probes", "linear_effective_positions")
+_LAZY["optimizer_response_fraction"] = ("probes", "optimizer_response_fraction")
 
 
 def __getattr__(name):

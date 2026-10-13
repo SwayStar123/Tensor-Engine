@@ -1245,7 +1245,7 @@ class DepthwiseSeparableCNN(nn.Module):
         x = F.relu6(self.stem(x))
         x = F.relu6(self.depthwise(x))
         x = F.relu6(self.pointwise(x))
-        x = F.avg_pool2d(x, x.shape[-2:])
+        x = F.adaptive_avg_pool2d(x, 1)
         return self.head(x.flatten(1))
 
 
@@ -1480,6 +1480,18 @@ def test_flattening_position_axes_gives_one_position_axis():
     _, reference = vit_rules(ViT)
     _, r = vit_rules(FlattenViT)
     same_rules(r, reference)
+
+
+def test_flattened_vit_executes_at_a_second_image_size():
+    build = lambda width: FlattenViT(width, n_layer=1)
+    traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}, check=False)
+    model = build(64)
+    inputs = (torch.randn(2, 3, 24, 24),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
 
 
 class TableViT(FlattenViT):
@@ -3121,7 +3133,7 @@ def test_attention_score_views_keep_canonical_pairwise_layout(check):
 
 
 @pytest.mark.parametrize("check", [False, True])
-def test_spatial_feature_position_interleave_executes(check):
+def test_fixed_spatial_feature_position_interleave_executes(check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -3132,7 +3144,8 @@ def test_spatial_feature_position_interleave_executes(check):
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
                    (4, 8), {"x": "BHWF"}, check=check)
-    assert any(op.attrs.get("order") == (0, 1, 3, 2, 4) for op in traced.graph.ops)
+    reshapes = [op for op in traced.graph.ops if "physical_shape" in op.attrs]
+    assert reshapes[-1].attrs["physical_shape"][:3] == ("batch", 6, 5)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -3155,6 +3168,389 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_physical_reshape_infers_runtime_position_extent():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            return y.reshape(x.shape[1], x.shape[0], 1, self.proj.out_features)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 1, 1, 3),), (4, 8), {"x": "BHTF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][0] == ("input", "x", 1)
+
+    model = Model(4)
+    for positions in (1, 3):
+        inputs = (torch.randn(2, positions, 1, 3),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_physical_reshape_uses_size_expression_lineage_not_sample_extent(dynamic):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(2, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            positions = x.shape[1] if dynamic else 3
+            return y.reshape(positions, x.shape[0], self.proj.out_features)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2),), (4, 8), {"x": "BTF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    expected = ("input", "x", 1) if dynamic else 3
+    assert reshape.attrs["physical_shape"][:2] == ("batch", expected)
+
+    model = Model(4)
+    inputs = (torch.randn(2, 5, 2),)
+    if not dynamic:
+        with pytest.raises(RuntimeError, match="shape.*is invalid for input of size"):
+            model(*inputs)
+        with pytest.raises(FrontendError, match="input has 40 elements, but traced reshape requires 24"):
+            _check_graph(traced, model, inputs, _symbolic_trace(model, inputs), {})
+        return
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_physical_reshape_merge_uses_size_expression_lineage(dynamic):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            positions = x.shape[1] * x.shape[2] if dynamic else 15
+            return x.reshape(x.shape[0], positions, self.width)
+
+    traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
+                   (4, 8), {"x": "BHWF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    expected = ("mul", ("input", "x", 1), ("input", "x", 2)) if dynamic else 15
+    assert reshape.attrs["physical_shape"][:2] == ("batch", expected)
+
+    model = Model(4)
+    inputs = (torch.randn(2, 4, 5, 4),)
+    if not dynamic:
+        with pytest.raises(RuntimeError, match="shape.*is invalid for input of size"):
+            model(*inputs)
+        return
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("size", [lambda x: x.size(1), lambda x: x.size()[1]])
+def test_physical_reshape_accepts_size_expression_lineage(size):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return x.transpose(0, 1).reshape(size(x), x.shape[0], self.width)
+
+    traced = trace(Model, lambda model: (torch.randn(2, 3, model.width),),
+                   (4, 8), {"x": "BTF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][:2] == ("batch", ("input", "x", 1))
+
+
+@pytest.mark.parametrize("shape", [lambda x: x.shape, lambda x: x.size()])
+def test_reshape_accepts_whole_shape_lineage(shape):
+    class Model(nn.Module):
+        def __init__(self, width):
+            self.width = width
+            super().__init__()
+
+        def forward(self, x):
+            return x.reshape(shape(x)).transpose(0, 1)
+
+    traced = trace(Model, lambda model: (torch.randn(2, 3, model.width),),
+                   (4, 8), {"x": "BTF"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][:2] == ("batch", ("input", "x", 1))
+
+
+def test_physical_reshape_keeps_runtime_position_through_convolution():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x).permute(2, 0, 3, 1)
+            return y.reshape(x.shape[2], x.shape[0], x.shape[3], self.conv.out_channels)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 1, 2),), (4, 8), {"x": "BCHW"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][0] == ("input", "x", 2)
+
+    model = Model(4)
+    inputs = (torch.randn(2, 3, 3, 2),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_physical_reshape_tracks_each_spatial_source_axis():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x).permute(3, 0, 2, 1)
+            return y.reshape(x.shape[3], x.shape[0], x.shape[2], self.conv.out_channels)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, check=False)
+    reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
+    assert reshape.attrs["physical_shape"][:3] == (
+        ("input", "x", 3), "batch", ("input", "x", 2))
+
+    model = Model(4)
+    for height, width in ((2, 7), (3, 7)):
+        inputs = (torch.randn(2, 3, height, width),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("pool", [
+    lambda: nn.MaxPool2d((2, 3), stride=(2, 2), padding=(0, 1)),
+    lambda: nn.AvgPool2d((2, 3), stride=(2, 2), padding=(0, 1)),
+    lambda: nn.AdaptiveAvgPool2d((None, None)),
+    lambda: nn.AdaptiveMaxPool2d((None, None)),
+])
+def test_physical_reshape_tracks_spatial_pool_extents(pool):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+            self.pool = pool()
+
+        def forward(self, x):
+            y = self.pool(self.conv(x)).permute(3, 0, 2, 1)
+            return y.reshape(y.shape[0], y.shape[1], y.shape[2], self.conv.out_channels)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 6),), (4, 8), {"x": "BCHW"}, check=False)
+    model = Model(4)
+    for height, width in ((6, 8), (8, 10)):
+        inputs = (torch.randn(2, 3, height, width),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_functional_pool_rejects_runtime_extent_configuration():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            return F.max_pool2d(self.conv(x), x.shape[-1])
+
+    examples = lambda _: (torch.randn(2, 3, 4, 4),)
+    with pytest.raises(FrontendError, match="max_pool2d: resolving a runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BCHW"}, check=False)
+
+    model = Model(4)
+    assert model(torch.randn(2, 3, 6, 6)).shape == (2, 4, 1, 1)
+
+
+def test_functional_pool_rejects_runtime_shape_slice_configuration():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x)
+            return F.avg_pool2d(y, y.shape[-2:])
+
+    examples = lambda _: (torch.randn(2, 3, 4, 4),)
+    with pytest.raises(FrontendError, match="avg_pool2d: resolving a runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BCHW"}, check=False)
+
+    model = Model(4)
+    assert model(torch.randn(2, 3, 6, 5)).shape == (2, 4, 1, 1)
+
+
+@pytest.mark.parametrize("extent", [lambda x: x.shape[1], lambda x: x.numel()])
+def test_scalar_literal_rejects_runtime_extent_value(extent):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x) * extent(x)
+
+    examples = lambda _: (torch.randn(2, 4, 3),)
+    with pytest.raises(FrontendError, match="mul: resolving a runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BTF"}, check=False)
+
+    model = Model(4)
+    x = torch.randn(2, 6, 3)
+    assert torch.equal(model(x), model.proj(x) * extent(x))
+
+
+def test_parameter_map_rejects_runtime_extent_operand():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.gain = nn.Parameter(torch.tensor(1.0))
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            gain = self.gain * x.shape[1]
+            return self.proj(x) * gain
+
+    examples = lambda _: (torch.randn(2, 4, 3),)
+    with pytest.raises(FrontendError, match=r"mul: parameter map of 'gain'.*runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BTF"}, check=False)
+
+    model = Model(4)
+    x = torch.randn(2, 6, 3)
+    assert torch.equal(model(x), model.proj(x) * model.gain * 6)
+
+
+def test_physical_reshape_tracks_position_slice_and_concat_extents():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            y = torch.cat((y[:, 1:], y[:, :2]), dim=1).transpose(0, 1)
+            return y.reshape(y.shape[0], y.shape[1], self.proj.out_features)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=False)
+    model = Model(4)
+    for positions in (6, 9):
+        inputs = (torch.randn(2, positions, 3),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            return y[:, :x.shape[1] // 2]
+
+    examples = lambda _: (torch.randn(2, 4, 3),)
+    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BTF"}, check=False)
+
+    model = Model(4)
+    assert model(torch.randn(3, 6, 3)).shape == (3, 3, 4)
+
+
+def test_position_integer_index_rejects_runtime_extent_value():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)[:, x.shape[1] // 2]
+
+    examples = lambda _: (torch.randn(2, 4, 3),)
+    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
+        trace(Model, examples, (4, 8), {"x": "BTF"}, check=False)
+
+    model = Model(4)
+    x = torch.randn(3, 6, 3)
+    assert torch.equal(model(x), model.proj(x)[:, 3])
+
+
+def test_flatten_tracks_each_position_extent():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x).flatten(2).transpose(0, 2)
+            return y.reshape(y.shape[0], y.shape[1], y.shape[2])
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, check=False)
+    model = Model(4)
+    for height, width in ((3, 7), (4, 6)):
+        inputs = (torch.randn(2, 3, height, width),)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_physical_reshape_split_runtime_position_axis_checks_traced_extent_at_execution():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            batch, positions, features = y.shape
+            return y.reshape(batch, 2, positions // 2, features).permute(2, 0, 1, 3)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 2, 3),), (4, 8), {"x": "BTF"}, check=False)
+    model = Model(4)
+    inputs = (torch.randn(2, 2, 3),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    with pytest.raises(FrontendError, match=r"reshape: input has 32 elements, but traced reshape requires 16"):
+        _check_graph(traced, model, (torch.randn(2, 4, 3),), gm, recorder.values)
+
+
+def test_physical_reshape_split_spatial_position_axis_checks_traced_extent_at_execution():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            y = self.conv(x).permute(0, 2, 3, 1)
+            batch, height, width, features = y.shape
+            return y.reshape(batch, 2, height // 2, width, features).permute(2, 0, 1, 3, 4)
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 2, 5),), (4, 8), {"x": "BCHW"}, check=False)
+    model = Model(4)
+    inputs = (torch.randn(2, 3, 2, 5),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+    with pytest.raises(FrontendError, match=r"reshape: input has 240 elements, but traced reshape requires 80"):
+        _check_graph(traced, model, (torch.randn(2, 3, 6, 5),), gm, recorder.values)
 
 
 @pytest.mark.parametrize("form", ["operator", "torch", "method"])

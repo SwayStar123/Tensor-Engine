@@ -98,6 +98,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
+    "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",

@@ -129,7 +129,12 @@ class GraphModel(torch.nn.Module):
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
-                           dtype=self._dtype_anchor.dtype)
+                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size)
+
+    def _runtime_size(self, name: str, axis: int) -> int:
+        if name not in self._runtime_shapes:
+            raise ValueError(f"runtime extent source input {name!r} was not provided")
+        return self._runtime_shapes[name][axis]
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]
@@ -268,6 +273,7 @@ class GraphModel(torch.nn.Module):
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
         given = dict(inputs or {})
+        self._runtime_shapes = {name: tuple(value.shape) for name, value in given.items()}
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
             if inp.name in given:
                 values[inp] = given[inp.name]
