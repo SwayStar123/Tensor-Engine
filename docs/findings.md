@@ -9,7 +9,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+
+- [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
+
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -152,8 +156,9 @@ before they are relied on.
 - **Depth α.**
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
-    propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is proved only for weight-independent
-    histories.
+    propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
+    α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
+    order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified

@@ -1,4 +1,7 @@
 # Done
+
+- **Learned-gain depth experiment (2026-10-13).** Shipped-path pre/post-κ regression and measurements; interpretation in findings 2026-10-12/13.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 
