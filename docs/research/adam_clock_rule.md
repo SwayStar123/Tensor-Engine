@@ -178,6 +178,32 @@ transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame exa
   a streaming Gaussian input sketch (O(Ndk + mdk)) estimates H_U unbiasedly with an explicit Chernoff interval; the
   input-mean term can be computed exactly. Result per layer: certified on the batch, falsified, or unresolved.
 
+## Sixth follow-up (external, 2026-10-13): role-specific capture, depth coherence
+
+Unverified; raw text `external/2026-10-13b:staged/results/muon_role_depth.txt` (commit 3f3e19b1; condensed
+transcription).
+
+- **Input law per role:** κ_in uses the input of the actual forward use: Q/K/V and MLP up/gate read the normalised
+  residual (with gains), O reads the attention-weighted value rows (cross-head covariance, not the residual's), MLP down
+  reads φ(W_gate a) ⊙ W_up a, the embedding table a one-hot (C = diag p, trace 1). Fused QKV is one nonlinear group.
+- **Positive (fixed frame):** if C ⪰ c (tr C / r) P_S and row(Y) ⊆ S, the pinned quintic gives 4 c v0²/(9r) ≤ κ_in ≤
+  25/16; at step 1 row(Y) ⊆ range(X) automatically, so every nonzero first-step role is Θ(1) on a conditioned frame.
+  After steps, momentum needs observability (old momentum along v, inputs along w ⊥ v: capture 0).
+- **A mean is not enough:** on the RMS mean model κ = q‖Uv‖² + (1−q)/(n−1)(‖U‖F² − ‖Uv‖²); the same forward law gives
+  Θ(1) with a constant backward signal and Θ(1/n) with a contrast-correlated one. Diffuse populations cap κ by
+  (‖C‖op / tr C)·min(A², (25/16) rank Y).
+- **K is blind to a shared mean** (unrotated keys, separately orthogonalised): Σ_j δk_j = 0 by softmax shift invariance,
+  so G_K v = 0 and κ_K = (1−q)/(n−1)‖U_K‖F² on the fresh law (own batch can stay Θ(1)). RoPE removes the identity; fused
+  QKV can reintroduce the mean only as a functionally null key shift. V and Q have no forced cancellation.
+- **Gated MLP:** for φ(t) − φ(−t) = t and symmetric inputs μ_h = ½ w_gᵀ C_x w_u; at independent init the mean fraction is
+  ≈ 1/(4 v_φ r_eff) (SiLU: 0.70/r_eff, O(1/n) isotropic), or q K_φ(q)/K_φ(1) with a mean fraction q. Ungated ReLU keeps
+  1/π. On a uniform RMS-sphere input a fixed number of bounded Muon steps leaves κ_down = O(log n / n).
+- **Depth:** η ∝ L^(α−(1+ω)/2)/k_L; the L^(α−1) factor needs transported coherence ω = 1. Proved only for one example
+  with a scalar output; a vector-output counterexample has ω = 0 with every gradient of one sign, and Nesterov can
+  cancel scalar coherence at step 2.
+- **Measurement:** the width slope z over 256–4096 from a Gaussian input sketch with exact mean deflation; ~76 / 207 /
+  694 sketch columns per endpoint separate z = 0 from z = 1 / ½ / ¼ (r* = 1, 95%).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
