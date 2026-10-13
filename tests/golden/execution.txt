@@ -1582,7 +1582,7 @@
   input pos_embed_ids: (f64) position_index
   op linear (x) -> patch_embed.weight[n64] param=patch_embed.weight factor=1 kernel=f16 positions=1 spatial={'kernel_size': (4, 4), 'stride': (4, 4)} transpose=False
   op bias (patch_embed.weight) -> patch_embed.bias[n64] param=patch_embed.bias channel_axis=1
-  op reshape (patch_embed.bias) -> reshape[n64] param=None physical_shape=('batch', Dim(name='n64', size=n), 64) source_batch_axis=0
+  op reshape (patch_embed.bias) -> reshape[n64] param=None physical_shape=('batch', Dim(name='n64', size=n), 'infer') source_batch_axis=0
   op reshape (reshape) -> transpose[n64] param=None order=(0, 2, 1)
   op linear (pos_embed_ids) -> pos_embed.weight[n64] param=pos_embed.weight factor=1 free_axes=None positions=1 transpose=False
   op add (transpose, pos_embed.weight) -> add[n64] param=None 
