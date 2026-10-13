@@ -259,11 +259,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
           four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
           into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
-          rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
-          engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
-          gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
-          (0, 1] in Lean;
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+          rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
+          `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared

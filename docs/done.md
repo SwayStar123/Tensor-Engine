@@ -2,6 +2,10 @@
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 
+- **P0.7.4 rank-one Muon step (2026-10-12).** For every positive matrix shape, proved the shipped Frobenius-normalised,
+  transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
+  and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
