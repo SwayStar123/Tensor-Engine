@@ -9,6 +9,9 @@
    θ'* = (θ*, μ*) (`NonSmooth.LocReg.eval`: the row map is locally regular, `locReg_stGM`, the moments enter as
    1-Lipschitz parameters), θ' → θ'* in probability (`thetaHatPW_cvp` and the hypothesis on the moments, transported by
    the same resampling), and the LLN with a random parameter (`NonSmooth.lln_param_reg`) concludes. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.PwBlock
 import TensorEngine.Proofs.Blocks.Stat
 

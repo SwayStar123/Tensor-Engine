@@ -7,6 +7,12 @@
    a coefficient 1/2 on it gives n). `Upper A r q e`: q N ≤ C (N^(val e))^2 for N ≥ 1; `Lower`: q N ≥ c (N^val e)^2
    with c > 0. An input with a positive coefficient needs an upper bound, one with a negative coefficient a lower
    bound (e.g. the input RMS a norm divides by). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.RuleCheck.Exp
 
 set_option linter.unusedSimpArgs false

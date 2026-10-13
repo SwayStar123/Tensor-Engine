@@ -25,7 +25,13 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Compression"
-LEAN_IMPORTS = ()
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
 _P = "Real.exp (z k) / (∑ i, Real.exp (z i))"

@@ -3,6 +3,7 @@
    `TrainThm.lean`). The expressions mirror `h1F`, `h2F`, `vF`, `d2F`, `tPhi`, `tPsi` term by term:
      h1_(t+1) = h1_t − η (δx1_t) relu'(h1_t)        (a step of an expression that itself contains steps),
      h2_t = W_0 x1_t/√n − η Σ_(r<t) ⟨x1_r, x1_t⟩ δh2_r,   δh2_t = ℓ'(f_t) v_t relu'(h2_t). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.MlpDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 

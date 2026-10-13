@@ -7,6 +7,9 @@
    over its dO output-side channels: when the channels are exchangeable the identity is the ratio-weighted statement
    dI E[(Z_k) x~_t] = dO E[y~_k Z_t], i.e. the transposed use of w carries Z-dot coefficient (dO / dI) E[y~ Z] / E[x~^2]
    along the forward input x~_t, the class ratio dO / dI. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Stat
 import TensorEngine.Proofs.Blocks.AttnWitness
 

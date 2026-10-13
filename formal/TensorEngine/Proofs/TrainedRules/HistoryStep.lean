@@ -9,6 +9,9 @@
    bounded entrywise for EVERY draw (`abs_adamDir_le`; Muon: every entry of a matrix of operator norm at most 1.21 is
    at most 1.21), hence satisfy `HistLayer` (History.lean), and truncation to a measurable event keeps `HistLayer`
    (`HistLayer.trunc`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.History
 import TensorEngine.Proofs.TrainedRules.Natural
 

@@ -2,6 +2,7 @@
    master theorem), by induction over (step, slot) of `val` in the `Plx` calculus. act, act', ℓ' and the norm's scale
    function sc Lipschitz (sc enters as a Lipschitz function of a moment coordinate; products have arbitrary degree,
    which `Plx` allows). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.PreNormLimit.RowsStab
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

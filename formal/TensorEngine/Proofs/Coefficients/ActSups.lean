@@ -6,7 +6,16 @@
    * silu:    F' = s (1 + x (1 - s)),   |F'| <= 5/4,  |F''| = |s' (2 + x (1 - 2 s))| <= 1/2   (true: 1.0998, 1/2);
    * gelu:    F' = Phi + x phi,         |F'| <= 5/4,  |F''| = |phi (2 - x^2)| <= 4/5   (true: 1.129, 0.7979).
    Lipschitz bounds come from the mean value theorem on |F''|. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Analysis.SpecialFunctions.Sigmoid
+import Mathlib.Basic.Real.Sign
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Gelu.Pointwise
 

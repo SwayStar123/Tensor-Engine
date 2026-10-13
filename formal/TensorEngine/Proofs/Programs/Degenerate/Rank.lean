@@ -1,5 +1,8 @@
 /- Degenerate NETSOR⊤+ programs, part 3: rank stability of moment-free programs (the induction of `Exact.lean`'s
    header), and the master theorem without any nondegeneracy hypothesis for them. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

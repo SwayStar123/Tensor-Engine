@@ -5,6 +5,7 @@
    transposed one at row j is (1/n) Σ_l QG(R_j, R_l) with QG(u, w) = Uf(w_a ⊙ u_b) w_c, where
    Uf(p) = Σ_(s<t) adS(p_0, ..., p_s) is the accumulated Adam update of an entry of W (`Uf_bound`, `Uf_lip`:
    bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Programs.Outer.Basic
 

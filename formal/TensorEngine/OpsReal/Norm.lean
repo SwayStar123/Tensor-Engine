@@ -1,6 +1,10 @@
 /- Area Norm's executable ops (`TensorEngine/Ops/Norm.lean`) over ℝ: bridge lemmas from their fold forms to
    Mathlib's, used by `TensorEngine/Proofs/Norm.lean`. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Norm
 

@@ -5,6 +5,9 @@
    weight entry with slope ∝ x_p0 (the router or W_up entry of row a, column p0), and x_p0 ≠ 0 a.s. (affine in one
    entry of W_0). So `mxStep_grad` applies a.s.: the executed step is gradient descent on the loss for almost every
    initialisation (`moe_step_grad_ae`), for every activation differentiable away from 0 (ReLU, GELU, ...). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeTrainGrad
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

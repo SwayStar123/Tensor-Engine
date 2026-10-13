@@ -28,8 +28,11 @@ from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 AREA = "ActLower"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executed activations
 # over ℝ, the GP kernel recursion (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise", "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.Limits.Defs",
+LEAN_IMPORTS = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.CDF",
+                "Mathlib.Probability.Distributions.Gaussian.Real",
+                "TensorEngine.OpsReal.Elementwise", "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.Limits.Defs",
                 "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.ActLower.CdfCheck")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- forward: E[phi(X)^2] is bounded below ----------------------------------------------------------------------
 

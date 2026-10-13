@@ -7,6 +7,7 @@
      equal to h1_s ≠ 0, and {h1_s = 0} is null by induction (h1_0 = ξ_0).
    The pivots are those that `NonDegenerateG` provides (uses of W used again later), plus the last forward use of W
    (a hypothesis, needed only for the moments ⟨δh2_r, δh2_T⟩ of the last block). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

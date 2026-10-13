@@ -1,6 +1,8 @@
 /- The backward recursion of the executed residual network is the gradient of the loss (coordinate derivatives of
    ℓ ∘ f through the executed ops): ∂L/∂u_i = δ_0,i/n, ∂L/∂v_i = ℓ'(f) x_L,i/n, ∂L/∂W_l,ij = c δ_(l+1),i act(x_l,j)/(n √n)
    (`gradU`, `gradV`, `gradW`), for act differentiable with derivative act' and ℓ differentiable with derivative ℓ'. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.Calculus.Deriv.Prod
 import TensorEngine.Proofs.ResidualLimit.GradTail
 
 open Finset

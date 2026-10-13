@@ -4,6 +4,8 @@
    N ≥ 1080, for T = H = 4 it is N ≥ 1680 (all within the widths of real models). The proof bounds the four terms of
    `probBound`: the operator-norm term and the chi-square term are exponentially small (≤ 1/100 and ≤ 1/25, the latter from
    d_model ≥ 250 T by Bernoulli), and the two Markov terms are at most T H (22 + (5/4) H²) / N ≤ 2/5. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedAttention.GaussProb
 
 set_option linter.unusedSimpArgs false

@@ -3,6 +3,8 @@
    (`x0Row_law`), and the exact identification of the executed stream with the program (`rState_exec` at t = 0, `val_x0`).
    The program used is the T = 0 program with the backward functions dact = dl = 0 (they do not enter the forward
    stream; the master theorem needs them Lipschitz). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.Init
 import TensorEngine.Proofs.PreNormLimit.ExecLimit
 import TensorEngine.Proofs.ResidualLimit.Gauss

@@ -8,6 +8,7 @@
    (Jensen for lower integrals: the L¹ rates). Two inputs: `Rates/Ortho.lean` (the law of a pair of rows:
    Gram–Schmidt and rotation invariance), `Rates/Chol.lean` (Cholesky perturbation), `Rates/Gauss2.lean`
    (Gaussian pair averages), `Rates/PairLayer.lean` (one layer), `Rates/Pair.lean` (depth). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Rates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Rates.Pair

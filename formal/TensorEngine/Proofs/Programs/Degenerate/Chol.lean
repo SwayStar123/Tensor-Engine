@@ -3,6 +3,7 @@
    to be nonzero in the limit. Here a pivot may be zero in the limit provided the empirical pivot is zero with
    probability → 1 (rank stability, in probability): then both the empirical and the limit quotients are x / 0 = 0
    on the good event (Lean's division by zero), so the coefficients still converge. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Chol
 
 open MeasureTheory ProbabilityTheory Filter Topology

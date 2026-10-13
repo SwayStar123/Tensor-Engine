@@ -4,6 +4,9 @@
    Gram matrix of L² functions, so its pivot radicands are ≥ 0 and a zero pivot b forces Γ_ab = Σ_(t<b) L_bt L_at
    (`gram_offdiag_of_pivot_zero`, Gram-Schmidt for a positive semidefinite form). The second moments of the
    G-vars converge (`netsor_reuse_second_moments_free`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Special
 import TensorEngine.Proofs.Programs.Degenerate.GS
 import TensorEngine.Proofs.Programs.General.X.MPivot

@@ -2,6 +2,8 @@
    event (failure <= L (81 e^-8)^n) and the embedding's scale nrm u >= m for every m < |s0| (`preInit_ms_limit` at l = 0:
    ms(u) -> s0²). So the condition `rho + 8 S A |gamma| <= nrm u` of `oneStep_uniform_embed` is not vacuous: it holds with
    probability -> 1 whenever s0 > rho + 8 S A |gamma|, jointly with the operator-norm event. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.PreNormLimit.InitLimit
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.PreNormLimit.Witness

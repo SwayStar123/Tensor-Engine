@@ -2,6 +2,7 @@
    hypothesis of `relu_adam_limit` on the limit first-layer pre-activations h1*_r is a theorem for every
    0 ≤ β₁ < 1 (`relu_null_h1_mom`, from `null_h1_mom` and the nonzero pivots of the transposed uses), so the limit
    holds with no hypothesis beyond the hyperparameter ranges (`relu_adam_limit_momentum`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Final
 import TensorEngine.Proofs.AdamRelu.NullMom
 

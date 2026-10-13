@@ -11,6 +11,7 @@
    (a bound ms ≤ g² / n, a lower bound c n qx ≤ ...) and is converted by the bound that points the right way
    (`SizeTheta.lower_le`, `SizeTheta.le_upper`), the constants absorbed into the claim's constant. -/
 import TensorEngine.Proofs.RuleCheck.Scale
+import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -10,6 +10,10 @@
    * `contract_init_forward_conditional`: with the query's second-moment matrix sa(x)² I and the key row's squared
      norm d sb(x)² given x, E[S²] = factor² d E_x[sa(x)² sb(x)²], for every pair (q, k), the self score included.
 -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

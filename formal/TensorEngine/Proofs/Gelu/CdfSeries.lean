@@ -5,6 +5,9 @@
    * ∫_0^q expPoly n = `cdfSeries q n`, so for q ≥ 0: cdfSeries q (2m) ≤ ∫_0^q e^{−t²/2} ≤ cdfSeries q (2m + 1);
    * Φ(q) = 1/2 + (∫_0^q e^{−t²/2}) / √(2π), √(2π) ∈ [sqrtTwoPiLo, sqrtTwoPiHi];
    * `cdfOk_sound`: if `cdfOk m a b lo hi` then lo ≤ Φ(v) ≤ hi for every v ∈ [a, b]. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.ActLower.CdfCheck
 

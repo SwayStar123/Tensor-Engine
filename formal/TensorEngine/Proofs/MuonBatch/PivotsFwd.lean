@@ -3,6 +3,7 @@
    G-vars of the transposed uses of step t − 1 (resp. the first-layer columns, at step 0) so that h1 of the columns
    t B + a (a < b) does not move while h1_p does: h1_(tB+a) = base − (η/B) Σ_a' K_(a'a) δx1_(a') act'(h1_(a')), and
    K z = e_b has a solution z. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.PivotsMu
 
 set_option linter.deprecated false

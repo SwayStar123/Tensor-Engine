@@ -6,6 +6,7 @@
    forms of a standard Gaussian and the coupling of Gaussian averages; `Layer.lean`: one layer for K inputs;
    `Depth.lean`, `Final.lean`: the induction over depth and the pre-activation consequences; `Pair.lean`: K = 2 in
    the Cholesky language of round 3; `Train.lean`: a rate for one μP SGD step. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RatesPair
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RatesPair.Pair

@@ -11,6 +11,9 @@
        derivative dS_0 vanishes, so in the frozen program the input of the backward uses of W_Q^h and W_K^h at step 0 is
        the zero vector (their G-vars vanish) and the input H_1p reaches W_Q^h, W_K^h only through bz^V, which does not
        involve them: the frozen average of ⟨fz^Q_1p, fz^K_1q⟩ is ODD under W_Q^h ↦ −W_Q^h. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
 import TensorEngine.Proofs.AttentionHeads.Limit
 

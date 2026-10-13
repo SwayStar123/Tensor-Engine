@@ -1,6 +1,9 @@
 /- Column splitting with a projection: for a unit vector u, W_w0ᵀ u is a standard Gaussian vector independent
    of the family with W_w0 replaced by (I − u uᵀ) W_w0 (`col_rest`), and the corresponding push-forward lemma
    (`map_colSplitT`). The transposed counterpart of `rank_one` / `map_rowSplit`. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Transpose.ResampleT
 
 open MeasureTheory ProbabilityTheory Finset

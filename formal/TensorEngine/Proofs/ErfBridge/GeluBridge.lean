@@ -2,6 +2,7 @@
    (`realErf`: Maclaurin / continued fraction / ±1, exact arithmetic) in place of the true erf, against
    x Φ(x) and dy (Φ(x) + x φ(x)). The same generic `Ops.gelu` / `Ops.geluVjp` are used, with the `ScalarErf ℝ`
    instance replaced locally (`geluWith`, `geluVjpWith`); the difference is x/2 (e s − erf s), s = x √(1/2). -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.ErfBridge.Total
 
 namespace TensorEngine.ErfBridge

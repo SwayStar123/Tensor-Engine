@@ -4,6 +4,7 @@
    from it; `forward_graph_sound_of_claims` instantiates the graph theorem: in a graph where every op's claim
    holds for the actual quantities, every tensor's second moment has the scale the forward pass propagates.
    A case without a per-op theorem has no constructor, so such a graph cannot be given an `FwdHyp` (honest). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.PerOp7
 import TensorEngine.Proofs.RuleCheck.ForwardTied

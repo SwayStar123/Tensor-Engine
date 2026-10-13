@@ -16,7 +16,9 @@ from __future__ import annotations
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RuleBundles.Real",)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
 # scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the

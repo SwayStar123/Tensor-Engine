@@ -5,6 +5,9 @@
    every earlier use of u's class (so that the earlier Gram-Schmidt directions do not depend on it). Here it suffices
    that the limit INPUTS of the earlier uses of the class do not depend on ξ_j (`hind`): then their directions, which are
    built from the inputs by the Gram-Schmidt recursion (`GenX.sg_dir_rec`), do not either (`sg_update_of_ind`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset

@@ -6,6 +6,10 @@
    moment τ̂_w (w < T) is ≥ κ (`gvarsT_moment_congr`); if the limits satisfy τ*_w > κ, that event has probability
    → 1 (τ̂_w → τ*_w in probability, a polynomial in finitely many moments), so the executed program converges to
    the clipped program's limit (`muon_exec_limit`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Muon.Exec
 import TensorEngine.Proofs.Programs.Muon.PL
 

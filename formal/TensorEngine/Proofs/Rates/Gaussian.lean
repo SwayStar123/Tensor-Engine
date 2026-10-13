@@ -2,6 +2,10 @@
    the exact mean-square error of an iid average, the fourth moment of φ(Z), and the Lipschitz dependence of
    Gaussian averages on the standard deviation √v (the only place the rate can degrade: |√v − √q| ≤ |v − q|/√q
    needs q > 0). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.Rates.Defs
 

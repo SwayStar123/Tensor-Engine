@@ -1,6 +1,10 @@
 /- The standard normal CDF Φ = `Ops.normCdf` (Mathlib's `cdf (gaussianReal 0 1)`) and density φ = `Ops.normPdf`:
    Φ(x) = ∫_{(−∞, x]} φ, Φ' = φ (`hasDerivAt_normCdf`), Φ strictly increasing with 0 < Φ < 1, Φ(−x) = 1 − Φ(x),
    Φ(0) = 1/2; φ continuous, even, positive, and |x| φ(x) ≤ 1/4. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.Real.Pi.Bounds
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal.Gelu
 
 open MeasureTheory ProbabilityTheory Set

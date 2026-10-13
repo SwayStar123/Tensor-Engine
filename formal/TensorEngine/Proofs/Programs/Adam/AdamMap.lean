@@ -6,6 +6,8 @@
    N = √(Σ_r d_r g_r²) (d_r = (1 − β₂) β₂^(t−1−r)/(1 − β₂^t) > 0). Then |M| ≤ (Σ_r |a_r|/√d_r) N
    (`ratio_num_le`), so |update| ≤ |c₁| Σ_r |a_r|/√d_r; and |N − N'| ≤ (Σ_r √d_r) ‖g − g'‖ (`ratio_den_lip`), so
    the update is Lipschitz with constant |c₁| (Σ|a_r| + (Σ|a_r|/√d_r)(Σ√d_r))/ε. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Defs
 
 open Finset
