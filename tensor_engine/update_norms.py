@@ -27,7 +27,8 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import POSITIONS_RANK, Stated, Structure
-from .calculus import Elementwise, Orthogonal, Transform, _difference, _linear_map
+from .calculus import (Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _difference,
+                       _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
@@ -66,6 +67,11 @@ class UnitRMS(Transform):
     def name(self):
         return f"{self.inner.name}_rms"
 
+    @property
+    def memory_class(self):
+        imposed = (MemoryClass.FIXED,) if self.by == "actual" else ()
+        return _composed_memory_class(self.name, self.inner, *imposed)
+
     @classmethod
     def variants(cls):
         return (cls(),)                 # Moonlight / Kimi's 0.2
@@ -82,6 +88,21 @@ class UnitRMS(Transform):
     @property
     def assumes(self):
         return self.inner.assumes
+
+    def assumptions_for(self, first_update):
+        return self.inner.assumptions_for(first_update)
+
+    @property
+    def second_moment_normalised(self):
+        return self.inner.second_moment_normalised
+
+    @property
+    def output_homogeneity(self):
+        return (0, 0) if self.by == "actual" else self.inner.output_homogeneity
+
+    @property
+    def damping_homogeneity(self):
+        return self.inner.damping_homogeneity
 
     @property
     def normalises_after_filter(self):
@@ -114,6 +135,9 @@ class UnitRMS(Transform):
 
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed())
+
+    def resolved(self, geometry):
+        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
     def execute(self, g, state, t, betas, eps):
         self._executed()
@@ -174,6 +198,7 @@ class Balanced(Transform):
     momentum: float = 0.95
     tau: float = 1e-3
     iterations: int = 11
+    memory_class = MemoryClass.FIXED
     side: str = "in"
     executable = True
     normalises_after_filter = True
@@ -223,7 +248,7 @@ class Balanced(Transform):
         return out
 
     def vectors(self):
-        return Elementwise()
+        return Elementwise(memory_class=self.memory_class)
 
     def first_step(self, law):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim

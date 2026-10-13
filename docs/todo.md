@@ -538,9 +538,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        feature-reduction output dimensions, physical layout propagation through remaining primitives,
        noncanonical reduction layout support,
        growing-count scaling rules,
-       concatenation over physical axes, spatial-pool TP physical layouts and max-pool rules,
-       position-mean covariance-aware fluctuation transforms/first-step statistics
-       and spatial-pool moment/first-step statistics; TP position_mean with keepdim=False
+       concatenation over physical axes,
+       exact tied-leading max-pool TP expansions, position-mean and spatial-pool covariance-aware TP fluctuation
+       transforms/moment/first-step statistics;
+       TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
@@ -553,9 +554,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        embedding `max_norm` / sparse gradients, and MultiheadAttention
        cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
-    5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
-       done, as is the non-uploading release package check (`tools/package_check.py`; `docs/done.md`). Open: a
-       separately authorized versioned PyPI release, which needs a license and absolute README links.
+    5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
+       check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
+       README links.
     6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
        transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
        scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
@@ -574,18 +575,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
-    8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
-       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
-       n × n noise: n ≫ 10⁶). `Orthogonal`'s width exponents are the saturated (polar-like) branch: state that as an
-       assumption with its validity range (N5, MP knee p ≈ a¹⁰, N_cov = B S2²/S4). The lr exponent is set by the
-       input-weighted H_U = tr(U C_in Uᵀ), not entry RMS: check whether the engine's Muon lr rule rests on entry RMS or
-       on the output change, and state the joint x / δ model it assumes. External: the current exponent is right iff
-       κ_in = H_U / tr C_in = Θ(1) on the evaluated input law (correction +z/2 for κ_in ∝ n^−z); state that assumption. External (sixth follow-up): the assumption is role-specific (unrotated, separately
-       orthogonalised K is blind to a shared input mean on the fresh law; SwiGLU's down input has mean fraction
-       ≈ 0.70/r_eff at independent init; O reads the attention-output covariance), and the depth factor L^(α−1) needs
-       transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
-       Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
-       obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
+    8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
+       evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
+       Open: derive and expose structural capture, persistence across updates and transported depth-coherence obligations.
     9. **Fixed-filter and asymmetric-noise batch / duration outputs** (external, `adam_clock_rule.md` eighth and ninth
        follow-ups; extends P0.10.6). Fixed-coefficient Muon, Lion and momentum sign in centred weak noise: η, λ ∝ √(B/D);
        signal-dominated fixed coefficients or horizon memory: η ∝ B/D, λ ∝ 1. Fixed-β Adam: state the centring condition
@@ -631,6 +623,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
+
+12. **Test runtime follow-up.** Reduce the sampled-walk and uncached rulecheck corpus costs (no caching of mutable
+    objects); re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch
+    `impl3-leanimp-1629b`): ~230 proofs import the whole rule model; a real reduction needs proofs to depend only on
+    the claims they use.
 
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;

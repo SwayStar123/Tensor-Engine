@@ -128,6 +128,47 @@ def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
     assert all(torch.equal(p, b) for p, b in zip(opt.params, before))
 
 
+def test_anytime_betas_use_each_groups_resolved_memory_class():
+    """A normalised sphere has fixed memory while the same raw Adam transform follows the duration clock."""
+    from tensor_engine.calculus import transform_named
+
+    sphere = torch.nn.Parameter(torch.eye(2))
+    raw = torch.nn.Parameter(torch.ones(2))
+    groups = [
+        {"params": [sphere], "lr": 1.0, "transform": transform_named("adam"),
+         "sphere": True, "step": "normalized"},
+        {"params": [raw], "lr": 1.0, "transform": transform_named("adam"), "sphere": False},
+    ]
+    opt = EngineOptimizer(groups, betas=(0.8, 0.6), lr_free=True, anytime=True,
+                          window=2, check_every=1)
+    assert [group["memory_class"] for group in opt.param_groups] == ["fixed", "slow"]
+    opt.t = opt.t0 = 1
+    opt.eta0 = 0.01
+    sphere.grad = torch.ones_like(sphere)
+    raw.grad = torch.ones_like(raw)
+    opt.step()
+    assert opt.param_groups[0]["betas"] == (0.8, 0.6)
+    assert opt.param_groups[1]["betas"] == pytest.approx((0.9, 0.8))
+
+
+def test_adam_bias_correction_tracks_varying_beta_products():
+    """A constant gradient stays a unit Adam direction as both EMA clocks change between steps."""
+    parameter = torch.nn.Parameter(torch.zeros((), dtype=torch.float64))
+    opt = EngineOptimizer([{"params": [parameter], "lr": 1.0, "direction": "adam"}], eps=0.0)
+    beta_pairs = ((0.8, 0.6), (0.9, 0.8), (0.9333, 0.8667))
+    updates = []
+    for betas in beta_pairs:
+        opt.param_groups[0]["betas"] = betas
+        parameter.grad = torch.ones_like(parameter)
+        before = parameter.item()
+        opt.step()
+        updates.append(before - parameter.item())
+
+    # Cumulative-product bias correction makes m_hat = sqrt(v_hat) = 1; allow only float64 rounding.
+    assert updates == pytest.approx([1.0] * len(beta_pairs), rel=0.0,
+                                    abs=4 * torch.finfo(torch.float64).eps)
+
+
 def test_anytime_does_not_fire_on_a_random_walk():
     """Pure-noise gradients: a random walk on the sphere is not confinement (the curvature-corrected
     null). Before the audit's fix the detector fired on this."""

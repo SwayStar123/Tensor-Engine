@@ -97,18 +97,47 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
 
 
-def test_sampled_walk_is_bitwise_stable_when_its_cache_grows():
+def sampled_walk_is_bitwise_stable_when_its_cache_grows(shape):
     """A sampled walk is an immutable prefix when later callers request more precision."""
-    shapes = ((16, 24), (24, 16), (20, 20))
     sampled_map._NULL_MAPS.clear()
-    for shape in shapes:
-        transform = transform_named("muon")
-        source = sampled_map.null_correlation_map(transform, *shape)
-        result = walk.noise_walk(*shape, group("muon"), WINDOWS)
-        count = len(source.values)
-        source.refine(walk.WALK_MAP_ERROR / 2)
-        assert len(source.values) > count
-        assert walk.noise_walk(*shape, group("muon"), WINDOWS) == result
+    transform = transform_named("muon")
+    source = sampled_map.null_correlation_map(transform, *shape)
+    result = walk.noise_walk(*shape, group("muon"), WINDOWS)
+    count = len(source.values)
+    source.refine(walk.WALK_MAP_ERROR / 2)
+    assert len(source.values) > count
+    assert walk.noise_walk(*shape, group("muon"), WINDOWS) == result
+
+
+def sampled_map_matches_scalar_grid_reference(shape):
+    """Each of five grid columns is the corresponding independent scalar-rho calculation."""
+    rows, cols = shape
+    direction = transform_named("muon").null_map_sampler()
+    source = sampled_map.SampledMap.__new__(sampled_map.SampledMap)
+    source.rows, source.cols, source.device, source.seed = rows, cols, "cpu", 23
+    source.batched = torch.func.vmap(direction)
+    source.grid = np.asarray(sampled_map.NULL_MAP_GRID[:5])
+    source.chunk_size = 4
+    source.batch_size = 4
+    source._chunks = []
+
+    actual = source._draw_chunk(0)
+    generator = torch.Generator().manual_seed(source._chunk_seed(0))
+    batch = torch.randn(source.chunk_size * 2 * rows * cols, generator=generator).reshape(
+        source.chunk_size, 2, rows, cols
+    )
+
+    def unit(value):
+        value = value.double()
+        return value / value.norm(dim=(1, 2), keepdim=True)
+
+    a, z = batch[:, 0], batch[:, 1]
+    ua = unit(source.batched(a))
+    expected = np.stack([
+        (ua * unit(source.batched(rho * a + math.sqrt(1 - rho * rho) * z))).sum(dim=(1, 2)).numpy()
+        for rho in source.grid
+    ], axis=1)
+    np.testing.assert_array_equal(actual, expected)
 
 
 def test_sampled_walk_is_bitwise_independent_of_shape_call_order():

@@ -385,9 +385,13 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
         before = free.detach().clone()
         rule = anytime(opt.duration_rules, opt.t + 1, opt.t0)
         lr, wd = 0.5 * opt.eta0 * rule["lr"], 0.3 * rule["weight_decay"]
+        duration = anytime(opt.beta_duration_rules[1], opt.t + 1, opt.t0)
+        beta1 = 1 - duration["one_minus_beta1"]
+        old_m = opt.state[free]["m"].clone()
         opt.step()
         assert opt.param_groups[1]["weight_decay"] == wd
-        assert torch.allclose(free, before * (1 - lr * wd) - lr * free.grad, atol=1e-7, rtol=0)
+        direction = beta1 * old_m + free.grad
+        assert torch.allclose(free, before * (1 - lr * wd) - lr * direction, atol=1e-7, rtol=0)
     opt.load_state_dict(saved)
     opt.step()
     assert opt.param_groups[1]["weight_decay"] == 0.3 * anytime(opt.duration_rules, 4, 3)["weight_decay"]

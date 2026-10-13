@@ -83,7 +83,7 @@ def test_lora_adapters_get_rules():
 def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters():
     rules = parameterize(derive_for(lora(), ADAM), ADAM)
     r = rules["W"]
-    assert (r.lr, r.eps, r.weight_decay, r.one_minus_beta) == (None, None, None, None)
+    assert (r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2) == (None,) * 5
     assert r.init_std == n(width="-1/2") and r.multiplier == Mono()
 
 
