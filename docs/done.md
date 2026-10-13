@@ -1,4 +1,10 @@
 # Done
+- **P0.5 copy-aware mHC rules (2026-10-12).** Added centered copy propagation and finite-Sinkhorn bounds; unsupported
+  nonlinear, positive-epsilon, and later-onset cases remain in `todo.md`.
+
+- **P0.5 copy deviations (2026-10-11).** Added graph-derived deviation and centered-gradient propagation; remaining
+  validation and formal gaps are in `todo.md`.
+
 - **P0.8.1 (2026-10-11).** Added per-kind attribute serialization witnesses and Lean protocol-consumption gates
   for tested contexts, with isolated mutation corpora and helper-read regressions. Cross-owner reads are not yet
   gated independently; remaining coverage and HEAD Lean validation: `todo.md`.

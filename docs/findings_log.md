@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Centered copy flow, Sinkhorn bounds, and transformed onset
+
+Finite nonnegative Sinkhorn products have a depth-uniform upper norm bound; matching lower and centered-deviation
+orders require zero epsilon and structural survival. Primitive-specific centered backward rules cover affine and
+bilinear ops, activations, and RMS normalisation; deterministic copy-indexed parameters remain exact until differing
+updates, whose first transformed onset is reported.
+
+Provenance: `python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl`; the
+conformance graph and DeepSeek replicas matched the initial orders and V4.1's first-step deficit but refuted the
+predicted step-2 closure, leaving later onset undetermined.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

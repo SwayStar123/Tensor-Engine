@@ -1,6 +1,9 @@
-"""`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent."""
+"""`solve.evaluate`'s stream loop reports a slowly converging stream as an explicit error."""
+import pytest
+
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.rules import ParamScales
 
 n = Mono.of
@@ -39,7 +42,5 @@ def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
     """Below the sweeps it needs, evaluate reports no fixed point within the cap, not divergence."""
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 20)
     g, scales = slow_stream()
-    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
-    message = [i for i in d.issues if "fixed point" in i]
-    assert message and "within 20 sweeps" in message[0]
-    assert not any("without bound" in i for i in d.issues)
+    with pytest.raises(DerivationError, match=r"stream changes did not reach a fixed point within 20 sweeps"):
+        solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)

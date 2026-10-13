@@ -1,0 +1,289 @@
+"""Propagate deviations from copy symmetry and their centered gradients."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from . import rules
+from .assumptions import GradientScale, Stated
+from .exponents import Mono, mono_max
+from .errors import DerivationError
+from .graph import Graph, Op, Tensor
+from .primitives import of
+from .rules import Channel, ParamScales
+
+COPY_DEVIATION = Stated(
+    "copy deviation",
+    "Copy-axis deviations propagate through primitive deviation rules; centered gradients use each primitive's "
+    "Jacobian rule. Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded input "
+    "density at each kink.")
+
+UNDAMPED_STEPS = Stated(
+    "undamped copy-breaking steps",
+    "A scale-invariant step can break copy symmetry at full update scale; `Transform.copy_power` determines its onset. "
+    "Steps linear in the gradient preserve the gradient's deviation order.")
+
+
+@dataclass(frozen=True)
+class Flow:
+    """Copy-symmetry flow for one graph axis."""
+    axis: str
+    tensors: frozenset[str]
+    derived: frozenset[str]
+    exact: frozenset[str]
+    per_copy: dict[str, bool]
+
+
+def exact_axes(graph: Graph) -> dict[str, frozenset[str]]:
+    """Copy axes that are structurally exact at each tensor in the given graph prefix."""
+    exact: dict[str, frozenset[str]] = {}
+    for op in graph.ops:
+        exact[op.output.name] = of(op).copy_flow(
+            op, [exact.get(t.name, frozenset()) for t in op.inputs])
+    return exact
+
+
+def flows(graph: Graph) -> tuple[Flow, ...]:
+    """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise)."""
+    names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
+    streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
+    for op in graph.ops:
+        if of(op).stream_role == "update":
+            streams.setdefault(Graph.stream_of(op.output).name, []).append(op.output.name)
+    out = []
+    for axis in names:
+        tensors = frozenset(name for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims))
+        per_copy, derived, sources = {}, set(), {}
+        for op in graph.ops:
+            near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
+            if op.param is not None and near and any(d.name == axis for d in op.param.shape):
+                random = not op.param.zero_init and not of(op).constant_param
+                per_copy[op.param.name] = per_copy.get(op.param.name, False) or random
+        for op in graph.ops:
+            name = op.output.name
+            carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
+                                                                             for j in of(op).copy_axes(op)}
+            if name in tensors and of(op).equivariant_at(op) and carried:
+                derived.add(name)
+                sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
+        exact = set(derived)            # the largest set closed under: exact sources, no per-copy parameter
+        while broken := {name for name in exact if any(s not in exact for s in sources[name])
+                         or ((p := graph.tensors[name].producer.param) is not None and per_copy[p.name])}:
+            exact -= broken
+        if tensors - exact:
+            out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))
+    return tuple(out)
+
+
+def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
+    """The graph inputs on the flow: no op derived them from the copies, so they deviate fully (their own scale)."""
+    return [t for t in graph.tensors.values() if t.producer is None and t.name in flow.tensors]
+
+
+def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update, ctx, flow: Flow) -> list:
+    """Return primitive deviation terms for one copy flow."""
+    per_copy = op.param is not None and op.param.name in flow.per_copy
+    none = [None] * len(devs)
+    parts = [(ctx.assumptions, devs, update if per_copy else None),
+             (rules.noise_assumptions(ctx.assumptions, Channel.NOISE), none,
+              p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
+    saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
+    try:
+        for assumptions, ins, deviation in parts:
+            if deviation is None and all(d is None for d in ins):
+                continue
+            ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
+            ctx.emitted = {c: [] for c in Channel}
+            q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
+            terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+    finally:
+        ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
+    return terms
+
+
+def deviation_of(op: Op, out_scale, xs: list, devs: list, p, update, ctx, flow: Flow):
+    """The deviation of op's output along the flow's axis (None: exact copies); a fully deviating tensor's is its own
+    ``out_scale``."""
+    # ``flow.exact`` describes initialization.  A deterministic parameter can
+    # subsequently acquire a per-copy update, and an init-exact downstream op
+    # can receive a deviation produced that way.
+    per_copy_update = op.param is not None and op.param.name in flow.per_copy and update is not None
+    if op.output.name in flow.exact and not per_copy_update and all(d is None for d in devs):
+        return None
+    if op.output.name not in flow.derived:
+        return out_scale
+    return mono_max(deviation_terms(op, xs, devs, p, update, ctx, flow))
+
+
+def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx) -> dict:
+    """Return tensor deviations along one copy flow."""
+    starts: dict[str, list[Tensor]] = {}
+    for op in graph.ops:
+        if of(op).stream_role == "update":
+            starts.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
+    from .solve import MAX_STREAM_ITERATIONS
+    dev: dict[Tensor, Mono | None] = {t: scale[t] for t in inputs(graph, flow)}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        previous = dict(dev)
+        for op in graph.ops:
+            if op.output.name not in flow.tensors:
+                continue
+            p = scales.get(op.param.name) if op.param else None
+            value = deviation_of(op, scale[op.output], [scale[t] for t in op.inputs], [dev.get(t) for t in op.inputs],
+                                 p, updates.get(op.param.name) if op.param else None, ctx, flow)
+            values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
+            dev[op.output] = mono_max(values) if values else None
+        if dev == previous:
+            return dev
+    raise DerivationError(f"copy deviations along {flow.axis} did not reach a fixed point within "
+                          f"{MAX_STREAM_ITERATIONS} sweeps; last state: {dev}")
+
+
+# ----- gradients ----------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class OpSymmetry:
+    """Copy-axis state for one primitive's backward rule."""
+    axes: tuple[frozenset[str], ...]
+    devs: tuple[dict, ...]
+    out_axes: frozenset[str]
+    out_dev: dict
+    out_scale: Mono
+    centered: dict
+    param_relative: dict
+    invariance: frozenset
+
+
+@dataclass(frozen=True)
+class Symmetry:
+    """Copy-axis state read by a backward pass."""
+    flows: tuple[Flow, ...]
+    deviations: dict
+    relative: dict
+    invariance: dict[str, frozenset]
+
+    def axes(self, t: Tensor) -> frozenset[str]:
+        return frozenset(f.axis for f in self.flows if t.name in f.tensors)
+
+    def at(self, op: Op, out_scale: Mono, centered_part: dict) -> OpSymmetry:
+        def devs(t):
+            return {a: self.deviations[(t, a)] for a in self.axes(t)}
+        name = op.param.name if op.param else None
+        return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
+                          self.axes(op.output), devs(op.output), out_scale, centered_part,
+                          {a: r for (p, a), r in self.relative.items() if p == name},
+                          self.invariance.get(op.output.name, frozenset()))
+
+    def param_centered(self, op: Op, xs: list, g: Mono, centered_out: dict, activation: Mono, a) -> dict:
+        """Per copy axis indexing a per-copy parameter, the centered part of its gradient (the output gradient times its
+        activation): the output gradient's centered part, and the gradient times the relative deviation of an input on
+        the flow that the activation reads (`rules.param_activation` probed)."""
+        out = {}
+        probe = Mono.of(probe=1)
+        for f in self.flows:
+            if op.param.name not in f.per_copy:
+                continue
+            if op.param.zero_init and op.param.is_matrix and self.relative.get((op.param.name, f.axis)) is None:
+                raise RuntimeError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                                   f"{op.param.name} is undetermined before that weight has grown")
+            part = centered_out.get(f.axis)
+            terms = [] if part is None else [part + activation]
+            for i, t in enumerate(op.inputs):
+                dev = self.deviations.get((t, f.axis))
+                moved = [x + probe if j == i else x for j, x in enumerate(xs)]
+                if dev is not None and rules.param_activation(op, moved, a).get("probe"):
+                    terms.append(g + activation + dev - xs[i])
+            out[f.axis] = mono_max(terms) if terms else None
+        return out
+
+
+def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
+    """Return the default centered VJPs for a primitive."""
+    out = [{} for _ in op.inputs]
+    for axis in sym.out_axes:
+        part = sym.centered.get(axis)
+        passed = None if part is None else primitive.backward(op, xs, part, p, factor, a)
+        dev = sym.out_dev.get(axis)
+        rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
+        if (primitive.affine and rho is None and op.param is not None and op.param.zero_init
+                and op.param.is_matrix and axis in sym.param_relative):
+            raise RuntimeError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                               f"{op.param.name} is undetermined before that weight has grown")
+        for i, g in enumerate(grads):
+            if axis in sym.axes[i] and g is not None:
+                terms = ([] if passed is None else [passed[i]]) + ([] if rho is None else [g + rho])
+                out[i][axis] = mono_max(terms) if terms else None
+    for i, g in enumerate(grads):
+        for axis in sym.axes[i] - sym.out_axes:
+            out[i][axis] = g
+    return out
+
+
+def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
+    """Centered VJPs for a bilinear map: ``d(J_i(other) g) = J_i(other) dg + J_i(dother) g``."""
+    grads = primitive.backward(op, xs, g, p, factor, a)
+    out = [{}, {}]
+    for i, other in ((0, 1), (1, 0)):
+        for axis in sym.axes[i]:
+            part = sym.centered.get(axis)
+            terms = [] if part is None else [primitive.backward(op, xs, part, p, factor, a)[i]]
+            dev = sym.devs[other].get(axis)
+            if dev is not None:
+                terms.append(grads[i] + dev - xs[other])
+            out[i][axis] = mono_max(terms) if terms else None
+    return grads, out
+
+
+# ----- over optimizer steps -----------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class CopyOnset:
+    """Copy-gradient deficits through the validated steps; later nonlinear steps are undetermined."""
+    deficit: dict[str, tuple[Mono | None, ...]]
+    stated: tuple[Stated, ...]
+    undetermined_after: int | None = None
+
+
+def onset(graph: Graph, derivation, optimizer, linear_steps: bool = False) -> CopyOnset | None:
+    """Compute per-copy gradient deficits until linear steps converge; nonlinear transforms report only their validated onset."""
+    from . import solve
+    from .param_geometry import param_geometry
+    fs = flows(graph)
+    if not fs:
+        return None
+    geometry = param_geometry(graph)
+    full = {(name, f.axis): derivation.scales[name].mu for f in fs for name in f.per_copy}
+    state: dict[tuple[str, str], Mono | None] = {key: None for key in full}
+    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
+    reference = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=full)
+    readings = []
+    limit = solve.MAX_STREAM_ITERATIONS if linear_steps else 1
+    for _ in range(limit):
+        d = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=state)
+        moved = dict(state)
+        for (name, axis), part in d.param_centered.items():
+            r = d.params.get(name)
+            if r is None or part is None or not graph.params[name].trainable:
+                continue
+            param = graph.params[name]
+            linear = linear_steps or optimizer.noise_powers(param, geometry[name])[0]
+            size = r.mu + (r.grad - derivation.params[name].grad if linear else Mono())
+            power = 1 if linear_steps else optimizer.transform_for(param, geometry[name]).copy_power(not readings)
+            step = size + (part - r.grad) * power
+            moved[(name, axis)] = step if state[(name, axis)] is None else state[(name, axis)].max(step)
+        if moved == state:
+            break
+        state = moved
+        readings.append(solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors,
+                                       copy_updates=state))
+    else:
+        if linear_steps:
+            raise DerivationError(f"copies.onset: the per-copy deviations did not reach a fixed point: {state}")
+
+    def grad(d, name):
+        r = d.params.get(name)
+        return None if r is None else r.grad
+    names = [name for name, r in reference.params.items() if any(grad(d, name) != r.grad for d in readings)]
+    return CopyOnset({name: tuple(None if grad(d, name) is None else grad(d, name) - reference.params[name].grad
+                                  for d in readings) for name in names},
+                     (COPY_DEVIATION,) if linear_steps else (COPY_DEVIATION, UNDAMPED_STEPS),
+                     None if linear_steps else 1)

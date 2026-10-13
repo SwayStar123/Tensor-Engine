@@ -49,7 +49,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax"}
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FIXED_SUM_ANNIHILATION"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
@@ -113,6 +113,8 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _OWN_CLAIM = ("an activation with its own Lipschitz / backward claim (softplus, sqrt_softplus): not yet modelled "
               "(NOT_YET_MODELLED_ACTIVATIONS; todo P0.8.1)")
+_FIXED_SUMS = ("mix weights with fixed sums come only from a doubly-stochastic producer (`sinkhorn`, "
+               "NOT_YET_MODELLED_KINDS): no modelled graph reaches the branch; model it with `sinkhorn` (todo P0.8.1)")
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
 
@@ -127,6 +129,12 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
     ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
+    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _FIXED_SUMS,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"): _FIXED_SUMS,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"): _FIXED_SUMS,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"): _FIXED_SUMS,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"): _FIXED_SUMS,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"): _FIXED_SUMS,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
