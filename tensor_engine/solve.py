@@ -962,12 +962,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _solve_memo.reset(token)
 
 
+def _gradient_sample(evaluated: Derivation, sample_name: str) -> Fraction:
+    """A ``grad[name]`` sample read off a derivation evaluated along one ray (0 for a parameter not in it)."""
+    parameter = sample_name.removeprefix("grad[").removesuffix("]")
+    return evaluated.params[parameter].grad.get("t") if parameter in evaluated.params else Fraction(0)
+
+
 def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[SolveCertificate, ...]) -> None:
     """Check every rendered envelope at every certified solve that maximised its variable."""
     rules = [(f"mu[{name}]", rule.mu) for name, rule in derivation.params.items()]
     rules += [(f"grad[{name}]", rule.grad_out + rule.activation)
               for name, rule in derivation.params.items() if rule.grad_out is not None]
     rules += [(f"alpha[{name}]", rule) for name, rule in derivation.factors.items()]
+    recomputed = {}     # per certificate: its primal evaluated again, independently of the sampled one
     for name, rule in rules:
         if not isinstance(rule, Envelope):
             continue
@@ -982,8 +989,11 @@ def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[Solve
                 if inputs != expected_inputs:
                     raise CertificateValidationError(
                         f"[{certificate.label}] gradient evaluation {name}: inputs differ from certified primal")
-                evaluator = (_gradient_evaluators.get() or {}).get(id(certificate))
-                if evaluator is None or evaluator(name, certificate.point) != certified:
+                if id(certificate) not in recomputed:
+                    evaluator = (_gradient_evaluators.get() or {}).get(id(certificate))
+                    recomputed[id(certificate)] = None if evaluator is None else evaluator(certificate.point)
+                evaluated = recomputed[id(certificate)]
+                if evaluated is None or _gradient_sample(evaluated, name) != certified:
                     raise CertificateValidationError(
                         f"[{certificate.label}] gradient evaluation {name}: sample is not certified by its inputs")
             elif name in certificate.names and certificate.names.index(name) in certificate.order:
@@ -1396,23 +1406,20 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             for certificate in certificate_list[before:]:
                 if certificate.infeasible:
                     continue
-                def evaluate_sample(sample_name, point, *, weights=w):
-                    certified_solution = {v: point[i] for i, v in enumerate(variables)}
-                    evaluated = evaluate_at({v: {"t": x} for v, x in certified_solution.items()}, weights)
-                    parameter = sample_name.removeprefix("grad[").removesuffix("]")
-                    return (evaluated.params[parameter].grad.get("t")
-                            if parameter in evaluated.params else Fraction(0))
+                def evaluate_point(point, *, weights=w):
+                    return evaluate_at({v: {"t": point[i]} for i, v in enumerate(variables)}, weights)
 
                 evaluators = _gradient_evaluators.get()
                 assert evaluators is not None
-                evaluators[id(certificate)] = evaluate_sample
+                evaluators[id(certificate)] = evaluate_point
+                evaluated = evaluate_point(certificate.point)
                 for name in graph.params:
                     if name in d.params:
                         sample_name = f"grad[{name}]"
                         certificate.sample_inputs[sample_name] = {
                             i: value for i, value in enumerate(certificate.point)
                         }
-                        certificate.samples[sample_name] = evaluate_sample(sample_name, certificate.point)
+                        certificate.samples[sample_name] = _gradient_sample(evaluated, sample_name)
         return solution
 
     def product(v, w):
