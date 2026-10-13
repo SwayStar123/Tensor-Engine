@@ -2262,20 +2262,19 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     assert convolution.attrs["spatial"] == expected
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("padding_mode", "reflect", "padding_mode='reflect' is not supported"),
-])
-def test_conv2d_rejects_unsupported_options_before_check(option, value, message):
+@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
+def test_conv2d_nonzero_padding_modes_execute(padding_mode):
     class Convolution(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.conv = nn.Conv2d(3, width, 3, padding=1, **{option: value})
+            self.conv = nn.Conv2d(3, width, 3, padding=1, padding_mode=padding_mode)
 
         def forward(self, x):
             return self.conv(x)
 
-    with pytest.raises(FrontendError, match=message):
-        trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=False)
+    traced = trace(Convolution, lambda _m: (torch.randn(2, 3, 8, 8),), (4, 8), {"x": "BCHW"}, check=True)
+    convolution = next(op for op in traced.graph.ops if "kernel" in op.attrs)
+    assert convolution.attrs["spatial"]["padding_mode"] == padding_mode
 
 
 def test_conv2d_string_padding_executes():

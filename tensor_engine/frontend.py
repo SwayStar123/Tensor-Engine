@@ -1553,13 +1553,14 @@ class _Builder:
                 y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
                 y.producer.attrs["physical_identity"] = True
             convolution = grouped.producer if mod.groups != 1 else y.producer
-            if mod.padding_mode != "zeros":
-                raise FrontendError(f"{path}: nn.Conv2d padding_mode={mod.padding_mode!r} is not supported")
             spatial = {"kernel_size": tuple(mod.kernel_size)}
             if tuple(mod.stride) != (1, 1):
                 spatial["stride"] = tuple(mod.stride)
-            if mod.padding != (0, 0):
+            if mod.padding != (0, 0) and mod.padding_mode == "zeros":
                 spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
+            if mod.padding_mode != "zeros":
+                spatial["padding_mode"] = mod.padding_mode
+                spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
             if tuple(mod.dilation) != (1, 1):
                 spatial["dilation"] = tuple(mod.dilation)
             if mod.groups != 1:
@@ -1642,7 +1643,8 @@ class _Builder:
         if option("need_weights", 4, True):
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires need_weights=False")
         if option("key_padding_mask", 3, None) is not None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is not supported")
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
+                                "its visible-key scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
         if attn_mask is not None:
