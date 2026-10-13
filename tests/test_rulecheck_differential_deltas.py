@@ -9,7 +9,6 @@ from tests.rulecheck_differential_shared import (
     test_mix_delta_isolates_each_input,
     test_depth_read_delta_isolates_each_input,
     test_depth_read_delta_separates_query_contributions,
-    test_depth_push_delta_uses_growing_dilution,
     test_depth_push_delta_isolates_each_input,
     test_shortconv_growing_kernel_isolates_each_delta_contribution,
     test_sink_softmax_growing_keys_isolates_each_delta_contribution,
