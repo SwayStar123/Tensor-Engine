@@ -126,6 +126,11 @@ def _slope_with_se(depths, values):
 
 
 def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
+    depths = list(depths)
+    if len(set(depths)) != len(depths) or len(depths) < 3 or min(depths) < 1:
+        raise ValueError(f"depths must be at least three distinct positive values, got {depths}")
+    if seeds < 2:
+        raise ValueError(f"seeds must be at least 2 for a seed spread, got {seeds}")
     for steps in (1, 2):
         for alpha in (0.5, 0.75, 1.0):
             for arm in ("frozen", "engine", "scaled"):
@@ -141,7 +146,8 @@ def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
                                   f"kappa={np.mean(values):.6g} spread={np.std(values, ddof=1):.6g} seeds={values}")
                     for channel in ("pre", "post"):
                         slope, se = _slope_with_se(depths, [row[channel] for row in rows])
-                        ratio = rows[depths.index(128)][channel] / rows[0][channel] if 128 in depths else None
+                        ratio = (rows[depths.index(128)][channel] / rows[depths.index(16)][channel]
+                                 if {16, 128} <= set(depths) else None)
                         suffix = "" if ratio is None else f" ratio128/16={ratio:.4f}"
                         print(f"SLOPE steps={steps} channel={channel} alpha={alpha} arm={arm} n={n}: "
                               f"{slope:.4f} +/- {se:.4f}{suffix}")
