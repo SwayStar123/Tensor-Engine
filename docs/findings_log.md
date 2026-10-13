@@ -3,6 +3,50 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-12 — Centered-backward orders require primitive premises
+
+Centered backward propagation follows each primitive's Jacobian: affine and bilinear maps centre algebraically,
+pointwise activations use the first-order variation of `phi'`, and RMS normalisation uses the variation of its
+degree-minus-one Jacobian. Other nonlinear primitives remain undetermined until they supply their own rule.
+
+## 2026-10-12 — Deterministic copy-indexed parameters preserve exact copies
+
+A parameter carrying a copy axis breaks value symmetry only when its per-copy values differ. A constant gain or norm
+parameter therefore preserves exact expanded copies before any update, including at a hyper-residual stream start;
+update-induced symmetry breaking remains a separate transition.
+
+## 2026-10-12 — Finite Sinkhorn products and hyper-residual conditions
+
+Finite nonnegative Sinkhorn products have a depth-uniform upper norm bound; a matching lower order requires zero
+epsilon and structural survival. Bounded zero-epsilon logits additionally contract centered copy deviations
+geometrically. Positive epsilon has no exact fixed sum, so its mixing change acts on the full stream.
+
+## 2026-10-12 — Copy onset starts after the selected parameter update
+
+The first copy-onset entry is the gradient after applying each named parameter's selected transform to its centered
+gradient deficit. The previous report accidentally returned the symmetric initialization reading, before the computed
+update, so its advertised optimizer dependence was not executed.
+
+## 2026-10-12 — Finite Sinkhorn fixes only its final-normalised sums
+
+A finite alternating Sinkhorn execution is not doubly stochastic, even with zero denominator epsilon: only the sums
+made by its final normalisation are exact. With positive epsilon neither axis has an input-independent sum. The engine
+now applies fixed-sum annihilation only to exact executed sums; all other residuals and their derivatives remain in the
+ordinary deviation rules. Hyper-residual mixing consequently requires an exact source-axis sum and uses zero epsilon.
+
+## 2026-10-11 — Copy deviations predict init orders; mixing L^0 is conditional
+
+**Predictions.** Later read gates and collapse have width orders n^-1 and the Sinkhorn gate n^-3/2; the first block is
+null. A first undamped sign/Adam step takes the square root of a small gradient-deviation deficit. The proposed mixing
+L^0 depth rule additionally assumes a depth-uniform positive lower bound on n*m, the evolving deviation recurrence,
+and a finite-Sinkhorn residual below the copy deviation; it is neither Lean-established nor a depth-transfer result.
+
+**Measurements.** The conformance graph and DeepSeek-V4/V4.1 reproduce the init orders. V4.1 reproduces the first-step
+-1/4 deficit, but both replicas contradict the predicted step-2 closure; later onset is therefore undetermined.
+Depth transfer for mixing was not measured. Reproduce the depth measurements with
+`python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl` and the CPU derivation
+checks with `python -m pytest tests/test_copies.py -q`.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

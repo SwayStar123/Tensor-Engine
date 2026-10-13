@@ -24,6 +24,7 @@ def _eps(op, ctx):
 class Norm(Primitive):
     kind = "norm"
     equivariant = True
+    constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
@@ -88,6 +89,27 @@ class Norm(Primitive):
         if op.attrs.get("norm_kind") == "l2":
             return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
+        from ..exponents import mono_max
+
+        grads = self.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(self.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
+                terms.append(grads[0] + dev - xs[0])
+            gain_dev = sym.param_relative.get(axis)
+            if gain_dev is not None:
+                terms.append(grads[0] + gain_dev)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,

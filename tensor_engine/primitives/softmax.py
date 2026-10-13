@@ -52,6 +52,21 @@ class Softmax(Primitive):
         # gives O(v)
         return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
 
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
+        from ..exponents import mono_max
+
+        grads = self.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            part = sym.centered.get(axis)
+            terms = [] if part is None else self.backward(op, xs, part, p, factor, a)
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                terms.append(grads[0] + dev - xs[0])
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
+
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
 

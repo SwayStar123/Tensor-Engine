@@ -15,6 +15,7 @@ from .base import Primitive
 class Expand(Primitive):
     kind = "expand"
     equivariant = True
+    affine = True
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
