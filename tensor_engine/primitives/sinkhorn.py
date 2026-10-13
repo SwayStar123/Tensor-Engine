@@ -15,6 +15,7 @@ BOUNDED_LOGITS = Stated(
     "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
     "and the derivative rules under-estimates")
 
+<<<<<<< HEAD
 def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
     x = logits.softmax(dim=-1) + eps
     x = x / (x.sum(dim=-2, keepdim=True) + eps)
@@ -26,6 +27,12 @@ def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
 
 def sinkhorn(logits, iters: int = 20, eps: float = 1e-6):
     return sinkhorn_project(logits, iters, eps)
+=======
+NEGLIGIBLE_EPS = Stated(
+    "negligible sinkhorn eps",
+    "the executed iteration adds eps (1e-6) to the first softmax and to every normaliser; the identities are exact "
+    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
+>>>>>>> master
 
 
 class Sinkhorn(Primitive):
@@ -125,7 +132,8 @@ class Sinkhorn(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return sinkhorn_project(xs[0], op.attrs["iters"], op.attrs["eps"])
+        from .. import torch_ops
+        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
@@ -136,7 +144,8 @@ class Sinkhorn(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
-        return (sinkhorn,)
+        from .. import torch_ops
+        return (torch_ops.sinkhorn,)
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value

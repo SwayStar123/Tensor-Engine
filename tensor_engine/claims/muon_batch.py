@@ -19,7 +19,7 @@ parameterization in another gauge.
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "MuonBatch"
 LEAN_IMPORTS = ("TensorEngine.Proofs.MuonBatch.Grad", "TensorEngine.Proofs.MuonBatch.FinalLimit",
@@ -43,7 +43,7 @@ _NETWORK = (
     "∂L/∂U = (1/B) Σ_b (δx1_b ⊙ act'(h1_b)) x_bᵀ/n, ∂L/∂v = (1/B) Σ_b ℓ'(f_b) act(h2_b)/n; they are the coordinate "
     "derivatives of L (`muon_batch_gradient`, act' and ℓ' being the derivatives). U and v take μP SGD steps (learning "
     "rate η n in this gauge: the engine's SGD exponents; `bStepU`, `bStepV`). W takes executed Muon steps "
-    "(`Programs.GenX.Muon.muonStep` = tensor_engine/torch_precond.py `_muon` then `EngineOptimizer._step` on its free "
+    "(`Programs.GenX.Muon.muonStep` = tensor_engine/calculus.Orthogonal.execute then `EngineOptimizer._step` on its free "
     "path: sphere=False, lr_free and anytime off): with G = ∂L/∂W the buffer M ← μ M + G (M_0 = 0), "
     "the direction O = `Ops.orthogonalise ks (ε0/√n) (G + μ M)` (Nesterov; Frobenius normalisation 1/(‖·‖_F + eps), then "
     "ks Newton-Schulz steps with Muon's quintic; the Lean op is differential-tested against "
@@ -325,4 +325,4 @@ MUON_BATCH_REPEATED = Claim(
 CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS,
                              MUON_RANK_CAP, MUON_BATCH_REPEATED)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

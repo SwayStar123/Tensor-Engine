@@ -4,7 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Steps.lean`; proo
 `formal/TensorEngine/Proofs/Steps.lean`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Steps"
 
@@ -306,4 +306,4 @@ CLAIMS = (SGD_STEP_TWO_LAYER, TRANSPOSE_REUSE_ACTION, SGD_STEP_CORRELATION, SIGN
 EXTRA_THEOREMS: tuple[str, ...] = ("transpose_reuse_mean",)
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

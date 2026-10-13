@@ -21,7 +21,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/StreamMix.lean`, 
 `formal/TensorEngine/Proofs/StreamMix.lean`; self-contained Mathlib statements, no `Ops.*`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
 
@@ -442,4 +442,4 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 }
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

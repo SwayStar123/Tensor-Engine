@@ -8,7 +8,7 @@ from tensor_engine import SGD, Assumptions, derive_for
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.validate import measure
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from .tp_models import attention_graph, unit
 
 

@@ -162,13 +162,23 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
+<<<<<<< HEAD
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
+=======
+           keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
+           depth := ← opt f "depth", dilution := ← opt f "dilution",
+           block := ← opt f "block", summed := ← opt f "summed",
+>>>>>>> master
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
-           normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
+           normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",
+           inputSizes := ← list f "insizes",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
-           selects := bool f "selects" }
+           selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
+           keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
+           erase := bool f "erase", scalarDecay := bool f "scalar_decay", copies := bool f "copies",
+           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none

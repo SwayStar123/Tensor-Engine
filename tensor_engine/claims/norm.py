@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 from __future__ import annotations
 
 from ..assumptions import NORM_EPS_DOMINANCE
-from .core import F, Claim
+from .core import F, Claim, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
@@ -237,4 +237,4 @@ CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NO
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

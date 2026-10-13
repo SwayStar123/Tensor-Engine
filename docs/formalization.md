@@ -154,14 +154,14 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   sum into G_j): Stein's identity for linear functionals of standard Gaussians (`positions_stein`); the exact second moment of
   the action, the per-coordinate coherence (the hypothesis of `sign_row_action` met with equality, P = (π/2) P_eff), and the
   mean-square error of the coordinate average (`positions_sign_action`); any bounded step, with the sign the maximally
-  coherent one (`positions_step_bound`, Adam with damping eps); P_eff = S_qq w / γ² as a functional of the covariance and
+  coherent one (`positions_step_bound`, Adam with damping eps); the unbounded epsilon-dominant linearisation G/eps has
+  exact fourth-moment action and mean-square laws with the same P_eff dilution (`positions_linear_step`); P_eff = S_qq w / γ² as a functional of the covariance and
   the backward signals: ≥ 1 by Cauchy-Schwarz, K for independent equal uses, K/(1+(K-1)ρ) ≤ 1/ρ for equally correlated uses,
   the π-factor size certificate of the gain (`positions_effective`); witness on the product Gaussian space
   (`positions_witness`: the headline identity for two independent uses, n(n-1)/π + n, for every n). What this says: the
   engine's law holds exactly in the Gaussian leave-one-out model. P_eff is defined in the model as S_qq w / γ², so the
   agreement is close to definitional; the P_eff of a trained network is not addressed. Not covered: directions changing
-  between steps, non-Gaussian inputs, trained networks beyond the TP step (engine finding 6 narrows to this), the linear
-  regime (unbounded step) as a Lean theorem.
+  between steps, non-Gaussian inputs, or trained networks beyond the TP step (engine finding 6 narrows to this).
 - [x] flat / orthogonal (Muon): ‖Qx‖² = ‖x‖² − ‖x − QᵀQx‖² (rows orthonormal), the maximum gain on the row space (`flat_update_action`)
 - [x] calculus entries (`tensor_engine/calculus.py` computes them from `claims/calculus.py`; statements are about
   the mathematical transforms, with numeric checks against the executed `torch_optim` / `torch_precond` code in
@@ -321,8 +321,9 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (11 derivations, 51 solves, `decide +kernel`; the new one is
-  `PrenormTanhHalfSgd`, an enforced solve with imposed alpha = 1/2 under SGD); `envelope_certificate_identity_holds` restated over
+  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
+  enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
   `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
   What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
@@ -730,7 +731,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   step (the shipped formula, ε > 0) in μP, including a positive self-input feature-change limit under positive
   derivative support and its ReLU/GELU/SiLU corollaries (`training_adam_step_limit`,
   `training_adam_feature_positivity`); a fixed batch of B inputs over T SGD steps
-  (`training_batch_sgd_limit`) and T Adam steps (the shipped `_adam` with EMA moments and bias correction,
+  (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
   rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Adam / Muon / relu on an n×n hidden matrix
@@ -1028,8 +1029,8 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
   family): the width limit of the two-step LoRA program (u0 Gaussian, B_1 = −lr sign(g u0), d = Bᵀ g, A_2 step sign structure) and its first two steps' adapter
   output (hand derivation in findings: Θ(n^(1/2-s-b)) at step 1, Θ(n^(1-a-b)) at step 2); the existing NETSOR-transpose development assumes every intermediate has a
   growing dimension.
-- [ ] The orders the engine claims for the adapter stack from step 2 (not step 1) are an engine property the Lean statements do not carry (`first_steps` in
-  `provenance.py` handles exact zeros only).
+- [ ] The adapter stack's per-step orders are now an engine computation (`onset.orders`, used by `first_steps`; findings 2026-10-12), checked against the limit,
+  not in Lean.
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.

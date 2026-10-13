@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 import torch
 
-from .test_claims_trained_deep import D, _Stack, _ms
+from .prenorm_scaffolding import D, PrenormStack, mean_square
 
 
 def _chg(W, S, Gr, x, dx):
@@ -27,7 +27,7 @@ def _chg(W, S, Gr, x, dx):
 def _model(n, L, alpha, seed, mode, t=3, d0=4):
     """The Lean model's stream at the init base point with a history of mode 'oblivious' (all-ones steps and grown parts,
     Adam's learning rates, t steps) or 'aligned' (adaptive grown parts). Returns the per-block pieces."""
-    net = _Stack(n, L, alpha, seed)
+    net = PrenormStack(n, L, alpha, seed)
     W0 = net.W0
     lr = {k: v[1] for k, v in net.hp.items()}
     ones = lambda a, b: torch.ones(a, b, dtype=D)                                      # noqa: E731
@@ -88,8 +88,8 @@ def test_sign_symmetry_gives_orthogonality():
     agg, diag, cross = [], [], []
     for seed in range(draws):
         o = _model(n, L, "1/2", seed, "oblivious")
-        agg.append(_ms(sum(o["W"])))
-        diag.append(sum(_ms(w) for w in o["W"]))
+        agg.append(mean_square(sum(o["W"])))
+        diag.append(sum(mean_square(w) for w in o["W"]))
         cross.append([float((o["x"][l] * o["b"][l]).mean()) for l in range(L)])
     agg, diag, cross = np.array(agg), np.array(diag), np.array(cross)
     assert abs(agg.mean() / diag.mean() - 1) < 0.2, (agg.mean(), diag.mean())            # kappa_W = 1 in expectation
@@ -104,7 +104,7 @@ def test_oblivious_history_has_kappa_one(L):
     ratios = []
     for seed in range(6):
         o = _model(48, L, "1/2", seed, "oblivious")
-        ratios.append(_ms(sum(o["P"])) / sum(_ms(p) for p in o["P"]))
+        ratios.append(mean_square(sum(o["P"])) / sum(mean_square(p) for p in o["P"]))
     assert 0.5 < np.mean(ratios) < 1.7, ratios
 
 
@@ -114,7 +114,7 @@ def test_adaptive_history_raises_kappa_but_does_not_grow_with_depth():
     kap = {}
     for mode in ("oblivious", "aligned"):
         for L in (4, 8, 16, 32):
-            kap[mode, L] = np.mean([_ms(sum(o["P"])) / sum(_ms(p) for p in o["P"])
+            kap[mode, L] = np.mean([mean_square(sum(o["P"])) / sum(mean_square(p) for p in o["P"])
                                     for o in (_model(48, L, "1/2", seed, mode) for seed in range(4))])
     for L in (4, 8, 16, 32):
         assert kap["oblivious", L] < 1.7
@@ -127,5 +127,5 @@ def test_stream_change_bounded_in_depth_with_oblivious_history():
     """The conclusion of `prenorm_adam_trained_alpha_half_sym`: the stream's change stays O(1) as L grows at alpha = 1/2."""
     vals = []
     for L in (4, 8, 16, 32):
-        vals.append(np.mean([_ms(_model(48, L, "1/2", seed, "oblivious")["sL"]) for seed in range(5)]))
+        vals.append(np.mean([mean_square(_model(48, L, "1/2", seed, "oblivious")["sL"]) for seed in range(5)]))
     assert max(vals) < 4 * max(min(vals), 0.05), vals

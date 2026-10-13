@@ -4,8 +4,8 @@ from typing import Callable
 
 import torch
 
-from tests.hdit import HDiT
-from tests.torch_models import CNN, GPT
+from tensor_engine.model_zoo.hdit import HDiT
+from tensor_engine.model_zoo.torch_models import CNN, GPT
 
 
 @dataclass(frozen=True)

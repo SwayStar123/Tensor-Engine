@@ -15,7 +15,7 @@ Round 5: the no-atom hypothesis on the limit first-layer pre-activations is disc
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "AdamRelu"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamRelu.Momentum",)
@@ -278,4 +278,4 @@ CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM
                              ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
                              ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

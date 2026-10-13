@@ -9,7 +9,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 
 def test_momentum_walk_limits():

@@ -6,7 +6,8 @@ Desiderata, applied to every tensor the graph computes:
 * stability in training: delta scale    <= 1 (an update changes entries by O(1));
 * maximality:            every sigma, mu and free multiplier as large as allowed,
                          upstream first;
-* nondegeneracy, non-laziness (`Assumptions.desiderata`): tensors read by saturating ops are Theta(1) at init, and
+* nondegeneracy, non-laziness (`Assumptions.desiderata`): tensors read by saturating ops are Theta(1) in training
+                         (init scale or change per step), and
                          no computed tensor is lazy. Lower bounds on scales, which the upper-bound variables
                          cannot express as rows; each is a disjunction over the terms of a max (`Desideratum`),
                          enforced by case split where the pure order violates it (`desiderata.enforce`).
@@ -313,6 +314,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     reads: list[str] = []
     exempt: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
+    change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     live = {}
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -370,6 +372,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
             reads.append(t.name)
+<<<<<<< HEAD
             init = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if with_desiderata and "nondegenerate" in a.desiderata and init:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in init),
@@ -377,8 +380,17 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             scratch = _LPContext(a, known)
             scratch.deviations = ctx.deviations
+=======
+            scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
+            if with_desiderata and "nondegenerate" in a.desiderata and scale:
+                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
+                                              f"{t.name} is Theta(1) in training (read by {out.name})"))
+        at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
+        if with_desiderata and not _in_stream(op):
+>>>>>>> master
             at_exact = terms if None in exact_inputs else _delta_terms(
-                op, exact_inputs, change, live.get(name), frozen.get(name), scratch)
+                op, exact_inputs, change, live.get(name), frozen.get(name), _LPContext(a, known))
+        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
             for f in init if own else ():
@@ -392,7 +404,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 ctx.le(term - S, ONE, f"change of stream {stream}")
             ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
             change[out] = {**NO_CHANGE, Channel.PROP: S}
+            change_terms_of[out] = [S]
         else:
+            change_terms_of[out] = [term for c in CHANNELS for term in at_exact[c]] if at_exact is not None else []
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
         ctx.frozen = False
@@ -568,7 +582,10 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
             else:
                 try:
                     result = _enforce(rows, variables, order, axis, pinned, desiderata)
-                except (CaseSplitLimitError, Infeasible, Unbounded):
+                except CaseSplitLimitError:
+                    del certificates[before:]
+                    raise
+                except (Infeasible, Unbounded):
                     del certificates[before:]
                     requests = _branch_requests.get()
                     if requests is not None:
@@ -1351,9 +1368,15 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             for certificate in certificate_list[before:]:
                 if certificate.infeasible:
                     continue
-                def evaluate_sample(sample_name, point, *, weights=w):
-                    certified_solution = {v: point[i] for i, v in enumerate(variables)}
-                    evaluated = evaluate_at({v: {"t": x} for v, x in certified_solution.items()}, weights)
+                evaluated_points = {}
+
+                def evaluate_sample(sample_name, point, *, weights=w, cache=evaluated_points):
+                    point_key = tuple(point)
+                    if point_key not in cache:
+                        certified_solution = {v: point[i] for i, v in enumerate(variables)}
+                        cache[point_key] = evaluate_at(
+                            {v: {"t": x} for v, x in certified_solution.items()}, weights)
+                    evaluated = cache[point_key]
                     parameter = sample_name.removeprefix("grad[").removesuffix("]")
                     return (evaluated.params[parameter].grad.get("t")
                             if parameter in evaluated.params else Fraction(0))
@@ -1560,8 +1583,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
+<<<<<<< HEAD
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). Returns the evaluation context (with its issues
@@ -1588,6 +1612,15 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         ctx.deviations = deviations
         fwd, change, updated = (_propagate(graph, scales, ctx, streams) if injected is None
                                 else _propagate(graph, scales, ctx, streams, injected))
+=======
+    point (a stream feeds its own blocks). ``injected``: changes entering at given tensors besides the parameters'
+    updates (`provenance.built_parts`). ``forward``: init scales to read instead of propagating them (`state`). Returns
+    the evaluation context (with its issues), forward scales, changes per channel and the streams' changes."""
+    streams: dict[str, Mono] = {}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        ctx = _EvalContext(assumptions, factors)
+        fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
+>>>>>>> master
         if updated == streams:
             break
         streams = updated
@@ -1634,12 +1667,12 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
-    # gradients are products of output gradients and activations
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, acts, scales, assumptions, copy_updates)
     grad, centered = _backward(graph, acts, scales, ctx, symmetry=symmetry)
     params = {}
     geometry = param_geometry(graph)
+<<<<<<< HEAD
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     centered_uses: dict[str, list[Mono]] = {}
     tied = _tied_gradient_gains(graph, assumptions)
@@ -1666,17 +1699,19 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     if null:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         param_uses(_backward(graph, acts, scales, ctx)[0], {}, None, null)
+=======
+    param_grads = _param_grads(graph, grad, acts, ctx)
+>>>>>>> master
     for name, param in graph.params.items():
-        if name not in uses:
+        if name not in param_grads:
             ctx.issues.append(f"parameter {name} does not affect the loss")
             continue
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
-        # A shared parameter's gradient sums its uses; its scale is that of the largest.
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, geometry[name], structure)
+        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
@@ -1693,6 +1728,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       scales=scales, evaluated_factors=dict(factors))
 
 
+<<<<<<< HEAD
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, acts: dict, scales: dict[str, ParamScales],
                    assumptions: Assumptions, copy_updates: dict | None):
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
@@ -1721,6 +1757,36 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, acts: dict, scale
             size = [v for v in (s.sigma, None if init else s.grown) if v is not None]
             relative[(name, flow.axis)] = mono_max(parts) - mono_max(size) if parts and size else None
     return copies.Symmetry(flows, deviations, relative, invariances(graph))
+=======
+def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:
+    """Each parameter's gradient entry scale: products of output gradients and activations (a shared parameter sums its
+    uses; its scale is that of the largest). A parameter none of whose uses gets a gradient is absent."""
+    uses: dict[str, list[Mono]] = {}
+    tied = _tied_gradient_gains(graph, ctx.assumptions)
+    for op in graph.ops:
+        if op.param is None or op.attrs.get("parameter_detached"):
+            continue
+        g = grad[op.output]
+        if g is not None:
+            uses.setdefault(op.param.name, []).append(
+                g + rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
+                                           ctx.factor(op) if op.has_factor else ONE) + tied.get(op.param.name, ONE))
+    return {name: mono_max(values) for name, values in uses.items()}
+
+
+def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tuple[dict, dict, dict]:
+    """(change, tensor gradient, parameter gradient) scales by name of a training state of ``d``'s parameterization
+    under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
+    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`)."""
+    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    acts = _activations(a, fwd, change)
+    grad = _backward(d.graph, acts, scales, ctx)
+    param_grads = _param_grads(d.graph, grad, acts, ctx)
+    if ctx.issues:
+        raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
+    return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
+            {t.name: v for t, v in grad.items()}, param_grads)
+>>>>>>> master
 
 
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
@@ -1815,11 +1881,19 @@ def _in_stream(op: Op) -> bool:
     return primitives.of(op).stream_role is not None
 
 
+<<<<<<< HEAD
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict,
                injected: dict[Tensor, Mono] | None = None):
     """One forward sweep. Returns scales per tensor and the updated stream changes.
     ``injected``: a change entering at a tensor (a random rotation of an upstream change: the "local" channel) besides
     the parameters' updates."""
+=======
+def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
+               injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+    """One forward sweep. Returns scales per tensor and the updated stream changes. ``injected``: a change entering at a
+    tensor (a random rotation of an upstream change: the "local" channel) besides the parameters' updates. ``forward``:
+    the init scales, by tensor name, read instead of propagated."""
+>>>>>>> master
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
@@ -1831,7 +1905,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
+        fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx)) if forward is None else forward[out.name]
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")

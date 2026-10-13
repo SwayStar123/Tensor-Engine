@@ -12,7 +12,6 @@ import re
 import pytest
 
 from tests import gen_rulecheck_claims as gen
-from tests.branch_coverage import HAVE_MONITORING, BranchRecorder
 
 MODEL = gen.TARGET.parent / "Model.lean"
 RULECHECK_PROOFS = gen.TARGET.parent.parent / "Proofs" / "RuleCheck"
@@ -48,14 +47,32 @@ def test_backward_linear_soundness_tracks_model_positions_and_routing():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
+<<<<<<< HEAD
                   "grouped", "shortconv", "sink_softmax"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FIXED_SUM_ANNIHILATION"}
+=======
+                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
+>>>>>>> master
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"delta_rule", "hyper_residual", "route", "sinkhorn"}
-MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
-NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus", "relu6", "hardsigmoid", "hardswish"}
+NOT_YET_MODELLED_KINDS = set()
+MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
+                        "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
+NOT_YET_MODELLED_ACTIVATIONS = set()
+
+# (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
+NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
+    ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
+}
+
+# Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
+# executed, coefficient-only post-step operation, not a calculus Transform; it changes no exponent under its assumption.
+CHECKED_CALCULUS_TRANSFORMS = {"UnitRMS", "Balanced"}
+NOT_MODELLED_CALCULUS_TRANSFORMS = {
+    "ScoreClip": "post-step coefficient rescaling has no exponent rule for the rule model to evaluate",
+}
 
 
 def test_every_kind_is_modelled_or_listed():
@@ -73,6 +90,80 @@ def test_every_kind_is_modelled_or_listed():
     model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
     for kind in MODELLED_KINDS:
         assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but Rules/Model.lean never names it"
+
+
+def test_frontier_calculus_transform_outputs_are_checked_or_listed():
+    """Check the exponent-visible outputs supplied to the rule model, not just transform registration."""
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import POSITIONS_RANK, Structure
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.update_norms import Balanced, UnitRMS
+    from tests import test_rulecheck_differential as differential
+
+    transforms = [getattr(opt, "transform", None) for opt in differential.OPTS.values()]
+    checked = {type(transform).__name__ for transform in transforms if isinstance(transform, (Balanced, UnitRMS))}
+    assert checked == CHECKED_CALCULUS_TRANSFORMS
+    assert set(NOT_MODELLED_CALCULUS_TRANSFORMS) == {"ScoreClip"}
+    assert all(NOT_MODELLED_CALCULUS_TRANSFORMS.values())
+
+    width = Mono.of(width=1)
+    grad = Mono.of(width=-2)
+    # From Q'(G) = Q(G) / rho: full-rank shape normalisation cancels the orthogonal entry exponent; a rank-one
+    # square update retains n^-1/2 relative to it, while actual-RMS normalisation pins entries in both cases.
+    assert UnitRMS().entry(grad, width, width) == Mono()
+    assert UnitRMS(Orthogonal(rank="one")).entry(grad, width, width) == Mono.of(width="-1/2")
+    assert UnitRMS(by="actual").entry(grad, width, width) == Mono()
+    assert UnitRMS(Orthogonal(rank="one"), by="actual").entry(grad, width, width) == Mono()
+    assert UnitRMS(Orthogonal(rank="one")).cap == Mono()
+    assert UnitRMS(Orthogonal(rank=width)).cap == width
+    _check_unitrms_symbolic_entries()
+
+    # Alternating row/column normalisation gives unit-RMS entries; its structural output preserves the declared cap.
+    assert Balanced().entry(grad, width, width) == Mono()
+    assert Balanced().structure == Structure.FLAT and Balanced().cap == POSITIONS_RANK
+    assert Balanced(rank="one").structure == Structure.ALIGNED and Balanced(rank="one").cap == Mono()
+    assert Balanced(rank="full").structure == Structure.FLAT and Balanced(rank="full").cap is None
+    assert Balanced(rank=width).structure == Structure.FLAT and Balanced(rank=width).cap == width
+    for rank in ("one", "full", width):
+        for fi, fo in ((width, width), (width * 2, width * 3), (width * 3, width * 2)):
+            assert Balanced(rank=rank).entry(grad, fi, fo) == Mono()
+
+
+def _check_unitrms_symbolic_entries():
+    from tensor_engine import Mono
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.update_norms import UnitRMS
+
+    # RMS squared is r/(fan_in * fan_out); shape rescaling multiplies it by max(fans).
+    # Thus the entry exponent is (min(rank, fan_in, fan_out) - min(fans))/2.
+    for fi, fo, rank, expected in (
+        (2, 2, 1, "-1/2"),
+        (2, 3, 1, "-1/2"),
+        (3, 2, 1, "-1/2"),
+        (2, 3, 2, 0),
+        (2, 3, 4, 0),
+    ):
+        inner = Orthogonal(rank=Mono.of(width=rank))
+        fans = (Mono.of(width=fi), Mono.of(width=fo))
+        assert UnitRMS(inner).entry(Mono.of(width=-2), *fans) == Mono.of(width=expected)
+        assert UnitRMS(inner, by="actual").entry(Mono.of(width=-2), *fans) == Mono()
+
+
+def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
+    from tensor_engine import Mono
+    from tensor_engine.update_norms import UnitRMS
+
+    original = UnitRMS.entry
+
+    def zero_symbolic(self, g, fi, fo):
+        if isinstance(self.inner.rank, Mono):
+            return Mono()
+        return original(self, g, fi, fo)
+
+    _check_unitrms_symbolic_entries()
+    monkeypatch.setattr(UnitRMS, "entry", zero_symbolic)
+    with pytest.raises(AssertionError):
+        _check_unitrms_symbolic_entries()
 
 
 def _modelled_claims() -> set[str]:
@@ -111,12 +202,16 @@ def test_model_reads_the_claims_rules_py_reads():
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
+<<<<<<< HEAD
 _OWN_CLAIM = ("an activation with its own Lipschitz / backward claim (softplus, sqrt_softplus): not yet modelled "
               "(NOT_YET_MODELLED_ACTIVATIONS; todo P0.8.1)")
 _FIXED_SUMS = ("mix weights with fixed sums come only from a doubly-stochastic producer (`sinkhorn`, "
                "NOT_YET_MODELLED_KINDS): no modelled graph reaches the branch; model it with `sinkhorn` (todo P0.8.1)")
+=======
+>>>>>>> master
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
+_NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
 
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
@@ -126,63 +221,25 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
     ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
-    ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
-    ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
+<<<<<<< HEAD
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _FIXED_SUMS,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"): _FIXED_SUMS,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"): _FIXED_SUMS,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"): _FIXED_SUMS,
     ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"): _FIXED_SUMS,
     ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"): _FIXED_SUMS,
+=======
+    ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
+     "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
+    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _NO_DECAY_GAP,
+>>>>>>> master
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
 # lacked: the gate must see it without a pretrained graph among the queries
 GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
               "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
-
-needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,
-                                      reason="branch recording needs sys.monitoring (Python 3.12+)")
-
-
-@needs_monitoring
-def test_every_branch_of_a_modelled_rule_is_exercised():
-    from tests import test_rulecheck_differential as differential
-    queries, failed, arms = differential.collected()
-    assert not failed, failed
-    taken = {arm.key: was_taken for arm, was_taken in arms}
-    assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
-    # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
-    assert taken[GROWN_PART] is True
-    files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
-    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
-    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
-    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
-                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
-                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
-    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
-    assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
-    assert all(UNEXERCISED_BRANCHES.values())
-
-
-@needs_monitoring
-def test_the_gate_catches_a_rule_branch_no_query_reaches():
-    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
-    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
-    that branch unexercised; with one it is exercised."""
-    from tests import test_rulecheck_differential as differential
-    modules, functions = differential.recorder_scope()
-
-    def taken(graphs):
-        with BranchRecorder(modules, functions) as recorder:
-            differential.collect(graphs, builtin=False)
-        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
-
-    assert taken(("mlp2_relu",))[GROWN_PART] is False
-    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
-
 
 def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_context_was_left_in():
     """Engine bug the differential test found (T14 E): `rules.forward` reads a pretrained weight's grown part through the

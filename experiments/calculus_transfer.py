@@ -20,7 +20,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.calculus import ADAM, LION, MUON, SHAMPOO, SOAP, Chain, Rotated, transform_named
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from experiments.lr_transfer import fit_optimum
 

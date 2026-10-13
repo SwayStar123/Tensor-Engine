@@ -23,7 +23,7 @@ from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFF
                                             HYPER_STREAM_FORWARD, SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE,
                                             WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.primitives.sinkhorn import sinkhorn_project
+from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim
 
 F = Fraction
@@ -139,7 +139,7 @@ def test_sinkhorn_entries_cross_ratio_bounds():
         logits = torch.rand(20, n, n, dtype=DT) * spread
         kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()[:, None, None]
         for iters in (1, 2, 5, 20):
-            p = sinkhorn_project(logits, iters=iters, eps=0.0)
+            p = sinkhorn(logits, iters=iters, eps=0.0)
             assert torch.allclose(p.sum(-2), torch.ones(20, n, dtype=DT))
             assert (p >= 1 / (n * kappa ** 2) - 1e-12).all() and (p <= kappa ** 2 / n + 1e-12).all()
 
@@ -162,7 +162,7 @@ def test_sinkhorn_step_derivative():
 
 def _doubly_stochastic(batch, n, seed):
     torch.manual_seed(seed)
-    return sinkhorn_project(torch.randn(batch, n, n, dtype=DT) * 2, iters=200, eps=0.0)
+    return sinkhorn(torch.randn(batch, n, n, dtype=DT) * 2, iters=200, eps=0.0)
 
 
 def test_doubly_stochastic_contraction_product_mean():

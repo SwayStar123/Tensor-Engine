@@ -24,6 +24,7 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
+<<<<<<< HEAD
 def mix_streams(mixing, stream):
     """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
     lead = mixing.dim() - 2                 # the leading dims
@@ -45,6 +46,23 @@ def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
 def hyper_residual(stream, mixing, write, branch):
     """Apply a mixed multi-stream residual update with unit factor."""
     return hyper_update(stream, mixing, write, branch)
+=======
+DISTINCT_STREAMS = Stated(
+    "distinct streams",
+    "the coefficient gradients (sums of g x_s over the features) are read as CLT sums at init for streams that differ. "
+    "n identical copies of one vector (the embedding copied into n streams: the first block's input always; later blocks' "
+    "while the static gate biases are zero and the dynamic gates, alpha ~ 0.01 in mHC, are small) give the read weights "
+    "the same gradient <g, x> for every stream, and a mix that feeds a normalisation has g orthogonal to its input, so "
+    "(sum_s A_s) <g, x> = 0: exactly zero in the first block, and smaller by n^-1/2 (and a constant of order alpha) in the "
+    "later ones, as is the collapse weights' gradient (the streams of a later block differ by the writes, whose per-stream "
+    "gates are r^-1/2 apart at init: derived by hand, limit r^-1 against the engine's r^-1/2, not by the engine). What the "
+    "engine does derive is the exact part: the first block's read gate and mixing gate have an identically zero gradient "
+    "(`onset.first_block_null`, from `expand` copies, a weighted read of copies being (sum A) x and the mixing of identical "
+    "streams not depending on the mixing). The exponent is therefore an upper bound at that symmetric point and "
+    "exact for generic streams (random static biases), where finite widths follow it (DeepSeek-V4 replica: slopes -1 at "
+    "zero biases, -1/2 with random ones; tests/test_tp_primitives.py::"
+    "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
+>>>>>>> master
 
 
 class HyperResidual(Primitive):
@@ -252,6 +270,7 @@ class HyperResidual(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        from ..torch_ops import hyper_update
         return hyper_update(*xs, factor=ctx.factor(op))
 
     def predict(self, op, xs, ctx):
@@ -261,7 +280,14 @@ class HyperResidual(Primitive):
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
+<<<<<<< HEAD
         """Record the mixed stream and write as bilinear limit operations."""
+=======
+        """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
+        residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
+        its backward sums over the growing features, which the tape counts)."""
+        from ..torch_ops import mix_streams, write_streams
+>>>>>>> master
         stream, mixing, write, branch = xs
         axes = model.act_axes(op.output.dims)
         tape = model.tape
@@ -271,6 +297,7 @@ class HyperResidual(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
+        from ..torch_ops import hyper_residual
         return (hyper_residual,)
 
     def trace(self, builder, node, args):

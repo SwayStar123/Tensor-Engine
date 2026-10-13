@@ -26,7 +26,7 @@ from tensor_engine.claims import (ACT_RELU_FORWARD, LINEAR_BACKWARD_RANDOM, LINE
                                   MLP_INIT_FORWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD,
                                   RESIDUAL_STREAM_FILTRATION, RMS_NORM_OUTPUT)
 from tensor_engine.graph import Graph
-from tests.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
 F = Fraction

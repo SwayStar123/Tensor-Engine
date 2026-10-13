@@ -49,10 +49,9 @@ class Keymask(Primitive):
     kind = "keymask"
     affine = True
     first_step_excluded = (
-        "a restricted key set (`keymask.Visibility`) reaches the softmax and attend rules, whose first-step "
-        "energies (`softmax_forward_energy`, `softmax_backward_energy`, `attend_*`) are written for "
-        "the causal and unmasked rows only; the top-k selector additionally gets no gradient through the "
-        "selection")
+        "restricted visibility needs the joint per-key attention-mass moments "
+        "E[(sum_q p_qk)(sum_q' p_q'l)] in every shared-value and values-gradient term; top-k also needs "
+        "the selector-covariance law, including cross-query correlation")
 
     claims = ("KEYMASK_RESTRICTION", "KEYMASK_VISIBLE_COUNTS")
     assumes = (SELECTION_FIXED,)

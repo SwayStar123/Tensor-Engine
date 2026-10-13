@@ -76,7 +76,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``modern``: RoPE on q and k (after QK-norm) and a SwiGLU MLP, as in Llama / Qwen3 / OLMo2
     (RMSNorm and no biases are the defaults).
     ``kv_groups``: grouped-query attention: K and V are projected to a fixed number of kv heads and repeated to the
-    query heads (``Graph.expand``, as `repeat_interleave` in tests/torch_models.py `LlamaBlock`). With ``scale_heads``
+    query heads (``Graph.expand``, as `repeat_interleave` in tensor_engine/model_zoo/torch_models.py `LlamaBlock`). With ``scale_heads``
     (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
     ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
     """
@@ -361,7 +361,7 @@ def prenorm_tanh_stack(alpha) -> Graph:
 
 
 def gpt(n_layers: int = 2) -> Graph:
-    """The nanoGPT block of `tests.torch_models.GPT` in the engine's own graph language (executable by `GraphModel`; the
+    """The nanoGPT block of `tensor_engine.model_zoo.torch_models.GPT` in the engine's own graph language (executable by `GraphModel`; the
     traced graph's fused c_attn is sliced, which the executor does not run): a learned token embedding and position table
     (lookups), LayerNorm as a gain norm plus a bias, q / k / v / output projections with biases, scores with a derived
     scale (1/sqrt(head_dim) at the base shape, as sdpa's default), a gelu MLP, a bias-free head. Width grows the number of

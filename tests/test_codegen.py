@@ -13,7 +13,7 @@ from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 
-from .torch_models import GPT, MLP
+from tensor_engine.model_zoo.torch_models import GPT, MLP
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 torch.fx.wrap("multiplier")
