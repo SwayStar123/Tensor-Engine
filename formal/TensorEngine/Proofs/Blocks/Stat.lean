@@ -3,6 +3,9 @@
    block rows) is evaluated at the executed moments; if each moment converges in probability and Fh is
    pseudo-Lipschitz, the head average converges to the master theorem's expectation with the moments replaced by
    their limits (`block_master_stat`). No rank or nondegeneracy hypothesis (the program is moment free). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Blocks.Block
 

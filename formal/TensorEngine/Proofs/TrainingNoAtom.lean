@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area TrainingNoAtom (`TensorEngine/Generated/TrainingNoAtom.lean`, generated
    from `tensor_engine/claims/training_noatom.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainingNoAtom/`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainingNoAtom
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainingNoAtom.Bounded

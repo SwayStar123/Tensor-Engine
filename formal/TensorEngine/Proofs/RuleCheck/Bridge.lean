@@ -4,6 +4,7 @@
    from it; `forward_graph_sound_of_claims` instantiates the graph theorem: in a graph where every op's claim
    holds for the actual quantities, every tensor's second moment has the scale the forward pass propagates.
    A case without a per-op theorem has no constructor, so such a graph cannot be given an `FwdHyp` (honest). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.PerOp7
 import TensorEngine.Proofs.RuleCheck.ForwardTied
@@ -129,7 +130,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
   | residualTied {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} {gs : List Exp} (hk : op.kind = "residual") (hn : op.normalized = false)
       (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (hkk : Upper A r kk k)
+      (hgs : sumGains d "aligned" one = pure gs) (hkk : Upper A r kk k)
       (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + kk N * L N ^ 2 * qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
   | residualNormalized {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = true) (K : ℝ)

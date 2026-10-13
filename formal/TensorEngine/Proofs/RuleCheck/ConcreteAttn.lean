@@ -5,6 +5,7 @@
    output is computed by the kernel and every model side condition by computation; the norms' deltas use the lower
    bounds of their inputs' forward scales (`evaluate_sound_lower`), here the embedding's output and the residual sum,
    attained from the linear init identity and the sum's non-cancellation. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Concrete
 import TensorEngine.Proofs.RuleCheck.Lower
 

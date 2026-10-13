@@ -8,6 +8,9 @@
      positive limit whenever η, τ, y*_(S−1) ≠ 0 and S ≥ 2: the probe row (queries 0, k_0 = v_0 = u = e_0) moves the query
      by η τ y* (S−1)/S² in channel 0 and leaves the keys fixed, so the score of key 0 moves by δ = η τ² y* (S−1)/S² ≠ 0
      and the weight e^δ/(e^δ + S − 1) differs from 1/S. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainWit
 
 open MeasureTheory ProbabilityTheory Filter Topology

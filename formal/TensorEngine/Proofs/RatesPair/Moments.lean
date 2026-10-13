@@ -1,6 +1,10 @@
 /- Moments of absolute linear forms t(z) = Σ_c α_c |z_c| (α ≥ 0) of a standard Gaussian z ∈ ℝ^K:
    integrability of t^p, E t ≤ Σα, E t² ≤ (Σα)², E t⁴ ≤ 3 (Σα)⁴, E t_α t_β ≤ (Σα)(Σβ). Used with α_c = the
    column sums Σ_a |M_ac| of a matrix, since ‖M z‖₁ ≤ Σ_c (Σ_a |M_ac|) |z_c|. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Sqrt
 
 open MeasureTheory ProbabilityTheory

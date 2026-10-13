@@ -103,8 +103,8 @@ def derivation() -> str:
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
-    for how in ("aligned", "independent", "diluted", "1/2", "1/3"):
-        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how, P)}")
+    for how in ("aligned", "independent", "1/2", "1/3"):
+        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how)}")
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
@@ -276,7 +276,7 @@ def graph_lines(graph) -> list[str]:
     import torch
 
     from tensor_engine.torch_bridge import stream_sides
-    out = [f"  axes seq={graph.seq} positions={graph.positions} depth_dilution={graph.depth_dilution}"]
+    out = [f"  axes seq={graph.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
@@ -314,8 +314,7 @@ def traced_section() -> list[str]:
         "gpt_tied_free": lambda: trace(lambda w: GPT(w, tied=True), tokens, (32, 64), {"idx": "BT"},
                                        {"lm_head": ("width",)}),
         "gpt_stack": lambda: trace(lambda w: GPT(w, n_layer=1), tokens, (32, 64), {"idx": "BT"}, stacks={"h": "depth"}),
-        # BatchNorm and pooling lack execution.
-        "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False),
+        "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}),
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
@@ -325,11 +324,11 @@ def traced_section() -> list[str]:
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT requires mean-pool execution; ResNet requires BatchNorm execution.
+        # ViT requires mean-pool execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
                              stacks={"blocks": "depth"}, check=False),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
-                                stacks={"blocks": "depth"}, check=False),
+                                stacks={"blocks": "depth"}),
         "lora": lambda: trace(lambda w: lora_gpt(w, 8, n_layer=1, block_size=32, head_dim=32), lora_tokens, (64, 128),
                               {"idx": "BT"}, stacks={"h": "depth"}),
     }

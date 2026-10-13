@@ -1,5 +1,6 @@
 /- The generic network of `NetFloat.lean` (evaluated on Float against torch) is the network of `Net.lean` (the one
    the proofs are about) when instantiated over ℝ: forward quantities, backward quantities and the SGD step agree. -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AttentionLimit.Net
 import TensorEngine.Proofs.AttentionLimit.NetFloat
 

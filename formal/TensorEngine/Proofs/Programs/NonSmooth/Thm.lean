@@ -2,6 +2,9 @@
    piecewise test functions (in particular every pseudo-Lipschitz one) and every moment converge in probability
    (`netsorPW_master_pw`, `netsorPW_master`, `netsorPW_moments`), under rank stability (`RankStableG`, implied
    by `NonDegenerateG`, `rankStable_of_nonDegenerate`) and no atoms at the kinks (`KinksOK`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

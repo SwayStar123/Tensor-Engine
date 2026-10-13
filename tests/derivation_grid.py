@@ -14,7 +14,7 @@ GRAPHS = {
     "deep": lambda: M.deep_transformer(),
     "deep_alpha_half": lambda: M.deep_transformer(branch_scale=Mono.of(depth="-1/2")),
     "deep_modern_tied_pos": lambda: M.deep_transformer(
-        modern=True, tied=True, positions=Mono.of(positions=1), depth_dilution=Mono.of(positions=1)
+        modern=True, tied=True, positions=Mono.of(positions=1)
     ),
     "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
     "deep_biases_posembed": lambda: M.deep_transformer(
@@ -41,9 +41,6 @@ ASSUMPTIONS = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
-    "aligned_depth_indep_update": Assumptions(
-        depth_alignment="aligned", local_depth_alignment="independent"
-    ),
 }
 
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu"}

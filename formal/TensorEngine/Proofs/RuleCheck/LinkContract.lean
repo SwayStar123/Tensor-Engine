@@ -4,6 +4,10 @@
    (Σ_c y_c)² ≤ d Σ_c y_c², the aligned gain d²) and claims.MUL_FORWARD for each product of independent factors.
    Hypotheses: per entry, the factors of each product independent and in L², the entries' second moments constant
    (sa², sb² at init; δa_c, δb_c for the channel changes); the quantities of the inputs are these constants. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.LinkActions
 
 set_option linter.unusedSimpArgs false

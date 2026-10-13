@@ -1,7 +1,18 @@
 /- Elementwise lower bounds for the Positivity area (`Proofs/Positivity.lean`): lerp of orthogonal parts, offsets,
    a GLU gate (conditionally independent factors sharing their input: Jensen), and the fourth moment (kappa) of a
    Gaussian layer's output. Built on `Proofs/Elementwise.lean`, `Proofs/Common.lean` and `Proofs/Limits/Gaussian.lean`. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Positivity.NonCancel

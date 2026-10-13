@@ -16,6 +16,7 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
 from tests.tp_models import attention_graph, unit
+from tests.patching import patch_depth_coherence
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -407,20 +408,6 @@ def test_a_single_alternative_is_a_row():
     assert solve_with(1) == {A: 1} and solve_with(0) == {A: 0}
 
 
-@pytest.mark.parametrize("alignment, exponent", [(Coherence.DILUTED, F(-1)), (Coherence.ALIGNED, F(-1)),
-                                                 (Coherence.INDEPENDENT, F(-1, 2))])
-def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_alignment(alignment, exponent):
-    """alpha = 1 is not a free choice and not a separate postulate: a block's own change is bounded by the coherent depth
-    sum of the blocks' stable updates (L * own <= 1 when own updates add coherently), and non-laziness asks it to be at
-    least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
-    stated to add incoherently the same argument gives L^-1/2 (Complete(d)P's side of the open question): the exponent
-    is the desideratum plus the stated `depth_alignment`, with no pivot and no choice left for the order."""
-    a = Assumptions(depth_alignment=alignment, local_depth_alignment=alignment)
-    d = derive_for(deep_transformer(), ADAM, a, init_independent_of=("depth",))
-    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
-    assert d.unmet() == {} and d.undetermined() == []
-
-
 def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
     """a <= b with b free above is unbounded, but (b <= 1 or b <= 2) bounds it: the maximum of the union is 2. Only a
     union all of whose pieces are unbounded is."""
@@ -472,3 +459,17 @@ def test_attainment_is_read_from_claims_not_from_primitives():
     from tensor_engine.primitives import base
     unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
     assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+
+
+@pytest.mark.parametrize("alignment, exponent", [(Coherence.ALIGNED, F(-1)), (Coherence.INDEPENDENT, F(-1, 2))])
+def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coherence_policy(
+        alignment, exponent, monkeypatch):
+    """alpha = 1 is not a free choice and not a separate postulate: a block's own change is bounded by the coherent depth
+    sum of the blocks' stable updates (L * own <= 1 when own updates add coherently), and non-laziness asks it to be at
+    least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
+    read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
+    (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
+    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
+    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
+    assert d.unmet() == {} and d.undetermined() == []

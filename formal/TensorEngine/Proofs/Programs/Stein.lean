@@ -15,6 +15,9 @@
      Corollaries: b*_t = 0 iff that expected derivative vanishes (`zdot_eq_zero_iff`); b*_t = 0 if x̃^t does
      not depend on ξ_s (`zdot_eq_zero_of_indep`); b*_t = σ_t when x̃^t = σ_t Z_s (`zdot_of_input_eq_out`:
      backprop of the loss ½‖h‖² through the output layer, the stage-3 test case). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Transpose.MasterT
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

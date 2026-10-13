@@ -11,6 +11,11 @@
    random input independent of the weights in `Layer.lean`; the theorems in `DeepMlp.lean`, `MlpStream.lean`,
    `AttnStream*.lean`; the claims in `Claims.lean`; Gaussian non-vacuity in `Gaussian*.lean`, incl. the a.s.-nonzero
    stream for (vi) / (vii) in `GaussianExact.lean`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Composition
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Composition3.Claims

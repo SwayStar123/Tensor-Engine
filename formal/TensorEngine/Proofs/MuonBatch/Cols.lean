@@ -1,5 +1,6 @@
 /- The row functions at the columns p = t B + b of step t and sample b < B: h1 changes from step to step by the
    weighted δx1 of the samples of that step; h2 and v read the earlier steps only. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Sums
 import TensorEngine.Proofs.MuonBatch.Rows
 

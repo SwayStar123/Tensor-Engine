@@ -1,6 +1,10 @@
 /- The Gaussian witness's H-free value bound.  Conditioning on the embedding and
    score event leaves W_v independent, so its rows can be averaged with `glin`
    instead of applying its operator norm once per head. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussZ
 
 set_option linter.unusedSimpArgs false
@@ -9,6 +13,7 @@ set_option linter.unusedSectionVars false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory Finset
+open scoped Classical
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 

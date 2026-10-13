@@ -4,6 +4,8 @@
    so preimages of Lebesgue-null sets are null (antilipschitz maps do not decrease Hausdorff measure, and Hausdorff
    measure of dimension k is Lebesgue measure on ℝ^k). Together with `NS.comp_family`-style unions this handles the
    Adam steps, whose pieces are no longer linear. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.Hausdorff
 import TensorEngine.Proofs.TrainingNoAtom.Measure
 
 open MeasureTheory ProbabilityTheory Finset

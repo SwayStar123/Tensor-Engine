@@ -3,6 +3,12 @@
    orthogonal coefficient vectors are independent; a linear map with orthonormal coefficient vectors has the
    standard Gaussian law. Consequence (`rank_one`): for a unit vector v and one matrix w0 of the family,
    W_w0 v is a standard Gaussian vector independent of (W_w0 (I − v vᵀ), the other matrices). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory

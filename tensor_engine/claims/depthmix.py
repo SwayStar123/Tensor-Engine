@@ -119,7 +119,13 @@ CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPT
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-LEAN_IMPORTS: tuple[str, ...] = ()
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
 _QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "
@@ -134,8 +140,8 @@ ATTAINS_ENTRIES = {
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
-        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (depth_alignment / dilution "
-        "assumption)",
+        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the stated depth-coherence "
+        "policy)",
     ('depth_push', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
         ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (the 'prop' / 'local' "
          "channels at the first step), not proved for later steps"),

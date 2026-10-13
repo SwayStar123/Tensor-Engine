@@ -7,6 +7,7 @@
    (g_l^t = the G-var of the forward use of W_l, P = the moment ⟨z_l^r, z_l^t⟩_n) and backwards
      δ_L^t = ℓ'(f_t) v_t,  δ_l^t = δ_(l+1)^t + c act'(x_l^t) (b_l^t − η_W c Σ_(r<t) Q(l, r, t) z_l^r)
    (b_l^t = the G-var of the transposed use of W_l, Q = ⟨δ_(l+1)^r, δ_(l+1)^t⟩_n), v_t = v_0 − η_v Σ_(r<t) ℓ'(f_r) x_L^r. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ResidualLimit.Order
 
 noncomputable section

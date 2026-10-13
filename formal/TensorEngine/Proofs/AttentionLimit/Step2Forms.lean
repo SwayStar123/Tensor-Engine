@@ -1,5 +1,6 @@
 /- The forms of blocks 0 and 1 of the attention program (S = d = T = 2), for an arbitrary moment array m:
    `sdF η dl m t` unfolded for t = 0 (no earlier block) and t = 1 (one earlier block, r = 0). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.FormsOrder2
 
 open Finset

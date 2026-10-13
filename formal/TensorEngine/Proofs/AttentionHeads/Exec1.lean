@@ -2,6 +2,8 @@
    `g_fz`, `g_fo`, `g_bo`, `g_bz` (G-vars of the uses of W_Q^h, W_K^h, W_V^h, W_O^h forward / transposed) and the moment
    identities `m_gh`, `m_sc`, `m_aa`, `m_fm`, `m_yy`, `m_dp`, `m_zz` (the moment of a tag is the average of the product of
    its two forms). Consequence of `attn_wellOrdered` and `gvar_use` / `mom_eq`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Order
 import TensorEngine.Proofs.AttentionHeads.Net
 import TensorEngine.Proofs.AttentionLimit.Exec5

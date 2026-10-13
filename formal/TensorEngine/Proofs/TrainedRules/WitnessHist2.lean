@@ -4,6 +4,8 @@
    forward claims at the base point (= the init, biases 0: unchanged from the trivial-history witness), sizes, scales,
    and the integrability of every change, which `mlp2Chg_of_history` derives from the boundedness and measurability of
    the steps. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessHist1
 
 set_option linter.unusedSimpArgs false

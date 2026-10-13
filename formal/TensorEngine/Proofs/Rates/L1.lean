@@ -1,6 +1,10 @@
 /- The L¹ form of the rates: E|X| ≤ √(E X²) for lower integrals under a probability measure (Jensen, proved by
    the pointwise inequality |X| ≤ (X²/t + t)/2 at t = √(E X²), so no measurability of X is needed), applied to
    the mean square and the Lipschitz test-function averages of `Rates/MLP.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Rates.MLP
 
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -13,6 +13,7 @@
      width (`Degenerate/Rank.lean`), so `RankStableG` holds: no hypothesis remains. More generally it suffices that
      the uses with a zero limit pivot, and the earlier uses of their classes, do not read the moments
      (`DegMomentFree`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory Filter Topology

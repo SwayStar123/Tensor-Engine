@@ -2,6 +2,9 @@
    operator-norm events of single arrays: the embedding output is a column of the Gaussian embedding, the normalised
    vectors have squared norm at most d_model, the attention rows are probability vectors, and the values and the
    attention output are bounded on the operator-norm events of W_v and the embedding. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussScales
 
 set_option linter.unusedSimpArgs false

@@ -4,6 +4,12 @@
   pruned of dominated alternatives; `derive` evaluates at the rules it returns; the Lean differential compares
   piecewise calls along rays. Findings 2026-10-12; open items in `todo.md` P0.10.1.
 
+- **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
+
+- **P0.10.1 BatchNorm modes (2026-10-13).** BatchNorm1d/2d/3d (also on a transposed token layout) trace and check
+  exactly when torch normalises with batch statistics (training mode, or no running statistics); eval mode with
+  running statistics rejects whatever `check`. The CNN / ResNet corpus traces drop `check=False`.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
@@ -17,9 +23,8 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
-  rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
-  Remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
+  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
@@ -134,6 +139,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.7.4 depth-assumption provenance (2026-10-13).** Derivations state the depth-coherence policy only when an op
+  reads a growing depth sum; fixed-depth graphs no longer overstate that dependency.
+
+- **P0.7.4 policy/structure boundary (2026-10-12).** The graph-derived tied/untied selector is regression-tested for
+  depth-push and hyper-residual graphs; the selected whole-channel PROP reading is documented and Lean-checked only as
+  a stated conditional policy. An external, unverified width-first proof supports the full untied PROP channel at one
+  step; grown terms affect its constant, not its exponent. Multistep and joint-ray validation remain open in `todo.md`.
+
 - **P0.7.4 (2026-10-10):** audited gradient-history search and corrected shared-parameter control; see
   [findings](findings_log.md#2026-10-10--hdepth-shared-control-correction).
 
@@ -175,8 +188,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   into their owning primitives.
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
-- **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
-  migration was too large for this machine and remains recorded.
+- **P0.9 L2 (2026-10-07).** Initially gated broad imports behind a shared subset; the 2026-10-13 import-memory work
+  subsequently replaced that subset with focused per-module imports.
 - **P0.9 T8 (2026-10-07).** Reformatted the frozen execution rules with one parameter rule per line, with parsed JSON unchanged.
 
 - **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust

@@ -7,6 +7,7 @@
    network and its gradient), `Exec` (the program IS T executed SGD steps), `Scale` / `Final` / `Limits` (the executed
    network's forward and backward limits, the engine's norm rules in the limit), `InitScale` (the init limit), `Eps0` / `Eps0b` (ε = 0 at init), `Tau0A`-`Tau0D` (τ*_0 = 0, the backward bound attained at init), `L2` (the
    unit-L2 norm in the program's gauge). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NormLimit
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.NormLimit.Tau0D

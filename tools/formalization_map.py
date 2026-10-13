@@ -16,7 +16,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
-   (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
+   (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
    module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
@@ -99,6 +99,7 @@ ASSUMPTION_DISPOSITIONS = {
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
     "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",

@@ -13,8 +13,7 @@ import pytest
 from tools import behaviour_dump
 
 
-@pytest.mark.parametrize("section", ["execution", "derivation"])
-def test_behaviour_matches_golden(section):
+def assert_behaviour_matches_golden(section):
     golden = behaviour_dump.golden_path(section).read_text(encoding="utf-8")
     now = behaviour_dump.SECTIONS[section]()
     if now != golden:
@@ -23,6 +22,10 @@ def test_behaviour_matches_golden(section):
         pytest.fail(f"{section} dump differs from {behaviour_dump.golden_path(section).name} ({changed} lines); "
                     f"regenerate with `python tools/behaviour_dump.py {section} --update` if intended:\n"
                     + "\n".join(line[:300] for line in diff[:80]))
+
+
+def test_derivation_behaviour_matches_golden():
+    assert_behaviour_matches_golden("derivation")
 
 
 @pytest.mark.parametrize("plain", [False, True])
@@ -57,3 +60,9 @@ def test_table_dump_distinguishes_executed_contents():
     assert "(1, 2):torch.float32:" in "\n".join(first)
     y.producer.attrs["table_value"] = [[1.0, 3.0]]
     assert first != behaviour_dump.graph_lines(graph)
+
+
+def test_graph_dump_uses_only_live_axis_attributes():
+    from tensor_engine import Graph
+
+    assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"

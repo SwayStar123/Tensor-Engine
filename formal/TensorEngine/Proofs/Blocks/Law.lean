@@ -1,5 +1,6 @@
 /- The weight laws: the dense weights are the restriction of the embedded weight family (a marginal of an iid
    Gaussian family), the executed dense program is a measurable function of the dense weights. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Meas
 
 open MeasureTheory ProbabilityTheory

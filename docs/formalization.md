@@ -350,7 +350,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
   emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
   Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
-- [x] Differential test (`tests/test_rulecheck_differential.py`): the model equals rules.py exactly on every rule call of
+- [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries
   after the init-coherence / rank-cap change, incl. a rank-capped Muon and `solve._delta_terms`). rules.py and the model must change together
@@ -457,12 +457,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `measurable_adamDir`, `abs_orthogonalise_le`). Not shown: the gradient is frozen (re-evaluation at updated weights is not
   modelled, although the theorem allows any gradient sequence), one loss and one input, biases untrained (a grown-bias base
   point breaks the forward claims), Muon's W_h1 gradient is rank 1 (the hypothesis is satisfied, not tight)
-- [x] Round 5, the residual's prop-channel reading as an explicit assumption: `Assumptions.prop_depth_alignment` (default
-  "independent", the previous hard-coded reading; Lean `propDepthAlignment`, protocol key "pda"; dump unchanged). With
-  "aligned" (the worst case, true for any trained stack by `residual_depth_sums` (2)) the dump's deep transformer gets
-  exactly the same rules at α = 1 and has NO stable parameterization at α = ½ (`test_prop_depth_alignment_separates_alpha_one_from_alpha_half`):
-  Complete(d)P's α = ½ rests on the orthogonality of different blocks' propagated changes, CompleteP's α = 1 does not
-  (engine finding 14)
+- [x] Round 5, the residual's prop-channel reading as the stated policy `rules.depth_coherence`: untied PROP sums read
+  "independent"; the structural tied selector (Python `Assumptions.depth_tied`, Lean `depthTied`, protocol key "dt")
+  selects "aligned" for a residual output whose blocks share every weight. At α = 1 the readings give the same rules;
+  at α = ½ the direct checks `prop_delta_half_independent` and `prop_delta_half_aligned` give respectively a unit
+  propagated change and a depth^½ change (`test_prop_coherence_separates_alpha_one_from_alpha_half`). Complete(d)P's
+  α = ½ therefore rests on orthogonality across untied blocks; CompleteP's α = 1 does not (engine finding 14)
 - [x] Round 5, column lookups with a growing one-hot dim (`linear_lookup`, area Linear; engine finding 15): for a one-hot
   input x = e_J, `Ops.linear k W x = k W_(·J)`, a rank-one update a xᵀ acts with gain exactly 1 and sign(a xᵀ) is
   column-sparse, so every action on a lookup input reads ONE term; the rules read a lookup's fan-in as N^0
@@ -472,8 +472,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the
   differential test):
-  - `prenorm_prop_alpha` (kernel): with propDepthAlignment "aligned" the evaluation equals the default at α = 1 and differs at
-    α = ½ (the stream's change becomes depth^1/2 above its forward scale 1) (`evaluate_half_ne`);
+  - `prenorm_prop_alpha` (kernel): executable parity for the stated conditional `rules.depth_coherence` policy. The
+    structural `depthTied` selector chooses the tied reading; `prop_delta_half_independent` proves that the untied
+    square-root sum is cancelled by the depth^−½ multiplier, while `prop_delta_half_aligned` proves that the tied
+    coherent sum leaves depth^½. The full α = ½ evaluation is consequently rejected; this does not derive either
+    coherence law. External, unverified support for the full untied propagated channel at one step is recorded in
+    `docs/research/hdepth_one_step.md`; multistep and joint width-depth limits remain open;
   - `prenorm_adam_trained_alpha_one` (`prenorm_trained_one(_natural)`): for ANY history of executed Adam directions of
     arbitrary gradients, Gaussian init, every tensor and channel change (the representative block = average over the L
     blocks) truncated to the operator-norm event of all 2L + 2 matrices has the engine's exponents, with NO orthogonality
@@ -1089,7 +1093,7 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
    (`propagation_split`, `trained_propagation_gain`, the differential test's `pr` keys). The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
-20. (T9, updates findings 8 and 14) Tied blocks are derived per stream (`Assumptions.depth_tied`: coherent forward bound, aligned propagated and rotated channels, tied-gradient gain L); the global `prop_depth_alignment` is explicit-only again. Measured: the tied stream is coherent at branch L^-1 (response and forward sum flat, tied gradient L^0.90) and between the readings at
+20. (T9, updates findings 8 and 14) Graph structure derives the tied selector; `rules.depth_coherence` supplies the stated whole-channel policy. Measured: the tied stream is coherent at branch L^-1 (response and forward sum flat, tied gradient L^0.90) and between the readings at
    L^-1/2 (gradient L^0.38 .. 0.71): the near-identical-inputs reading is stated (`Derivation.stated`: depth-tied blocks), not derived (`forward_residual_tied_sound`).
 21. (T9) A sum over copies (`expand`) is coherent only where a common part is built (a trainable weight on or after the copies' consumers); the first drafts' claim that the training-scale reading overstates the shared gradient by r^1/2 is corrected (`backward_expand_sound`, `copyCommonAt`). The Tensor Programs limit's apparent contradiction on GQA was a limit bug, fixed in T12.
 22. (T8) The solver's priority order was standing in for two desiderata (hidden tensors Theta(1) where a saturating op reads them; blocks not lazy). They are constraints now (`lexMaxS_of_lexOk`); alpha = 1 follows from non-laziness given the stated depth alignment (coherent own updates), alpha = 1/2 given incoherent ones. An upper bound that is not attained cannot support a desideratum: `Claim.unattained` marks `SINKHORN_STEP_DERIVATIVE`.
@@ -1144,8 +1148,11 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
 
 ## Engine findings (round 5)
 14. UNSTATED ASSUMPTION, made explicit: the residual's "prop" channel (a stream change carried through each block's
-   Jacobian) was hard-coded as a random sum over the L blocks. It is now `Assumptions.prop_depth_alignment` (default
-   "independent", so every derivation and the dump are unchanged). Under the worst case "aligned" (true for any trained
+   Jacobian) was hard-coded as a random sum over the L blocks. It became `Assumptions.prop_depth_alignment` (default
+   "independent", so every derivation and the dump are unchanged). Since 2026-10-12 graph structure derives only the
+   tied/untied selector; `rules.depth_coherence` applies the stated coherence policy. External, unverified width-first
+   work supports its full untied-PROP reading at one step, including grown weights in the constant, but does not derive
+   the policy for multistep or joint limits. Under the worst case "aligned" (true for any trained
    stack) the rules are unchanged at α = 1 and there is no stable parameterization at α = ½ (the stream's change would have
    to satisfy S ≥ √L S): α = ½ needs the blocks' propagated changes to be orthogonal (independently initialised blocks; not
    provable for a trained stack without an assumption; tied blocks violate it), α = 1 does not.

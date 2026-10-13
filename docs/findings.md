@@ -16,11 +16,15 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
 
+- [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
+- [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
+
 - [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
+
 
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 
@@ -107,6 +111,7 @@ The six-input batch construction has exact population first-step orthogonality; 
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
+
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
@@ -122,7 +127,7 @@ before they are relied on.
 - Growing-axis unbind and position indexing reject pending sparse backward rules.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
-  placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+  placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
   retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
@@ -173,6 +178,15 @@ before they are relied on.
   - **Infinite-width limits** are proved for MLP, batch, Adam / Muon, relu (any β1), norm, residual, pre-norm, several
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
+  - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
+    block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
+  - The untied whole-PROP independent reading is a stated policy. An external, unverified width-first proof supports
+    the full propagated channel at one step with a learning-rate-dependent constant: the grown piece can be
+    Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
+    coherence is explicitly assumed for momentum, decoupled decay, and stale state.
+
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
     propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
@@ -186,6 +200,7 @@ before they are relied on.
   stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
   exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
   (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
@@ -288,8 +303,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 **Open** (with the work addressing each):
 - **Depth transfer without depth scaling:** hybrid Transformer-SSMs share one LR optimum across depths 4-32, but only
   on a coarse grid over 2k steps (`docs/papers/hybrid_ssm_transfer.md` 9b).
-- **Alignment beyond the derived propagation reading:** own-update depth alignment and untied propagated depth
-  coherence remain stated inputs; the propagation-share constants are not predicted (T9).
+- **Alignment beyond the structural tied/untied selector:** own-update depth alignment and untied propagated depth
+  coherence are a stated policy. The external one-step width-first result does not cover multistep or joint rays (T9).
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).

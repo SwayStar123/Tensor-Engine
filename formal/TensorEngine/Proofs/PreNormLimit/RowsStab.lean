@@ -3,6 +3,8 @@
    (`netsorGenM_master_frozen`). By induction over (step, slot) of `val`; act, act' Lipschitz, act' bounded, ℓ' and the
    norm's scale function sc continuous. The norm enters through scalar coefficients that are continuous in the moment
    vector: γ sc(M(l,t)) (the branch argument) and sc(M)² τ (the radial term of the norm's backward). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.Prog
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 

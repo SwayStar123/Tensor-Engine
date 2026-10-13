@@ -2,7 +2,17 @@
    Mathlib's standard Gaussian CDF: `normCdf` = Φ = `ProbabilityTheory.cdf (gaussianReal 0 1)` and
    erf x = 2 Φ(√2 x) − 1 (Mathlib has no `Real.erf`). Bridge lemmas: `gelu x = x Φ(x)` and
    `geluVjp dy x = dy (Φ(x) + x φ(x))` with φ = `normPdf` = Mathlib's `gaussianPDFReal 0 1`. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Probability.CDF
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.NormNum
 import TensorEngine.OpsReal
 import TensorEngine.Ops.Gelu
 

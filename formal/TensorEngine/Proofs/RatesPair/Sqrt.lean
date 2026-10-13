@@ -4,6 +4,9 @@
      √S ≥ √lam I by monotonicity of the square root);
    * `rt_perturb_sqrt`: ‖√G − √S‖²_F ≤ cStar ‖G − S‖_F  (the global growth ‖√G − √S‖²_F ≤ 2 (tr G + tr S)
      combined with the previous bound in two regimes). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Row
 
 open MeasureTheory ProbabilityTheory Matrix

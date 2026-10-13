@@ -1,6 +1,6 @@
 """The Lean model of the rules reads the claims' coefficients from a generated file: it must be fresh, and must
 cover every claim `tensor_engine/rules.py` reads. (The model itself is compared with rules.py by
-tests/test_rulecheck_differential.py; its soundness theorems are checked with the other areas' proofs by
+tests/test_rulecheck_differential_*.py; its soundness theorems are checked with the other areas' proofs by
 tests/test_claims.py, area RuleCheck.)
 
 The coverage gates: every registered kind is modelled or listed (`test_every_kind_is_modelled_or_listed`), and every
@@ -93,7 +93,7 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
     from tensor_engine.assumptions import POSITIONS_RANK, Structure
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import Balanced, UnitRMS
-    from tests import test_rulecheck_differential as differential
+    from tests import rulecheck_differential_shared as differential
 
     transforms = [getattr(opt, "transform", None) for opt in differential.OPTS.values()]
     checked = {type(transform).__name__ for transform in transforms if isinstance(transform, (Balanced, UnitRMS))}
@@ -240,5 +240,5 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
 
     shared = terms(rules.Channel.SHARED)
     assert len(shared) == 3          # the primitive's term and the grown step's two (one per depth-sum term)
-    assert d.assumptions.depth_alignment != d.assumptions.prop_depth_alignment    # the channels do differ here
+    assert rules.depth_coherence(rules.Channel.SHARED) != rules.depth_coherence(rules.Channel.PROP)   # channels differ
     assert terms(rules.Channel.LOCAL) == shared and terms(rules.Channel.PROP) == shared

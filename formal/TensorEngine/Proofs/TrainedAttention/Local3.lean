@@ -1,4 +1,5 @@
 /- The softmax row of the query row and the attention output of one realisation, locally (see Local.lean). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Local2
 
 set_option linter.unusedSimpArgs false

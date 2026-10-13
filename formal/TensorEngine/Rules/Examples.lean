@@ -3,6 +3,7 @@
    scaling the hidden layers), with the parameterization `solve.derive_for` finds for Adam under the default
    assumptions (sign-like updates). `tests/test_rulecheck_differential.py` checks that this graph's evaluation
    (`rulecheck`'s `sweep_builtin name=mlp2_relu_adam`) equals solve's own on the derived network. Lean core only. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules
@@ -16,7 +17,7 @@ def assumptions : Assumptions :=
     structures := [("W_in", "sign"), ("b_in", "sign"), ("W_h1", "sign"), ("b_h1", "sign"), ("W_out", "sign"),
                    ("b_out", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
-    depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
+    valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 
 /-- A linear op `name` (fan in `fi`, fan out `fo`) reading tensor `i`, with init scale `sigma`, step `mu`. -/
@@ -64,7 +65,7 @@ def assumptions : Assumptions :=
     structures := [("embed", "sign"), ("ln", "sign"), ("W_q", "sign"), ("W_k", "sign"), ("W_v", "sign"),
                    ("W_o", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
-    depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
+    valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
@@ -124,7 +125,7 @@ def assumptions : Assumptions :=
                    ("q_norm", "sign"), ("k_norm", "sign"), ("W_o", "sign"), ("ln_mlp", "sign"), ("W_up", "sign"),
                    ("W_down", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
-    depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
+    valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) : GOp :=
@@ -142,7 +143,7 @@ def norm (name : String) (i : Nat) (over gs : Exp) : GOp :=
 
 /-- A pre-norm residual (stream i, branch j) over L = N^depth blocks, branch multiplier depth^-1 (derived). -/
 def residual (name : String) (i j : Nat) : GOp :=
-  { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1), dilution := some Exp.one,
+  { op := { kind := "residual", fn := "-", normKind := "-", depth := some (depth 1),
             inputSizes := [width 1, width 1], outputSize := width 1, outputName := name },
     inputs := [i, j], p := none, ctx := { assumptions, factor := some (depth (-1)), exact := some Exp.one },
     stream := some "stream" }
