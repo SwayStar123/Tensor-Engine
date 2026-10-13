@@ -204,6 +204,28 @@ transcription).
 - **Measurement:** the width slope over 256–4096 from a calibrated, mean-deflated Gaussian input sketch (sample sizes
   in the raw text).
 
+## Seventh follow-up (external, 2026-10-13): structural capture certificates
+
+Unverified; raw text `external/2026-10-13d:staged/results/muon_graph_certificates.txt` (condensed transcription).
+
+- **Certificates, not a role table:** each record names the physical group, forward use, input law and time scope,
+  with premises split into derived facts, adopted models and measurements; outcomes are certified (own frame or a
+  declared fresh law), structurally obstructed, or undetermined. Undetermined is necessary: two balanced tasks with
+  the same graph, input law and backward marginals give κ = f(1)² q versus f(1)² (1−r−q)/(n−2).
+- **Terminal rules:** frame capture κ ≥ 4 c b0 v0²/(9r) (b0 = 1 at step 1, rows in span X); joint mean dominance
+  (needs the input–backward covariance, not a forward mean); null-complement obstruction κ = O(n^(ν−β)).
+- **Primitive facts:** RMSNorm transfers a frame gap with factor (g− s−/(g+ s+))² but does not preserve a
+  context-constant projection unless the per-token RMS factors agree; softmax gives D_K 1 = 0 (key nullspace only for
+  exactly context-constant projections and unrotated keys); causal attention keeps a frame gap (σ_min(A) > 0 for
+  fixed S); gated MLPs keep a Gram gap at independent init (K_gate ⪰ a0² Q, SiLU a0 = 0.2066) even when the fresh mean
+  fraction is O(1/n); fusion and tying act before the optimizer map.
+- **CE depth coherence:** at the first step each group's logit tangent is K_ℓ r with K_ℓ ⪰ 0; a residual-support
+  fraction ρ* and a condition bound Q* give cos ≥ ρ* 2√Q*/(1+Q*), hence coherence Θ(L) for comparable sizes; a
+  designed CE example with same-sign updates has coherence L/(L+1).
+- **Momentum persistence:** two scalar recurrences in ‖D_t‖, the paired input drift and ‖Y_t‖ bound the momentum
+  outside the current frame; at β = 0.95 capture stays ≥ 4 c v²(1 − ℓ²)/(9r) for all t if 18.05 q_max d_max / F_min ≤ ℓ.
+  Input drift alone cannot suffice (a constant-input example zeroes the Nesterov input).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
