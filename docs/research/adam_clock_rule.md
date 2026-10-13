@@ -204,6 +204,33 @@ transcription).
 - **Measurement:** the width slope over 256–4096 from a calibrated, mean-deflated Gaussian input sketch (sample sizes
   in the raw text).
 
+## Seventh follow-up (external, 2026-10-13): structural capture certificates
+
+Unverified; raw text `external/2026-10-13d:staged/results/muon_graph_certificates.txt` (condensed transcription).
+Notation: Y the filtered gradient, U its quintic image, f the scalar quintic composition (f(1) its value at 1), C the
+input second moment of rank r with frame gap C ⪰ c (tr C / r) P_S, b0 the fraction of ‖Y‖F² in that frame, v0 a lower
+bound on ‖Y‖F / (‖Y‖F + ε_NS); coherence of per-layer logit tangents d_ℓ is ‖Σ d_ℓ‖² / Σ ‖d_ℓ‖².
+
+- **Certificates, not a role table:** each record names the physical group, forward use, input law and time scope,
+  with premises split into derived facts, adopted models and measurements; outcomes are certified (own frame or a
+  declared fresh law), structurally obstructed, or undetermined. Undetermined is necessary: two balanced tasks with
+  the same graph, input law and backward marginals give κ = f(1)² q versus f(1)² (1−r−q)/(n−2).
+- **Terminal rules:** frame capture κ ≥ 4 c b0 v0²/(9r) (b0 = 1 at step 1, rows in span X); joint mean dominance
+  (needs the input–backward covariance, not a forward mean); null-complement obstruction κ = O(n^(ν−β)) (U null on a subspace, the rest of C/tr C ⪯ n^−β, ‖U‖F² = O(n^ν)).
+- **Primitive facts:** RMSNorm transfers a frame gap with factor (g− s−/(g+ s+))² but does not preserve a
+  context-constant projection unless the per-token RMS factors agree; softmax gives D_K 1 = 0 (key nullspace only for
+  exactly context-constant projections and unrotated keys); causal attention keeps a frame gap (σ_min(A) > 0 for
+  fixed S); gated MLPs keep a Gram gap at independent init (K_gate ⪰ a0² Q, SiLU a0 = 0.2066) even when the fresh mean
+  fraction is O(1/n); fusion and tying act before the optimizer map.
+- **CE depth coherence:** at the first step each group's logit tangent is K_ℓ r with K_ℓ ⪰ 0 (r the logit residual);
+  if r keeps a fraction ρ* of its norm on K_ℓ's range and K_ℓ's positive eigenvalues have ratio ≤ Q*, then
+  cos(r, K_ℓ r) ≥ ρ* 2√Q*/(1+Q*), hence coherence Θ(L) for comparable sizes; a
+  designed CE example with same-sign updates has coherence L/(L+1).
+- **Momentum persistence:** two scalar recurrences in the backward RMS q_t, the paired input drift d_t and F_t = ‖Y_t‖F
+  bound the momentum outside the current frame; at β = 0.95 capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) for all t if
+  18.05 max q_t · max d_t / min F_t ≤ ℓ < 1.
+  Input drift alone cannot suffice (a constant-input example zeroes the Nesterov input).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
