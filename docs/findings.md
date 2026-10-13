@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -79,7 +80,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-12)
+## Current beliefs (summary; updated 2026-10-13)
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -150,8 +151,9 @@ before they are relied on.
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
   - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
+  - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
+    propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is proved only for weight-independent
+    histories.
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
