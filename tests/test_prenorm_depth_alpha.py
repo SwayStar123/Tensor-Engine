@@ -14,10 +14,61 @@ from experiments.prenorm_depth_alpha import (
     _forward_and_loss,
     _groups,
     build_case,
+    build_external_case,
     measurement,
     run_case,
+    run_external_case,
 )
 from tensor_engine.torch_model import param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+
+
+def _reference_kappas():
+    """Direct definition of the two coherence channels for a tiny fixed case."""
+    model, x = build_case(0.5, 3, 3, 19)
+    optimizer = EngineOptimizer(
+        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM),
+        betas=(0.9, 0.99),
+    )
+
+    def block_output(selected_model, layer, value):
+        block, = selected_model.blocks.values()
+        values = {block.stream: value}
+        for op in block.ops:
+            selected_model._run(op, values, layer, None)
+        return values[block.output] - value
+
+    results = []
+    for _ in range(2):
+        old_model = copy.deepcopy(model)
+        (old_logits,), old_recorded = model(None, inputs={"x": x}, record=True)
+        old_states = [
+            value.detach().clone()
+            for value in (old_recorded["W_e"][0], *old_recorded["res"])
+        ]
+        optimizer.zero_grad()
+        torch.nn.functional.softplus(-old_logits.squeeze()).backward()
+        optimizer.step()
+        with torch.no_grad():
+            _, new_recorded = model(None, inputs={"x": x}, record=True)
+            new_states = [new_recorded["W_e"][0], *new_recorded["res"]]
+            pre = []
+            post = []
+            for layer in range(3):
+                old_at_old = block_output(old_model, layer, old_states[layer])
+                old_at_new = block_output(old_model, layer, new_states[layer])
+                new_at_old = block_output(model, layer, old_states[layer])
+                new_at_new = block_output(model, layer, new_states[layer])
+                pre.append(old_at_new - old_at_old)
+                post.append(new_at_new - new_at_old)
+
+            def kappa(changes):
+                numerator = torch.stack(changes).sum(dim=0).square().mean()
+                denominator = sum(change.square().mean() for change in changes)
+                return float(numerator / denominator)
+
+            results.append({"pre_kappa": kappa(pre), "post_kappa": kappa(post)})
+    return results
 
 
 def test_experiment_forward_and_gradients_are_the_shipped_graph():
@@ -87,6 +138,35 @@ def test_gained_experiment_uses_engine_groups_and_exact_split():
         assert executed[name]["eps"] == pytest.approx(expected[name]["eps"])
     for steps in (1, 2):
         assert run_case(16, 4, 0.5, "engine", 0, steps)["residual"] < 1e-10
+
+
+def test_pre_and_post_kappa_match_independent_fixed_seed_reference():
+    expected = [
+        {"pre_kappa": 0.8823978800326657, "post_kappa": 0.729552272260579},
+        {"pre_kappa": 1.2087434680529214, "post_kappa": 1.271227436727555},
+    ]
+    reference = _reference_kappas()
+
+    for steps, fixed in enumerate(expected, start=1):
+        assert reference[steps - 1] == pytest.approx(fixed, rel=1e-12, abs=1e-12)
+        measured = run_case(3, 3, 0.5, "engine", 19, steps)
+        assert {channel: measured[channel] for channel in fixed} == pytest.approx(
+            fixed,
+            rel=1e-12,
+            abs=1e-12,
+        )
+
+
+def test_external_instance_uses_public_graph_and_reports_poolable_parts():
+    model, _ = build_external_case(3, 3, 19)
+    assert "ln_f" not in {op.output.name for op in model.graph.ops}
+    assert next(op for op in model.graph.ops if op.output.name == "ln").attrs["eps"] == 0.1
+
+    parts = run_external_case(3, 3, 19)
+    assert parts == pytest.approx({
+        "pre": (0.1902917349472557, 0.3651217615895771),
+        "post": (0.26269232367593975, 0.45632814401138266),
+    })
 
 
 def test_gain_controls_change_only_structurally_selected_norm_gains():

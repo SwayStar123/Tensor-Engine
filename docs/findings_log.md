@@ -3,6 +3,24 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — The learned-gain rate selects the observed depth coherence
+
+On the shipped `GraphModel` / `EngineOptimizer` path, a public-Graph reproduction of an external, unverified one-step,
+width-first calculation (untied pre-norm ReLU stack, no final norm, loss -y, RMS eps 0.1, Adam (0.9, 0.999), n=64,
+a=b=1e-3, gain and embedding rates 0.5, head rate 1/(2n), group eps L^-1/n) gives pooled pre/post κ over seeds 0--7:
+
+| L | 64 | 256 | 1024 |
+|---:|---:|---:|---:|
+| pre | 1.080 | 1.118 | 1.239 |
+| post | 1.204 | 3.975 | 17.226 |
+
+The source reports post 1.23/4.01/18.3 and proves Θ(L) for these constants; that theorem and text were not available
+in this checkout and remain unverified. One-change bisections at L=256 give post κ: final norm 3.853, softplus 3.549,
+RMS eps 1e-12 4.163, frozen head 3.975, Adam eps 1e-12 4.440, mean-of-ratios pooling 3.955, a=0.5 10.635,
+b=0.5 4.256, and gain lr 0.5 L^-1/2 **1.065** (beta2 has no first-step effect). Thus the earlier experiment's
+0.91--1.23 range tests a different, depth-scaled gain rate; its post-channel definition reproduces the external
+finite-width numbers when the stated instance is executed.
+
 ## 2026-10-12 — Learned-gain coherence across measured depths
 
 Measured with `python -m experiments.prenorm_depth_alpha` (float64 CPU, three seeds). The experiment executes

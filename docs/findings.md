@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The learned-gain rate selects the observed depth coherence](findings_log.md#2026-10-13--the-learned-gain-rate-selects-the-observed-depth-coherence)
+
 - [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
 
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
@@ -77,7 +79,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-12)
+## Current beliefs (summary; updated 2026-10-13)
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -202,8 +204,11 @@ before they are relied on.
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) where a saturating op reads them" and "blocks are not lazy" are constraints
     (`Assumptions.desiderata`), not an order. For the 11 certified derivations every solve is order independent up to a
-    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
-    measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
+    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default);
+    stated incoherent it gives alpha = 1/2. Finite n=64 one-step post κ is 1.20/3.98/17.23 at L=64/256/1024
+    with order-one gain lr, but stays near one over the earlier range when the gain lr also scales as L^-1/2. An
+    external, unverified width-first theorem claims Θ(L) for the former constants. The desideratum alone does not
+    decide between the exponents.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 

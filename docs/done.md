@@ -1,5 +1,9 @@
 # Done
 
+- **Depth-coherence reconciliation (2026-10-13).** Added an independent fixed-seed regression for both pre/post κ
+  channels after one and two steps. A shipped-path reproduction and one-change-at-a-time bisection identified the norm
+  gain's order-one versus L^-1/2 learning rate as the cause of the conflicting finite-depth measurements.
+
 - **Learned-gain depth experiment rules (2026-10-12).** Imposed α now reaches the shipped model through a depth-independent
   initialization derivation; tests cover the derived initialization, learning-rate and Adam-epsilon exponents and the
   executed parameter-group rates. The structured measurement covers per-depth means and sample SDs, slope/SE, the explicit
