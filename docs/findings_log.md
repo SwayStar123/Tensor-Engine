@@ -17,9 +17,9 @@ a=b=1e-3, gain and embedding rates 0.5, head rate 1/(2n), group eps L^-1/n) give
 The source reports post 1.23/4.01/18.3 and proves Θ(L) for these constants; that theorem and text were not available
 in this checkout and remain unverified. One-change bisections at L=256 give post κ: final norm 3.853, softplus 3.549,
 RMS eps 1e-12 4.163, frozen head 3.975, Adam eps 1e-12 4.440, mean-of-ratios pooling 3.955, a=0.5 10.635,
-b=0.5 4.256, and gain lr 0.5 L^-1/2 **1.065** (beta2 has no first-step effect). Thus the earlier experiment's
-0.91--1.23 range tests a different, depth-scaled gain rate; its post-channel definition reproduces the external
-finite-width numbers when the stated instance is executed.
+b=0.5 4.256, and gain lr 0.5 L^-1/2 **1.065** (beta2 has no first-step effect). The engine's α = ½ rules (depth-independent init) scale the gain lr by L^-1/2, the external boundary rates, and
+keep κ near one; the engine emits an order-one gain lr only for the α = 1 network the default derivation builds (findings 2026-10-13,
+"An imposed α = ½ residual scale ..."). The post channel reproduces the external finite-width numbers.
 
 ## 2026-10-12 — Learned-gain coherence across measured depths
 
