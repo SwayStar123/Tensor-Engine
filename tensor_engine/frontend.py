@@ -2554,12 +2554,8 @@ class _Builder:
         if isinstance(shaped, Value) and len(shaped.axes) == len(outs):
             shape_args = (None,) * len(outs)
             runtime_shape = [axis.runtime_position for axis in shaped.axes]
-            derived_runtime_shape = False
         else:
             runtime_shape = [runtime_expression(size) for size in shape_args]
-            derived_runtime_shape = any(self.depends_on_runtime_extent(size) and runtime_expression(size) is None
-                                        for k, size in enumerate(shape_args))
-        splits_runtime_shape = derived_runtime_shape and len(outs) > len(ins)
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
