@@ -205,7 +205,7 @@ def adam_damping_scaling : Prop :=
 
 /-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F).
-    Read by (generated): calculus.Orthogonal.eps, calculus.Grafted.eps. -/
+    Read by (generated): calculus.Orthogonal.eps. -/
 def orthogonal_damping_identity : Prop :=
   ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ), 0 < c → 0 ≤ ε →
     ∀ i j, c * G i j / (Real.sqrt (∑ i', ∑ j', (c * G i' j') ^ 2) + c * ε)

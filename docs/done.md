@@ -1,4 +1,8 @@
 # Done
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Transforms declare slow, fixed, or supported hybrid
+  clocks; parameterization and execution share the resolved clock. Open validation and post-filter response derivations
+  remain in `docs/todo.md`.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
