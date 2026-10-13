@@ -37,6 +37,7 @@ import torch.nn as nn
 from .exponents import Mono
 from .frontend import original_parameter_name
 from .parameterize import Rule
+from .sde import Undetermined
 
 _HEADER = '''"""{title}.
 
@@ -199,6 +200,12 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         only plain entrywise steps. A sphere or matrix transform raises ``ValueError``
         rather than being approximated or skipped.
     """
+    undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
+                    for coefficient in ("lr", "eps", "weight_decay")
+                    if isinstance((value := getattr(rule, coefficient)), Undetermined)]
+    if undetermined:
+        name, coefficient, reason = undetermined[0]
+        raise ValueError(f"{name}: {coefficient} is undetermined: {reason}")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
         raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
