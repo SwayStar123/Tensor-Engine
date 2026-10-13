@@ -621,6 +621,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;
     profile and reduce those engine costs without caching mutable objects or replacing call-history probes with expected results.
+    Lean incremental cost is structural (parked 2026-10-13 after three rounds, branch `impl3-leanimp-1629b`): a
+    generated claim rebuilds ~350 modules and a rule-model edit ~230 because every claim feeds the rule model that
+    ~230 proofs import; splitting hubs or claim files moved declarations without reducing either count. A real
+    reduction needs proofs to depend on the claims they use rather than on the whole rule model.
 
 ## P1 — the lr-free recipe
 
