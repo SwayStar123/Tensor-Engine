@@ -449,8 +449,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
       dimensions and attributes read by its rule rather than reuse a shared full-model graph;
   - **Validation:**
-    - re-record the eight derived frontier propagation rows against `experiments.models.frontier.REPLICAS` and list
-      every moved contraction in the 2026-10-12 finding; the full-axis generator exceeded 20 minutes before one row;
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
       global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;

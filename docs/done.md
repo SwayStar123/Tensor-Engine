@@ -3,7 +3,7 @@
   explicit-scale aux-free bias state; expert granularity in the MoE replicas, RoPE/inverse RoPE, and a structural K3
   Muon preset. Discrete routing rejects fractional and boolean tables and token IDs. Replica scaling axes are limited
   to dimensions that change each model. The propagation test now traces the corrected replicas directly; the original
-  preregistration remains in git history and the golden's `old` records. Re-recording the derived rows remains open.
+  preregistration remains in git history and the golden's `old` records; the derived frontier rows are re-recorded.
 
 - **P0 activation correlations (2026-10-12).** `constants.act_corr` uses dimensionless feature-scale quadrature with
   declared kinks; large-scale ReLU matches its arc-cosine kernel to 1e-7 relative error, including near rho = -1.

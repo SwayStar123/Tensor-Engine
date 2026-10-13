@@ -8,9 +8,12 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 Adding the published granularity axis changes routed-expert exponents because expert count and top-k grow while each
 expert narrows. Adding DeepSeek's RoPE is exponent-neutral, but changes the recorded contraction graph. The propagation
 test now traces `experiments.models.frontier.REPLICAS`; the original preregistration remains only in commits `558202d`,
-`a254d77`, and the snapshot's `old` records. Exact moved rows are not yet recorded: a four-process regeneration ran for
-21 minutes without completing its first row and was stopped under the runtime limit. Re-recording and enumerating every
-model / optimizer / contraction movement remains open in todo P0.7.1.
+`a254d77`, and the snapshot's `old` records. Re-recorded rows (all eight model / optimizer keys of deepseek_v4,
+deepseek_v41, kimi_k3, kimi_k3_residual under Adam and Muon; nothing else moved): every routed expert's input
+matrices (w_gate, w_up / w_in) gain init granularity^−½ (n^−½ → granularity^−½ n^−½, lr unchanged), its output
+matrix gains granularity^½ (lr min(granularity^½ n^−½, granularity n^−1), times L^−1 on DeepSeek), the router's
+fan-out becomes experts·granularity, and the expert input matrices now appear as their own uses (fan-out
+granularity^−1 n). No attention or RoPE row moved.
 
 ## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
 
