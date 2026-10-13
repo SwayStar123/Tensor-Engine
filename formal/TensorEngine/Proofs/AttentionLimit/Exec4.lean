@@ -1,6 +1,8 @@
 /- The T-step program is T executed SGD steps (part 3): given the invariant at step t, the executed forward pass
    computes the program's forms and moments (`fwd_*`), and the executed backward pass the scaled backward forms
    (`bwd_*`, true gradients are 1/n times the program's scaled signals). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Exec3
 import TensorEngine.Proofs.AttentionLimit.Grad
 

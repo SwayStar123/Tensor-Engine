@@ -83,7 +83,8 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
-    "one_minus_beta": Mono.of(batch=1, tokens=-1),
+    "one_minus_beta1": Mono.of(batch=1, tokens=-1),
+    "one_minus_beta2": Mono.of(batch=1, tokens=-1),
     "eps": Mono.of(batch="-1/2", tokens="1/2"),
     "steps": Mono.of(batch=-1, tokens=1),
 }
@@ -159,6 +160,52 @@ MSSP_ROUTER_REGIME_III = {
     "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE, "adam_lr": n(-1), "adam_eps": n(-1),
 }
 
+# Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
+# branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
+# update, "prop" = a stream change propagated through a block's init weights. None: the paper does not address it.
+DEPTH_COHERENCE_CLAIMS = {
+    # backward variables correlated across layers by the chain rule, so the update sum over L layers is Theta(L)
+    # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`completep.md:136-140`)
+    ("COMPLETEP", "own"): "aligned", ("COMPLETEP", "prop"): None,
+    ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
+    # update contributions "highly correlated" (`docs/papers/tp6.md:98`), the hat W_0 x terms independent across layers
+    # (`tp6.md:160`); alpha = 1/2
+    # from maximal feature diversity (Claim 7.5, `tp6.md:150`), with layerwise linearisation for alpha in [1/2, 1)
+    # (Claim 7.6, `tp6.md:151`)
+    ("DEPTH_MUP", "own"): "aligned", ("DEPTH_MUP", "prop"): "independent",
+    ("DEPTH_MUP", "multiplier"): Mono.of(depth="-1/2"),
+    # feature-learning drift coherent across layers (g correlated), init term a Brownian motion
+    # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`depthwise.md:10`)
+    ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
+    ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
+    # own drift coherent, the propagated innovation through W^(0) independent across layers, the W^T coupling O(L^-2)
+    # per layer (`docs/papers/infinite_depth_dynamics.md:153`); alpha = 1/2 (`infinite_depth_dynamics.md:10`)
+    ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent",
+    ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
+    # no depth derivation: CompleteP's general-alpha table (LR m_L^(alpha - 1), which presupposes the coherent own sum),
+    # alpha in {1/2, 1} both transfer empirically (`docs/papers/complete_d_p.md:67,112`)
+    ("COMPLETE_D_P", "own"): None, ("COMPLETE_D_P", "prop"): None,
+    ("COMPLETE_D_P", "multiplier"): None,
+}
+
+DEPTH_COHERENCE_SOURCES = {
+    "COMPLETEP": ("docs/papers/completep.md:40", "docs/papers/completep.md:135-140"),
+    "DEPTH_MUP": ("docs/papers/tp6.md:98", "docs/papers/tp6.md:150-160"),
+    "BORDELON": ("docs/papers/depthwise.md:10", "docs/papers/depthwise.md:96-135"),
+    "YAO_NFD": ("docs/papers/infinite_depth_dynamics.md:10", "docs/papers/infinite_depth_dynamics.md:153"),
+    "COMPLETE_D_P": ("docs/papers/complete_d_p.md:67", "docs/papers/complete_d_p.md:112"),
+}
+
+_DEPTH_DESIDERATUM = (
+    "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
+    "independent, matching the engine's current whole-channel reading (`rules.depth_coherence`). The multiplier follows "
+    "from the desideratum under the engine's stated coherence assumptions: the "
+    "engine's non-laziness (CompleteP's D3) forces L^-1 given coherent own updates; Depth-muP / Bordelon / Yao et al. "
+    "do not ask the blocks to be non-lazy (Depth-muP's alpha = 1/2 is layerwise linearised, Claim 7.6) and pick "
+    "L^-1/2 for feature diversity. Without the desideratum the engine's multiplier is undetermined in [L^-1, L^-1/2]."
+)
+for _paper in ("DEPTH_MUP", "BORDELON", "YAO_NFD"):
+    KNOWN_DISAGREEMENTS[("DEPTH_COHERENCE_CLAIMS", _paper, "multiplier")] = _DEPTH_DESIDERATUM
 # Attention-logit multiplier on q.k when head_dim grows with width (heads fixed). TP5 Def 4.1 (`docs/papers/tp5.md:46`);
 # u-muP's attention op (`docs/papers/u_mup.md:94,101`); Bordelon et al., Result 1: a stable feature-learning N -> infinity
 # limit requires alpha_A = 1 (`docs/papers/multihead_limits.md:13,96-107`). Unit Scaling (`docs/papers/unit_scaling.md:82`)

@@ -4,6 +4,9 @@
    theorem) that is STRICTLY larger than the product of the single-head limits: the two heads are uncorrelated in their
    scores but conditionally independent only GIVEN the shared keys, and the conditional mean of one head's statistic
    given the keys is not constant. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.FixedKV
 
 open MeasureTheory ProbabilityTheory Filter Topology

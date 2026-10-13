@@ -1,6 +1,7 @@
 /- The trained 2-hidden-layer ReLU MLP with Muon: the engine's exponents (`Mlp2.vals`, the same as Adam's) bound every
    tensor and change on the operator-norm event, for any training history, with the update's actions derived from the
    executed Muon step. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.MuonMlp
 
 set_option linter.unusedSimpArgs false

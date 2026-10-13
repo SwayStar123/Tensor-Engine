@@ -9,6 +9,9 @@
      (e.g. the first-layer feature change ms(h1_t − h1_0));
    * `adam_net_avg_limit`: the same for the NETWORK's own fields after t steps (`netQ`: netH1, act(netH1), netH2, v,
      netDelta2 of `run c (init c T Ws) t`), equal to the program's rows by `run_identity`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.CloseInd
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

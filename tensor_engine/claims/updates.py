@@ -10,7 +10,16 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Updates"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
 # executable ops over ℝ (formal/TensorEngine/OpsReal/Updates.lean)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Basic.Real.Sign",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Distributions.Gaussian.Real",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+    "TensorEngine.OpsReal.Updates",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ALIGNED_UPDATE_ACTION = Claim(
     name="aligned_update_action",

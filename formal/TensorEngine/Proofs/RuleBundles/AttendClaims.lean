@@ -1,5 +1,9 @@
 /- `AttendClaims` for a real attention row with random weights (see AttendBundle.lean for the semantics and the
    hypotheses). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.AttendBundle
 import TensorEngine.Proofs.RuleBundles.AttendW
 

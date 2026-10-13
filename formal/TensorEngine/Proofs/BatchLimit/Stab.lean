@@ -1,6 +1,7 @@
 /- The batch program's inputs are mean-square stable and its moment averages are stable at every moment vector, when
    act is Lipschitz, act' is bounded and Lipschitz, and each ℓ'_b is continuous (the hypotheses of the stable master
    theorem `netsorGenM_master_frozen`). Port of `Degenerate/FrozenMlp.lean` (T-step, one input). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.PL
 
 noncomputable section

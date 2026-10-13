@@ -16,7 +16,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
-   (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
+   (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
    module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
@@ -86,6 +86,9 @@ INTENTIONAL_RULE_GAPS = {
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
@@ -100,6 +103,7 @@ ASSUMPTION_DISPOSITIONS = {
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
     "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
@@ -116,6 +120,8 @@ ASSUMPTION_DISPOSITIONS = {
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate",
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
+    "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "post-filter normalisation requires fixed beta": "conditional transfer regime — a post-filter-normalised direction has no joint small-step limit when its momentum horizon grows",
@@ -134,6 +140,7 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
+    "weak-force hybrid limit": "conditional transfer regime — hybrid memory requires weak force and a scaled second-moment relaxation limit",
 }
 
 RESEARCH_AREA_REASONS = {

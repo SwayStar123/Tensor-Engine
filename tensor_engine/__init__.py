@@ -12,14 +12,14 @@ from ._version import __version__
 from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
-                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, Optimizer,
+                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, MemoryClass, Optimizer,
                        Orthogonal, Rotated,
                        Sphere, Transform)
 from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
-from .sde import TrainingScale
+from .sde import Dominance, TrainingScale
 from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
 from .damping import Damping, damping
 
@@ -27,7 +27,7 @@ __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
-    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale",
+    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Dominance", "MemoryClass",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
@@ -36,21 +36,28 @@ __all__ = [
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
 
+# public name -> (module, attribute); attribute None means the module itself
 _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "FrontendError": ("frontend", "FrontendError"),
-         "EngineOptimizer": ("torch_optim", "EngineOptimizer")}
-_LAZY["linear_effective_positions"] = ("probes", "linear_effective_positions")
-_LAZY["optimizer_response_fraction"] = ("probes", "optimizer_response_fraction")
+         "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
+         "linear_effective_positions": ("probes", "linear_effective_positions"),
+         "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
+         "codegen": ("codegen", None), "validate": ("validate", None)}
 
 
 def __getattr__(name):
     """Load optional torch-facing public modules and names on first access."""
-    if name in ("codegen", "validate"):
-        value = import_module(f".{name}", __name__)
-    elif name in _LAZY:
-        module, attribute = _LAZY[name]
-        value = getattr(import_module(f".{module}", __name__), attribute)
-    else:
+    if name not in _LAZY:
         raise AttributeError(name)
+    module, attribute = _LAZY[name]
+    try:
+        value = import_module(f".{module}", __name__)
+    except ModuleNotFoundError as error:
+        if error.name != "torch":
+            raise
+        raise ModuleNotFoundError(f"tensor_engine.{name} needs torch: pip install 'tensor-engine[torch]'",
+                                  name="torch") from error
+    if attribute is not None:
+        value = getattr(value, attribute)
     globals()[name] = value
     return value

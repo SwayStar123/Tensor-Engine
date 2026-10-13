@@ -70,12 +70,13 @@ class Case:
 def replica(model: str) -> Case:
     from tensor_engine import roles
     from tensor_engine.geometry import PRESETS
+    from experiments.models.frontier import REPLICAS
     from experiments.tp_frontier_check import traced
     t = traced(model)
     hc = [n for n in t.graph.params if n.startswith("blocks.0.csa.hc.base_")]
     return Case(t.graph, {n: t.base_sizes[n] for n in t.graph.dims}, {s: 1 for s in roles.blocks(t.graph)},
                 (*hc, "collapse.base", "blocks.0.csa.body.wq_a.weight"), ratios={a: 2.0 for a in set(t.stacks.values())},
-                data=(256, 1, 16), gauge=PRESETS["mup"].gauge)
+                data=(256, 1, REPLICAS[model].seq), gauge=PRESETS["mup"].gauge)
 
 
 CASES = {

@@ -3,6 +3,8 @@
    V.c² ≤ V.a V.b), the squared distance of the Cholesky factors is ≤ cholGain S · ‖V − S‖² (only S appears in
    denominators: a local quadratic bound and a global linear-growth bound, combined), so
    (gauss2 f V − gauss2 f S)² ≤ 3 Lf² cholGain S ‖V − S‖² for Lf-Lipschitz f. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Rates.Gaussian
 import TensorEngine.Proofs.Rates.PairDefs
 

@@ -9,6 +9,9 @@
 
    Also: a piecewise expression of the limit point is measurable with polynomial growth (`pb_pt`, no kink
    hypothesis) so that a vector of them has a finite second moment (`integrable_sq_of_pb`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Thm
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 

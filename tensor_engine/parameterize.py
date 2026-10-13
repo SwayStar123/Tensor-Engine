@@ -9,12 +9,14 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from .assumptions import Stated
-from .calculus import DecayRadius, Optimizer
+from .calculus import DecayRadius, MemoryClass, Optimizer
+from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
-from .sde import TrainingScale, schedule
+from .sde import Dominance, TrainingScale, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -55,7 +57,8 @@ class Rule:
     lr: Mono | Envelope | None                     # None: a frozen parameter (`Param.trainable`), never optimised
     eps: Mono | Envelope | None
     weight_decay: Mono | Envelope | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
-    one_minus_beta: Mono | Envelope | None = ONE   # for momentum and second-moment EMAs (None: frozen)
+    one_minus_beta1: Mono | Envelope | None = ONE
+    one_minus_beta2: Mono | Envelope | None = ONE
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -63,7 +66,7 @@ class Rule:
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
-                 training: TrainingScale | None = None,
+                 training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
@@ -91,35 +94,61 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, plain_step=False)
+            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None, plain_step=False)
             continue
         extra = None
-        if training:
-            e, p = optimizer.noise_powers(r.param, r.geometry)
-            extra = schedule(scale=training, update_power=e, eps_power=p,
-                             normalises_after_filter=optimizer.normalises_after_filter(r.param, r.geometry))
+        group_training = training
+        if isinstance(training, Mapping):
+            if name not in training:
+                raise ValueError(f"{name}: missing batch/duration assumptions")
+            group_training = training[name]
+        if group_training:
+            e, _ = optimizer.noise_powers(r.param, r.geometry)
+            memory = optimizer.memory_class_for(r.param, r.geometry)
+            transform = optimizer.transform_for(r.param, r.geometry)
+            after_filter = optimizer.normalises_after_filter(r.param, r.geometry)
+            second_moment = optimizer.second_moment_normalised(r.param, r.geometry)
+            if after_filter and memory != MemoryClass.FIXED:
+                raise DerivationError(
+                    f"{name}: transform {transform} normalises after its filter and requires fixed memory, "
+                    f"not {memory.value}")
+            if memory == MemoryClass.HYBRID and not second_moment:
+                raise DerivationError(
+                    f"{name}: transform {transform} has no running second moment required by hybrid memory")
+            if (memory == MemoryClass.FIXED and
+                    (group_training.first_moment != Dominance.NOISE or
+                     group_training.second_moment != Dominance.NOISE)):
+                raise DerivationError(
+                    f"{name}: batch/duration exponents are undetermined for fixed memory outside weak force; "
+                    "state the transform's stationary response and integrated covariance")
+            extra = schedule(scale=group_training, update_power=e,
+                             damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
+                             normalises_after_filter=after_filter,
+                             second_moment_normalised=second_moment,
+                             memory_class=memory,
+                             output_homogeneity=optimizer.output_homogeneity_for(r.param, r.geometry))
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
+        wd, beta1, beta2 = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE, ONE
         if extra:
-            lr, beta = lr + extra.lr, extra.one_minus_beta
+            lr, beta1, beta2 = lr + extra.lr, extra.one_minus_beta1, extra.one_minus_beta2
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta,
+        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=() if extra is None else extra.assumes, plain_step=plain)
     return rules
 
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table."""
-    header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta")
+    header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
     rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), cell(r.lr),
-                        cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta))
+                        cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]

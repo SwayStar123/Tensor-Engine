@@ -2,6 +2,8 @@
    pass computes the program's forms and moments (`fwd_*`), and the executed backward pass the scaled backward forms
    (`bwd_*`, true gradients are 1/n times the program's scaled signals), including the gradient at the embedding
    output (`bwd_H`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Exec2
 
 open Finset

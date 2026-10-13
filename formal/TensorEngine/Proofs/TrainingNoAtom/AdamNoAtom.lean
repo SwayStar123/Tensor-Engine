@@ -1,4 +1,7 @@
 /- No atom at the kink for Adam (area TrainingNoAtom), continued: the union over pattern histories. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainingNoAtom.AdamRows
 import TensorEngine.Proofs.TrainingNoAtom.Contraction
 

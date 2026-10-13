@@ -4,6 +4,7 @@
    n = m g dh (the key and value matrices are rectangular, dh / (g dh) = 1/g), the per-head softmax acts per
    block. The theorem is `block_master_free` for this spec: every per-head statistic converges as m → ∞ at fixed
    head_dim. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Attention
 
 open MeasureTheory ProbabilityTheory

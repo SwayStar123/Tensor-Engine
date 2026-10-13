@@ -10,7 +10,8 @@
        W_l on δ_(l+1)^t, then the radial moment τ(l, t) = ⟨w_l^t, x_l^t⟩_n (w = the gradient at the norm's output).
    `Role` is the decoded meaning of an instruction index; every use of a matrix W_l is one of its forward / transposed
    uses, every other instruction has its own placeholder matrix and the constant input 1. -/
-import Mathlib
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.NormNum
 
 noncomputable section
 

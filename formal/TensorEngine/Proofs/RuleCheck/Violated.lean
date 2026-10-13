@@ -257,7 +257,7 @@ theorem evaluate_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (o
 /-- A residual stack over L = depth blocks with branch multiplier depth^-1/4 (α = 1/4 < 1/2): its depth bound
     (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch ≤ stream) is violated for Θ(1) stream and branch. -/
 def violatedResidual : OpInfo :=
-  { kind := "residual", fn := "-", normKind := "-", depth := some [("depth", 1)], dilution := some Exp.one,
+  { kind := "residual", fn := "-", normKind := "-", depth := some [("depth", 1)],
     inputSizes := [[("width", 1)], [("width", 1)]], outputSize := [("width", 1)], outputName := "res" }
 
 def violatedCtx : Ctx := { factor := some [("depth", -1/4)], exact := some Exp.one }

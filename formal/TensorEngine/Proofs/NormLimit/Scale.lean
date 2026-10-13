@@ -1,6 +1,8 @@
 /- The norm's scale function s(m) = 1/sqrt(max m 0 + ε) (Lipschitz for ε > 0, equal to 1/sqrt(m + ε) at every moment
    m ≥ 0 and the moments μ_t = ms(act(h1_t)) are nonnegative), and two facts about convergence in probability used for the
    limit values: limits are unique and nonnegative limits of nonnegative variables are nonnegative. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Exec
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -5,29 +5,29 @@ Lean: statements generated into `formal/TensorEngine/Generated/TrainedDeep.lean`
 `TensorEngine.Rules.TrainedDeep`). Formalization round 5.
 
 Round 4's trained theorems (`trained_rules`) cover a fixed-depth MLP. Here the network is the PRE-NORM residual relu-MLP
-stack of `tests/models.py: prenorm_mlp_stack` (a dense input -> W_e -> stream -> [RMS norm -> W_a -> relu -> W_b] added to
+stack of `tensor_engine/model_zoo/models.py: prenorm_mlp_stack` (a dense input -> W_e -> stream -> [RMS norm -> W_a -> relu -> W_b] added to
 the stream over L = N^depth blocks with the branch multiplier depth^-alpha -> final RMS norm -> W_out) with DEPTH as a
 growing axis, trained by Adam for any training history, with no gradient independence and no assumed actions. The
 engine's rules for it (`Rules/PreNormStack.lean`, equal to `solve.derive_for`'s own evaluation: differential test
 `sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) are the kernel-computed lists `PreNorm.vals` (alpha = 1,
 derived) and `PreNorm.valsHalf` (alpha = 1/2, imposed: Depth-muP / Complete(d)P).
 
-The depth coherence of the residual's PROPAGATED change is the engine knob `Assumptions.prop_depth_alignment`
-(`propDepthAlignment` in the Lean model). `prenorm_prop_alpha` is the kernel-checked statement of what it does: reading
-the propagated change coherently over depth ("aligned", the worst case, true for ANY trained stack) leaves the alpha = 1
-rules unchanged and makes the alpha = 1/2 stream change depth^1/2, above the stream's own scale 1. The trained theorems
-prove the matching dichotomy for the executed Adam trajectories: alpha = 1 needs no hypothesis on the trained network;
-alpha = 1/2 needs exactly the depth-sum hypothesis of the blocks' propagated changes.
+The residual's PROPAGATED change follows the stated coherence policy in `rules.depth_coherence`: independent when the
+structural selector says untied and aligned when it says tied. `prenorm_prop_alpha` holds the forward inputs fixed and
+checks the residual delta directly: at alpha = 1/2 the two readings give depth^0 and depth^1/2 respectively. It does not
+derive either coherence law.
 """
 from __future__ import annotations
 
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedDeep"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedDeep.Witness5", "TensorEngine.Proofs.TrainedDeep.Uniform", "TensorEngine.Rules.PreNormStack",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "Mathlib.Probability.Independence.Basic",
+                                 "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Witness5", "TensorEngine.Proofs.TrainedDeep.Uniform", "TensorEngine.Rules.PreNormStack",
                                  "TensorEngine.Proofs.TrainedDeep.Model",
                                  # round 6 (HDEPTH from the sign symmetry, alpha = 1/2 with a nonzero history)
                                  "TensorEngine.Proofs.TrainedDeep.ThmHalfSym", "TensorEngine.Proofs.TrainedDeep.Witness6")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
     "Rules.TrainedDeep.prenorm_trained_one", "Rules.TrainedDeep.prenorm_trained_half",
@@ -144,41 +144,18 @@ _STREAM = '[("stream", some {e})]'
 
 PRENORM_PROP_ALPHA = Claim(
     name="prenorm_prop_alpha",
-    used_by=("the engine knob `Assumptions.prop_depth_alignment` (the depth coherence of a residual's propagated "
-             "change, `rules._residual_delta` / `solve`'s stream loop): which depth exponent it forces for the pre-norm "
-             "stack, and the dichotomy the trained theorems `prenorm_adam_trained_alpha_one` / "
-             "`prenorm_adam_trained_alpha_half` prove for executed Adam trajectories"),
-    statement=("Kernel-evaluated (`decide +kernel`) on the Lean model of the engine's evaluation "
-               "(`Rules.evaluateStreams`, equal to `solve.evaluate` on these graphs by the differential test "
-               "`sweep_builtin prenorm_stack_adam` / `prenorm_stack_half_adam`) of the pre-norm relu-MLP stack "
-               "(`Rules/PreNormStack.lean`: dense input, W_e, stream, [RMS norm, W_a, relu, W_b] added over L = depth "
-               "blocks, final RMS norm, W_out; Adam's sign-like update structures; the blocks' scales are the ones "
-               "`derive_for` finds). (1) alpha = 1 (derived: branch multiplier depth^-1, the blocks' learning rate "
-               "width^-1): reading the residual's propagated change coherently over depth (`propDepthAlignment` = "
-               "\"aligned\", the L^2 reading, true for any trained stack) gives EXACTLY the evaluation of the default "
-               "reading (\"independent\", the L reading): every activation and change Theta(1), the stream's "
-               "accumulated change Theta(1), the readout width^-1/2 at init. (2) alpha = 1/2 (imposed: branch "
-               "multiplier depth^-1/2, the blocks' learning rate depth^-1/2 width^-1): the default reading gives the "
-               "same stream change Theta(1), with the blocks' own (shared, local) changes depth^-1/2; the coherent "
-               "reading gives a stream change depth^1/2 (stream and residual output), above the stream's forward "
-               "scale 1, so the evaluation DIFFERS (the solver's stability condition fails: `derive` finds no "
-               "alpha = 1/2 parameterization, `tests/test_depth.py`). The alpha = 1/2 stack is therefore stable only "
-               "if the blocks' propagated changes add incoherently over depth, which for a trained network is the "
-               "depth-sum hypothesis `PNHalf0.hdepth` of `prenorm_adam_trained_alpha_half`; at alpha = 1 it is "
-               "automatic (`prenorm_adam_trained_alpha_one`). Not covered: other graphs, the claim that the "
-               "incoherent reading holds for a given trained network."),
+    used_by=("executable parity of the engine's stated conditional propagated-change policy in "
+             "`rules._residual_delta`"),
+    statement=("Kernel-evaluated (`decide +kernel`) on the Lean model of the residual delta rule. The residual has "
+               "depth L, multiplier L^-1/2, no incoming stream change, and a branch propagated change of scale one. "
+               "The forward inputs are identical in both calls; only the structural selector changes. Untied blocks "
+               "select the independent square-root sum and produce propagated exponent depth^0. Tied blocks select "
+               "the coherent sum and produce propagated exponent depth^1/2. This tests the conditional policy and "
+               "does not derive either coherence law or claim that either reading holds for a trained network."),
     terms=(),
-    lean_identity=(
-        _EVAL.format(ops='Rules.PreNorm.ops "independent"') + " =\n  " +
-        _EVAL.format(ops='Rules.PreNorm.ops "aligned"') + " ∧\n  " +
-        _EVAL.format(ops='Rules.PreNorm.opsHalf "independent"') + " ≠\n  " +
-        _EVAL.format(ops='Rules.PreNorm.opsHalf "aligned"') + " ∧\n  " +
-        _EVAL.format(ops='Rules.PreNorm.ops "independent"') +
-        " = some (Rules.PreNorm.vals, " + _STREAM.format(e="Rules.Exp.one") + ", true, 2) ∧\n  " +
-        _EVAL.format(ops='Rules.PreNorm.opsHalf "independent"') +
-        " = some (Rules.PreNorm.valsHalf, " + _STREAM.format(e="Rules.Exp.one") + ", true, 2) ∧\n  " +
-        _EVAL.format(ops='Rules.PreNorm.opsHalf "aligned"') +
-        " = some (Rules.PreNorm.valsHalfAligned, " + _STREAM.format(e="(Rules.PreNorm.depth (1/2))") + ", true, 2)"),
+    lean_identity=("Rules.PreNorm.propDeltaHalf \"independent\" = some [Rules.Exp.one] ∧\n  "
+                   "Rules.PreNorm.propDeltaHalf \"aligned\" = "
+                   "some [Rules.PreNorm.depth (1/2)]"),
 )
 
 PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(

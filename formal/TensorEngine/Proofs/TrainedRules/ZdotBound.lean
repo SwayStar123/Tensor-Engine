@@ -13,6 +13,9 @@
    Square matrices only (a rectangular class is todo P0.7.2), where the coherent and CLT gains coincide: the exponent
    claim for rectangular shapes (claims.PROPAGATION_SPLIT) is proved at finite width from the operator norm and
    independence, not from this theorem. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MStein
 import TensorEngine.Proofs.Programs.General.X.MPivot
 

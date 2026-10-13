@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Blocks"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
+LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Multivariate", "TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
                 "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
                 "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
@@ -28,6 +28,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.RandOut", "TensorEngine.Proofs.Blocks.GqaG",
                 "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeWit",
                 "TensorEngine.Proofs.Blocks.StatPw", "TensorEngine.Proofs.Blocks.MoeTrainAE")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "

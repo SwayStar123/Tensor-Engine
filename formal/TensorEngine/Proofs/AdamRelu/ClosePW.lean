@@ -6,6 +6,9 @@
    (`CQ_heav`, from the tent averages of the ideal rows and the no-atom hypothesis), products with the bounded
    step, averages of products of two unbounded factors (`avg_close_ms`: act is unbounded for relu), and the
    outer events with piecewise limit rows (their finite second moments from `PB`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.CloseBase
 import TensorEngine.Proofs.AdamRelu.IdealLLN
 import TensorEngine.Proofs.AdamRelu.Heav

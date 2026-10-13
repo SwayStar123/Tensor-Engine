@@ -22,12 +22,14 @@ def mean_square(x):
 ALPHAS = {"1": (None, ()), "1/2": (Mono.of(depth="-1/2"), ("depth",))}
 
 
-@functools.lru_cache(maxsize=None)
-def adam_rules(alpha: str, prop: str = "independent"):
+def derive_adam(alpha: str):
     scale, iio = ALPHAS[alpha]
-    d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(prop_depth_alignment=prop), init_independent_of=iio)
+    d = derive_for(prenorm_mlp_stack(scale), ADAM, Assumptions(), init_independent_of=iio)
     assert d.issues == []
     return parameterize(d, ADAM), d
+
+
+adam_rules = functools.lru_cache(maxsize=None)(derive_adam)
 
 
 class PrenormStack:

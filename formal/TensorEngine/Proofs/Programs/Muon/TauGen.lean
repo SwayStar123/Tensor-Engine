@@ -1,6 +1,9 @@
 /- Generic tools for τ*_w > 0 (`TauPos.lean`): the Cholesky identity of `cholRec` at nonzero pivots, integrals over a
    later stage of the limit row map of functions of the first q coordinates, and the sum-of-squares form of
    tr(C P C Q) for Gram matrices P = ℓ ℓᵀ, Q = m mᵀ. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.Kernel
 

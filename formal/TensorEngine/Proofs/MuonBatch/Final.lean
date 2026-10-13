@@ -4,6 +4,7 @@
    (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr`: the two agree
    at the limit moments), it is nondegenerate (`mu_nonDegenerate`), and `muon_exec_limit` transfers its limit to the
    executed program. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Tau
 
 set_option linter.deprecated false

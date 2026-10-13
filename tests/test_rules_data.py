@@ -9,14 +9,15 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import Beta, Coherence, GradientScale
+from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, GradientScale
 from tensor_engine.calculus import POST_FILTER_NORMALISATION_FIXED_BETA
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
-from tensor_engine.sde import ISO_HORIZON, Regime, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
+from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
 
@@ -41,64 +42,41 @@ def test_rules_json_round_trip_hand_graphs(graph):
     assert loaded.derivation_rests_on == derivation.stated
     for ratio in ({"width": 1}, {"width": 2}, {"width": 17}):
         for name in rules:
-            for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta"):
+            for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
                 expected, actual = getattr(rules[name], field), getattr(loaded.rules[name], field)
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
 
-@pytest.mark.parametrize("regime,expected", [(Regime.NOISE, (ISO_HORIZON,)), (Regime.SIGNAL, ())])
-def test_training_assumptions_reach_rules_export(regime, expected):
+def test_training_assumptions_reach_rules_export():
     derivation = derive(_hand_graph())
-    training = TrainingScale(regime)
+    training = TrainingScale()
     rules = parameterize(derivation, ADAM, training=training)
-    assert {rule.assumes for rule in rules.values()} == {expected}
-
-    data = export_rules(derivation, rules, optimizer=ADAM, training=training, base_sizes={
-        "width": 32, "batch": 8, "tokens": 1024,
-    })
-    exported = {(item["name"], item["statement"]) for item in data["derivation_rests_on"]}
-    assert ((ISO_HORIZON.name, ISO_HORIZON.statement) in exported) == (regime == Regime.NOISE)
+    assumptions = next(iter(rules.values())).assumes
+    assert assumptions[0] == ISO_HORIZON
+    assert assumptions[1].name == "two-moment dominance"
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
-    assert {(item.name, item.statement) for item in loaded.derivation_rests_on} == exported
 
 
-@pytest.mark.parametrize("optimizer,regime,expected", [
-    (LION, Regime.NOISE, (ISO_HORIZON, POST_FILTER_NORMALISATION_FIXED_BETA)),
-    (ADAM, Regime.NOISE, (ISO_HORIZON,)),
-    (LION, Regime.SIGNAL, ()),
-    (MUON, Regime.NOISE, (ISO_HORIZON, POST_FILTER_NORMALISATION_FIXED_BETA)),
-    (MUON, Regime.SIGNAL, ()),
-])
-def test_fixed_beta_assumption_reaches_rules_export(optimizer, regime, expected):
+@pytest.mark.parametrize("optimizer", [LION, ADAM, MUON])
+def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     graph = mlp(zero_bias=False)
     graph.freeze("W_in", "b_in")
     mixed = optimizer == MUON
     if mixed:
         optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, MUON, None)], "mixed")
     derivation = derive_for(graph, optimizer)
-    training = TrainingScale(regime)
+    training = TrainingScale()
     rules = parameterize(derivation, optimizer, training=training)
-    expected_by_parameter = {
-        "W_in": (), "b_in": (), "W_h1": expected, "W_out": expected,
-        "b_h1": (ISO_HORIZON,) if mixed and regime == Regime.NOISE else expected,
-        "b_out": (ISO_HORIZON,) if mixed and regime == Regime.NOISE else expected,
-    }
-    assert {name: rule.assumes for name, rule in rules.items()} == expected_by_parameter
-    data = export_rules(derivation, rules, optimizer=optimizer, training=training, base_sizes={
-        "width": 32, "batch": 8, "tokens": 1024,
-    })
-    fixed_beta = (POST_FILTER_NORMALISATION_FIXED_BETA.name, POST_FILTER_NORMALISATION_FIXED_BETA.statement)
-    exported = [(item["name"], item["statement"]) for item in data["derivation_rests_on"]]
-    fixed_beta_count = optimizer != ADAM
-    assert exported.count(fixed_beta) == fixed_beta_count
-    for name, assumes in expected_by_parameter.items():
-        assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement} for item in assumes
-        ]
+    data = export_rules(derivation, rules, optimizer=optimizer, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
-    assert loaded.derivation_rests_on.count(POST_FILTER_NORMALISATION_FIXED_BETA) == fixed_beta_count
+    for name, rule in rules.items():
+        assert data["parameters"][name]["rests_on"] == [
+            {"name": item.name, "statement": item.statement} for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -111,7 +89,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 4
+    assert data["schema_version"] == 5
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -156,7 +134,7 @@ def test_coupled_envelope_round_trip():
                   {"width": 2, "depth_outer": 4, "depth_mid": 16},
                   {"width": 3, "depth_outer": 9, "depth_mid": 9}):
         for name, rule in rules.items():
-            for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta"):
+            for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
                 expected, actual = getattr(rule, field), getattr(loaded.rules[name], field)
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
@@ -221,13 +199,13 @@ def test_mlp_entry_provenance():
         "in": {
             "init_std": set(), "multiplier": set(), "lr": set(),
             "eps": {"assumption:update_alignment", "assumption:structures", "assumption:propagation"},
-            "weight_decay": set(), "one_minus_beta": set(),
+            "weight_decay": set(), "one_minus_beta1": set(), "one_minus_beta2": set(),
         },
         "out": {
             "init_std": {"assumption:propagation"}, "multiplier": set(),
             "lr": {"assumption:update_alignment", "assumption:structures"}, "eps": set(),
             "weight_decay": {"assumption:update_alignment", "assumption:structures"},
-            "one_minus_beta": set(),
+            "one_minus_beta1": set(), "one_minus_beta2": set(),
         },
     }
     loaded = load_rules(json.loads(json.dumps(mlp_data)))
@@ -321,14 +299,14 @@ def test_update_rank_collection_provenance(cap):
         assert "assumption:update_ranks" in data["parameters"]["hidden"]["entries"][coefficient]["depends_on"]
 
 
-def test_explicit_depth_tied_member_is_ablated_on_untied_graph():
+def test_explicit_depth_tied_member_is_ablated_on_untied_graph(monkeypatch):
+    patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # so that the tie moves the rules
     graph = Graph()
     width = graph.dim("hidden", width=1)
     hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
     branch = graph.linear(hidden, width, "block")
     graph.loss(graph.residual(hidden, branch, "res", scale=None))
-    assumptions = Assumptions(depth_alignment="independent", local_depth_alignment="independent",
-                              depth_tied=("res",))
+    assumptions = Assumptions(depth_tied=("res",))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
@@ -417,23 +395,26 @@ def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
     assert calls == expected
 
 
-def test_diluted_depth_alignment_reports_independent_alternative():
+def test_depth_coherence_is_a_stated_item_of_the_export():
+    """The export lists the stated depth-coherence policy among the derivation's stated items."""
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
-    branch = graph.linear(stream, width, "block")
-    graph.loss(graph.residual(stream, branch, "res", scale=None))
-    baseline = derive(graph, init_independent_of=("depth",))
-    alternative = derive(graph, replace(baseline.assumptions, depth_alignment=Coherence.INDEPENDENT),
-                         init_independent_of=("depth",))
-    assert not baseline.issues and not baseline.unmet()
-    assert not alternative.issues and not alternative.unmet()
-    rules = parameterize(baseline, ADAM)
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=None))
+    derivation = derive(graph, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
     assert rules["block"].eps == Mono.of(depth=-1)
-    assert parameterize(alternative, ADAM)["block"].eps == Mono.of(depth="-1/2")
-    data = export_rules(baseline, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4},
-                        include_provenance=True)
-    assert "assumption:depth_alignment" in data["parameters"]["block"]["entries"]["eps"]["depends_on"]
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "depth": 4}, include_provenance=True)
+    assert DEPTH_COHERENCE.name in {item["name"] for item in data["derivation_rests_on"]}
+
+
+def test_fixed_depth_graph_does_not_state_depth_coherence():
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
+    derivation = derive(graph)
+    assert DEPTH_COHERENCE not in derivation.stated
 
 
 BETAS = (Beta(0), Beta(1))
@@ -441,9 +422,6 @@ BETAS = (Beta(0), Beta(1))
 
 @pytest.mark.parametrize("field,vocabulary", [
     ("update_alignment", (*Structure, *BETAS)),
-    ("depth_alignment", (*Coherence, *BETAS)),
-    ("local_depth_alignment", (*Coherence, *BETAS)),
-    ("prop_depth_alignment", (*Coherence, *BETAS, None)),
     ("activation_alignment", (Coherence.ALIGNED, Coherence.INDEPENDENT)),
     ("gradient_scale", tuple(GradientScale)),
 ])

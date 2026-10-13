@@ -4,6 +4,7 @@
    * |gelu z| ≤ |z| and |z| Φ(−|z|) ≤ |gelu z|;
    * symmetrised squares: z²/2 ≤ gelu(z)² + gelu(−z)² ≤ z², 1/2 ≤ gelu'(z)² + gelu'(−z)² ≤ 13/8;
    * Lipschitz: |gelu a − gelu b| ≤ (5/4) |a − b|. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Gelu.Cdf
 
 open MeasureTheory ProbabilityTheory

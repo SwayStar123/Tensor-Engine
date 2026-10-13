@@ -23,6 +23,28 @@ verification without restricting the target: choosing the target equal to the pr
 residual identically zero. The value theorem and all seven attention coefficients therefore remain open pending an
 explicit nondegenerate target/residual hypothesis and the score/upstream branch bounds.
 
+## 2026-10-12 — Composite transforms require one memory clock
+
+Every stateful component advanced with a composite transform's shared betas must declare the same memory class.
+Grafting therefore rejects mismatched norm and direction clocks, and actual-RMS normalisation rejects a stateful inner
+transform unless that inner transform is fixed too; reporting only one component would silently misstate execution.
+
+## 2026-10-12 — Optimizer memory is transform configuration
+
+The beta clocks and their response assumptions are properties of the executed optimizer recurrence. The transform is
+therefore their sole configuration source: training scales cannot override memory, and parameterization and execution
+read the same configured transform. Adam supports slow, hybrid and fixed recurrences; SGD supports slow and fixed;
+post-filter normalisers are fixed only.
+
+## 2026-10-12 — Batch / duration transfer depends on transform memory and response
+
+External follow-up, implemented but not empirically verified (`docs/research/adam_clock_rule.md`): optimizer memory is
+slow, hybrid or fixed per parameter group, with separate beta1/beta2 clocks, and slow-memory lr/decay follow the
+transform's declared output homogeneity. Adam's slow and post-filter normalisers' fixed defaults are unchanged.
+Fixed-memory factors require the transform's own centred stationary response, integrated covariance and nonzero
+susceptibility; sign response can vanish. Lion direct-gradient, rotating-frame and sphere-retraction terms remain
+undetermined where no such response is stated.
+
 ## 2026-10-13 — The public bisection reproduces both engine depth-rule arms
 
 `python -m experiments.prenorm_depth_alpha --external-bisection --n 64 --seeds 8` runs the shipped `GraphModel` /
@@ -83,6 +105,25 @@ and V4 remain unresolved. Run `python experiments/damping_regime.py --case CASE`
 
 The criteria were recorded after the results and are therefore descriptive, not preregistered confirmation.
 
+## 2026-10-12 — External one-step support for the full untied PROP channel
+
+The external, unverified calculation in `docs/research/hdepth_one_step.md` proves, width first, that the full propagated
+channel dB_l,P of untied blocks has depth-uniform kappa at one step, with a learning-rate-dependent constant. The grown-B
+piece alone may be Theta(L)-coherent, but grown pieces are O(c²), so they change the constant rather than the exponent;
+the coherent/private provenance split proposed below is therefore unnecessary for the one-step exponent. This supports,
+but does not derive, the engine's stated whole-PROP independent policy. Multistep training and a joint width-depth ray
+remain open, as do the failed preregistered null and coherence for momentum, decay, and stale state.
+
+## 2026-10-12 — Depth coherence validation rejects the unsplit channel model
+
+At the tested settings, own and local sums scale coherently, while the init-Jacobian propagated component scales
+independently and tied propagation is aligned. The grown propagated component becomes coherent, invalidating the
+unsplit PROP prediction in 3/24 P3 and 11/24 P4 cells. P1/P2 fail their preregistered small-N block-sign null; recognizing
+that null's defect after the run does not make those registered tests pass. Therefore P0.7.4 remains open for a
+prospectively specified replacement null and a coherent/private provenance split. The graph structurally derives only
+the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
+derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
+`tensor_engine/assumptions.py`, and todo P0.7.4.
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
@@ -109,6 +150,7 @@ External, unverified (`docs/research/per_group_constants.md`): Adam's SDE factor
 but leave a rescaled force √D·G. Counterexamples show fixed-task duration transfer of base constants can fail; a
 further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Sufficient for process transfer: convergence of the rescaled drift
 and the effective batch covariance; for optimal-constant transfer, in addition uniform objective / argmin control. `ISO_HORIZON` narrowed; shipped-path validation remains open.
+
 
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
@@ -5785,7 +5827,7 @@ which keeps CompleteP/Complete(d)P's rules. With "independent", alpha = 1/2 need
 L^-1/2 LR correction only on stream-writing weights (W_o, W_down, their biases), and no
 block is lazy.
 
-**Test of that prediction** (`experiments/alpha_half_interior.py`, L = 2-32, 10 steps):
+**Test of that prediction** (`experiments/alpha_half_interior.py`, removed 2026-10-12 with the knob it toggled; restore with `git show 04994a1^:experiments/alpha_half_interior.py`; L = 2-32, 10 steps):
 inconclusive. Both rule sets are stable; the engine's variant grows slightly faster
 (stream slope +0.06 vs +0.02 iid; +0.07 vs -0.05 with repeated tokens, where B is more
 coherent), and the interior-feature measure cannot separate the two because the stream's

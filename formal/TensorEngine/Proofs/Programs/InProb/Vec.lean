@@ -3,6 +3,8 @@
    ideal version having a bounded fourth moment in probability), random scalar multiples, averages of products,
    and outer averages (1/n) Σ_j Q(R_i, R_j) of a Lipschitz-type Q (`close_outer`: no fourth moments needed, only
    mean squares bounded in probability). Generic in the probability space family `matsLaw M n`. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.InProb.Prob
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

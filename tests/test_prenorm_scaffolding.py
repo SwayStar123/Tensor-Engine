@@ -2,7 +2,13 @@ import math
 
 import pytest
 
-from tests.prenorm_scaffolding import loglog_slope
+from tests.prenorm_scaffolding import adam_rules, loglog_slope
+
+
+def test_adam_rules_uses_the_shipped_depth_coherence_policy():
+    rules, derivation = adam_rules("1")
+    assert rules
+    assert derivation.issues == []
 
 
 def test_loglog_slope_known_power():

@@ -7,6 +7,8 @@
    the size of the finite-width fluctuation of g: for ε above it, the update is ≤ |g| / ε (SGD-like, vanishing); for
    ε = 0 it is sign(g), the same size whatever the size of g (scale invariance), and for a rank-one gradient g_j = a b_j
    the change of the pre-activation Σ_j u_j b_j is sign(a) Σ_j |b_j|, coherent (order n) however small a is. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Adam
 
 set_option linter.unusedSimpArgs false

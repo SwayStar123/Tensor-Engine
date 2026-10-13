@@ -3,6 +3,9 @@
    φ'_a(m; u) = φ_a(u) and no moments read, the executed programs coincide (`gvarsT_eq_genX`) and so do the limit row
    maps (`zG_eq_genX`, slots 0-3 of the limit parameters agree, `rel_thetaStarG`). Hence the general NETSOR⊤ master
    theorem holds WITHOUT any nondegeneracy hypothesis (`netsorGen_master_free`), by `rankStableG_of_momentFree`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.General.RowCvp
 

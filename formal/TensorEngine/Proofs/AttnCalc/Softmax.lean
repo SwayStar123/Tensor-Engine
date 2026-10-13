@@ -1,6 +1,7 @@
 /- The executed causal softmax's backward map (`Ops.causalSoftmaxBackRow`, also its Jacobian-vector product) for
    ANY scores: the bounds of `AttnCalc/SoftmaxBound.lean` applied to row q's weights, with the gradient restricted
    to the K = q + 1 unmasked keys (masked keys have weight 0, so the map ignores the gradient there). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Attention
 import TensorEngine.Proofs.AttnCalc.SoftmaxBound
 

@@ -4,6 +4,7 @@
    and hidden vectors), y = W_down ĥ. Dense up / router / down matrices. The theorem is `block_master_free` for
    this spec: the per-expert statistics converge as the number of experts m grows at fixed expert size.
    Not covered: top-k routing and softmax-normalised gates (a global order statistic / a division by a moment). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Heads
 
 open MeasureTheory ProbabilityTheory
