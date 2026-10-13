@@ -210,17 +210,20 @@ theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
           * (c * N ^ (2 * val A r x) * N ^ val A r o) := by field_simp) hpos
   convert this using 2
 
-/-- `backward` of the pass-through ops: bias, activation, offset (claims.ADD_BACKWARD, ACT_BACKWARD: the gradient
-    times a bounded factor, ms ≤ K qg). -/
+/-- `backward` of the pass-through ops: bias, activation, offset (claims.ADD_BACKWARD, ACT_BACKWARD,
+    ACT_SOFTPLUS_BACKWARD: the gradient times a bounded factor, ms ≤ K qg). -/
 theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.kind = "act" ∨ op.kind = "offset")
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
     (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qgx qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   rcases hk with hk | hk | hk <;>
-  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
+  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD,
+      ACT_SOFTPLUS_BACKWARD] at h
+    repeat' split at h
+    all_goals
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+      exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
 
 /-- `backward` of `add`: claims.ADD_BACKWARD to both summands. -/
 theorem backward_add_sound (op : OpInfo) (hk : op.kind = "add") (xs : List Exp) (g : Exp) (p : Option ParamScales)

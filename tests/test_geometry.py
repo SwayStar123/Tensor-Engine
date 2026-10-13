@@ -7,7 +7,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 

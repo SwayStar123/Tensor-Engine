@@ -21,7 +21,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/StreamMix.lean`, 
 `formal/TensorEngine/Proofs/StreamMix.lean`; self-contained Mathlib statements, no `Ops.*`."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
 
@@ -381,7 +381,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
 _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
-_DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)"
+_DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
 _SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
@@ -439,4 +439,4 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 }
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

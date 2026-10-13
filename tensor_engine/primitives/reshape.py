@@ -44,13 +44,16 @@ class Reshape(Primitive):
         return RESHAPE_FORWARD.exponent(x=g)
 
     def keeps_entries(self, op):
-        return not op.attrs.get("slice")    # a slice may fold positions into features
+        return not op.attrs.get("slice")
 
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 
     def homogeneous(self, op):
         return (0,)
+
+    def coordinate_scale_input(self, op, dims):
+        return 0 if not op.attrs else None
 
     def carried(self, op):
         return op.inputs
@@ -81,6 +84,8 @@ class Reshape(Primitive):
             return xs[0].permute(op.attrs["order"])
         if "physical_shape" in op.attrs:
             shape = [ctx.size(value) if isinstance(value, Dim) else value for value in op.attrs["physical_shape"]]
+            if "batch" not in shape:
+                return xs[0].reshape(*shape)
             batch = shape.index("batch")
             shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
             return xs[0].reshape(*shape)
@@ -114,7 +119,8 @@ class Reshape(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
-            raise NotImplementedError(f"{op.output.name}: reshape selection requires sparse first-step gradient statistics")
+            raise NotImplementedError(
+                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 

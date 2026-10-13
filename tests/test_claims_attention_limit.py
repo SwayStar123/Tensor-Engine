@@ -33,11 +33,12 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
-import subprocess
 
 import numpy as np
 import pytest
 import torch
+
+from tensor_engine.calculus import Elementwise
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
@@ -45,7 +46,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
-from .lean_runner import FORMAL, LAKE, decode, floats
+from .lean_runner import decode, failure, floats, requires_lean, run_lean_file
 from .tp_helpers import _limit_m, _moment
 
 D = torch.float64
@@ -513,7 +514,7 @@ def _torch_reference(H, W, v, y, eta, T):
     return out
 
 
-@pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 def test_lean_network_matches_torch_ops():
     """The executed attention network of `Programs.AttnNet` (formal/TensorEngine/Proofs/AttentionLimit/NetFloat.lean:
     the generic network written with the executed ops `Ops.linear`, `contract`, `causalSoftmax`, `attendMap` and their
@@ -531,10 +532,8 @@ def test_lean_network_matches_torch_ops():
     ref = _torch_reference(H, W, v, y, eta, T)
     tokens = [str(S), str(n), str(T), *floats(eta), *floats(y), *floats(H), *[t for w in W for t in floats(w)],
               *floats(v)]
-    proc = subprocess.run([LAKE, "env", "lean", "--run", "TensorEngine/Proofs/AttentionLimit/NetFloat.lean"],
-                          cwd=FORMAL, input=" ".join(tokens) + "\n", capture_output=True, text=True,
-                          encoding="utf-8", timeout=600)
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    proc = run_lean_file("TensorEngine/Proofs/AttentionLimit/NetFloat.lean", " ".join(tokens) + "\n", timeout=600)
+    assert proc.returncode == 0, failure(proc)
     lines = proc.stdout.strip().splitlines()
     assert len(lines) == T + 1
     worst = 0.0
@@ -644,10 +643,9 @@ def test_adam_first_step_algebra():
         assert abs(coherent - np.sign(a) * np.abs(b).sum()) < 1e-6
         assert abs(float((adam1(a * b, 1.0) * b).sum())) <= abs(a) * float((b ** 2).sum()) + 1e-12
     # the shipped optimizer's first step is the same function
-    from tensor_engine.torch_precond import _adam
     gt = torch.tensor(rng.standard_normal(50) * 10.0 ** rng.integers(-6, 2, 50), dtype=D)
     for eps in (0.0, 1e-3, 1.0):
-        u = _adam(gt.clone(), {}, 1, (b1, b2), eps)
+        u = Elementwise().execute(gt.clone(), {}, 1, (b1, b2), eps)
         assert torch.allclose(u, gt / (gt.abs() + eps), rtol=1e-10, atol=1e-14)
 
 

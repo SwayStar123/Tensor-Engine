@@ -88,7 +88,21 @@ class Tensor:
     dims: tuple[Dim, ...]
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
+    layout: tuple | None = None     # verified physical axes; None until established by the producer
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+
+    @property
+    def physical_layout(self):
+        if self.producer is not None and "physical_shape" in self.producer.attrs:
+            physical = tuple(self.producer.attrs["physical_shape"])
+            # Verified fixed position roles can have concrete integer storage sizes.
+            if (self.layout is not None and len(physical) == len(self.layout) and len(physical) >= 2
+                    and physical[0] == self.layout[0] and physical[2:] == self.layout[2:]
+                    and isinstance(physical[1], int) and isinstance(self.layout[1], Mono)
+                    and not self.layout[1].powers):
+                return self.layout
+            return physical
+        return self.layout
 
     @property
     def size(self) -> Mono:
@@ -147,21 +161,17 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
 
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
-    are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq``,
-    ``positions`` and ``depth_dilution`` are only their defaults, which a builder's ``keys`` / ``positions`` /
-    ``dilution`` argument overrides per op."""
+    are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
+    ``positions`` are only their defaults, which a builder's ``keys`` / ``positions`` argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, depth_dilution: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
-        gradient: how coherently sign-like updates (Adam) act; see `rules.sum_gains`.
-        ``depth_dilution``: how K grows, where K^-1/2 is the relative size of the direction residual
-        blocks' updates share (default: fixed, i.e. coherent over depth as L -> infinity)."""
+        gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`."""
         self.seq = seq
         self.positions = positions
-        self.depth_dilution = depth_dilution
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -190,6 +200,7 @@ class Graph:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
+        t.layout = ("batch", self.seq, *t.dims)
         return t
 
     # ----- streams ------------------------------------------------------------------
@@ -209,7 +220,7 @@ class Graph:
         """Share these parameters across the layers of the residual stream their block repeats in: one matrix used at every
         layer (a looped / universal transformer), instead of the default one independent matrix per layer. The layers'
         Jacobians then coincide, so the changes they propagate add coherently over depth
-        (`roles.depth_tied_streams`, `Assumptions.prop_depth_alignment`)."""
+        (`roles.depth_tied_streams`, `rules.depth_coherence`)."""
         unknown = [n for n in names if n not in self.params]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
@@ -283,8 +294,11 @@ class Graph:
 
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
+        from .primitives import of
+
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
+        op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         return op.output
 
@@ -303,9 +317,12 @@ class Graph:
             return along_scale(m, rates, axis)
 
         g = copy.deepcopy(self)
-        g.seq, g.positions, g.depth_dilution = mapped(g.seq), mapped(g.positions), mapped(g.depth_dilution)
+        g.seq, g.positions = mapped(g.seq), mapped(g.positions)
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
+        for tensor in g.tensors.values():
+            if tensor.layout is not None:
+                tensor.layout = tuple(mapped(dim) if isinstance(dim, Mono) else dim for dim in tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
                 if isinstance(value, Mono):

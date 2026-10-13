@@ -6,7 +6,7 @@ from tensor_engine.assumptions import (SIMPLE_GIA_CHECK, STATED_DESIDERATA, TEST
                                        VANISHING_Z_DOT)
 from tensor_engine.primitives.base import Primitive
 
-from . import models as M
+from tensor_engine.model_zoo import models as M
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -157,18 +157,18 @@ def test_graph_builders_are_the_primitives():
             assert getattr(Graph, name) is getattr(type(primitive), name)
 
 
-def test_per_op_keys_positions_and_dilution_override_the_graph_defaults():
+def test_per_op_keys_and_positions_override_the_graph_defaults():
     from tensor_engine import Graph, Mono
-    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(positions=1), depth_dilution=Mono.of(dilution=1))
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     x = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "s", depth=Mono.of(depth=1))
     q = g.linear(x, d, "W_q", positions=Mono.of(batch=1))
     g.softmax(g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1)), "probs")
-    g.residual(x, g.linear(x, d, "W_v"), "res", dilution=Mono())
+    g.linear(x, d, "W_v")
     ops = {op.output.name: op for op in g.ops}
     assert ops["W_q"].attrs["positions"] == Mono.of(batch=1) and ops["W_v"].attrs["positions"] == g.positions
     assert ops["scores"].attrs["keys"] == Mono.of(window=1) and ops["probs"].attrs["keys"] == g.seq
-    assert ops["res"].attrs["dilution"] == Mono() and ops["embed"].attrs["positions"] == g.positions
+    assert ops["embed"].attrs["positions"] == g.positions
 
 
 def test_conformance_measures_a_graph_without_token_inputs():

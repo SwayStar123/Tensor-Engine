@@ -52,6 +52,9 @@ class Rope(Primitive):
     def homogeneous(self, op):
         return (0,)  # a rotation
 
+    def coordinate_scale_input(self, op, dims):
+        return 0 if op.attrs["over"] not in dims else None
+
     def carried(self, op):
         return op.inputs
 

@@ -15,6 +15,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
@@ -49,7 +50,7 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
 
 def test_unsupported_transform_marks_only_affected_targets_undetermined():
     from tensor_engine import LION, UnitInit, derive_for
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     graph = mlp()
     spec = CertificateDerivation("Lion", "mixed available targets", lambda: derive_for(graph, LION), LION, UnitInit())
@@ -65,11 +66,34 @@ def test_unsupported_transform_marks_only_affected_targets_undetermined():
     assert certificate.coefs and cc.verify(certificate) == []
 
 
+@pytest.mark.parametrize("kind, diagnostic", [("layer", "LayerNorm"), ("l2", "L2 normalisation")])
+def test_unsupported_norm_diagnostic_names_the_norm_variant(kind, diagnostic):
+    from tensor_engine import Graph
+
+    graph = Graph()
+    width = graph.dim("width")
+    source = graph.input("source", width)
+    output = graph.norm(source, "gain", kind=kind)
+    op = output.producer
+    reading = cc.Reading(cc.C(1), cc.C(1), None, "gaussian")
+
+    forward = cc._forward(op, [reading], None)
+    backward = cc._norm_backward(op, reading, {source.name: reading}, None)
+
+    assert isinstance(forward, cc.Unavailable)
+    assert isinstance(backward, cc.Unavailable)
+    assert diagnostic in forward.reason
+    assert diagnostic in backward.reason
+    other = "L2 normalisation" if kind == "layer" else "LayerNorm"
+    assert other not in forward.reason
+    assert other not in backward.reason
+
+
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
     from tensor_engine import UnitInit, derive_for
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity
     from tensor_engine.param_geometry import is_matrix, is_vector
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
 
     optimizer = Assignment([
         (is_matrix, Chain(Identity()), None),
@@ -339,7 +363,7 @@ def test_certified_targets(name):
 def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
-    assert "depth_alignment" in dt["alpha[res_attn]"] and "depth_alignment" in dt["alpha[res_mlp]"]
+    assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
     for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
         assert "attention backward is not read" in dt[target], target
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
@@ -540,7 +564,7 @@ def test_flat_derivative_branch_on_a_non_unit_gaussian(fn):
     scale (no Gaussian-moment atom applies) uses the variance-free brackets of E phi'(z)^2; a non-Gaussian
     pre-activation gets no reading."""
     from tensor_engine import Mono
-    from tests.models import mlp
+    from tensor_engine.model_zoo.models import mlp
     g = mlp(act=fn)
     op = next(o for o in g.ops if o.kind == "act")
     grad = _reading(Q(3))

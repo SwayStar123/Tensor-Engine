@@ -14,14 +14,23 @@ from tensor_engine.tp.compare import compare
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.updates import newton_schulz_core
+from tensor_engine.tp.series import Scalar
+from tensor_engine.tp.updates import adam_direction, newton_schulz_core
 
-from .models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover():
+    """A coefficient changes where the asymptotic regime starts, not its width order."""
+    g = torch.tensor([2.0, -1.0])
+    step = adam_direction([g], [Fraction(-1)], (0.9, 0.99), Scalar(1e-12))[0]
+    assert max(step) == Fraction(-1)
+    assert torch.equal(step[Fraction(-1)], g / 1e-12)
 
 
 def _moments(d):
@@ -31,7 +40,7 @@ def _moments(d):
 
 @pytest.mark.slow
 def test_unit_scores_retained_gradient_changes_adam_damping_regime():
-    """A lower-order (not structurally absent) gradient is sign-normalised only below the noise-scale damping."""
+    """A lower-order gradient is eps-dominated asymptotically, independently of epsilon's coefficient."""
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
@@ -46,30 +55,17 @@ def test_unit_scores_retained_gradient_changes_adam_damping_regime():
 
     below, above = rows(1e-12), rows(1.0)
     expected = {
-        ("delta", "W_k", 1): (Fraction(-1, 2), Fraction(-1)),
-        ("delta", "W_q", 1): (Fraction(-1, 2), Fraction(-1)),
-        ("delta", "embed", 1): (Fraction(-1, 2), Fraction(-1)),
-        ("delta", "ln_attn", 1): (Fraction(-1, 2), Fraction(-1)),
-        ("delta", "probs", 1): (Fraction(0), Fraction(-1, 2)),
-        ("delta", "scores", 1): (Fraction(0), Fraction(-1, 2)),
         ("update", "W_k", 1): (Fraction(-3, 2), Fraction(-2)),
         ("update", "W_q", 1): (Fraction(-3, 2), Fraction(-2)),
         ("update", "embed", 1): (Fraction(-1, 2), Fraction(-1)),
         ("update", "ln_attn", 1): (Fraction(-1, 2), Fraction(-1)),
     }
-    changed = {key for key in below.keys() | above
-               if key not in below or key not in above or below[key].verdict != above[key].verdict}
-    assert changed == expected.keys() | {("limit", "damping", 0)}
     for key, (engine, damped) in expected.items():
-        assert (below[key].engine, below[key].tp, below[key].verdict) == (engine, engine, "agree"), key
-        assert (above[key].engine, above[key].tp, above[key].verdict) == (
-            engine, damped, "TP smaller; engine's order from step 2"), key
+        assert (below[key].engine, below[key].tp) == (engine, damped), key
+        assert (above[key].engine, above[key].tp) == (engine, damped), key
         next_key = (*key[:2], 2)
         assert (above[next_key].engine, above[next_key].tp, above[next_key].verdict) == (
             engine, engine, "agree"), next_key
-    damping = below[("limit", "damping", 0)]
-    assert (damping.engine, damping.tp, damping.verdict) == (None, None, "agree")
-    assert ("limit", "damping", 0) not in above
 
 
 def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
@@ -233,11 +229,12 @@ def _tf_data():
 def test_tied_head_logits_are_order_one_at_init():
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
-    (before round 2 the engine said n^-1/2, the CLT reading)."""
+    (before round 2 the engine said n^-1/2, the CLT reading). k_norm's first update is damped: its init-scale gradient
+    is below the training scale its eps tracks, as the engine predicts (`onset.orders`)."""
     tokens, targets = _tf_data()
     bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
 
 
 def test_unit_scaled_tied_head_is_stable():
@@ -247,7 +244,7 @@ def test_unit_scaled_tied_head_is_stable():
     bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
                          targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller")}
+        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
 
 
 def test_shared_qk_scores_are_order_one_at_init():
@@ -257,9 +254,10 @@ def test_shared_qk_scores_are_order_one_at_init():
                          steps=1, lr=0.5))
     # coherent (shared W_q = W_k): CONTRACT_SELF_DIAGONAL. The scores' gradient at init is a different matter: it sums g . v
     # over the growing value coordinates, independent mean-zero terms at init (a CLT sum, r^-1/2 against the engine's
-    # training-scale reading, which aligns them: `gradient_scale`)
+    # training-scale reading, which aligns them: `gradient_scale`), the engine's init-scale order at step 0
     assert not [r for r in bad if r.name == "scores" and r.quantity != "grad"]
-    assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {("grad", 0, "TP smaller")}
+    assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {
+        ("grad", 0, "TP smaller; engine's order from step 1")}
 
 
 def test_muon_rank_one_regime_matches_the_limit():
@@ -319,7 +317,7 @@ def test_dropout_noise_orders_agree_with_the_engine():
     has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
     limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
     particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
-    from .models import dropout_mlp
+    from tensor_engine.model_zoo.models import dropout_mlp
     g = dropout_mlp(p=0.2)
     d = derive_for(g, ADAM)
     x = torch.randn(4, 1, 8)

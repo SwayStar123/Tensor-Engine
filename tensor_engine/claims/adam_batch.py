@@ -13,7 +13,7 @@ the engine's muP Adam rule set in another gauge and validates the limit numerica
 """
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamBatch.DiagThm", "TensorEngine.Proofs.AdamBatch.GramThm",
@@ -29,7 +29,7 @@ def _l(text: str) -> str:
 _NET = ("Network (`Programs.AdamBatch`, configuration `Cfg d` = (B > 0, act, act', per-sample loss derivatives ℓ'_b, "
         "inputs x_b ∈ ℝ^d (b ∈ ℕ, only b < B are used), η, β₁, β₂, ε)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n (`bOut`, "
         "readout multiplier 1/n, U : n × d, W : n × n, v : n; the executed ops `Ops.linear` / `Ops.linearT`), trained "
-        "on the fixed batch x_0, ..., x_(B−1) by T steps of the shipped Adam (`torch_precond._adam`: m ← β₁ m + (1 − β₁) g, "
+        "on the fixed batch x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`: m ← β₁ m + (1 − β₁) g, "
         "w ← β₂ w + (1 − β₂) g·g, update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + ε_p) = `Training.adamUpd`) on the batch-mean "
         "loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)), with the μP learning rates and epsilons of this gauge: lr η, eps ε/n on U and "
         "v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `AdamBatch.run`); the gradients are the batch means "
@@ -437,4 +437,4 @@ CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATC
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
                              ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_REPEATED)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

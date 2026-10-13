@@ -1,5 +1,5 @@
 """The derived propagation reading against the real computation (todo P0.7.1): two readouts of one hidden state
-(`tests.models.two_heads`), one attached and one reading a stop-gradient copy, measured along width after one step.
+(`tensor_engine.model_zoo.models.two_heads`), one attached and one reading a stop-gradient copy, measured along width after one step.
 
 A reading fixed for every use gets one head wrong: with nothing built through the attached head's transpose (the CLT
 reading, init n^-1/2) its output change grows with width; with the whole change built (init n^-1) the detached head is
@@ -11,7 +11,7 @@ import pytest
 
 from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 pytestmark = pytest.mark.slow
 
@@ -82,8 +82,9 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
 def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not():
     """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream change,
     along depth 2 .. 32. At branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2 (slope 0.46
-    measured): the coherent sum that `prop_depth_alignment` = aligned, derived from the tie (`roles.depth_tied_streams`),
-    says has no stable parameterization (`tests/test_depth_tied.py`)."""
+    measured): the stated policy selects a coherent prop sum (`rules.depth_coherence`) from the structurally derived tie
+    (`roles.depth_tied_streams`) and says the tied alpha = 1/2 stack has no stable parameterization
+    (`tests/test_depth_tied.py`)."""
     import numpy as np
 
     from experiments.tied_blocks import DEPTHS, response

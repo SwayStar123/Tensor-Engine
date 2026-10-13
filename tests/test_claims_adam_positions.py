@@ -1,7 +1,7 @@
 """Area AdamPositions (tensor_engine/claims/adam_positions.py): Adam / sign updates of a weight used at K > 1 positions.
 
 The Lean theorems are exact for the Gaussian positions model; these tests check, float64 on CPU with the shipped Adam
-direction (`torch_precond._adam`, the function `calculus.Elementwise.execute` calls):
+direction (`calculus.Elementwise.execute`, the function `calculus.Elementwise.execute` calls):
   * the exact second moment E (Sum_j x_qj sign G_j)^2 = n (n - 1) (2/pi) gamma^2/w + n S_qq for general covariances
     (independent, unequal backward signals, equally correlated, random mixing), three seeds, and the mean-square error
     of the average over coordinates (S_qq - mu^2)/n;
@@ -22,9 +22,9 @@ import torch
 from scipy import integrate
 
 from tensor_engine import Mono, rules
-from tensor_engine.claims import AREAS
+from tensor_engine.claims import ADAM_DAMPING, AREAS
 from tensor_engine.probes import tested_use_noncancellation as action_noncancellation
-from tensor_engine.torch_precond import _adam
+from tensor_engine.calculus import Elementwise
 
 D = torch.float64
 BETAS = (0.9, 0.999)
@@ -84,15 +84,11 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     for start in range(0, trials, chunk):
         c = min(chunk, trials - start)
         Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)
-        X = Z @ At.T                                          # (c, n, K)
-        G = X @ gt.T                                          # (c, n, m)
-        acts, terms = [], []
-        for t in range(c):
-            step = _adam(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
-            acts.append(X[t, :, q] @ step)                    # (m,)
-            terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
-        out.append(torch.stack(acts))
-        ss_terms.append(torch.stack(terms))
+        tested = (Z @ At[q]).unsqueeze(-1)                    # (c, n, 1)
+        G = Z @ (At.T @ gt.T)                                 # (c, n, m)
+        step = Elementwise().execute(G.reshape(-1, G.shape[-1]), {}, 1, BETAS, eps).reshape_as(G)
+        out.append((tested * step).sum(dim=1))
+        ss_terms.append(((tested * step) ** 2).mean(dim=1))
     return torch.cat(out).numpy(), torch.cat(ss_terms).numpy()
 
 
@@ -167,13 +163,57 @@ def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
     assert "sign_coherent_actions" not in claim.used_by
 
 
+@pytest.mark.parametrize("a_scale,g_scale,eps_scale", [
+    (1.0, 1.0, 1.0),
+    (3.0, 1.0, 1.0),
+    (1.0, 2.5, 1.0),
+    (1.0, 1.0, 4.0),
+])
+def test_linear_step_exact_second_moment_scales_with_inputs_and_epsilon(a_scale, g_scale, eps_scale):
+    A0 = equicorr(4, 0.2)
+    g0 = np.array([1.0, -0.5, 0.75, 1.25])
+    A, g, q, n, eps = a_scale * A0, g_scale * g0, 1, 24, eps_scale * 3.0
+    w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
+    entry = n * S * w / eps ** 2
+    coherent = n * (n + 1) * gam ** 2 / eps ** 2
+    want = entry + coherent
+    ratios = []
+    for seed in SEEDS:
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((8000, n, A.shape[1])) @ A.T
+        G = x @ g
+        linear_action = (x[:, :, q] * (G / eps)).sum(axis=1)
+        ratios.append(np.mean(linear_action ** 2) / want)
+    assert np.mean(ratios) == pytest.approx(1, rel=0.04)
+
+
+def test_linear_step_scale_laws_and_engine_epsilon_cancel_gradient_scale():
+    A = equicorr(4, 0.2)
+    g, q, n, eps = np.array([1.0, -0.5, 0.75, 1.25]), 1, 24, 3.0
+
+    def second_moment(A, g, eps):
+        w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
+        return (n * S * w + n * (n + 1) * gam ** 2) / eps ** 2
+
+    base = second_moment(A, g, eps)
+    assert second_moment(3 * A, g, eps) / base == pytest.approx(3 ** 4)
+    assert second_moment(A, 2.5 * g, eps) / base == pytest.approx(2.5 ** 2)
+    assert second_moment(A, g, 4 * eps) / base == pytest.approx(4 ** -2)
+    assert second_moment(A, 2.5 * g, 2.5 * eps) == pytest.approx(base)
+
+    grad = Mono.of(width=F(-3, 2), depth=F(2, 3))
+    (eps_exponent,) = ADAM_DAMPING.exponent(grad=grad)
+    assert eps_exponent == grad
+    assert 2 * grad - 2 * eps_exponent == Mono()
+
+
 def test_shipped_adam_action_matches_summed_outer_product_reference():
     gen = torch.Generator().manual_seed(7)
     K, m, n = 5, 3, 11
     delta = torch.randn(K, m, generator=gen, dtype=D)
     x = torch.randn(K, n, generator=gen, dtype=D)
     eps = 0.4
-    shipped_step = _adam(delta.T @ x, {}, 1, BETAS, eps)
+    shipped_step = Elementwise().execute(delta.T @ x, {}, 1, BETAS, eps)
     shipped_action = shipped_step @ x[2]
 
     outer_gradient = sum((torch.outer(delta[k], x[k]) for k in range(K)), torch.zeros(m, n, dtype=D))
@@ -313,4 +353,4 @@ def test_tested_use_probe_rejects_invalid_effective_positions(effective_position
 def test_area_is_registered_with_its_theorems():
     area = AREAS["AdamPositions"]
     assert [c.name for c in area.CLAIMS] == ["positions_stein", "positions_sign_action", "positions_step_bound",
-                                             "positions_effective", "positions_witness"]
+                                             "positions_linear_step", "positions_effective", "positions_witness"]

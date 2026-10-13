@@ -6,7 +6,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/NonSmooth.lean`; 
 """
 from __future__ import annotations
 
-from .core import Claim  # noqa: F401
+from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "NonSmooth"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.Degenerate.Defs",
@@ -285,4 +285,4 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
 CLAIMS: tuple[Claim, ...] = (NONSMOOTH_NO_ATOM, NETSOR_PIECEWISE_MASTER_THEOREM, NETSOR_GIA_DIAGONAL_LIMIT,
                              NETSOR_RELU_MLP_INIT, NETSOR_RELU_MLP_T_STEPS)
 
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

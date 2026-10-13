@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
@@ -867,22 +867,26 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
+    # ----- position mean -----
+    ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
          'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
+         ' policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x1'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
+         ' policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
@@ -919,6 +923,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
         ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
          "attention (softmax_derivative's e^(-4M) bound), but sharp attention gives dS -> 0 (R3)"),
+    # ----- spatial pool -----
+    ('spatial_pool', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('spatial_pool', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('spatial_pool', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
     # ----- stream -----
     ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
@@ -943,4 +951,4 @@ def attains_counts() -> dict[str, int]:
 
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

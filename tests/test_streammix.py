@@ -14,14 +14,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
-from tensor_engine.primitives.hyper_residual import conformance_graph, hyper_residual, hyper_update
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import sinkhorn, sinkhorn_project
+from tensor_engine.torch_ops import hyper_residual, hyper_update, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -130,6 +130,34 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
 
 
+def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
+    graphs = [conformance_graph(), conformance_graph()]
+    block = roles.blocks(graphs[1])["stream"]
+    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    assert untied.assumptions.depth_tied == ()
+    assert tied.assumptions.depth_tied == ("res",)
+
+    cases = (
+        (untied, rules.Coherence.INDEPENDENT, Mono.of(depth="-1/2")),
+        (tied, rules.Coherence.ALIGNED, Mono()),
+    )
+    for derivation, coherence, expected in cases:
+        op = next(op for op in derivation.graph.ops if op.kind == "hyper_residual")
+        is_tied = rules.stream_depth_tied(op, derivation.assumptions)
+        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        ctx = _Ctx(derivation.assumptions)
+        ctx.channel = rules.Channel.PROP
+        assert of(op).delta(
+            op, [Mono()] * 4, [None, None, None, Mono.of(depth=-1)], None, ctx
+        ) == [expected]
+
+    # A solver-visible consequence of the selected independent/aligned depth reading.
+    assert untied.params["W_pre"].grad == Mono.of(depth=-1)
+    assert tied.params["W_pre"].grad == Mono()
+
+
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
     """With a fixed O(1) multiplier (DeepSeek's: none) the depth scaling moves into the branch's out-projection, as for
     an ordinary residual written without a multiplier (a traced GPT: init and lr L^-1, tests/test_frontend.py)."""
@@ -168,7 +196,7 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     for _ in range(19):
         x = x / (x.sum(-1, keepdim=True) + eps)
         x = x / (x.sum(-2, keepdim=True) + eps)
-    p = sinkhorn_project(logits)
+    p = sinkhorn(logits)
     assert torch.allclose(p, x)
     assert torch.allclose(p.sum(-2), torch.ones(3, 5, 4), atol=1e-5)          # columns: exact up to eps
     assert torch.allclose(p.sum(-1), torch.ones(3, 5, 4), atol=1e-3)          # rows: approximately
@@ -180,7 +208,7 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
 
 def test_doubly_stochastic_mixing_is_a_contraction_and_keeps_copies():
     torch.manual_seed(1)
-    m = sinkhorn_project(torch.randn(6, 4, 4) * 2, iters=50)
+    m = sinkhorn(torch.randn(6, 4, 4) * 2, iters=50)
     X = torch.randn(6, 4, 8)
     out = hyper_update(X, m, torch.zeros(6, 4), torch.zeros(6, 8))
     assert (out.pow(2).sum((-1, -2)) <= X.pow(2).sum((-1, -2)) + 1e-5).all()
@@ -389,6 +417,31 @@ def test_mla_shared_rope_key_traces_and_derives():
     assert heads.size == Mono.of(width=1)                               # copies along the (growing) heads
     for opt in (ADAM, MUON):
         assert derive_for(t.graph, opt).issues == []
+
+
+def test_score_clip_scales_decoupled_rope_scores_per_head():
+    """A flattened query projection can clip each replica even when the key concatenates per-head NoPE rows with a
+    shared RoPE projection. Scaling the whole query head by eta covers both dot-product parts exactly."""
+    from tensor_engine.score_clip import ScoreClip
+
+    traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
+    model, _ = _build_check_graph(traced, MLAKey(32))
+    (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
+    clip = ScoreClip(model, tau=1.0)
+    assert [(name, share, per) for name, _, share, per in clip.plans[score].entries] == \
+        [("q.weight", 1.0, True)]
+
+    query = model.params[model.key("q.weight", 0)]
+    rope_key = model.params[model.key("k_pe.weight", 0)]
+    before_query, before_rope_key = query.clone(), rope_key.clone()
+    maxima = torch.tensor([2.0, 4.0, 1.0, 8.0], dtype=query.dtype)
+    model.output_max[(score, 0)] = maxima
+    assert clip.apply() == {score.output.name: 3}
+
+    factors = maxima.reciprocal().clamp(max=1.0)
+    expected = before_query.view(4, -1, before_query.shape[-1]) * factors[:, None, None]
+    assert torch.allclose(query.view_as(expected), expected)
+    assert torch.equal(rope_key, before_rope_key)
 
 
 class Ambiguous(nn.Module):

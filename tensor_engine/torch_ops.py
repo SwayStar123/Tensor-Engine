@@ -24,6 +24,41 @@ from .primitives.base import Moments
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
 
+def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,
+               beta: torch.Tensor | None = None, erase: bool = True) -> torch.Tensor:
+    """The gated delta-rule scan, computed in float32 as required by the recurrent state."""
+    B, T, dk, dv = q.shape[0], q.shape[1], q.shape[-1], v.shape[-1]
+    lead = tuple(q.shape[2:-1])
+    H = math.prod(lead)
+    qf, kf = q.reshape(B, T, H, dk).float(), k.reshape(B, T, H, dk).float()
+    vf = v.reshape(B, T, H, dv).float()
+    af = None if decay is None else decay.reshape(B, T, H, -1).float()
+    bf = None if beta is None else beta.reshape(B, T, H, 1, 1).float()
+    state = torch.zeros(B, H, dk, dv, dtype=torch.float32, device=q.device)
+    outs = []
+    for t in range(T):
+        if af is not None:
+            state = af[:, t].unsqueeze(-1) * state
+        write = kf[:, t].unsqueeze(-1)
+        if bf is not None:
+            write = bf[:, t] * write
+        if erase:
+            state = state - write * torch.einsum("bhk,bhkv->bhv", kf[:, t], state).unsqueeze(-2)
+        state = state + write * vf[:, t].unsqueeze(-2)
+        outs.append(torch.einsum("bhk,bhkv->bhv", qf[:, t], state))
+    return torch.stack(outs, 1).reshape(B, T, *lead, dv).to(v.dtype)
+
+
+def sinkhorn(logits: torch.Tensor, iters: int = 20, eps: float = 1e-6) -> torch.Tensor:
+    """Project square logits by alternating row and column normalisations."""
+    x = logits.softmax(dim=-1) + eps
+    x = x / (x.sum(dim=-2, keepdim=True) + eps)
+    for _ in range(iters - 1):
+        x = x / (x.sum(dim=-1, keepdim=True) + eps)
+        x = x / (x.sum(dim=-2, keepdim=True) + eps)
+    return x
+
+
 def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: float = 1.0,
            transpose: bool = False) -> torch.Tensor:
     """y = factor * W x over the trailing ``n_in`` dims of x (``transpose``: W^T x over ``n_out``)."""
@@ -120,6 +155,31 @@ def bias(x: torch.Tensor, b: torch.Tensor, axis: int | None = None) -> torch.Ten
     return x + b.reshape(shape)
 
 
+def mix_streams(mixing: torch.Tensor, stream: torch.Tensor) -> torch.Tensor:
+    """Mix source streams into targets: ``out[..., k, :] = sum_j mixing[..., j, k] * stream[..., j, :]``."""
+    lead = mixing.dim() - 2
+    extra = stream.dim() - lead - 1
+    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
+
+
+def write_streams(write: torch.Tensor, branch: torch.Tensor) -> torch.Tensor:
+    """Write one branch into every stream, weighted by the stream coefficients."""
+    lead = write.dim() - 1
+    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
+
+
+def hyper_update(stream: torch.Tensor, mixing: torch.Tensor, write: torch.Tensor, branch: torch.Tensor,
+                 factor: float = 1.0) -> torch.Tensor:
+    """Apply source-to-target stream mixing and add a weighted branch write."""
+    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
+
+
+def hyper_residual(stream: torch.Tensor, mixing: torch.Tensor, write: torch.Tensor,
+                   branch: torch.Tensor) -> torch.Tensor:
+    """Apply ``hyper_update`` with unit branch factor."""
+    return hyper_update(stream, mixing, write, branch)
+
+
 def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
@@ -129,6 +189,11 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
     dims = tuple(range(x.dim() - n_over, x.dim()))
+    if batch_positions and kind == "layer" and feature_axis is not None:
+        axis = feature_axis % x.dim()
+        canonical = x.movedim(axis, 1)
+        out = F.batch_norm(canonical, None, None, gain, None, True, 0.0, eps)
+        return out.movedim(1, axis)
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
@@ -245,12 +310,12 @@ class Encoding:
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
     ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
-    return F.one_hot(ids, size).float()
+    return F.one_hot(ids, size).to(torch.get_default_dtype())
 
 
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
-    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).float(),
+    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                         lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
                         from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index

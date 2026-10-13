@@ -14,7 +14,7 @@ import torch
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from experiments.geometry_presets import BASE, BASE_DEPTH, SEQ, data, batch
 
 SHOW = ["embed", "ln_attn", "W_q", "q_norm", "scores", "attn", "W_o", "res_attn", "ln_mlp", "W_gate", "gate",

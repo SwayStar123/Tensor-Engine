@@ -16,7 +16,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import DerivationError
 
-from . import models as M
+from tensor_engine.model_zoo import models as M
 from . import tp_models as T
 
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
@@ -57,10 +57,10 @@ CASES: tuple[Case, ...] = (
     Case("shared_qk", lambda: T.attention_graph(shared_qk=True), "shared query / key projection, heads grow", TF_BASE),
     Case("shared_qk_head_dim", lambda: T.attention_graph(shared_qk=True, scale_heads=False),
          "shared query / key projection, head_dim grows", TF_BASE),
-    # weight reuse across depth (tied blocks, engine finding 8): a looped matrix, and the worst-case depth coherence
+    # weight reuse across depth (tied blocks, engine finding 8): a looped matrix, and blocks sharing every weight
     Case("mlp_looped", T.mlp_looped, "one hidden matrix applied twice", MLP_BASE),
-    Case("transformer_tied_blocks", lambda: M.deep_transformer(), "blocks' propagated changes coherent over depth",
-         TF_BASE, {"stream": 2}, {"prop_depth_alignment": "aligned"}),
+    Case("transformer_tied_blocks", lambda: M.deep_transformer(tied_depth=True),
+         "blocks' propagated changes coherent over depth", TF_BASE, {"stream": 2}),
     # GQA: a shared K / V projection into a fixed number of kv heads (fan_out does not grow)
     Case("gqa_fixed_kv", lambda: M.deep_transformer(kv_groups=True),
          "grouped-query attention, fixed kv heads, growing query heads (the repetition grows)",

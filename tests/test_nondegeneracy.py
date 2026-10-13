@@ -6,9 +6,10 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, rules, solve
 from tensor_engine import nondegeneracy as nd
+from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.claims import solver_certificates as sc
 
-from tests.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
+from tensor_engine.model_zoo.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -172,7 +173,7 @@ def test_residual_multiplier_binds_through_depth_coherence(results):
     for name in ("res_attn", "res_mlp"):
         rows = _path(depth, f"alpha[{name}]")
         stream = [r for r in rows if r.cls == "stream"]
-        assert len(stream) == 1 and stream[0].assumption == "depth_alignment"
+        assert len(stream) == 1 and stream[0].assumption == DEPTH_COHERENCE.name
         assert nd.row_status(stream[0], {})[0] == "assumption"
 
 
@@ -338,7 +339,7 @@ def test_a_key_bias_is_invariant_through_the_softmax():
 
     from tensor_engine.parameterize import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
-    from tests.models import gpt
+    from tensor_engine.model_zoo.models import gpt
 
     graph = gpt(2)
     assert nd.onset(graph).unused == ["b_k0", "b_k1"]

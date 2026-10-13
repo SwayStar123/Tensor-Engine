@@ -29,7 +29,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 from tests.patching import patch_everywhere
 
 F = Fraction
@@ -316,8 +316,7 @@ class _SymCtx:
 
 
 SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
-                    Assumptions(activation_alignment="independent", value_independence="1/2"),
-                    Assumptions(depth_alignment="aligned", local_depth_alignment="independent")]
+                    Assumptions(activation_alignment="independent", value_independence="1/2")]
                    + [Assumptions(update_alignment=s, gradient_scale=gs) for s in ("flat", "sign", "independent", "1/2")
                       for gs in ("training", "init")])
 
@@ -427,8 +426,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
           lambda: M.deep_transformer(), lambda: M.deep_transformer(stream="normalized", logit_scale=True),
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
-          lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
-                                     depth_dilution=Mono.of(positions=1)),
+          lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack

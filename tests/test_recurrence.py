@@ -21,7 +21,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
-from tensor_engine.primitives.delta_rule import delta_rule
+from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.validate import conformance, expected_quantities, measured
 

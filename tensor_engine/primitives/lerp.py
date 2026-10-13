@@ -93,9 +93,10 @@ class Lerp(Primitive):
         uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
         # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
         # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        nodes, weights = np.polynomial.hermite_e.hermegauss(48)
+        from ..gaussian_quadrature import normal_nodes
+
+        nodes, weights = normal_nodes(48)
         m_w = (1 - s * nodes) ** 2 * ma + (s * nodes) ** 2 * mb
-        weights = weights / weights.sum()
         abs_mean = math.sqrt(2 / math.pi) * float((weights * np.sqrt(m_w)).sum())
         kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None

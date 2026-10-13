@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
-from .core import F, Claim, PROBABILITY
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "DepthMix"
 
@@ -134,8 +134,8 @@ ATTAINS_ENTRIES = {
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
-        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (depth_alignment / dilution "
-        "assumption)",
+        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the stated depth-coherence "
+        "policy)",
     ('depth_push', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
         ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (the 'prop' / 'local' "
          "channels at the first step), not proved for later steps"),
@@ -164,4 +164,4 @@ ATTAINS_ENTRIES = {
 }
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

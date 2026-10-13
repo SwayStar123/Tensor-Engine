@@ -29,7 +29,7 @@ Theory, the residual's (`primitives.residual`) generalised:
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
 from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
                       HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
@@ -65,31 +65,6 @@ DISTINCT_STREAMS = Stated(
     "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
 
 
-def mix_streams(mixing, stream):
-    """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
-    lead = mixing.dim() - 2                 # the leading dims
-    extra = stream.dim() - lead - 1         # the feature dims *d
-    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
-
-
-def write_streams(write, branch):
-    """c_k b into every stream: write (..., n), branch (..., *d) -> (..., n, *d)."""
-    lead = write.dim() - 1
-    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
-
-
-def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
-    """X'_k = sum_j M_jk X_j + factor c_k b: stream (..., n, *d), mixing (..., n, n) [source, target], write (..., n),
-    branch (..., *d), the leading dims shared."""
-    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
-
-
-def hyper_residual(stream, mixing, write, branch):
-    """torch-level multi-stream residual update (`hyper_update` with factor 1): X'_k = sum_j mixing[j, k] X_j +
-    write[k] * branch, e.g. mHC's X' = B X + C^T F(A X) with mixing = sinkhorn(...) indexed [source, target]."""
-    return hyper_update(stream, mixing, write, branch)
-
-
 class HyperResidual(Primitive):
     kind = "hyper_residual"
     first_step_excluded = (
@@ -104,15 +79,17 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
+    def stated(self, op, assumptions=None) -> tuple[Stated, ...]:
+        depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
+        return self.assumes + depth
+
     @staticmethod
     def hyper_residual(graph: Graph, stream: Tensor, mixing: Tensor, write: Tensor, branch: Tensor, name: str,
-                       scale: Mono | None = None, free_axes: tuple[str, ...] | None = None,
-                       dilution: Mono | None = None) -> Tensor:
+                       scale: Mono | None = None, free_axes: tuple[str, ...] | None = None) -> Tensor:
         """``X'_k = sum_j mixing[j, k] X_j + scale * write[k] * branch`` on the stream ``stream`` (dims (n, *d)),
         repeated in every block. ``mixing`` (n, n) must be produced by a doubly-stochastic op (`sinkhorn`), ``write``
         has dims (n,), ``branch`` the stream's feature dims. ``scale=None`` lets the engine derive it (varying only
-        along ``free_axes``). ``dilution``: K, where K^-1/2 is the relative size of the direction the blocks'
-        updates share (default: the graph's ``depth_dilution``)."""
+        along ``free_axes``)."""
         from . import of
         if not stream.dims:
             raise ValueError(f"hyper_residual {name}: the stream needs a leading stream dim")
@@ -136,7 +113,7 @@ class HyperResidual(Primitive):
         copies = initial.producer is not None and 0 in of(initial.producer).copy_axes(initial.producer)
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
-                         dilution=graph.depth_dilution if dilution is None else dilution, copies=copies)
+                         copies=copies)
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical under a doubly-stochastic mixing (every column sums to one) and keep that if the
@@ -171,13 +148,12 @@ class HyperResidual(Primitive):
     def delta(self, op, xs, dxs, p, ctx):
         # The stream's accumulated change passes through the mixing (a contraction); each block's own changes (its
         # write and branch, its mixing applied to the stream) are summed over the L blocks as the residual's branch
-        # changes are: coherent in the "shared" channel, diluted / random sums otherwise (noise channels: random).
+        # changes are (`rules.depth_coherence`).
         a = ctx.assumptions
         stream, mixing, write, branch = xs
         d_stream, d_mixing, d_write, d_branch = dxs
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.INDEPENDENT}.get(ctx.channel, Coherence.INDEPENDENT)
-        over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
+        tied = rules.stream_depth_tied(op, a)
+        over_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(ctx.channel, tied))
         k, depth = ctx.factor(op), op.attrs["depth"]
         sources = rules.aligned_gain(op.inputs[0].dims[0].size, a.activation_alignment)   # sum_j dM_jk X_j
         through = [] if d_stream is None else DOUBLY_STOCHASTIC_CONTRACTION.exponent(x=d_stream)
@@ -239,6 +215,7 @@ class HyperResidual(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        from ..torch_ops import hyper_update
         return hyper_update(*xs, factor=ctx.factor(op))
 
     def predict(self, op, xs, ctx):
@@ -252,6 +229,7 @@ class HyperResidual(Primitive):
         """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
         residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
         its backward sums over the growing features, which the tape counts)."""
+        from ..torch_ops import mix_streams, write_streams
         stream, mixing, write, branch = xs
         axes = model.act_axes(op.output.dims)
         tape = model.tape
@@ -261,6 +239,7 @@ class HyperResidual(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
+        from ..torch_ops import hyper_residual
         return (hyper_residual,)
 
     def trace(self, builder, node, args):

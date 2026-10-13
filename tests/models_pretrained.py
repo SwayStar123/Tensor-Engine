@@ -4,7 +4,7 @@ otherwise have no parameter of this shape (so `rules.forward`'s grown-part term 
 model)."""
 from tensor_engine import Graph
 
-from tests import models as M
+from tensor_engine.model_zoo import models as M
 
 
 def pretrained(graph: Graph, trainable: set[str]) -> Graph:

@@ -22,6 +22,8 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
 
+from .patching import patch_depth_coherence
+
 L = lambda p: Mono.of(depth=p)  # noqa: E731
 n = lambda p: Mono.of(width=p)  # noqa: E731
 
@@ -93,7 +95,7 @@ def test_zero_query_read_is_the_mean_of_its_sources():
     assert ctx.required and "logits are O(1) at init" in ctx.required[-1][1]
 
 
-def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coherence():
+def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coherence(monkeypatch):
     g, s, b, h = _small_stack()
     op = h.producer
     ctx = _Ctx()
@@ -101,8 +103,35 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
     # the stack's change passes as is (a convex combination), the partial's with its weight 1/n
     assert rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], frozen, ctx) == [Mono(), L(-1)]
     for alignment in ("aligned", "independent"):
-        ctx.assumptions = Assumptions(depth_alignment=alignment)
+        patch_depth_coherence(monkeypatch, shared=alignment)
         assert rules.delta(op, [Mono(), Mono()], [Mono(), None], frozen, ctx) == [Mono()]
+
+
+def test_depth_push_structural_tie_selects_the_stated_prop_policy():
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
+    graphs = [attnres_graph(), attnres_graph()]
+    block = roles.blocks(graphs[1])["stack"]
+    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    assert untied.assumptions.depth_tied == ()
+    assert tied.assumptions.depth_tied == ("push",)
+
+    cases = (
+        (untied, rules.Coherence.INDEPENDENT, L("-1/2")),
+        (tied, rules.Coherence.ALIGNED, Mono()),
+    )
+    for derivation, coherence, expected in cases:
+        push = next(op for op in derivation.graph.ops if op.kind == "depth_push")
+        is_tied = rules.stream_depth_tied(push, derivation.assumptions)
+        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        ctx = _Ctx()
+        ctx.channel = rules.Channel.PROP
+        ctx.assumptions = derivation.assumptions
+        assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [expected]
+
+    # A solver-visible consequence of the selected independent/aligned depth reading.
+    assert untied.params["W_q0"].grad == L(-1) + n(-1)
+    assert tied.params["W_q0"].grad == n(-1)
 
 
 def test_query_update_moves_the_weights_like_a_readout():
@@ -137,7 +166,7 @@ def test_backward_sends_each_source_its_weight_and_the_stack_passes_it_on():
     assert rules.backward(s.producer, [Mono()], n(-1), None, None, a) == [n(-1)]
 
 
-def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture():
+def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture(monkeypatch):
     """The stack's change is its uniform mixture's: a block's own update (shared) adds coherently over the n blocks,
     times 1/n (a block's change); a change inherited from the stack (prop) is a random sum (n^-1/2)."""
     g, s, b, h = _small_stack()
@@ -146,7 +175,8 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_mixture():
     for channel, expected in (("shared", Mono()), ("local", Mono()), ("prop", L("-1/2"))):
         ctx.channel = channel
         assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [expected], channel
-    ctx.channel, ctx.assumptions = "shared", Assumptions(depth_alignment="independent")
+    ctx.channel = "shared"
+    patch_depth_coherence(monkeypatch, shared="independent")   # counterfactual change to the stated policy
     assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [L("-1/2")]
     assert rules.delta(s.producer, [Mono()], [Mono()], None, ctx) == [L(-1)]     # the first entry: 1/n of its change
 
@@ -204,13 +234,14 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
-def test_block_attnres_needs_no_depth_factor_under_either_depth_coherence():
+def test_block_attnres_needs_no_depth_factor_under_either_depth_coherence(monkeypatch):
     """The reads are convex combinations: bounded by their sources at init and in their change, so no rule carries a
     depth factor, whether blocks' changes add coherently over depth or not (the convex bound is coherence-free).
     Hidden weights get muP's 1/n, the zero-initialised queries a readout's (lr 1/n), nothing is lazy."""
     tables = []
     for alignment in ("aligned", "independent"):
-        d = derive_for(attnres_graph(), ADAM, Assumptions(depth_alignment=alignment), init_independent_of=("depth",))
+        patch_depth_coherence(monkeypatch, shared=alignment)
+        d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
         assert d.issues == [] and d.lazy() == {}
         assert d.forward["read_attn0"] == L("-1/2") and d.delta["read_attn0"] == Mono()
         r = parameterize(d, ADAM)
@@ -392,7 +423,7 @@ def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     """HDiT's AdaRMSNorm projections read the conditioning vector, not the stream: written inside the block, they
     are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block."""
-    from .models import hdit_graph
+    from tensor_engine.model_zoo.models import hdit_graph
     g = hdit_graph()
     enc = roles.blocks(g)["enc"]
     names = {op.output.name for op in enc.ops}

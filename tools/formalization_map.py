@@ -16,7 +16,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
-   (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
+   (`tests/test_rulecheck_differential_*.py`). A declaration counts for it when it is reachable from the model's
    module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
@@ -78,6 +78,8 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
+    "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }
@@ -90,11 +92,14 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
+    "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
     "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
@@ -104,6 +109,7 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
+    "linearised logarithmic onset": "conditional modelling approximation — the near-saddle growth factor and linear regime are not derived",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "negligible sinkhorn eps": "conditional modelling assumption — whether epsilon dominates is set by numerical scale",
@@ -120,6 +126,7 @@ ASSUMPTION_DISPOSITIONS = {
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
+    "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — a trained stream can correlate with its backward signal",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",

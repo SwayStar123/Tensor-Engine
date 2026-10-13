@@ -27,7 +27,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.activations import bounded_decay
-from tensor_engine.primitives.delta_rule import delta_rule
+from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack

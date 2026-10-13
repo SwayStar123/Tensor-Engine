@@ -14,7 +14,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
-from .models import dropout_mlp
+from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import grouped_heads, lerp_offset, shared_kv_attention
 
 pytestmark = pytest.mark.slow
@@ -48,6 +48,60 @@ def assert_converges(cmp, names=None):
 
 
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
+
+
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    averaged = g.position_mean(h, "mean", keepdim=keepdim)
+    h = g.linear(averaged, width, "W_hidden")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "width": 4, "out": 3}, virtual=4, sample=16, seed=0)
+    tokens = torch.zeros(2, 3, dtype=torch.long)
+    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
+    if not keepdim:
+        with pytest.raises(NotImplementedError, match="mean.*keepdim=False"):
+            model.forward(tokens, inputs=inputs)
+        return
+    values = model.forward(tokens, inputs=inputs)
+    mean = values[("mean", 0)]
+    assert mean.axes == ("B", "P", width)
+    assert mean.shape == (2, 1, 16)
+    source = values[("W_in", 0)]
+    assert mean.value.terms.keys() == source.value.terms.keys()
+    for exponent, term in source.value.terms.items():
+        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=True))
+    model.backward(tokens)
+    for name in ("mean", "W_hidden", "W_in"):
+        node = values[(name, 0)]
+        assert node.grad is not None
+        assert all(term.coef.shape == node.shape for term in node.grad.terms.values())
+        assert any(term.coef.abs().sum() > 0 for term in node.grad.terms.values())
+    assert source.grad.terms.keys() == mean.grad.terms.keys()
+    for exponent, term in mean.grad.terms.items():
+        torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
+
+
+@pytest.mark.parametrize("operation", ["mean", "pool_layout"])
+def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
+    from tensor_engine import Graph
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    tape = Tape(Layout(Graph(), {}, 4), torch.float64)
+    x = torch.randn(2, 4, 3, dtype=torch.float64)
+    node = Node(Series.of(x), ("B", "P", "F"), tuple(x.shape), "x")
+    fn = (lambda x: x.mean(1)) if operation == "mean" else (lambda x: x.reshape(2, 3, 2, 2))
+    with pytest.raises(NotImplementedError, match=rf"{operation}.*physical rank"):
+        tape.linear_map(node, fn, node.axes, operation)
+
 
 def test_sink_softmax_limit():
     from tensor_engine.primitives.sink_softmax import conformance_graph
@@ -144,7 +198,7 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
     network's r^-1/2 (2.7 times too small at r = 64)."""
-    from .models import deep_transformer
+    from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
@@ -278,8 +332,10 @@ def test_grouped_heads_limit(optimizer):
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
 
-# primitives whose limit is validated against finite width elsewhere or in the cases above: kind -> where
+# Finite-width comparisons or explicit unsupported-layout rejection: kind -> test.
 VALUE_CHECKED = {
+    "position_mean": "test_position_mean_limit",
+    "spatial_pool": "test_spatial_pool_tp_rejects_physical_layout",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -307,7 +363,7 @@ def test_every_primitive_has_a_limit_or_a_justified_exclusion():
 
 
 def test_every_primitive_limit_has_a_value_check():
-    """A new primitive's limit is checked against finite width: name the test that does it."""
+    """Register each primitive's finite-width comparison or explicit TP rejection test."""
     from tensor_engine.primitives import PRIMITIVES
     assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
@@ -329,3 +385,50 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
         rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
     assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
     assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
+
+
+def test_position_mean_limit():
+    from tensor_engine.primitives.position_mean import conformance_graph
+
+    tokens, targets, inputs = data(positions=3, dense=8)
+    cmp = limit_vs_finite(conformance_graph(), SGD, {"in": 16, "width": 16, "out": 8},
+                          tokens, targets[:, :1], 1, inputs=inputs, gradients=True)
+    for name in ("mean", "grad mean", "grad W_in"):
+        assert_matches(cmp, 32, names=[name], at_least=1)
+
+
+def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
+    """A zero LLN input reaches the mean's fluctuation hook; a fixed count alone does not determine its RMS."""
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    hidden = graph.dim("hidden", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), hidden, "W_in")
+    logits = graph.linear(h, graph.dim("out"), "W_out")
+    graph.loss(graph.position_mean(logits, "mean", keepdim=True))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 16, "hidden": 16, "out": 8}, virtual=16, fluctuations=False)
+    tokens, _, inputs = data(positions=3, dense=8)
+    with pytest.raises(NotImplementedError, match="mean: position_mean fluctuation requires position covariance"):
+        model.forward(tokens, inputs=inputs)
+
+
+@pytest.mark.parametrize("kind", ["avg", "adaptive_avg", "max", "adaptive_max"])
+@pytest.mark.parametrize("hook", ["limit", "limit_fluctuation"])
+def test_spatial_pool_tp_rejects_physical_layout(kind, hook):
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", width, encoding="dense")
+    config = {"kind": kind, "output_size": 1} if "adaptive" in kind else {"kind": kind, "kernel_size": 2}
+    pooled = graph.spatial_pool(x, "pooled", config, input_shape=("batch", width, 2, 2))
+    op = pooled.producer
+    with pytest.raises(NotImplementedError, match="pooled.*spatial_pool TP physical layout"):
+        if hook == "limit":
+            of(op).limit(op, None, [], None, "pooled")
+        else:
+            of(op).limit_fluctuation(op, None, None, 0, 1)

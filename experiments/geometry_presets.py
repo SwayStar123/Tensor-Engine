@@ -3,7 +3,7 @@
 Each preset (`tensor_engine.geometry.PRESETS`) picks a stream (pre-norm or nGPT's normalised one),
 an optimizer descriptor (Adam, or a `Sphere`) and a gauge; the engine derives every init scale,
 multiplier, residual step and lr exponent for it. The model is the engine's pre-norm/nGPT
-transformer (`tests.models.deep_transformer(modern=True)`: RoPE, SwiGLU, RMSNorm, QK-norm, no
+transformer (`tensor_engine.model_zoo.models.deep_transformer(modern=True)`: RoPE, SwiGLU, RMSNorm, QK-norm, no
 biases) run through `GraphModel` on TinyStories bytes; one
 global base lr is swept per preset and width. Good geometry = low loss, the same best lr at every
 width, and a wide basin.
@@ -22,7 +22,7 @@ from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer
 from experiments.lr_transfer import fit_optimum
 from experiments.position_correlation import DATA, windows
 

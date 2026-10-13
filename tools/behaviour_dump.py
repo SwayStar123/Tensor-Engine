@@ -44,44 +44,11 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # ======================================================================================================
 
 def derivation() -> str:
-    from tensor_engine import Assumptions, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit, derive_for, format_table, parameterize
+    from tensor_engine import Mono, MultiplierFree, TrainingScale, UnitInit, derive_for, format_table, parameterize
     from tensor_engine import rules, sde
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
-    from tests import models as M
-    from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
-
-    graphs = {
-        "mlp2_relu": lambda: M.mlp(2),
-        "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
-        "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
-        "transformer": lambda: M.transformer(),
-        "transformer_heads_qk_glu": lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
-        "deep": lambda: M.deep_transformer(),
-        "deep_alpha_half": lambda: M.deep_transformer(branch_scale=Mono.of(depth="-1/2")),
-        "deep_modern_tied_pos": lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
-                                                           depth_dilution=Mono.of(positions=1)),
-        "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
-        "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False,
-                                                           scale_heads=False),
-        "attn_plain": lambda: M.attention_block(),
-        "attn_scaled": lambda: M.attention_block("scaled"),
-        "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
-        "hdit": lambda: M.hdit_graph(),
-        # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part
-        "pretrained_mlp": pretrained_mlp,
-        "pretrained_deep": pretrained_deep,
-        "pretrained_ngpt": pretrained_ngpt,
-    }
-    optimizers = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
-                  "ngpt": Sphere(ADAM, per="row", step="raw")}
-    assumption_sets = {
-        "default": Assumptions(),
-        "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
-        "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
-        "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
-    }
-    full = {"deep", "transformer", "attn_plain", "mlp2_relu"}     # graphs also run with every assumption set
+    from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
     def show(d):
         out = []
@@ -97,11 +64,11 @@ def derivation() -> str:
         return "\n".join(out)
 
     buf = []
-    for gname, make in graphs.items():
-        for aname, a in assumption_sets.items():
-            if aname != "default" and gname not in full:
+    for gname, make in GRAPHS.items():
+        for aname, a in ASSUMPTIONS.items():
+            if aname != "default" and gname not in FULL_ASSUMPTIONS:
                 continue
-            for oname, opt in optimizers.items():
+            for oname, opt in OPTIMIZERS.items():
                 head = f"=== {gname} / {oname} / {aname}"
                 try:
                     d = derive_for(make(), opt, a)
@@ -136,8 +103,8 @@ def derivation() -> str:
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
-    for how in ("aligned", "independent", "diluted", "1/2", "1/3"):
-        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how, P)}")
+    for how in ("aligned", "independent", "1/2", "1/3"):
+        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how)}")
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
@@ -154,7 +121,7 @@ BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx"
 
 def _model_cases():
     """GraphModel cases: name -> (graph builder, base sizes, base depth per stream)."""
-    from tests import models as M
+    from tensor_engine.model_zoo import models as M
     return {
         "deep_modern": (lambda: M.deep_transformer(modern=True), BASE, {"stream": 2}),
         "deep_pos_bias": (lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
@@ -309,7 +276,7 @@ def graph_lines(graph) -> list[str]:
     import torch
 
     from tensor_engine.torch_bridge import stream_sides
-    out = [f"  axes seq={graph.seq} positions={graph.positions} depth_dilution={graph.depth_dilution}"]
+    out = [f"  axes seq={graph.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
@@ -334,8 +301,8 @@ def traced_section() -> list[str]:
 
     from experiments.models import ResNet, ViT, lora_gpt
     from tensor_engine.frontend import trace
-    from tests.hdit import HDiT
-    from tests.torch_models import CNN, GPT, MLP, Llama
+    from tensor_engine.model_zoo.hdit import HDiT
+    from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP, Llama
     tokens = lambda m: (torch.randint(0, 64, (2, 16)),)                    # noqa: E731
     llama_tokens = lambda m: (torch.randint(0, 64, (2, 32)),)              # noqa: E731
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))      # noqa: E731

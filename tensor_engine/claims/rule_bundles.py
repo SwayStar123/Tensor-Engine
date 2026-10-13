@@ -13,7 +13,7 @@ the change of the executed op when its inputs move by their channel-c changes. `
 """
 from __future__ import annotations
 
-from .core import Claim, PROBABILITY
+from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RuleBundles.Real",)
@@ -238,9 +238,9 @@ RESIDUAL_DEPTH_SUMS = Claim(
                "EQUICORRELATED (E cross(y_m, y_m') <= c, m != m'): E ms(sum) <= sum_m E ms(y_m) + M (M - 1) c, "
                "i.e. (L + rho L^2) times the average for c = rho * average, the engine's K_eff = 1/rho reading. "
                "The expected coherent bound for blocks with integrable mean squares is "
-               "`Rules.Bundles.depthSum_coherent`. Which reading the engine uses per channel: shared and local "
-               "by `depth_alignment` / `local_depth_alignment` (default 'diluted' by the op's dilution, 'one' in "
-               "the dumped deep transformer = coherent), prop always 'independent' (`primitives/residual.py`). "
+               "`Rules.Bundles.depthSum_coherent`. The stated coherence policy used per channel "
+               "(`rules.depth_coherence`) reads shared and local coherently and prop independently unless the "
+               "structural selector marks the blocks depth-tied. "
                "Consequence: shared / local changes are proved bounds (coherent) while the prop channel's reading "
                "L (not L^2), which is what the dumped model's rule uses, is conditional on the propagated "
                "changes of different blocks having aggregate cross terms <= 0 (e.g. orthogonal), which holds at a "
@@ -372,4 +372,4 @@ CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEN
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`
-__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
+__all__ = claim_exports(globals())

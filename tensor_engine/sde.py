@@ -50,11 +50,15 @@ D = Mono.of(tokens=1)
 
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
-    "Changing batch or token budget preserves the dimensionless loss and update process: total injected noise and "
-    "every relaxation timescale, including weight decay, are fixed in SDE time, except momentum for updates "
-    "normalised after their momentum filter, whose beta stays fixed. This treats the update norm and "
-    "correlations in weight_decay_equilibrium as stationary after rescaling; it does not describe a changing "
-    "finite-horizon objective as tokens per parameter changes.",
+    "Changing batch or token budget fixes total injected noise and every relaxation timescale, including weight "
+    "decay, in SDE time, except momentum for updates normalised after their momentum filter, whose beta stays fixed. "
+    "A sufficient condition for preserving the update process is that the rescaled drift field sqrt(D) * G(theta) "
+    "and the effective batch covariance Sigma_B(theta) = B Cov(minibatch gradient | theta) converge locally uniformly "
+    "on a common neighbourhood of the visited states (with the regularity an SDE limit needs); a nonzero, "
+    "D-independent G makes the drift diverge. A sufficient condition for transfer of an optimal base constant is, "
+    "in addition, uniform convergence of the objective over a compact constant domain with a unique, well-separated "
+    "limiting minimizer. This treats the update norm and correlations in weight_decay_equilibrium as "
+    "stationary after rescaling.",
 )
 
 

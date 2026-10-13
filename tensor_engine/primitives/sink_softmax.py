@@ -33,9 +33,8 @@ from .softmax import MASKS, softmax_keys
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     first_step_excluded = (
-        "its sink slot enters the softmax and attend energies (`keymask.Visibility.sink`), which the "
-        "first-step energies do not take (causal / unmasked rows, no sink), and the sink logit's own gradient "
-        "law is not derived")
+        "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
+        "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
     claims = ("SINK_SOFTMAX_NORMALISATION", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_ATTENTION,)

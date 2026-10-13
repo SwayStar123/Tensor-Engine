@@ -31,22 +31,6 @@ NEGLIGIBLE_EPS = Stated(
     "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
 
 
-def sinkhorn_project(logits, iters: int = 20, eps: float = 1e-6):
-    """DeepSeek's order over the last two dims (rows, cols): softmax over cols + eps, normalise the columns, then
-    iters - 1 rounds of (rows, columns): every column ends summing to 1 (up to eps)."""
-    x = logits.softmax(dim=-1) + eps
-    x = x / (x.sum(dim=-2, keepdim=True) + eps)
-    for _ in range(iters - 1):
-        x = x / (x.sum(dim=-1, keepdim=True) + eps)
-        x = x / (x.sum(dim=-2, keepdim=True) + eps)
-    return x
-
-
-def sinkhorn(logits, iters: int = 20, eps: float = 1e-6):
-    """torch-level Sinkhorn projection over the last two dims of ``logits`` (..., n, n) (`sinkhorn_project`)."""
-    return sinkhorn_project(logits, iters, eps)
-
-
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     first_step_excluded = (
@@ -55,6 +39,7 @@ class Sinkhorn(Primitive):
         "iterations)")
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
     doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 
@@ -109,7 +94,8 @@ class Sinkhorn(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return sinkhorn_project(xs[0], op.attrs["iters"], op.attrs["eps"])
+        from .. import torch_ops
+        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
         """Entries ~ 1/n (exactly 1/n for constant logits); the matrices of different positions are alike when the
@@ -122,7 +108,8 @@ class Sinkhorn(Primitive):
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
-        return (sinkhorn,)
+        from .. import torch_ops
+        return (torch_ops.sinkhorn,)
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
