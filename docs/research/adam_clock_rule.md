@@ -178,12 +178,123 @@ transcription). Spot-checked: f(1), E_U and the lr table of the rank-4 frame exa
   a streaming Gaussian input sketch (O(Ndk + mdk)) estimates H_U unbiasedly with an explicit Chernoff interval; the
   input-mean term can be computed exactly. Result per layer: certified on the batch, falsified, or unresolved.
 
+## Sixth follow-up (external, 2026-10-13): role-specific capture, depth coherence
+
+Unverified; raw text `external/2026-10-13b:staged/results/muon_role_depth.txt` (commit 3f3e19b1; condensed
+transcription).
+
+- **Input law per role:** κ_in uses the input of the actual forward use: Q/K/V and MLP up/gate read the normalised
+  residual (with gains), O reads the attention-weighted value rows (cross-head covariance, not the residual's), MLP down
+  reads φ(W_gate a) ⊙ W_up a, the embedding table a one-hot (C = diag p, trace 1). Fused QKV is one jointly normalised group.
+- **Positive (fixed frame):** if C ⪰ c (tr C / r) P_S and row(Y) ⊆ S, the pinned quintic gives 4 c v0²/(9r) ≤ κ_in ≤
+  25/16; at step 1 row(Y) ⊆ range(X) automatically, so every nonzero first-step role is Θ(1) on a conditioned frame.
+  After steps, momentum needs observability (old momentum along v, inputs along w ⊥ v: capture 0).
+- **A mean is not enough:** on the RMS mean model κ = q‖Uv‖² + (1−q)/(n−1)(‖U‖F² − ‖Uv‖²); the same forward law gives
+  Θ(1) with a constant backward signal and Θ(1/n) with a contrast-correlated one. Diffuse populations cap κ by
+  (‖C‖op / tr C)·min(A², (25/16) rank Y), A = 3.4445⁵.
+- **K is blind to a shared mean** (unrotated keys, separately orthogonalised): Σ_j δk_j = 0 by softmax shift invariance,
+  so G_K v = 0 and κ_K = (1−q)/(n−1)‖U_K‖F² on the fresh law (own batch can stay Θ(1)). RoPE removes the identity; fused
+  QKV can reintroduce the mean only as a functionally null key shift. V and Q have no forced cancellation.
+- **Gated MLP:** for φ(t) − φ(−t) = t and symmetric inputs μ_h = ½ w_gᵀ C_x w_u; at independent init the mean fraction is
+  ≈ 1/(4 v_φ r_eff) (SiLU: 0.70/r_eff, O(1/n) isotropic), or q K_φ(q)/K_φ(1) with a mean fraction q. Ungated ReLU keeps
+  1/π. On a uniform RMS-sphere input a fixed number of bounded Muon steps leaves κ_down = O(log n / n).
+- **Depth:** η ∝ L^(α−(1+ω)/2)/k_L; the L^(α−1) factor needs transported coherence ω = 1. Proved only for one example
+  with a scalar output; a vector-output counterexample has ω = 0 with every gradient of one sign, and Nesterov can
+  cancel scalar coherence at step 2.
+- **Measurement:** the width slope over 256–4096 from a calibrated, mean-deflated Gaussian input sketch (sample sizes
+  in the raw text).
+
+## Seventh follow-up (external, 2026-10-13): structural capture certificates
+
+Unverified; raw text `external/2026-10-13d:staged/results/muon_graph_certificates.txt` (condensed transcription).
+Notation: Y the filtered gradient, U its quintic image, f the scalar quintic composition, C the input second moment
+with frame gap C ⪰ c (tr C / r) P_S (r the frame rank, 0 < c ≤ 1), b0 the fraction of ‖Y‖F² inside that frame, v0 a
+lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one column per example).
+
+- **Certificates, not a role table:** each record names the physical group, forward use, input law and time scope,
+  with premises split into derived facts, adopted models and measurements; outcomes are certified (own frame or a
+  declared fresh law), structurally obstructed, or undetermined. Undetermined is necessary: two balanced binary
+  tasks with the same graph, input law and backward marginals (the label read from one of two input coordinates
+  carrying energy fractions q and (1−q−q0)/(n−2), q, q0 > 0, q + q0 < 1) give κ = f(1)² q versus f(1)² (1−q−q0)/(n−2).
+- **Terminal rules:** frame capture κ ≥ 4 c b0 v0²/(9r) (b0 = 1 at step 1, rows in span X); joint mean dominance
+  (needs the input–backward covariance, not a forward mean); null-complement obstruction κ = O(n^(ν−β)) (U null on a
+  subspace, C/tr C ⪯ c+ n^−β on its complement, ‖U‖F² = O(n^ν); exponents ν, β ≥ 0).
+- **Primitive facts:** RMSNorm transfers a frame gap when its gains and per-token RMS factors are bounded above and
+  below, but does not preserve a context-constant projection unless the per-token RMS factors agree; softmax gives
+  D_K 1 = 0 (key nullspace only for exactly context-constant projections and unrotated keys); causal attention
+  multiplies the transferred gap by σ_min(A)², uniformly ≥ (e^(−2M)/S)^(2S)/S^(S−1) for a fixed sequence length S and
+  logits bounded by M; gated MLPs keep a Gram gap at independent init (SiLU factor 0.2066²) even when the fresh mean
+  fraction is O(1/n); fusion and tying act before the optimizer map.
+- **CE depth coherence:** coherence of per-layer logit tangents d_ℓ is ‖Σ d_ℓ‖² / Σ ‖d_ℓ‖². At the first step
+  d_ℓ = K_ℓ ρ with K_ℓ ⪰ 0 (ρ the logit residual); if ‖P_ℓ ρ‖ ≥ ρ* ‖ρ‖ (P_ℓ the projection onto K_ℓ's range) and
+  K_ℓ's largest / smallest positive eigenvalue is ≤ Q*, then cos(ρ, d_ℓ) ≥ ρ* 2√Q*/(1+Q*), so coherence is Θ(L) when
+  the ‖d_ℓ‖ are comparable; a designed CE example with same-sign updates has coherence L/(L+1).
+- **Momentum persistence:** with q_t the backward RMS, d_t the paired input drift per step and F_t = ‖Y_t‖F, two scalar
+  recurrences bound the momentum outside the current frame; at β = 0.95 capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at every
+  step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
+  zeroes the Nesterov input).
+
+## Eighth follow-up (external, 2026-10-13): fixed-momentum batch / duration rules
+
+Unverified condensed transcription (`external/2026-10-13e:staged/results/b1_fixed_momentum_batch.txt`); arithmetic
+checks are not retained.
+
+- **Matching conditions:** with h = B/D, the stationary mean update b_B and integrated covariance Γ_B must keep
+  η b_B / h and η² Γ_B / h fixed; for b_B ∝ B^a D^d, Γ_B ∝ B^g D^z a scalar lr exists only if 2a − g = 1 and
+  2d − z = −1. Decoupled wd follows from η λ / h fixed. An update homogeneous of degree q in the gradient (its
+  normaliser ε co-scaled with the filtered gradient) gives η ∝ B^((1+q)/2) D^−½ in centred weak noise (weak-force
+  convention below).
+- **Candidate exponents (frozen response):** these preserve the trajectory when the leading noise is θ-independent
+  (no homogenisation corrector); with state-dependent coloured noise the frozen response can miss an Itô drift, so a
+  rule must carry a corrector status (zero, computed, or not certified).
+  - Centred weak noise, fixed filter coefficients (Muon μ, Lion β1 and β2, sign μ): η, λ ∝ √(B/D) for Muon, Lion
+    and momentum sign. Muon's executed NS5 is scale-covariant (F_cε(cY) = F_ε(Y)), so with ε co-scaled it is degree
+    zero even where the quintic is locally linear; the source proves its susceptibility and integrated covariance are
+    nondegenerate. The D exponent needs a weak-force convention (A ∝ D^−½).
+  - Signal-dominated with fixed coefficients, or horizon memory (1 − μ ∝ B/D for Muon and sign; 1 − β2 ∝ B/D with
+    1 − β1 = o(√(B/D)) for Lion): η ∝ B/D, λ ∝ 1 (not Adam's √(B/D): post-filter normalisation removes the momentum
+    amplitude).
+  - Crossover or asymmetric noise: no scalar rule; drift and diffusion need different lr exponents (Gaussian sign at
+    filtered SNR 1: 0.646 vs 0.893).
+- **Centring is a separate certificate:** a bounded zero-mean asymmetric token law gives stationary mean updates in
+  [−0.98, −0.68] (float64) for the three; the bias must be o(√(B/D)). N_cov alone does not certify it.
+- **Muon ε** follows its storage gauge (B^−½ for fixed μ in noise-dominated training; zero needs none). With ε held
+  fixed and dominant the map is linear in the gradient (degree one), a different rule.
+- **The measured Adam lr exponent ≈ 0.36:** not a trajectory exponent; a one-step loss-optimal lr has exponent
+  rφ(r)/(2Φ(r)−1), 0.36 at filtered SNR r ≈ 0.978, and a fixed-β Adam quadratic gives 0.352 (numerical). A true 0.36
+  transfer would need b_B ∝ B^0.64 and Γ_B ∝ B^0.28 (testable).
+
+## Ninth follow-up (external, 2026-10-13): Adam under asymmetric token noise
+
+Unverified condensed transcription (`external/2026-10-13g:staged/results/b2_adam_asymmetric.txt`); arithmetic checks are
+not retained. Notation: κ3 the standardised token third cumulant, e = ε √B / σ, h = B/D, A_D = σ a / √D the weak-force
+convention, b_{0,B} the stationary mean update at zero force, J its force response, Γ the integrated covariance.
+
+- **Fixed β is biased:** b_{0,B} = −κ3 C_skew(β1, β2, e)/√B + O(1/B) with C_skew > 0 (explicit integral; an explicit
+  fourth-moment remainder, no density assumption), so lr ∝ √h needs B ≫ √D for a skewed law. At B ~ c√D the limit gets
+  an extra drift −η0 κ3 C_skew / c; outside the centring regime the exponents are incompatible (2a − g = −1), so the
+  compiler should report a biased drift, not pick another lr exponent. κ3 = 0 is not sufficient at finite B (a
+  three-point law with κ3 = 0 gives b0 > 0.196 at B = 1). J ≥ max(β1, 2/π)/(1+e) and Γ ≥ J² > 0.
+- **Slow second moment removes the obstruction:** the bias is set by the overlap of numerator and denominator memories,
+  b0 ≈ −κ3 (1−β1)(1−β2) / (2(1+e)²(1−β1β2) √B), an extra factor h for hybrid (1−β2 ∝ h) and slow-both; no B ≫ √D
+  condition. J → 1/(1+e), Γ → 1/(1+e)².
+- **Slow momentum keeps a state:** with 1−β1 = k1 h the limit is an integrated Ornstein–Uhlenbeck momentum, not a
+  parameter diffusion. For stationary momentum at zero force Var(θ_T − θ_0) = η0²/(1+e)² · [T − (1 − exp(−k1 T))/k1],
+  a factor exp(1) ≈ 2.7 below the Brownian value at k1 T = 1 (checked with Adam: 0.301 vs 0.304); a zero-initialised
+  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The lr exponent stays ½.
+- **Exponents (e fixed):** fixed (centring certified), hybrid and slow-both all give η, λ ∝ √(B/D), raw ε ∝ B^−½ (decay as
+  (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
+- **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,
+  s_B = σ/√B, and take m′ from an independent second batch at the same parameters; then E[d²(m − m′)]/s_B³ = κ3/√B
+  estimates the skew (d alone is symmetric). Certifying the weak force at scale s_B √h needs ~D/B independent batches,
+  which the source shows is unavoidable (Gaussian mean testing).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
   above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
   (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their batch / duration factors need each transform's own stationary
-  averaged response and integrated covariance, not yet derived. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
+  averaged response and integrated covariance. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
   alternative needing only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).

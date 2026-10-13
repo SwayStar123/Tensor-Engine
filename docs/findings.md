@@ -9,6 +9,13 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
+- [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+- [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
+
+
+- [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
+
 - [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
@@ -35,6 +42,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 
+- [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
+
+- [Fixed-count reductions require verified physical axis roles](findings_log.md#2026-10-11--fixed-count-reductions-require-verified-physical-axis-roles)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -80,7 +90,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-12)
+## Current beliefs (summary; updated 2026-10-13)
 
 Scales are piecewise monomials (max of mins over the cone of scaling rays), exact on every ray; `derive` reports everything at the rules it returns; the Lean rule model (single power laws) verifies them ray by ray.
 
@@ -92,6 +102,10 @@ explicitly unsupported by the TP limit.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.
+
+The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
+conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
+A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
@@ -109,6 +123,13 @@ before they are relied on.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+- **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
+  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
+  attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
+  2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
+  claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
+  the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
+  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
@@ -153,8 +174,10 @@ before they are relied on.
     heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
 - **Depth α.**
   - α = 1 holds for any training history.
-  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
-    proved only for weight-independent histories.
+  - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
+    propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
+    α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
+    order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified

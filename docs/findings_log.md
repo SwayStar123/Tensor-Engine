@@ -3,6 +3,66 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — The public bisection reproduces both engine depth-rule arms
+
+`python -m experiments.prenorm_depth_alpha --external-bisection --n 64 --seeds 8` runs the shipped `GraphModel` /
+`EngineOptimizer` public-Graph reproduction of an external, unverified one-step width-first calculation with seeds
+0--7. The external theorem and text are unavailable in this checkout. Its pooled main table is:
+
+| L | 64 | 256 | 1024 |
+|---:|---:|---:|---:|
+| pre | 1.080 | 1.118 | 1.239 |
+| post | 1.204 | 3.975 | 17.226 |
+
+At L=256 the same command reports post κ for each named arm: external 3.975, final norm 3.853, softplus 3.549,
+RMS ε=1e-12 4.163, frozen head 3.975, Adam ε=1e-12 4.440, mean-of-ratios pooling 3.955, a=0.5 10.635,
+b=0.5 4.256, gain rate 0.5L^-1/2 1.065, embedding rate 0.25 3.543, and β2=0.9 3.975. The engine α=1/2
+arm (depth-independent init) gives 1.022; the default derivation, which folds the imposed residual scale into an α=1
+network, gives 11.750. Thus the shipped engine's α=1/2 rules and the external boundary-rate bisection agree on the
+finite-depth effect of scaling the learned gain; this does not establish a depth-uniform bound.
+
+## 2026-10-12 — Learned-gain coherence across measured depths
+
+Measured with `python -m experiments.prenorm_depth_alpha` (float64 CPU, three seeds). The experiment executes
+`prenorm_mlp_stack(..., gain=True)` through `GraphModel` and `EngineOptimizer`. `engine` uses every engine-derived Adam
+coefficient; `scaled` multiplies only the gain rate by L^-alpha; `frozen` freezes only gains. `pre` evaluates propagated
+changes at pre-step parameters and `post` at post-step parameters. Each cell is κ(L=16)±seed SD / κ(L=256)±seed SD /
+the log-log slope±regression SE fitted over L=16,32,64,128,256 / κ(L=128)/κ(L=16), all at n=128.
+
+| step | channel | alpha | frozen | engine | scaled |
+|---:|---|---:|---|---|---|
+| 1 | pre | 0.5 | 1.130±0.026 / 1.183±0.055 / 0.008±0.014 / 1.00 | 1.129±0.026 / 1.194±0.053 / 0.010±0.015 / 1.00 | 1.130±0.026 / 1.184±0.055 / 0.008±0.014 / 1.00 |
+| 1 | post | 0.5 | 1.058±0.038 / 1.075±0.031 / -0.004±0.018 / 0.98 | 1.038±0.067 / 1.016±0.031 / -0.022±0.024 / 0.95 | 1.047±0.044 / 1.070±0.030 / -0.003±0.019 / 0.99 |
+| 1 | pre | 0.75 | 1.074±0.113 / 1.010±0.118 / -0.024±0.024 / 0.99 | 1.067±0.098 / 1.012±0.113 / -0.024±0.022 / 0.99 | 1.072±0.110 / 1.010±0.118 / -0.024±0.024 / 0.99 |
+| 1 | post | 0.75 | 1.019±0.114 / 1.330±0.158 / 0.074±0.049 / 1.15 | 1.185±0.027 / 2.396±0.244 / 0.235±0.053 / 1.48 | 1.032±0.099 / 1.343±0.158 / 0.072±0.050 / 1.15 |
+| 1 | pre | 1 | 1.007±0.112 / 1.014±0.186 / 0.005±0.023 / 1.10 | 0.999±0.108 / 1.008±0.180 / 0.005±0.022 / 1.10 | 1.006±0.112 / 1.014±0.186 / 0.006±0.023 / 1.10 |
+| 1 | post | 1 | 1.135±0.053 / 6.557±1.195 / 0.603±0.062 / 3.01 | 1.391±0.097 / 12.748±3.084 / 0.782±0.051 / 4.44 | 1.160±0.038 / 6.595±1.205 / 0.597±0.062 / 2.97 |
+| 2 | pre | 0.5 | 0.997±0.096 / 0.970±0.209 / 0.006±0.022 / 1.06 | 1.084±0.024 / 1.001±0.182 / -0.008±0.029 / 1.07 | 1.017±0.095 / 0.968±0.208 / -0.001±0.022 / 1.04 |
+| 2 | post | 0.5 | 1.026±0.085 / 1.000±0.196 / 0.005±0.021 / 1.07 | 1.166±0.070 / 1.145±0.143 / 0.008±0.029 / 1.13 | 1.061±0.075 / 1.002±0.192 / -0.006±0.020 / 1.05 |
+| 2 | pre | 0.75 | 1.060±0.089 / 1.431±0.104 / 0.114±0.011 / 1.32 | 1.234±0.067 / 2.369±0.215 / 0.248±0.024 / 1.82 | 1.090±0.081 / 1.443±0.101 / 0.106±0.011 / 1.30 |
+| 2 | post | 0.75 | 1.245±0.042 / 2.168±0.140 / 0.207±0.013 / 1.62 | 1.505±0.164 / 4.422±0.717 / 0.401±0.024 / 2.51 | 1.302±0.027 / 2.198±0.147 / 0.196±0.013 / 1.58 |
+| 2 | pre | 1 | 1.483±0.048 / 8.281±1.466 / 0.639±0.042 / 3.57 | 1.769±0.228 / 14.702±3.531 / 0.780±0.025 / 5.06 | 1.521±0.059 / 8.323±1.477 / 0.631±0.041 / 3.52 |
+| 2 | post | 1 | 2.132±0.109 / 18.782±3.809 / 0.805±0.032 / 5.26 | 2.299±0.426 / 24.222±6.059 / 0.862±0.019 / 6.14 | 2.183±0.174 / 18.866±3.838 / 0.797±0.031 / 5.18 |
+
+At step 2 and alpha=1/2, every L=128/L=16 ratio is 1.04--1.13; at alpha=3/4 and the derived alpha=1 control, every arm's post channel increased. L=256 exceeds n=128, so the L=128/L=16 column isolates the L<=n portion. These measurements determine neither asymptotic boundedness nor which channel corresponds to the external theorem's parameterisation.
+
+## 2026-10-13 — An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent
+
+`deep_transformer(branch_scale=Mono.of(depth="-1/2"))` derived under Adam with `Assumptions()` keeps the L^−½ multiplier
+and also gives W_o / W_down init L^−½ n^−½, so each branch adds L^−1. Its rates (W_q n^−1, W_o L^−½ n^−1, gains 1) are the α = 1 rules
+in a folded storage. With `init_independent_of=("depth",)` the branch adds L^−½ and the rates are W_q / W_o / W_up / W_down L^−½ n^−1,
+gains L^−½: the CompleteP paper's α = ½ column and the external one-step boundary rates
+(`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
+counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
+
+## 2026-10-12 — Damped first steps: review correction
+
+At fixed step, the second-moment exponent is the largest observed gradient exponent, subject to momentum
+non-cancellation. Attention/qk-norm measurements support only the checked eps-dominated configurations; tied `k_norm`
+and V4 remain unresolved. Run `python experiments/damping_regime.py --case CASE`.
+
+The criteria were recorded after the results and are therefore descriptive, not preregistered confirmation.
+
 ## 2026-10-12 — Scales are piecewise monomials
 
 A scale is its exponent on each scaling ray (axes' log-sizes growing at rates w >= 0): a continuous piecewise-linear
@@ -191,6 +251,27 @@ graph. The preregistered finite-width test (`prereg/pr9-onset` at `230dd558`) fa
 Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mistakenly 0 rather than -1/2. Separately
 labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
 shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
+
+## 2026-10-12 — Batch Adam cancellation is a width-limit prediction, not a finite-width property
+
+Adam feature positivity is false for a general batch. For the six inputs `(1,1)`, `(-1,-1)`, `(2,2)`, `(-2,-2)`,
+`(1,-1)`, `(-1,1)` with targets `1`, `-1`, `-1/2`, `1/2`, `1`, `-1`, the identity
+`φ(x) - φ(-x) = x` makes the population input-row gradient parallel to `(1,-1)` for ReLU, exact GELU and SiLU.
+Thus the population first-step update is exactly orthogonal to the tested input `(1,1)`, whose mean-loss derivative is
+`-1/6`. Whether this cancellation holds at every step of the predicted width-limit recursion is an open conjecture.
+Executed finite-width `EngineOptimizer` updates had a nonzero tested-feature residual and order-one parameter movement.
+Over widths 512, 2,048, 8,192 and 32,768 on independent seeds, the log-log fitted slopes of the tested-feature residual
+were -1.132 (ReLU), -1.146 (GELU), and -1.151 (SiLU), while the control slopes were 0.0031, 0.0030, and 0.0026. The fit
+was not null-calibrated, so it establishes neither a rate comparison nor the every-step invariant.
+
+A sufficient boundary for a batch positivity statement is an isolating direction `u` with
+`u · x_b0 > 0` and `u · x_b < 0` for all other examples (linearly independent inputs suffice), together with a
+nonzero first loss derivative for the isolated example. This condition is not needed when the batch has one example.
+
+## 2026-10-11 — Fixed-count reductions require verified physical axis roles
+
+Fixed-count reductions require verified physical axis roles; growing counts, unsupported output dimensions, and
+covariance-dependent statistics reject explicitly.
 
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 

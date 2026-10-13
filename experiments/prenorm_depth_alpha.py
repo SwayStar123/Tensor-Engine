@@ -1,118 +1,435 @@
-"""Depth alpha in [1/2, 1) for the pre-norm residual stream: forward scale and ONE SGD / Adam step, with the
-propagated-change coherence statistic (`claims/prenorm_limit.py`: `prenorm_init_depth_theta`, `prenorm_depth_incoherence`).
-
-Network (float64, CPU, the engine's gauge: W' = W / sqrt(n) has std n^-1/2):
-    x_0 = U 1,  x_(l+1) = x_l + c W'_l tanh(gamma x_l / sqrt(ms(x_l) + eps)),  f = <v', x_L>,  loss = log(1 + e^-f),
-    c = c0 L^-alpha, with the engine's rules for the pre-norm stream with a non-trained gain
-    (`tests/test_claims_prenorm_limit.py::test_engine_rules`, and for Adam `derive_for(..., ADAM)`):
-        SGD : lr_U = eta0 n, lr_W = eta0 L^(2 alpha - 1), lr_v = eta0 / n
-        Adam: lr_U = eta0, lr_W = eta0 L^(alpha - 1) / n, lr_v = eta0 / n   (the first step is lr * sign(grad))
-
-One step changes the weights by dW_l; the stream's change obeys, EXACTLY,
-    s_(l+1) = s_l + P_l + own_l,   P_l = c W'^0_l (tanh(a^1_l) - tanh(a^0_l)),   own_l = c dW_l tanh(a^1_l),
-the PROPAGATED part P_l (the init matrix acting on the changed branch input) and the block's OWN update.
-Statistics (mean squares over the width, averages over seeds):
-    sL      ms(x_L^1 - x_L^0)
-    own     ms(sum_l own_l)               (coherent over depth by the learning-rate rule: Theta(1) for every alpha)
-    prop    ms(sum_l P_l)
-    diag    sum_l ms(P_l)
-    kappa   ms(sum_l P_l) / sum_l ms(P_l)   (1: orthogonal; L: coherent)
-Run:  python -m experiments.prenorm_depth_alpha  [--n 256] [--seeds 3]
-"""
+"""Measure pre/post propagated-change coherence in the gained pre-norm stack."""
 from __future__ import annotations
 
 import argparse
-import math
+import copy
+from dataclasses import dataclass
 
 import numpy as np
 import torch
 
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+
 D = torch.float64
-GAMMA, EPS, C0, ETA0 = 1.0, 1e-12, 1.0, 0.5
+BASE_LR, BASE_EPS = 0.5, 1e-12
 
 
-def _ms(x):
-    return float((x ** 2).mean())
+@dataclass(frozen=True)
+class DepthStatistics:
+    depth: int
+    means: dict[str, float]
+    sample_sds: dict[str, float]
+    samples: dict[str, list[float]]
 
 
-def _norm(x):
-    return GAMMA * x / torch.sqrt((x ** 2).mean() + EPS)
+@dataclass(frozen=True)
+class Measurement:
+    steps: int
+    alpha: float
+    arm: str
+    width: int
+    depths: list[DepthStatistics]
+    slopes: dict[str, float]
+    slope_ses: dict[str, float]
+    ratio_128_16: dict[str, float | None]
 
 
-def forward(u, Ws, c, v):
-    xs = [u]
-    for W in Ws:
-        xs.append(xs[-1] + c * (W @ torch.tanh(_norm(xs[-1]))))
-    return xs, v @ xs[-1]
+@dataclass(frozen=True)
+class ExternalSetup:
+    model: GraphModel
+    x: torch.Tensor
+    groups: list[dict]
+    loss: str
+    pooling: str
+    betas: tuple[float, float]
 
 
-def one_step(n, L, alpha, optimizer, seed, s0=1.0):
-    """Init, one step of `optimizer` ('sgd' or 'adam'), and the exact decomposition of the stream's change."""
-    gen = torch.Generator().manual_seed(seed)
-    c = C0 * L ** -alpha
-    u = s0 * torch.randn(n, generator=gen, dtype=D)
-    v = torch.randn(n, generator=gen, dtype=D) / n
-    Ws = [torch.randn(n, n, generator=gen, dtype=D) / math.sqrt(n) for _ in range(L)]
-    params = [u.clone().requires_grad_(True), v.clone().requires_grad_(True)] + [W.clone().requires_grad_(True) for W in Ws]
-    xs0, f = forward(params[0], params[2:], c, params[1])
-    loss = torch.log1p(torch.exp(-f))
-    grads = torch.autograd.grad(loss, params)
-    if optimizer == "sgd":
-        lr_u, lr_v, lr_w = ETA0 * n, ETA0 / n, ETA0 * L ** (2 * alpha - 1)
-        steps = [-lr_u * grads[0], -lr_v * grads[1]] + [-lr_w * g for g in grads[2:]]
+def _ms(x: torch.Tensor) -> float:
+    return float(x.square().mean())
+
+
+def build_case(alpha: float, n: int, depth: int, seed: int) -> tuple[GraphModel, torch.Tensor]:
+    imposed = None if alpha == 1 else Mono.of(depth=str(-alpha))
+    graph = prenorm_mlp_stack(imposed, gain=True)
+    independent = () if imposed is None else ("depth",)
+    derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
+    if derivation.issues:
+        raise RuntimeError("gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    shape = Shape(
+        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1},
+        {"width": float(n), "depth": float(depth)},
+        {"stream": 1},
+    )
+    torch.manual_seed(seed)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
+    return model, torch.ones(1, 1, 1, dtype=D)
+
+
+def _forward_and_loss(model: GraphModel, x: torch.Tensor, *, record: bool = False):
+    logits, recorded = model(None, inputs={"x": x}, record=record)
+    return recorded, torch.nn.functional.softplus(-logits[0].squeeze())
+
+
+def _gain_parameters(model: GraphModel) -> set[str]:
+    block_names = set()
+    for block in model.blocks.values():
+        for layer in range(model.shape.blocks(model.graph, block.stream.name)):
+            for op in block.ops:
+                if op.kind == "norm" and op.param is not None:
+                    block_names.add(model._key(op, layer))
+    return block_names
+
+
+def _groups(model: GraphModel, depth: int, alpha: float, arm: str) -> list[dict]:
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+    gains = _gain_parameters(model)
+    for group in groups:
+        if group["name"] in gains:
+            if arm == "frozen":
+                group["lr"] = 0.0
+            elif arm == "scaled":
+                group["lr"] *= depth ** -alpha
+    return groups
+
+
+def _states(recorded: dict[str, list[torch.Tensor]]) -> list[torch.Tensor]:
+    return [recorded["W_e"][0], *recorded["res"]]
+
+
+def _block_change(model: GraphModel, layer: int, x: torch.Tensor) -> torch.Tensor:
+    if len(model.blocks) != 1:
+        raise ValueError(f"coherence measurement requires one stream, got {len(model.blocks)}")
+    block = next(iter(model.blocks.values()))
+    values = {block.stream: x}
+    for op in block.ops:
+        model._run(op, values, layer, None)
+    return values[block.output] - x
+
+
+def _channel_terms(old_model: GraphModel, model: GraphModel, old_states, new_states, depth: int):
+    pre, pre_own, post, post_own = [], [], [], []
+    for layer in range(depth):
+        old_old = _block_change(old_model, layer, old_states[layer])
+        old_new = _block_change(old_model, layer, new_states[layer])
+        new_old = _block_change(model, layer, old_states[layer])
+        new_new = _block_change(model, layer, new_states[layer])
+        pre.append(old_new - old_old)
+        pre_own.append(new_new - old_new)
+        post.append(new_new - new_old)
+        post_own.append(new_old - old_old)
+    return pre, pre_own, post, post_own
+
+
+def _kappa_parts(parts: list[torch.Tensor]) -> tuple[float, float]:
+    return _ms(sum(parts)), sum(_ms(part) for part in parts)
+
+
+def run_case(n: int, depth: int, alpha: float, arm: str, seed: int, steps: int = 1) -> dict[str, float]:
+    if arm not in {"engine", "scaled", "frozen"}:
+        raise ValueError(f"unknown gain arm {arm!r}")
+    model, x = build_case(alpha, n, depth, seed)
+    optimizer = EngineOptimizer(_groups(model, depth, alpha, arm), betas=(0.9, 0.99))
+    result = None
+    for _ in range(steps):
+        old_model = copy.deepcopy(model)
+        old_recorded, loss = _forward_and_loss(model, x, record=True)
+        old_states = [value.detach().clone() for value in _states(old_recorded)]
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            new_recorded, _ = _forward_and_loss(model, x, record=True)
+            new_states = _states(new_recorded)
+            pre, pre_own, post, post_own = _channel_terms(
+                old_model, model, old_states, new_states, depth,
+            )
+            delta = new_states[-1] - old_states[-1] - (new_states[0] - old_states[0])
+            pre_residual = delta - sum(pre) - sum(pre_own)
+            post_residual = delta - sum(post) - sum(post_own)
+            result = {
+                "pre_kappa": _ms(sum(pre)) / sum(_ms(p) for p in pre),
+                "post_kappa": _ms(sum(post)) / sum(_ms(p) for p in post),
+                "residual": max(float(pre_residual.abs().max()), float(post_residual.abs().max())),
+            }
+    if result is None:
+        raise ValueError(f"steps must be positive, got {steps}")
+    return result
+
+
+def build_external_case(
+    n: int,
+    depth: int,
+    seed: int,
+    *,
+    final_norm: bool = False,
+    rms_eps: float = 0.1,
+    init_independent_of_depth: bool = True,
+) -> tuple[GraphModel, torch.Tensor]:
+    """Build the unverified external source's one-step instance on the shipped path."""
+    graph = Graph()
+    d_in = graph.dim("in")
+    d_model = graph.dim("d_model", width=1)
+    d_ff = graph.dim("d_ff", width=1)
+    d_out = graph.dim("out")
+    h = graph.linear(graph.input("x", d_in, encoding="dense"), d_model, "W_e")
+    h = graph.stream(h, "stream", depth=Mono.of(depth=1))
+    branch = graph.norm(h, "ln", gain=True, eps=rms_eps)
+    branch = graph.linear(branch, d_ff, "W_a")
+    branch = graph.act(branch, "relu", name="act")
+    branch = graph.linear(branch, d_model, "W_b")
+    h = graph.residual(h, branch, "res", scale=Mono.of(depth="-1/2"))
+    if final_norm:
+        h = graph.norm(h, "ln_f", eps=rms_eps)
+    graph.loss(graph.linear(h, d_out, "W_out"))
+    independent = ("depth",) if init_independent_of_depth else ()
+    derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
+    if derivation.issues:
+        raise RuntimeError("external gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    shape = Shape(
+        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1},
+        {"width": float(n), "depth": float(depth)},
+        {"stream": 1},
+    )
+    torch.manual_seed(seed)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
+    return model, torch.ones(1, 1, 1, dtype=D)
+
+
+def _external_setup(
+    n: int,
+    depth: int,
+    seed: int,
+    *,
+    final_norm: bool = False,
+    loss: str = "linear",
+    rms_eps: float = 0.1,
+    head_trained: bool = True,
+    adam_eps: float | None = None,
+    a: float = 1e-3,
+    b: float = 1e-3,
+    gain_rate: float = 0.5,
+    embedding_rate: float = 0.5,
+    pooling: str = "pooled",
+    adam_beta2: float = 0.999,
+    rates: str = "external",
+):
+    if loss not in {"linear", "softplus"}:
+        raise ValueError(f"unknown loss {loss!r}")
+    if pooling not in {"pooled", "mean_of_ratios"}:
+        raise ValueError(f"unknown pooling {pooling!r}")
+    if rates not in {"external", "engine_alpha_half", "engine_default"}:
+        raise ValueError(f"unknown rate arm {rates!r}")
+    external_rates = {
+        "a": (a, 1e-3),
+        "b": (b, 1e-3),
+        "gain_rate": (gain_rate, 0.5),
+        "embedding_rate": (embedding_rate, 0.5),
+    }
+    changed_external_rates = [name for name, (value, default) in external_rates.items() if value != default]
+    if rates != "external" and changed_external_rates:
+        names = ", ".join(changed_external_rates)
+        raise ValueError(f"rate arm {rates!r} does not accept external rate options: {names}")
+    model, x = build_external_case(
+        n,
+        depth,
+        seed,
+        final_norm=final_norm,
+        rms_eps=rms_eps,
+        init_independent_of_depth=rates != "engine_default",
+    )
+    c = depth ** -0.5
+    if rates == "external":
+        base_rates = {
+            "W_e": embedding_rate,
+            "W_a": a / n,
+            "W_b": b * c / n,
+            "ln": gain_rate,
+            "ln_f": 0.0,
+            "W_out": 1 / (2 * n),
+        }
+        groups = param_groups(model, 1.0, c * c / n, optimizer=ADAM)
+        for group in groups:
+            base_name = group["name"].rsplit("__", 1)[0]
+            group["lr"] = base_rates[base_name]
+            group["eps"] = c * c / n if adam_eps is None else adam_eps
     else:
-        lr_u, lr_v, lr_w = ETA0, ETA0 / n, ETA0 * L ** (alpha - 1) / n
-        steps = [-lr_u * torch.sign(grads[0]), -lr_v * torch.sign(grads[1])] + [-lr_w * torch.sign(g) for g in grads[2:]]
+        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM)
+        if adam_eps is not None:
+            for group in groups:
+                group["eps"] = adam_eps
+    if not head_trained:
+        for group in groups:
+            if group["name"] == "W_out__0":
+                group["lr"] = 0.0
+    return ExternalSetup(model, x, groups, loss, pooling, (0.9, adam_beta2))
+
+
+def run_external_case(
+    n: int,
+    depth: int,
+    seed: int,
+    *,
+    final_norm: bool = False,
+    loss: str = "linear",
+    rms_eps: float = 0.1,
+    head_trained: bool = True,
+    adam_eps: float | None = None,
+    a: float = 1e-3,
+    b: float = 1e-3,
+    gain_rate: float = 0.5,
+    embedding_rate: float = 0.5,
+    pooling: str = "pooled",
+    adam_beta2: float = 0.999,
+    rates: str = "external",
+):
+    """Return pre/post kappa numerators and denominators for the external one-step instance."""
+    setup = _external_setup(
+        n, depth, seed, final_norm=final_norm, loss=loss, rms_eps=rms_eps,
+        head_trained=head_trained, adam_eps=adam_eps, a=a, b=b,
+        gain_rate=gain_rate, embedding_rate=embedding_rate, pooling=pooling,
+        adam_beta2=adam_beta2, rates=rates,
+    )
+    model, x = setup.model, setup.x
+    optimizer = EngineOptimizer(setup.groups, betas=setup.betas)
+    old_model = copy.deepcopy(model)
+    logits, old_recorded = model(None, inputs={"x": x}, record=True)
+    old_states = [value.detach().clone() for value in _states(old_recorded)]
+    optimizer.zero_grad()
+    objective = -logits[0].squeeze()
+    (objective if setup.loss == "linear" else torch.nn.functional.softplus(objective)).backward()
+    optimizer.step()
     with torch.no_grad():
-        x0 = [x.detach() for x in xs0]
-        u1, v1 = u + steps[0], v + steps[1]
-        W1 = [W + s for W, s in zip(Ws, steps[2:])]
-        x1, _ = forward(u1, W1, c, v1)
-        prop, own = [], []
-        for l in range(L):
-            prop.append(c * (Ws[l] @ (torch.tanh(_norm(x1[l])) - torch.tanh(_norm(x0[l])))))
-            own.append(c * (steps[2 + l] @ torch.tanh(_norm(x1[l]))))
-        sL = x1[L] - x0[L]
-        # the exact identity: s_L = s_0 + sum_l (P_l + own_l)
-        s0v = x1[0] - x0[0]
-        assert torch.allclose(sL, s0v + sum(prop) + sum(own), atol=1e-9, rtol=1e-9)
-        P, O = sum(prop), sum(own)
-        diag = sum(_ms(p) for p in prop)
-        return {"sL": _ms(sL), "x0L": _ms(x0[L]), "own": _ms(O), "prop": _ms(P), "diag": diag, "kappa": _ms(P) / diag,
-                "emb": _ms(s0v)}
+        _, new_recorded = model(None, inputs={"x": x}, record=True)
+        pre, _, post, _ = _channel_terms(old_model, model, old_states, _states(new_recorded), depth)
+    return {"pre": _kappa_parts(pre), "post": _kappa_parts(post)}
 
 
-def table(n=256, seeds=3, alphas=(1.0, 0.75, 0.5), depths=(4, 8, 16, 32, 64), optimizers=("sgd", "adam")):
-    out = {}
-    for opt in optimizers:
-        for alpha in alphas:
-            for L in depths:
-                rows = [one_step(n, L, alpha, opt, seed) for seed in range(seeds)]
-                out[(opt, alpha, L)] = {k: (float(np.mean([r[k] for r in rows])), float(np.std([r[k] for r in rows])))
-                                        for k in rows[0]}
-    return out
+BISECTION_ARMS = {
+    "external": {},
+    "final_norm": {"final_norm": True},
+    "softplus": {"loss": "softplus"},
+    "rms_eps": {"rms_eps": 1e-12},
+    "frozen_head": {"head_trained": False},
+    "adam_eps": {"adam_eps": 1e-12},
+    "mean_of_ratios": {"pooling": "mean_of_ratios"},
+    "a": {"a": 0.5},
+    "b": {"b": 0.5},
+    "gain_rate": {"gain_rate": 0.5 * 256 ** -0.5},
+    "embedding_rate": {"embedding_rate": 0.25},
+    "beta2": {"adam_beta2": 0.9},
+    "engine_alpha_half": {"rates": "engine_alpha_half"},
+    "engine_default": {"rates": "engine_default"},
+}
 
 
-def slope(depths, ys):
-    return float(np.polyfit(np.log(depths), np.log(ys), 1)[0])
+def external_bisection(n: int = 64, seeds=range(8)):
+    """Run the main depth table and every named one-change arm."""
+    seeds = list(seeds)
+    if not seeds:
+        raise ValueError("seeds must be non-empty")
+
+    def aggregate(depth, options):
+        cases = [run_external_case(n, depth, seed, **options) for seed in seeds]
+        result = {}
+        for channel in ("pre", "post"):
+            if options.get("pooling") == "mean_of_ratios":
+                result[channel] = float(np.mean([num / den for num, den in (case[channel] for case in cases)]))
+            else:
+                result[channel] = sum(case[channel][0] for case in cases) / sum(case[channel][1] for case in cases)
+        return result
+
+    table = {depth: aggregate(depth, {}) for depth in (64, 256, 1024)}
+    arms = {name: aggregate(256, options) for name, options in BISECTION_ARMS.items()}
+    return {"table": table, "arms": arms}
+
+
+def print_external_bisection(result) -> None:
+    for depth, channels in result["table"].items():
+        print(f"TABLE L={depth} pre={channels['pre']:.6g} post={channels['post']:.6g}")
+    for name, channels in result["arms"].items():
+        print(f"ARM {name} L=256 pre={channels['pre']:.6g} post={channels['post']:.6g}")
+
+
+def _slope_with_se(depths, values):
+    x, y = np.log(depths), np.log(values)
+    fit = np.polyfit(x, y, 1)
+    residual = y - np.polyval(fit, x)
+    se = np.sqrt(np.sum(residual ** 2) / (len(x) - 2) / np.sum((x - x.mean()) ** 2))
+    return float(fit[0]), float(se)
+
+
+def measurement(widths=(64, 128), depths=(16, 32, 64, 128, 256), seeds=3):
+    widths = list(widths)
+    depths = list(depths)
+    if not widths or len(set(widths)) != len(widths) or min(widths) < 1:
+        raise ValueError(f"widths must be non-empty distinct positive values, got {widths}")
+    if len(set(depths)) != len(depths) or len(depths) < 3 or min(depths) < 1:
+        raise ValueError(f"depths must be at least three distinct positive values, got {depths}")
+    if seeds < 2:
+        raise ValueError(f"seeds must be at least 2 for a seed spread, got {seeds}")
+    measurements = []
+    for steps in (1, 2):
+        for alpha in (0.5, 0.75, 1.0):
+            for arm in ("frozen", "engine", "scaled"):
+                for n in widths:
+                    rows = []
+                    for depth in depths:
+                        cases = [run_case(n, depth, alpha, arm, seed, steps) for seed in range(seeds)]
+                        samples = {channel: [case[f"{channel}_kappa"] for case in cases]
+                                   for channel in ("pre", "post")}
+                        rows.append(DepthStatistics(
+                            depth,
+                            {channel: float(np.mean(values)) for channel, values in samples.items()},
+                            {channel: float(np.std(values, ddof=1)) for channel, values in samples.items()},
+                            samples,
+                        ))
+                    slopes, slope_ses, ratios = {}, {}, {}
+                    for channel in ("pre", "post"):
+                        slope, se = _slope_with_se(depths, [row.means[channel] for row in rows])
+                        slopes[channel] = slope
+                        slope_ses[channel] = se
+                        ratios[channel] = (rows[depths.index(128)].means[channel]
+                                           / rows[depths.index(16)].means[channel]
+                                 if {16, 128} <= set(depths) else None)
+                    measurements.append(Measurement(
+                        steps, alpha, arm, n, rows, slopes, slope_ses, ratios,
+                    ))
+    return measurements
+
+
+def print_measurements(measurements: list[Measurement]) -> None:
+    for measurement in measurements:
+        for row in measurement.depths:
+            for channel in ("pre", "post"):
+                print(f"steps={measurement.steps} channel={channel} alpha={measurement.alpha} "
+                      f"arm={measurement.arm} n={measurement.width} L={row.depth} "
+                      f"kappa={row.means[channel]:.6g} spread={row.sample_sds[channel]:.6g} "
+                      f"seeds={row.samples[channel]}")
+        for channel in ("pre", "post"):
+            ratio = measurement.ratio_128_16[channel]
+            suffix = "" if ratio is None else f" ratio128/16={ratio:.4f}"
+            print(f"SLOPE steps={measurement.steps} channel={channel} alpha={measurement.alpha} "
+                  f"arm={measurement.arm} n={measurement.width}: "
+                  f"{measurement.slopes[channel]:.4f} +/- "
+                  f"{measurement.slope_ses[channel]:.4f}{suffix}")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=256)
-    ap.add_argument("--seeds", type=int, default=3)
-    args = ap.parse_args()
-    depths = (4, 8, 16, 32, 64)
-    res = table(args.n, args.seeds, depths=depths)
-    for opt in ("sgd", "adam"):
-        for alpha in (1.0, 0.75, 0.5):
-            print(f"\n{opt}  alpha={alpha}  n={args.n}  seeds={args.seeds}")
-            print("   L        sL       own      prop     diag    kappa    x0L")
-            for L in depths:
-                r = res[(opt, alpha, L)]
-                print(f"{L:4d}  " + "  ".join(f"{r[k][0]:7.3f}" for k in ("sL", "own", "prop", "diag", "kappa", "x0L")))
-            print("slopes vs L:", {k: round(slope(depths, [res[(opt, alpha, L)][k][0] for L in depths]), 2)
-                                   for k in ("sL", "own", "prop", "diag", "kappa", "x0L")})
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, nargs="+", default=[64, 128])
+    parser.add_argument("--depths", type=int, nargs="+", default=[16, 32, 64, 128, 256])
+    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--external-bisection", action="store_true")
+    args = parser.parse_args()
+    if args.external_bisection:
+        if len(args.n) != 1:
+            parser.error("--external-bisection requires exactly one --n")
+        print_external_bisection(external_bisection(args.n[0], range(args.seeds)))
+    else:
+        print_measurements(measurement(args.n, args.depths, args.seeds))
 
 
 if __name__ == "__main__":

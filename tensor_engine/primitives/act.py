@@ -29,6 +29,9 @@ class Act(Primitive):
             raise ValueError(f"unsupported activation {fn!r}")
         return graph._op(Act.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         activation = ACTIVATIONS[op.attrs["fn"]]

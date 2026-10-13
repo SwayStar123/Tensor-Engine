@@ -88,7 +88,21 @@ class Tensor:
     dims: tuple[Dim, ...]
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
+    layout: tuple | None = None     # verified physical axes; None until established by the producer
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+
+    @property
+    def physical_layout(self):
+        if self.producer is not None and "physical_shape" in self.producer.attrs:
+            physical = tuple(self.producer.attrs["physical_shape"])
+            # Verified fixed position roles can have concrete integer storage sizes.
+            if (self.layout is not None and len(physical) == len(self.layout) and len(physical) >= 2
+                    and physical[0] == self.layout[0] and physical[2:] == self.layout[2:]
+                    and isinstance(physical[1], int) and isinstance(self.layout[1], Mono)
+                    and not self.layout[1].powers):
+                return self.layout
+            return physical
+        return self.layout
 
     @property
     def size(self) -> Mono:
@@ -190,6 +204,7 @@ class Graph:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
+        t.layout = ("batch", self.seq, *t.dims)
         return t
 
     # ----- streams ------------------------------------------------------------------
@@ -283,8 +298,11 @@ class Graph:
 
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
+        from .primitives import of
+
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
+        op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         return op.output
 
@@ -306,6 +324,9 @@ class Graph:
         g.seq, g.positions, g.depth_dilution = mapped(g.seq), mapped(g.positions), mapped(g.depth_dilution)
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
+        for tensor in g.tensors.values():
+            if tensor.layout is not None:
+                tensor.layout = tuple(mapped(dim) if isinstance(dim, Mono) else dim for dim in tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
                 if isinstance(value, Mono):
