@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
+- [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
+
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
 - [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
 - [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
@@ -97,6 +100,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-13)
+
+Activation-correlation quadrature is dimensionless at the input feature scale and split at declared kinks; fixed
+windows truncate large-RMS laws. Expert granularity changes routed input initialization by g^-1/2 and routed output
+initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
+recorded, while preregistered rows remain unchanged.
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
