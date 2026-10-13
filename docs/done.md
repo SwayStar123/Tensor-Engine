@@ -6,9 +6,8 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
-  rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
-  Remaining work: P0.12.
+- **Test runtime pass 4 (2026-10-13).** Split execution and derivation behaviour dumps for loadfile parallelism and
+  replaced rulecheck's repeated whole-corpus serialization with isolated read-set copies; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the

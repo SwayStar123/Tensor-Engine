@@ -13,8 +13,7 @@ import pytest
 from tools import behaviour_dump
 
 
-@pytest.mark.parametrize("section", ["execution", "derivation"])
-def test_behaviour_matches_golden(section):
+def assert_behaviour_matches_golden(section):
     golden = behaviour_dump.golden_path(section).read_text(encoding="utf-8")
     now = behaviour_dump.SECTIONS[section]()
     if now != golden:
@@ -23,6 +22,10 @@ def test_behaviour_matches_golden(section):
         pytest.fail(f"{section} dump differs from {behaviour_dump.golden_path(section).name} ({changed} lines); "
                     f"regenerate with `python tools/behaviour_dump.py {section} --update` if intended:\n"
                     + "\n".join(line[:300] for line in diff[:80]))
+
+
+def test_derivation_behaviour_matches_golden():
+    assert_behaviour_matches_golden("derivation")
 
 
 @pytest.mark.parametrize("plain", [False, True])
