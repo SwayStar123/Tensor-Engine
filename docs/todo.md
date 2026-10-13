@@ -584,18 +584,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
-    8. **Muon width rule under a fixed-depth quintic** (external, `docs/research/adam_clock_rule.md`). Five
-       Newton-Schulz steps are ≈ a⁵ Y/‖Y‖F (a⁵ ≈ 485), not the polar factor, once ‖Y‖op/‖Y‖F ≪ a^−5 (Gaussian
-       n × n noise: n ≫ 10⁶). `Orthogonal`'s width exponents are the saturated (polar-like) branch: state that as an
-       assumption with its validity range (N5, MP knee p ≈ a¹⁰, N_cov = B S2²/S4). The lr exponent is set by the
-       input-weighted H_U = tr(U C_in Uᵀ), not entry RMS: check whether the engine's Muon lr rule rests on entry RMS or
-       on the output change, and state the joint x / δ model it assumes. External: the current exponent is right iff
-       κ_in = H_U / tr C_in = Θ(1) on the evaluated input law (correction +z/2 for κ_in ∝ n^−z); state that assumption. External (sixth follow-up): the assumption is role-specific (unrotated, separately
-       orthogonalised K is blind to a shared input mean on the fresh law; SwiGLU's down input has mean fraction
-       ≈ 0.70/r_eff at independent init; O reads the attention-output covariance), and the depth factor L^(α−1) needs
-       transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
-       Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
-       obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
+    8. **Muon width rule under a fixed-depth quintic: done.** See `docs/done.md`.
     9. **Fixed-filter and asymmetric-noise batch / duration outputs** (external, `adam_clock_rule.md` eighth and ninth
        follow-ups; extends P0.10.6). Fixed-coefficient Muon, Lion and momentum sign in centred weak noise: η, λ ∝ √(B/D);
        signal-dominated fixed coefficients or horizon memory: η ∝ B/D, λ ∝ 1. Fixed-β Adam: state the centring condition

@@ -505,6 +505,17 @@ def test_executed_newton_schulz_orbit_and_band():
     assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
 
 
+def test_executed_newton_schulz_saturation_threshold():
+    from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial,
+                                              newton_schulz_saturation_threshold)
+    gain = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+    threshold = newton_schulz_saturation_threshold()
+    assert threshold == gain ** -1
+    low = threshold / 10
+    assert newton_schulz_polynomial(low) / (gain * low) == pytest.approx(0.9987249, rel=1e-6)
+    assert 17 / 25 <= newton_schulz_polynomial(10 * threshold) <= 121 / 100
+
+
 def test_executed_soap_first_step_counts_rotated_entries():
     """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`torch_precond.chain_direction('soap')`, its own
     eigenbases) has ||S||_F^2 = sum Phi(R)^2 <= #{R != 0}, R = QL^T G QR. For a rank-r G with distinct nonzero singular

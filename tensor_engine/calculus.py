@@ -45,6 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_saturation_threshold
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -494,6 +495,20 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
+_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+ORTHOGONAL_SATURATED_BRANCH = Stated(
+    "orthogonal saturated Newton-Schulz branch",
+    "The width rule reads the fixed-depth quintic as a saturated, polar-like map. With the executed linear "
+    f"coefficient a={NEWTON_SCHULZ[0]:g} and K={NEWTON_SCHULZ_STEPS} steps, a^K={_NS_LINEAR_GAIN:.6g}; this "
+    "requires ||Y||op/||Y||F >> a^-K = "
+    f"{newton_schulz_saturation_threshold():.6g}. Below that scale the map is approximately a^K Y/||Y||F.")
+ORTHOGONAL_INPUT_CAPTURE = Stated(
+    "orthogonal input-covariance capture",
+    "The learning-rate width exponent is fixed by the output change through the evaluated input law, "
+    "H_U = tr(U C_in U^T), not by the update's entry RMS. It assumes kappa_in = H_U / tr(C_in) = Theta(1); "
+    "if kappa_in ~ n^-z, add z/2 to the learning-rate width exponent. The graph does not determine this joint "
+    "input/update relation, so it is stated rather than inferred from a parameter role.")
+
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
@@ -530,7 +545,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        return () if self.rank == "one" else (FLAT_SPECTRUM,)  # one singular value is trivially flat
+        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
     def variants(cls):

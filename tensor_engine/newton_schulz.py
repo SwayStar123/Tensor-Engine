@@ -26,6 +26,11 @@ import numpy as np
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
 
+
+def newton_schulz_saturation_threshold() -> float:
+    """Scale where the iterated quintic's linear gain reaches order one."""
+    return NEWTON_SCHULZ[0] ** -NEWTON_SCHULZ_STEPS
+
 # (rho, h(rho)): the normalised higher-chaos part of Newton-Schulz orthogonalisation's correlation map,
 # measured on 128 x 128 Gaussian pairs, 1500 per rho (`orthogonal_map(ORTHOGONAL_TABLE_SHAPE, rhos, 1500)`;
 # tests/test_walk.py regenerates it). h(0) = 0 and h(1) = 1 exactly; linear in between.

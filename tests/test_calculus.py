@@ -376,19 +376,20 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted,
-                                        Kronecker)
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,)
+    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
+                                        POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted, Kronecker)
+    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
     assert Elementwise(power=2).assumes == ()
     assert Elementwise(damped=False).assumes == ()
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, FLAT_SPECTRUM)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (FLAT_SPECTRUM, POST_FILTER_NORMALISATION_FIXED_BETA)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, FLAT_SPECTRUM)
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, *orthogonal)
     assert transforms(ADAM) == ()
     assert transforms(LION) == (POST_FILTER_NORMALISATION_FIXED_BETA,)
     assert transforms(Chain(Kronecker())) == ()
@@ -497,12 +498,25 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
-    from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
-    assert Orthogonal(rank="one").assumes == ()
-    assert Orthogonal().assumes == (FLAT_SPECTRUM,)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
+                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
+    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    assert Orthogonal(rank="one").assumes == common
+    assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
+
+
+def test_muon_derivation_states_fixed_quintic_and_input_capture_assumptions():
+    from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH
+    stated = derive_for(mlp(biases=False), MUON).stated
+    assert ORTHOGONAL_SATURATED_BRANCH in stated
+    assert ORTHOGONAL_INPUT_CAPTURE in stated
+    assert "||Y||op/||Y||F >> a^-K" in ORTHOGONAL_SATURATED_BRANCH.statement
+    assert "H_U = tr(U C_in U^T)" in ORTHOGONAL_INPUT_CAPTURE.statement
+    assert "kappa_in = H_U / tr(C_in) = Theta(1)" in ORTHOGONAL_INPUT_CAPTURE.statement
+    assert "add z/2" in ORTHOGONAL_INPUT_CAPTURE.statement
 
 
 def test_manifold_names_are_str_enums():
