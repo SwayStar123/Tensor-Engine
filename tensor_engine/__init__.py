@@ -19,7 +19,8 @@ from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS,
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
-from .sde import Dominance, TrainingScale
+from .sde import (CorrectorStatus, Dominance, EpsilonResponse, SkewBatchRegime,
+                  StationaryResponse, TrainingScale, Undetermined)
 from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
 from .damping import Damping, damping
 
@@ -28,6 +29,8 @@ __all__ = [
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Dominance", "MemoryClass",
+    "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
+    "Undetermined",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",

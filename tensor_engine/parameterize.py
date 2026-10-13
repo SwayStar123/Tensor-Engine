@@ -16,7 +16,7 @@ from .assumptions import Stated
 from .calculus import DecayRadius, MemoryClass, Optimizer
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
-from .sde import Dominance, TrainingScale, schedule
+from .sde import CorrectorStatus, TrainingScale, Undetermined, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -54,12 +54,15 @@ class Rule:
     shape: str
     multiplier: Mono | Envelope
     init_std: Mono | Envelope | None               # None: zero init
-    lr: Mono | Envelope | None                     # None: a frozen parameter (`Param.trainable`), never optimised
-    eps: Mono | Envelope | None
-    weight_decay: Mono | Envelope | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
+    lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
+    eps: Mono | Envelope | Undetermined | None
+    weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | None = ONE
     one_minus_beta2: Mono | Envelope | None = ONE
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
+    biased_drift: str | None = field(default=None, kw_only=True)
+    augmented_state: str | None = field(default=None, kw_only=True)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
@@ -108,36 +111,36 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             transform = optimizer.transform_for(r.param, r.geometry)
             after_filter = optimizer.normalises_after_filter(r.param, r.geometry)
             second_moment = optimizer.second_moment_normalised(r.param, r.geometry)
-            if after_filter and memory != MemoryClass.FIXED:
-                raise DerivationError(
-                    f"{name}: transform {transform} normalises after its filter and requires fixed memory, "
-                    f"not {memory.value}")
             if memory == MemoryClass.HYBRID and not second_moment:
                 raise DerivationError(
                     f"{name}: transform {transform} has no running second moment required by hybrid memory")
-            if (memory == MemoryClass.FIXED and
-                    (group_training.first_moment != Dominance.NOISE or
-                     group_training.second_moment != Dominance.NOISE)):
-                raise DerivationError(
-                    f"{name}: batch/duration exponents are undetermined for fixed memory outside weak force; "
-                    "state the transform's stationary response and integrated covariance")
-            extra = schedule(scale=group_training, update_power=e,
-                             damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
-                             normalises_after_filter=after_filter,
-                             second_moment_normalised=second_moment,
-                             memory_class=memory,
-                             output_homogeneity=optimizer.output_homogeneity_for(r.param, r.geometry))
+            try:
+                extra = schedule(scale=group_training, update_power=e,
+                                 damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
+                                 normalises_after_filter=after_filter,
+                                 second_moment_normalised=second_moment,
+                                 memory_class=memory,
+                                 output_homogeneity=optimizer.output_homogeneity_for(r.param, r.geometry))
+            except ValueError as error:
+                raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta1, beta2 = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE, ONE
         if extra:
-            lr, beta1, beta2 = lr + extra.lr, extra.one_minus_beta1, extra.one_minus_beta2
-            wd = None if wd is None else wd + extra.weight_decay
-            eps = None if eps is None else eps + extra.eps
+            lr = extra.lr if isinstance(extra.lr, Undetermined) else lr + extra.lr
+            beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
+            wd = (None if wd is None else extra.weight_decay if isinstance(extra.weight_decay, Undetermined)
+                  else wd + extra.weight_decay)
+            eps = (None if eps is None else extra.eps if isinstance(extra.eps, Undetermined)
+                   else eps + extra.eps)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=() if extra is None else extra.assumes, plain_step=plain)
+                           assumes=() if extra is None else extra.assumes,
+                           corrector_status=None if extra is None else extra.corrector_status,
+                           biased_drift=None if extra is None else extra.biased_drift,
+                           augmented_state=None if extra is None else extra.augmented_state,
+                           plain_step=plain)
     return rules
 
 

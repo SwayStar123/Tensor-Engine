@@ -376,7 +376,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
-                                        POST_FILTER_NORMALISATION_FIXED_BETA, Elementwise, Grafted, Kronecker)
+                                        POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (ADAM_EPS_ABOVE_NOISE,)
@@ -387,10 +387,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_FIXED_BETA)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_FIXED_BETA, *orthogonal)
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
     assert transforms(ADAM) == ()
-    assert transforms(LION) == (POST_FILTER_NORMALISATION_FIXED_BETA,)
+    assert transforms(LION) == (POST_FILTER_NORMALISATION_MEMORY,)
     assert transforms(Chain(Kronecker())) == ()
 
 
