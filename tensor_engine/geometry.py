@@ -53,6 +53,8 @@ MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(
 DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.18)), None),
                            (fixed_fan_in, Chain(Balanced(side="out")), None),
                            (fixed_fan_out, Chain(Balanced(side="in")), None)], "deepseek_v41")
+# Partial K3 rule: every matrix uses full-matrix UnitRMS. Its per-head block constant remains open.
+KIMI_K3 = Assignment([(is_vector, ADAM, None), (is_matrix, Chain(UnitRMS(gamma=0.2)), None)], "kimi_k3")
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,7 @@ PRESETS = {
     "mup": Geometry("mup", ADAM),
     "unit": Geometry("unit", ADAM, gauge=UnitInit()),
     "hyperp": Geometry("hyperp", HYPERP),
+    "kimi_k3": Geometry("kimi_k3", KIMI_K3),
     # Engine nGPT interpretation; normalized stream.
     "ngpt": Geometry("ngpt", NGPT, stream="normalized"),
     # Engine synthesis: nGPT stream + HyperP sphere steps + unit gauge; not a paper prescription.

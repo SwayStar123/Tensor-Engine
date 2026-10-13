@@ -134,14 +134,17 @@ def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: in
 
 
 def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
-          bias: torch.Tensor | None = None) -> torch.Tensor:
+          bias: torch.Tensor | None = None, index: torch.Tensor | None = None) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
     ``scores + bias`` (the bias, if any, changes the selection only and gets no gradient); their weights are the
     scores (divided by their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value over them."""
     lead = scores.dim() - 1
     flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
-    biased = scores if bias is None else scores + bias.detach()
-    index = biased.detach().topk(k, dim=-1).indices                          # (..., k)
+    if index is None:
+        biased = scores if bias is None else scores + bias.detach()
+        index = biased.detach().topk(k, dim=-1).indices                      # (..., k)
+    elif index.shape != scores.shape[:-1] + (k,):
+        raise ValueError(f"route: selection has shape {tuple(index.shape)}, expected {scores.shape[:-1] + (k,)}")
     weights = scores.gather(-1, index)
     if normalize:
         weights = weights / weights.sum(-1, keepdim=True)
@@ -250,7 +253,7 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     return x * keep / (1 - p)
 
 
-def rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
+def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = False) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` = number of dims between
     T and the last."""
     T, d = x.shape[1], x.shape[-1]
@@ -260,6 +263,8 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
     shape = (1, T) + (1,) * lead + (d // 2,)
     cos, sin = cos.view(shape), sin.view(shape)
     x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    if inverse:
+        return torch.cat([x1 * cos + x2 * sin, -x1 * sin + x2 * cos], dim=-1)
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
