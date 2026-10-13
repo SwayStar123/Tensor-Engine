@@ -357,6 +357,7 @@ def optimizer_response_fraction(
     summed into ``signals.T @ values`` before the calculus transform is applied.
     ``histories`` optionally supplies earlier already-aggregated gradients for each
     state.  Inputs are never centred, so an intercept remains in the response.
+    Each state's row-aggregated squared cosine is computed, then the states are averaged.
     """
     if len(states) == 0:
         raise ValueError("optimizer-response probe has no conditional states")
@@ -364,8 +365,7 @@ def optimizer_response_fraction(
         histories = [()] * len(states)
     if len(histories) != len(states):
         raise ValueError("optimizer-response histories must match the conditional states")
-    actions = []
-    scales = []
+    fractions = []
     for index, ((values, signals, tested), history) in enumerate(zip(states, histories)):
         if values.shape[:-1] != signals.shape[:-1]:
             raise ValueError(f"optimizer-response state {index} use shapes differ")
@@ -394,12 +394,10 @@ def optimizer_response_fraction(
         scale = tested.square().mean(-1) * update.square().mean(-1)
         if not bool(torch.isfinite(action).all()) or not bool(torch.isfinite(scale).all()):
             raise ValueError(f"optimizer-response state {index} has a non-finite reduction")
-        actions.append(action)
-        scales.append(scale)
-    denominator = torch.cat(scales).sum()
-    if not bool(denominator > 0):
-        raise ValueError("optimizer-response probe has zero input or update energy")
-    return torch.cat(actions).sum() / denominator
+        if not bool(scale.sum() > 0):
+            raise ValueError(f"optimizer-response state {index} has zero input or update energy")
+        fractions.append(action.sum() / scale.sum())
+    return torch.stack(fractions).mean()
 
 
 def tested_use_noncancellation(update: Tensor, values: Tensor, effective_positions: float) -> Tensor:

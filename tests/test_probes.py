@@ -307,6 +307,22 @@ def test_optimizer_response_aggregates_checkpoint_row_statistics():
     assert result != pytest.approx((A_hat.square() / (a_hat * r_hat)).mean())
 
 
+def test_optimizer_response_averages_states_not_pooled_energy():
+    aligned = (torch.eye(2), torch.eye(2), torch.eye(2))
+    orthogonal = (10 * torch.eye(2), torch.eye(2), torch.tensor([[0.0, 1.0], [1.0, 0.0]]))
+    result = optimizer_response_fraction([aligned, orthogonal], Identity(), betas=(0.0, 0.0))
+    assert result == pytest.approx(0.5 * (optimizer_response_fraction([aligned], Identity(), betas=(0.0, 0.0))
+                                          + optimizer_response_fraction([orthogonal], Identity(), betas=(0.0, 0.0))))
+    assert optimizer_response_fraction([orthogonal], Identity(), betas=(0.0, 0.0)) == pytest.approx(0.0)
+    assert result == pytest.approx(0.5)
+
+
+def test_optimizer_response_rejects_a_zero_energy_state():
+    zero = (torch.zeros(2, 2), torch.eye(2), torch.eye(2))
+    with pytest.raises(ValueError, match="state 0 has zero input or update energy"):
+        optimizer_response_fraction([zero], Identity(), betas=(0.0, 0.0))
+
+
 def test_optimizer_response_requires_one_tested_value_per_update_row():
     state = (torch.ones(2, 3), torch.ones(2, 1), torch.ones(2, 3))
     with pytest.raises(ValueError, match="state 0 tested values do not match update rows"):
