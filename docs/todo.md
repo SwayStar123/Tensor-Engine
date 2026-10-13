@@ -68,9 +68,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. Parked 2026-10-10 after four gpt-6-astra rounds
-       (groundwork merged; round 4 reached only a fixed-signal coherent-component bound). Missing first lemma: a lower
-       bound on E|Σ_k p_k do_k x_kᵀ| for Gaussian x_k with the softmax weights p_k they induce (no fixed-signal
-       hypothesis), relative to the diluted gain;
+       (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an
+       explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
+       Calibrate checkpoint `f_hat` against its null on three seeds;
 
      - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
@@ -534,6 +534,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
+       runtime-variable execution after splitting a position axis, or merging it with a non-position axis
+       (need executable redistribution rules),
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention

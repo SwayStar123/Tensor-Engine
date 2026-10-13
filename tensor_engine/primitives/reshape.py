@@ -83,11 +83,15 @@ class Reshape(Primitive):
         if "order" in op.attrs:
             return xs[0].permute(op.attrs["order"])
         if "physical_shape" in op.attrs:
-            shape = [ctx.size(value) if isinstance(value, Dim) else value for value in op.attrs["physical_shape"]]
-            if "batch" not in shape:
-                return xs[0].reshape(*shape)
-            batch = shape.index("batch")
-            shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
+            shape = [-1 if value == "infer" else ctx.size(value) if isinstance(value, Dim) else value
+                     for value in op.attrs["physical_shape"]]
+            if "batch" in shape:
+                batch = shape.index("batch")
+                shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
+            known_size = math.prod(value for value in shape if value != -1)
+            if -1 not in shape and known_size != xs[0].numel():
+                raise ValueError(
+                    f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
             return xs[0].reshape(*shape)
         value = xs[0]
         if "physical_index" in op.attrs:

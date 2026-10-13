@@ -106,6 +106,8 @@ class FrontendError(RuntimeError):
 class Axis:
     role: str                  # "batch", "pos" or "feat"
     dim: Dim | None = None     # engine dim for feature axes
+    # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
+    runtime_position: bool = field(default=False, compare=False)
 
 
 @dataclass
@@ -451,8 +453,8 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
             try:
-                forward.append(float(linear_effective_positions(x, y.grad)))
-                backward.append(float(linear_effective_positions(y.grad, x)))
+                forward.append(float(linear_effective_positions([(x, y.grad)])))
+                backward.append(float(linear_effective_positions([(y.grad, x)])))
             except ValueError as exc:
                 raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
         op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
@@ -1472,9 +1474,13 @@ class _Builder:
         if layout is None:
             raise FrontendError(f"no layout given for input {n.name!r}")
         axes = []
+        runtime_position = False
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
-            axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None))
+            dynamic = role == "pos" and not runtime_position
+            axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
+                             runtime_position=dynamic))
+            runtime_position |= dynamic
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
@@ -1568,7 +1574,8 @@ class _Builder:
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
                 y.producer.attrs["channel_axis"] = 1
-            axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
+            axes = [x.axes[0], Axis("feat", out)] + [
+                Axis("pos", runtime_position=x.axes[k].runtime_position) for k in range(2, len(s1))]
             return Value(y, axes, physical_axes=[axis.role for axis in axes])
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, nn.BatchNorm2d)):
             stats = "features"
@@ -2155,9 +2162,7 @@ class _Builder:
         output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_layout")
         order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs["source_batch_axis"] = 0
-        shape = tuple(
-            "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(source, k)[0]
-            for k, axis in enumerate(x.axes))
+        shape = self.physical_shape(source, x.axes)
         output.producer.attrs["physical_shape"] = tuple(shape[k] for k in order)
         if order != list(range(len(order))):
             output = self.g.reshape(output, self.feat_dims(x.axes), n.name + suffix + "_layout_permute",
@@ -2165,6 +2170,16 @@ class _Builder:
         return replace(x, tensor=output,
                        physical_axes=[axis.role for axis in x.axes],
                        storage_axes=tuple(axis.role for axis in x.axes))
+
+    def physical_shape(self, node, axes, indices=None):
+        """Physical shape with the input-layout position extent inferred at execution."""
+        indices = range(len(axes)) if indices is None else indices
+        shape = ["batch" if axes[k].role == "batch" else axes[k].dim if axes[k].role == "feat"
+                 else self.sizes(node, k)[0] for k in indices]
+        positions = [j for j, k in enumerate(indices) if axes[k].runtime_position]
+        if len(positions) == 1:
+            shape[positions[0]] = "infer"
+        return shape
 
     def add_table(self, n, x: Value, x_node, table_node) -> Value:
         """x + T for a fixed table T of O(1) entries (a buffer, or computed from buffers only): an offset like
@@ -2343,9 +2358,8 @@ class _Builder:
                 tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
                                         n.name + "_key_singletons")
                 tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                tensor.producer.attrs["physical_shape"] = tuple(
-                    "batch" if b.axes[k].role == "batch" else b.axes[k].dim if b.axes[k].role == "feat"
-                    else self.sizes(n.args[1], k)[0] for k in kept)
+                shape = self.physical_shape(n.args[1], b.axes, kept)
+                tensor.producer.attrs["physical_shape"] = tuple(shape)
                 b = Value(tensor, [b.axes[k] for k in kept],
                           physical_axes=[b.axes[k].role for k in kept])
             a = self.canonical_operand(n, a, "_query_canonical")
@@ -2360,7 +2374,7 @@ class _Builder:
                 # query head): copies of the keys, whose gradient sums over them
                 k = self.g.expand(k, q_dims, n.name + "_shared_keys")
             y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name)
-            return Value(y, a.axes[:-1] + [Axis("pos")])
+            return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
@@ -2371,9 +2385,8 @@ class _Builder:
                 tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
                                         n.name + "_value_singletons")
                 tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                tensor.producer.attrs["physical_shape"] = tuple(
-                    "batch" if b.axes[k].role == "batch" else b.axes[k].dim if b.axes[k].role == "feat"
-                    else self.sizes(n.args[1], k)[0] for k in kept)
+                shape = self.physical_shape(n.args[1], b.axes, kept)
+                tensor.producer.attrs["physical_shape"] = tuple(shape)
                 b = Value(tensor, [b.axes[k] for k in kept],
                           physical_axes=[b.axes[k].role for k in kept])
             v = self.canonical_operand(
@@ -2412,8 +2425,61 @@ class _Builder:
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
+        shape_args = n.args[1:]
+        if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
+            shape_args = shape_args[0]
+
+        def runtime_extent(value):
+            if not isinstance(value, fx.Node):
+                return False
+            if value.target is operator.getitem and len(value.args) == 2:
+                source, axis = value.args
+                shape_source = None
+                if (isinstance(source, fx.Node) and source.target is getattr
+                        and len(source.args) == 2 and source.args[1] == "shape"):
+                    shape_source = source.args[0]
+                elif (isinstance(source, fx.Node) and source.op == "call_method"
+                      and source.target == "size" and len(source.args) == 1):
+                    shape_source = source.args[0]
+                if isinstance(shape_source, fx.Node):
+                    shaped = self.values.get(shape_source.name)
+                    return (isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes
+                            and shaped.axes[axis % len(shaped.axes)].runtime_position)
+            if value.op == "call_method" and value.target == "size" and len(value.args) == 2:
+                shaped = self.values.get(value.args[0].name)
+                axis = value.args[1]
+                return (isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes
+                        and shaped.axes[axis % len(shaped.axes)].runtime_position)
+            return False
+
+        def depends_on_runtime_extent(value):
+            if runtime_extent(value):
+                return True
+            dependencies = []
+            if isinstance(value, fx.Node):
+                fx.map_arg((value.args, value.kwargs), dependencies.append)
+            return any(depends_on_runtime_extent(arg) for arg in dependencies)
+
         ins = list(zip(*self.shapes(n.args[0])))
         outs = list(zip(*self.shapes(n)))
+        whole_shape = shape_args[0] if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) else None
+        whole_source = None
+        if (whole_shape is not None and whole_shape.target is getattr
+                and len(whole_shape.args) == 2 and whole_shape.args[1] == "shape"):
+            whole_source = whole_shape.args[0]
+        elif (whole_shape is not None and whole_shape.op == "call_method"
+              and whole_shape.target == "size" and len(whole_shape.args) == 1):
+            whole_source = whole_shape.args[0]
+        shaped = self.values.get(whole_source.name) if isinstance(whole_source, fx.Node) else None
+        if isinstance(shaped, Value) and len(shaped.axes) == len(outs):
+            shape_args = (None,) * len(outs)
+            runtime_shape = [axis.runtime_position for axis in shaped.axes]
+            derived_runtime_shape = False
+        else:
+            runtime_shape = [depends_on_runtime_extent(size) for size in shape_args]
+            derived_runtime_shape = any(runtime_shape[k] and not runtime_extent(size)
+                                        for k, size in enumerate(shape_args))
+        splits_runtime_shape = derived_runtime_shape and len(outs) > len(ins)
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
@@ -2439,7 +2505,28 @@ class _Builder:
                     p_out = mul(p_out, outs[j])
             largest = max(group_in, key=lambda k: order(ins[k]))
             role = x.axes[largest].role
-            axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None) for k in group_out]
+            runtime_inputs = [k for k in group_in if x.axes[k].runtime_position]
+            runtime_outputs = [k for k in group_out if runtime_inputs and runtime_shape[k]]
+            inferred_outputs = [k for k in group_out
+                                if isinstance(shape_args[k], int) and shape_args[k] == -1]
+            if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
+                runtime_outputs = inferred_outputs
+            fixed_spatial_retile = (runtime_inputs and len(group_out) > 1
+                                    and sum(axis.role == "pos" for axis in x.axes) > 1
+                                    and all(size not in outs for k, size in enumerate(ins)
+                                            if x.axes[k].role == "pos"))
+            if fixed_spatial_retile:
+                runtime_outputs = []
+            elif runtime_inputs and (len(group_out) > 1 or splits_runtime_shape):
+                runtime_outputs = []
+            elif x.kind == "ids":
+                runtime_outputs = []
+            elif (runtime_inputs and not runtime_outputs
+                  and (len(group_out) > 1 or any(x.axes[k].role != "pos" for k in group_in))):
+                raise FrontendError(
+                    f"{n.name}: runtime position axis split/merged by reshape is not supported")
+            axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
+                         runtime_position=k in runtime_outputs) for k in group_out]
             i, j = i + 1, j + 1
         return self.regroup(n, x, axes)
 
@@ -2473,9 +2560,8 @@ class _Builder:
             output = self.g.reshape(x.tensor, new, n.name)
             output.producer.attrs["source_batch_axis"] = (x.physical_axes.index("batch")
                 if x.physical_axes is not None else 0)
-            output.producer.attrs["physical_shape"] = tuple(
-                "batch" if axis.role == "batch" else axis.dim if axis.role == "feat" else self.sizes(n, k)[0]
-                for k, axis in enumerate(axes))
+            shape = self.physical_shape(n, axes)
+            output.producer.attrs["physical_shape"] = tuple(shape)
             result = Value(output, axes)
             if not self.standard_layout(result):
                 result.physical_axes = [axis.role for axis in axes]
@@ -2539,7 +2625,8 @@ class _Builder:
         group = x.axes[start:end + 1]
         after = x.axes[end + 1:]
         if all(a.role == "pos" for a in group):
-            return self.regroup(n, x, x.axes[:start] + [Axis("pos")] + after)
+            return self.regroup(n, x, x.axes[:start]
+                                + [Axis("pos", runtime_position=any(a.runtime_position for a in group))] + after)
         sizes_in = self.shapes(n.args[0])[0]
         if any(a.role != "feat" and sizes_in[start + k] != 1 for k, a in enumerate(group)):
             raise FrontendError(f"{n.name}: flattening positions into features is not supported")
@@ -2615,7 +2702,9 @@ class _Builder:
                                                        self.dim(*self.sizes(node.args[0], k))
                                                        for k, axis in enumerate(x.axes)))
         physical_axes = None if x.physical_axes is None else list(x.physical_axes)
-        return Value(output, x.axes[:2] + [Axis("pos") for _ in spatial], physical_axes=physical_axes)
+        return Value(output, x.axes[:2]
+                     + [Axis("pos", runtime_position=x.axes[k].runtime_position) for k in spatial],
+                     physical_axes=physical_axes)
 
     @staticmethod
     def pool_config(pool, args=(), kwargs=None) -> dict:
