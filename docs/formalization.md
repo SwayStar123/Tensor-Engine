@@ -457,12 +457,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `measurable_adamDir`, `abs_orthogonalise_le`). Not shown: the gradient is frozen (re-evaluation at updated weights is not
   modelled, although the theorem allows any gradient sequence), one loss and one input, biases untrained (a grown-bias base
   point breaks the forward claims), Muon's W_h1 gradient is rank 1 (the hypothesis is satisfied, not tight)
-- [x] Round 5, the residual's prop-channel reading as an explicit assumption: `Assumptions.prop_depth_alignment` (default
-  "independent", the previous hard-coded reading; Lean `propDepthAlignment`, protocol key "pda"; dump unchanged). With
-  "aligned" (the worst case, true for any trained stack by `residual_depth_sums` (2)) the dump's deep transformer gets
-  exactly the same rules at α = 1 and has NO stable parameterization at α = ½ (`test_prop_depth_alignment_separates_alpha_one_from_alpha_half`):
-  Complete(d)P's α = ½ rests on the orthogonality of different blocks' propagated changes, CompleteP's α = 1 does not
-  (engine finding 14)
+- [x] Round 5, the residual's prop-channel reading as the stated policy `rules.depth_coherence`: untied PROP sums read
+  "independent"; the structural tied selector (Python `Assumptions.depth_tied`, Lean `depthTied`, protocol key "dt")
+  selects "aligned" for a residual output whose blocks share every weight. At α = 1 the readings give the same rules;
+  at α = ½ the direct checks `prop_delta_half_independent` and `prop_delta_half_aligned` give respectively a unit
+  propagated change and a depth^½ change (`test_prop_coherence_separates_alpha_one_from_alpha_half`). Complete(d)P's
+  α = ½ therefore rests on orthogonality across untied blocks; CompleteP's α = 1 does not (engine finding 14)
 - [x] Round 5, column lookups with a growing one-hot dim (`linear_lookup`, area Linear; engine finding 15): for a one-hot
   input x = e_J, `Ops.linear k W x = k W_(·J)`, a rank-one update a xᵀ acts with gain exactly 1 and sign(a xᵀ) is
   column-sparse, so every action on a lookup input reads ONE term; the rules read a lookup's fan-in as N^0
@@ -472,8 +472,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the
   differential test):
-  - `prenorm_prop_alpha` (kernel): with propDepthAlignment "aligned" the evaluation equals the default at α = 1 and differs at
-    α = ½ (the stream's change becomes depth^1/2 above its forward scale 1) (`evaluate_half_ne`);
+  - `prenorm_prop_alpha` (kernel): executable parity for the stated conditional `rules.depth_coherence` policy. The
+    structural `depthTied` selector chooses the tied reading; `prop_delta_half_independent` proves that the untied
+    square-root sum is cancelled by the depth^−½ multiplier, while `prop_delta_half_aligned` proves that the tied
+    coherent sum leaves depth^½. The full α = ½ evaluation is consequently rejected; this does not derive either
+    coherence law. External, unverified support for the full untied propagated channel at one step is recorded in
+    `docs/research/hdepth_one_step.md`; multistep and joint width-depth limits remain open;
   - `prenorm_adam_trained_alpha_one` (`prenorm_trained_one(_natural)`): for ANY history of executed Adam directions of
     arbitrary gradients, Gaussian init, every tensor and channel change (the representative block = average over the L
     blocks) truncated to the operator-norm event of all 2L + 2 matrices has the engine's exponents, with NO orthogonality
@@ -1144,8 +1148,11 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
 
 ## Engine findings (round 5)
 14. UNSTATED ASSUMPTION, made explicit: the residual's "prop" channel (a stream change carried through each block's
-   Jacobian) was hard-coded as a random sum over the L blocks. It is now `Assumptions.prop_depth_alignment` (default
-   "independent", so every derivation and the dump are unchanged). Under the worst case "aligned" (true for any trained
+   Jacobian) was hard-coded as a random sum over the L blocks. It became `Assumptions.prop_depth_alignment` (default
+   "independent", so every derivation and the dump are unchanged). Since 2026-10-12 graph structure derives only the
+   tied/untied selector; `rules.depth_coherence` applies the stated coherence policy. External, unverified width-first
+   work supports its full untied-PROP reading at one step, including grown weights in the constant, but does not derive
+   the policy for multistep or joint limits. Under the worst case "aligned" (true for any trained
    stack) the rules are unchanged at α = 1 and there is no stable parameterization at α = ½ (the stream's change would have
    to satisfy S ≥ √L S): α = ½ needs the blocks' propagated changes to be orthogonal (independently initialised blocks; not
    provable for a trained stack without an assumption; tied blocks violate it), α = 1 does not.

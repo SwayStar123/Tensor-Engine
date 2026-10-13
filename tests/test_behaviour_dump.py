@@ -57,3 +57,9 @@ def test_table_dump_distinguishes_executed_contents():
     assert "(1, 2):torch.float32:" in "\n".join(first)
     y.producer.attrs["table_value"] = [[1.0, 3.0]]
     assert first != behaviour_dump.graph_lines(graph)
+
+
+def test_graph_dump_uses_only_live_axis_attributes():
+    from tensor_engine import Graph
+
+    assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"

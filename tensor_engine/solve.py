@@ -1267,9 +1267,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
     directions, read each piece's slope off finite differences of V (exact inside a piece; a sample
     whose forward and backward differences disagree sits on a kink and is skipped), keep the pieces
     needed to reproduce every sample, and report the rule as an Envelope min(...). E.g. a quantity
-    feeding two residual stacks, Adam's update coherence min(sqrt(P_eff)/n, n^-1/2), or a residual
-    multiplier min(L^-1/2, sqrt(P_eff)/L) when block updates' shared direction is diluted by
-    positions.
+    feeding two residual stacks, or Adam's update coherence min(sqrt(P_eff)/n, n^-1/2).
 
     Gradient scales (which set Adam's epsilon and SGD's learning rates) follow from the solved
     variables, so they are read off the same way: the graph is evaluated along each sampled
@@ -1387,7 +1385,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
             found_in.setdefault(v, []).append((comp, *env))
 
     # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
-    # a multiplier's depth x dilution rule and an update's width x positions rule): if the groups add
+    # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
     # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
     # grow all the groups' axes together.
     for v, found in found_in.items():
@@ -1633,11 +1631,11 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     for name, block in roles.blocks(graph).items():
         residuals = {op.output.name for op in block.ops if primitives.of(op).stream_role == "update"}
         start = block.stream.producer
-        depth, dilution = primitives.of(start).stream_depth(start), start.attrs.get("dilution", graph.depth_dilution)
+        depth = primitives.of(start).stream_depth(start)
         how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
         for op in block.ops:
             if op.param is not None and op.param.name in graph.depth_tied:
-                gains[op.param.name] = mono_max(rules.sum_gains(depth, how, dilution))
+                gains[op.param.name] = mono_max(rules.sum_gains(depth, how))
     return gains
 
 
@@ -1849,17 +1847,15 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]
     (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
     once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
     multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else the depth coherence of the blocks' shared
-    direction (``depth_alignment``, diluted by the stream's dilution), as for the blocks' updates (`rules.sum_gains`,
-    claims.EQUICORRELATED_SUM). Any other stream tensor is left out: a stream op's output stands for the stream at one
-    typical layer, read once per layer."""
+    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
+    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
+    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
     from .roles import blocks
-    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else a.depth_alignment
+    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
     out: dict[tuple[int, int], list] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
-        gains = rules.sum_gains(primitives.of(start).stream_depth(start), how,
-                                start.attrs.get("dilution", graph.depth_dilution))
+        gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
         history = primitives.of(start).keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:

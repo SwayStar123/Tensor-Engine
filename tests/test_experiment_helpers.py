@@ -1,8 +1,22 @@
 import torch
 
 from experiments.anytime_eval import force_switch, scale_level, set_alpha
+from experiments.depth_coherence import graph_for
 from experiments.reporting import quadratic_optimum
 from tensor_engine.torch_optim import EngineOptimizer
+
+
+def test_depth_coherence_experiment_imports_and_builds_its_models():
+    for architecture in ("mlp", "transformer"):
+        graph = graph_for(architecture, None, tied=False)
+        assert graph.loss_inputs
+
+
+def test_alpha_half_interior_imports_without_running_the_experiment():
+    from experiments import alpha_half_interior
+
+    assert callable(alpha_half_interior.main)
+    assert alpha_half_interior.graph.loss_inputs
 
 
 def test_quadratic_optimum_flags_extrapolation_and_keeps_grid_best():

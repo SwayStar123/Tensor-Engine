@@ -1,5 +1,5 @@
-/- The alpha statement of `prop_depth_alignment`, second half: at alpha = 1/2 the coherent prop reading gives a DIFFERENT
-   evaluation from the default (the stream's accumulated change depth^1/2 against 1). Kernel evaluation, Lean core only
+/- The depth-policy statement's second half: at alpha = 1/2 the tied selector gives a DIFFERENT
+   evaluation from the untied selector (the tied forward bound fails). Kernel evaluation, Lean core only
    (the first half, equality at alpha = 1, is `evaluate_aligned_eq` in Model.lean). -/
 import TensorEngine.Proofs.TrainedDeep.Model
 

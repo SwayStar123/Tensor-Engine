@@ -1,11 +1,10 @@
 """alpha = 1/2: do interior block weights need the L^-1/2 learning-rate correction? (validation)
 
 Complete(d)P / Depth-muP at alpha = 1/2 scale every block parameter's LR by L^-1/2. The
-engine, assuming update-driven changes that pass through a block's random weights add
-incoherently over depth (`local_depth_alignment="independent"`), predicts that only the
-weights writing straight into the residual stream (W_o, W_down, their biases) need it.
+engine's stated whole-channel depth-coherence policy determines which learning rates
+receive the correction. This experiment measures that shipped parameterisation.
 
-This trains both parameterisations for a few Adam steps at several depths and reports
+This trains the parameterisation for a few Adam steps at several depths and reports
 the residual stream's change at the last layer (stability: should stay flat) and the
 blocks' interior feature change (feature learning: flat = non-lazy, decaying = lazy).
 
@@ -21,10 +20,6 @@ from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
 
 graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"))
-variants = {
-    "all block LRs x L^-1/2 (Complete(d)P)": Assumptions(),
-    "only stream-writing LRs (engine, incoherent local)": Assumptions(local_depth_alignment="independent"),
-}
 
 
 def run(d, rules, depth, distinct, steps=10, lr=3e-3, seeds=2):
@@ -52,14 +47,18 @@ def run(d, rules, depth, distinct, steps=10, lr=3e-3, seeds=2):
     return out
 
 
-for distinct in (256, 4):
-    print(f"\n=== tokens drawn from {distinct} distinct values")
-    for label, assumptions in variants.items():
-        d = derive(graph, assumptions, init_independent_of=("depth",))
-        rules = parameterize(d, ADAM)
+def main():
+    d = derive(graph, Assumptions(), init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    for distinct in (256, 4):
+        print(f"\n=== tokens drawn from {distinct} distinct values")
+        print("engine depth-coherence policy")
         rows = {depth: run(d, rules, depth, distinct) for depth in (1, 4, 16)}
-        print(label)
         for depth, r in rows.items():
             print(f"  L={int(2 * depth):3d}  stream change {r['stream']:.3f}  interior act {r['act']:.3f}  q_norm {r['q_norm']:.3f}")
         slope = {k: math.log(rows[16][k] / rows[1][k]) / math.log(16) for k in rows[1]}
         print("  slope " + "  ".join(f"{k} {v:+.2f}" for k, v in slope.items()))
+
+
+if __name__ == "__main__":
+    main()

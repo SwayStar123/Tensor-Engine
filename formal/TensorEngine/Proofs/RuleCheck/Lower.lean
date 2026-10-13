@@ -179,7 +179,7 @@ theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : o
 theorem forward_residual_tied_lower (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (s : Effects) (ts : List Exp)
+    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
@@ -257,7 +257,7 @@ inductive LowHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option Pa
   | residualTied {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx qy : ℝ → ℝ} {rest : List (ℝ → ℝ)}
       {qz : ℝ → ℝ} {gs : List Exp} (hk : op.kind = "residual") (hn : op.normalized = false)
       (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (c : ℝ) (hc : 0 < c)
+      (hgs : sumGains d "aligned" one = pure gs) (c : ℝ) (hc : 0 < c)
       (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) : LowHyp A r op p ctx (qx :: qy :: rest) qz
   | gain {op : OpInfo} {σ : Exp} {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
       {qy qw : ℝ → ℝ} (hk : op.kind = "gain") (hw : Lower A r qw σ) (c : ℝ) (hc : 0 < c)

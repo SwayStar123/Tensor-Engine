@@ -9,8 +9,7 @@ from tensor_engine import rules
 from tensor_engine.sde import Regime
 from tensor_engine.solve import CHANNELS
 
-STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "depth_alignment",
-                 "local_depth_alignment", "prop_depth_alignment", "value_independence")
+STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence")
 
 
 def test_rules_still_exports_assumptions():
@@ -19,13 +18,10 @@ def test_rules_still_exports_assumptions():
 
 def test_strings_are_coerced_to_enums():
     a = Assumptions(update_alignment="flat", activation_alignment="independent",
-                    gradient_scale="init", depth_alignment="aligned", local_depth_alignment="independent",
-                    structures=(("W", "sign"),))
+                    gradient_scale="init", structures=(("W", "sign"),))
     assert a.update_alignment is Structure.FLAT
     assert a.activation_alignment is Coherence.INDEPENDENT
     assert a.gradient_scale is GradientScale.INIT
-    assert a.depth_alignment is Coherence.ALIGNED
-    assert a.local_depth_alignment is Coherence.INDEPENDENT
     assert a.structures == (("W", Structure.SIGN),) and a.structures[0][1] is Structure.SIGN
     assert Assumptions() == Assumptions(update_alignment="aligned", gradient_scale="training", value_independence="1")
 
@@ -33,9 +29,8 @@ def test_strings_are_coerced_to_enums():
 @pytest.mark.parametrize("value, text", [("1", "1"), ("1/2", "1/2"), ("13/20", "13/20"), ("0", "0"),
                                          (Fraction(1, 2), "1/2"), (1, "1"), (0, "0")])
 def test_fractions_keep_their_string_form(value, text):
-    a = Assumptions(value_independence=value, depth_alignment=value, local_depth_alignment=value,
-                    update_alignment=value)
-    for name in ("value_independence", "depth_alignment", "local_depth_alignment", "update_alignment"):
+    a = Assumptions(value_independence=value, update_alignment=value)
+    for name in ("value_independence", "update_alignment"):
         field = getattr(a, name)
         assert isinstance(field, Beta) and field == text and str(field) == text and f"{field}" == text
         assert field.fraction == Fraction(text)
@@ -47,9 +42,6 @@ def test_fields_format_as_the_old_strings(field):
     values = {"update_alignment": ["aligned", "flat", "sign", "independent", "1/2"],
               "activation_alignment": ["aligned", "independent"],
               "gradient_scale": ["init", "training"],
-              "depth_alignment": ["diluted", "aligned", "independent", "1/2"],
-              "local_depth_alignment": ["diluted", "aligned", "independent", "0"],
-              "prop_depth_alignment": ["independent", "aligned", "diluted", "1/2"],
               "value_independence": ["1", "1/2", "13/20"]}[field]
     for text in values:
         value = getattr(Assumptions(**{field: text}), field)
@@ -61,9 +53,9 @@ def test_fields_format_as_the_old_strings(field):
 @pytest.mark.parametrize("kwargs", [{"update_alignment": "algned"}, {"update_alignment": "diluted"},
                                     {"propagation": "spectral"}, {"activation_alignment": "diluted"},
                                     {"activation_alignment": "1/2"}, {"gradient_scale": "train"},
-                                    {"depth_alignment": "dilute"}, {"local_depth_alignment": "sign"},
+                                    {"activation_alignment": "diluted"},
                                     {"value_independence": "independent"}, {"value_independence": "3/2"},
-                                    {"value_independence": "-1/2"}, {"depth_alignment": "2"},
+                                    {"value_independence": "-1/2"},
                                     {"structures": (("W", "flt"),)}, {"value_independence": 0.5},
                                     {"gradient_scale": None}])
 def test_unknown_values_raise(kwargs):
@@ -76,7 +68,9 @@ def test_helpers_accept_strings_and_members():
     assert rules.sum_gains(K, "aligned") == rules.sum_gains(K, Coherence.ALIGNED) == [K]
     assert rules.sum_gains(K, "1/2") == rules.sum_gains(K, Beta("1/2")) == rules.sum_gains(K, Fraction(1, 2))
     assert rules.update_gains(K, K, "flat") == rules.update_gains(K, K, Structure.FLAT)
-    assert rules.update_gains(K, K, "diluted", P) == rules.sum_gains(K, "diluted", P)
+    assert rules.update_gains(K, K, "1/2", P) == rules.sum_gains(K, "1/2")
+    with pytest.raises(ValueError):
+        rules.sum_gains(K, "diluted")
     with pytest.raises(ValueError):
         rules.sum_gains(K, "algned")
     with pytest.raises(ValueError):
