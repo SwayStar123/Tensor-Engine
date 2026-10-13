@@ -20,8 +20,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
    the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
    (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
-   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval). Add storage-
-   covariance tests for the optimizer maps in `hdepth_one_step.md`'s sixth follow-up.
+   explicitly, and derive `deep_alpha_half` as α = ½. Add storage-covariance tests for the optimizer maps in
+   `hdepth_one_step.md`'s sixth follow-up. Normalised streams: the reported infeasibility stays open; verify the
+   external candidate rates and effective branch scale (ninth follow-up), including its transport hypothesis for MLP blocks.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -270,30 +271,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           sixth follow-ups), other losses under Adam, the joint ray
 
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, a depth-uniform bound for learned gains beyond one step (shipped pre/post channels regression-tested, findings 2026-10-13; the engine's α = ½ rules are the
-          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
-          α = ½, other losses under Adam, the joint ray
+          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
+          sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
           recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
           (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
-          (external: Λ ≳ log n at fixed head size) and α = ½ propagated coherence for attention remain open;
+          (external: Λ ≳ log n at fixed head size) remain open. α = ½ attention coherence (external, tenth follow-up):
+          the changing Q/K/V/O and gains contribute an O(1/L) input-normalised Gram pathwise; what remains is the
+          initial map on the actual moved inputs, ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
-
-
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
-          inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
-          gains of W_q, W_k, W_v, W_o. The recursion for arbitrary sublayers and the MLP sublayer's bounds are proved;
-          the attention's are a stated hypothesis. α = ½ for the extra sublayers (incoherence of their propagated
-          changes) is open. Two gpt-6.1 and two gpt-6-astra attempts (2026-10-09/10) did not get past assuming the
-          four inequalities: first assemble the pre-norm sublayer (Q/K/V/O) with channel differences that telescope
-          into the executed trained difference, then prove width/depth-uniform constants on the recursion ball;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): prove the shipped first-step
-          rank-one formula positive with Nesterov input and five quintic iterations; validate the proved formula with
-          engine-derived group rates (the Python first-step regression is done, `docs/done.md`). Parked 2026-10-10: a
-          gpt-6.1 round and an astra round did not prove it; missing: positivity of the five-fold composed quintic on
-          (0, 1] in Lean;
           mixed optimizers beyond Muon matrices + Adam
           gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
@@ -473,8 +462,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
       the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
       `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Decide first how
-      the engine represents that coefficient (undetermined field vs a sound upper bound) and how callers consume it;
+      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation and bound for the whole
+      executed map (`torch_ops.sinkhorn`, ending on an ε-regularised column step); the external bound (eleventh
+      follow-up, unverified) needs an exact final column step;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
@@ -647,9 +637,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     generated claim rebuilds ~350 modules and a rule-model edit ~230 because every claim feeds the rule model that
     ~230 proofs import; splitting hubs or claim files moved declarations without reducing either count. A real
     reduction needs proofs to depend on the claims they use rather than on the whole rule model.
-
-12. **Test runtime follow-up.** Profile and reduce the remaining uncached rulecheck corpus build and sampled-walk
-    refinement without caching mutable objects or replacing call-history probes with expected results.
 
 ## P1 — the lr-free recipe
 
