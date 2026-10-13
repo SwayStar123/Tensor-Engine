@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
+- [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
+- [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
+
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
@@ -93,6 +97,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-13)
+
+Every component whose state a composite advances with shared betas must use the same memory class; incompatible
+compositions are errors rather than a clock inferred from only one component.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

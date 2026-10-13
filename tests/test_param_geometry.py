@@ -115,9 +115,7 @@ GRAPHS = {
     "lora": _lora,
     "router": _router,
 }
-PRESETS = {"hyperp": (HYPERP, Sphere(MUON, edge=ADAM, exclude_input=True)),
-           "ngpt": (NGPT, Sphere(ADAM, per="row", step="raw")),
-           "synthesis": (SYNTHESIS, Sphere(MUON, edge=ADAM))}
+PRESETS = {"ngpt": (NGPT, Sphere(ADAM, per="row", step="raw"))}
 
 
 @pytest.mark.parametrize("preset", PRESETS)

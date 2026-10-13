@@ -117,8 +117,7 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 
     def cheap_case():
         case = case_factory()
-        positions = 4 if case_name == "deepseek_v4" else 2
-        case.data = (case.data[0], 1, min(case.data[2], positions))
+        case.data = (case.data[0], 1, case.data[2])
         return case
 
     monkeypatch.setitem(damping_regime.CASES, case_name, cheap_case)

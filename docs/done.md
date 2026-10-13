@@ -1,4 +1,13 @@
 # Done
+- **P0.10.6 merge regressions (2026-10-13).** Updated execution and final-norm isolation coverage for transform-owned
+  memory classes after the master merge.
+
+- **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
+  scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
+  damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
+
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
+
 - **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
 
 - **P0.10.1 BatchNorm modes (2026-10-13).** BatchNorm1d/2d/3d (also on a transposed token layout) trace and check
