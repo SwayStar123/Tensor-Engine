@@ -621,6 +621,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;
     profile and reduce those engine costs without caching mutable objects or replacing call-history probes with expected results.
+    Lean incremental builds still have large proof hubs: `Proofs.Limits.Defs` has 685 transitive importers,
+    `Proofs.Programs.Defs` 544, and `Proofs.Common` 443. Split them by concept, then split the large per-area
+    generated/proof pairs (notably Norm, Elementwise, and Sums) so changing one claim does not rebuild the area.
 
 ## P1 — the lr-free recipe
 

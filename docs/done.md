@@ -1,4 +1,7 @@
 # Done
+- **Lean incremental imports (2026-10-13).** Added a reproducible reverse-import report and stopped the op-free
+  shared proof lemmas from directly importing the `OpsReal` hub; the larger proof hubs remain open in P0.12.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

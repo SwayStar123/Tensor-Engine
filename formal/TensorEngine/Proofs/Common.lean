@@ -3,7 +3,6 @@
    Shared file: edited by the integrator only. An area that needs a new general lemma proves it in its
    own Proofs file (and it may be moved here later). -/
 import Mathlib
-import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 
