@@ -28,12 +28,30 @@ def _normalized(op) -> bool:
 class Residual(Primitive):
     kind = "residual"
     equivariant = True
+    constant_param = True                   # starts at ones
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
+        if _normalized(op):
+            return super().copy_backward(op, xs, g, p, factor, a, sym)
+        grads = self.backward(op, xs, g, p, factor, a)
+        centered = [{} for _ in op.inputs]
+        for axis in sym.out_axes:
+            part = sym.centered.get(axis)
+            passed = None if part is None else self.backward(op, xs, part, p, factor, a)
+            for i in range(len(op.inputs)):
+                if axis in sym.axes[i]:
+                    centered[i][axis] = None if passed is None else passed[i]
+        for i in range(len(op.inputs)):
+            for axis in sym.axes[i] - sym.out_axes:
+                centered[i][axis] = grads[i]
+        return grads, centered
 
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
@@ -97,12 +115,10 @@ class Residual(Primitive):
         a = ctx.assumptions
         mu = p.mu if p else None
         stream_change, branch_change = dxs
-        # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
         tied = _tied(op, a)         # the layers' Jacobians coincide: what they rotate and propagate adds coherently
-        how = {rules.Channel.SHARED: a.depth_alignment,
-               rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)
-               }.get(ctx.channel, Coherence.INDEPENDENT)
+        how = rules.depth_coherence(ctx.channel, a, {
+            rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
+            rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)})
         over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]

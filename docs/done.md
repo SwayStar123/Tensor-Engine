@@ -1,4 +1,12 @@
 # Done
+
+- **w-mHC merge (2026-10-13).** Reconciled copy-aware onset and mHC rules with master's step-indexed state,
+  damping-degree API, canonical torch ops, expanded rule model, and training-scale desiderata; de-duplicated the merged
+  findings summary while preserving every dated log entry.
+
+- **P0.5 copy-aware mHC rules (2026-10-12).** Added centered copy propagation and finite-Sinkhorn bounds; unsupported
+  cases remain in `todo.md`.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 

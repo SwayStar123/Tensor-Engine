@@ -66,7 +66,7 @@ class HyperConnection(nn.Module):
         pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
         post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
         res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
-        return pre, post, sinkhorn(res)
+        return pre, post, sinkhorn(res, eps=0)
 
 
 class MoE(nn.Module):
