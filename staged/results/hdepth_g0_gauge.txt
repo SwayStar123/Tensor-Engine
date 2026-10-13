@@ -1,0 +1,116 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to HDEPTH follow-up G0-G4.
+Bundle files named by the source (not available here): HDEPTH_G0_gauge_and_boundary.md, NUMERICAL_RESULTS.md,
+hdepth_gauge_research_bundle.zip.
+
+HEADLINE
+- G0's rules are NOT the restored regime in another storage convention. After unfolding the last matrix both matrix
+  rates are larger by 1/c = sqrt(L) than the earlier theorem covers; gain rate stays order one; normalised gain eps -> 0.
+- G0's scaling family contains one-step Adam/ReLU examples with kappa_L = Theta(L) for the full trained-matrix,
+  trained-gain propagated channel; strictly positive rates and eps in every group. Width-first, not n = L. Does not say
+  every base constant diverges; says these exponents cannot support an unconditional structural HDEPTH rule.
+- One-step sufficiency at the boundary for every alpha in [1/2, 1]: kappa_L = O(L^(2 alpha - 1)); stored last-matrix
+  lr L^-1 / n independent of alpha.
+- Open: corrected learned-gain two-step theorem, gain-free t = 3, quantitative growing-depth finite-width transfer.
+
+1. EXACT OPTIMIZER-GAUGE MAP
+Branch x_{l+1} = x_l + C_l phi(A_l (gamma_l . N(x_l))), C_l = c B_l (C = stored W_down / attention-output matrix).
+g_B = c g_C; zero-init Adam moments: m_B = c m_C, v_B = c^2 v_C (also after bias correction). Hence (1)
+  eta_B = eta_C / c,  eps_B = c eps_C.   Exact, finite width, multistep. Decoupled decay: eta_B w_B = eta_C w_C, so
+  w_B = c w_C. SGD: eta_B = eta_C / c^2. "A parameterization compiler must transform the optimizer, not just the
+  initializer." Propagated channel exactly invariant (2).
+Applied to G0 (c = L^-1/2):
+  param      stored lr   explicit-residual lr
+  A          a/n         a/n
+  C = cB     b c/n       b/n for B
+  gamma      lambda_g    lambda_g
+  embedding  eta_e       eta_e
+Earlier theorem used eta_A = lambda_A c/n, eta_B = lambda_B c/n with fixed lambdas, so G0 maps to (3)
+  lambda_A(L) = a/c, lambda_B(L) = b/c. The earlier all-group counterexample assumed fixed multipliers of c/n, so it did
+  not directly cover G0 either.
+Gain: eps_gamma_raw = E_gamma c^2 / n  =>  e_gamma = n eps_raw / c = E_gamma c (4): increasingly sign-like.
+True initial gain gradient (c/n) U_l D_l; first Adam update (5) gamma^1 = 1 - lambda_g U D / (|U D| + E_gamma c): order one.
+(6) |E[D gamma^1 U]| / d = lambda_g (2/pi) sqrt(q/(q+eps)) + o(1) = Theta(1), restored proof needs O(c).
+
+2. THEOREM A (proved, one step, width first): G0 counterexample
+Untied pre-norm ReLU, scalar input 1, gain init 1, scalar head V/n, loss -y. q0 = c0 = rho = 1, eps_RMS = 0.1.
+(7) eta_A = 1e-3/n, eta_C = 1e-3 c/n, eta_gamma = 1/2, eta_e = 1/2, eta_head = 1/(2n); raw optimizer eps c^2/n in every
+group. Full channel (8) P_l = C^1 [ReLU(A^1 gamma^1 U^1) - ReLU(A^1 gamma^1 U^0)] has (9) kappa_L = Theta(L), with and
+without 1_E. Rates strictly positive; gains stay in [0.5, 1.5]; no frozen gradient, no shared block; fixed linear loss.
+More generally: arbitrary finite nonnegative normalised matrix eps per depth, any bounded normalised gain eps
+(covers e_gamma = E_gamma c).
+Mechanism: E[Z_i Z_k] = g_max(i,k), g in [g-, g+], g- = 1/(q0 + c0^2/2 + eps). Trained stream X^1 = Y + H,
+(10) H_l = f(Z_0) + c sum_{i<l} [mu_i Z_{i+1} + F_i(Z_{i+1})], Y Gaussian independent of the backward process; f, F_i odd
+nonincreasing; mu_i <= 0. Not Gaussian closure. (11) Delta A w = -a J(v; w), J = E[Psi_eA(v U^0) w]; F = -b rho
+E[Psi_eB(z h^0) h]; Psi_e(x) = x/(|x|+e). Sign induction survives positive eps.
+(12) old-input drift bar mu_l <= -m0 < 0 uniformly in depth (gain-induced transpose coefficient bar tau; A-update makes
+it more negative). (13) E(X^1)^2 + eps >= r_e^2 q0 + eps + g- v_l^2, v_l = -c sum mu_i. (14) v_{l+1} - v_l <= C0 c^2 +
+a D_A c + B c/(1+v_l); (15) v_L <= C0 c^2 L + a D_A c L + sqrt(1 + 2BcL + B^2 c^2 L) - 1.
+(16) P_l = c[M_l + (mu_l - bar mu_l) Z_{l+1} + F^diff(Z_{l+1})], E P^2 <= c^2 C_P.
+(17) kappa_L >= g-/(c^2 L C_P) [theta c L - C0 c^2 L - sqrt(1+2BcL+B^2c^2L) + 1]_+^2, theta = m0 - a D_A - b D_B.
+Instance (7): m0 ~ 0.0154441, a D_A + b D_B ~ 0.0075724, theta ~ 0.00787169 > 0.007 (elementary bounds).
+At c = c0/sqrt(L) the leading term is Theta(sqrt L), subtraction O(L^(1/4)) => kappa >= const * L; kappa <= L pointwise.
+Finite width: Gram expectations converge at each fixed L, so for every K there are finite L and then large finite width
+with ratio > K. Disproves an unrestricted all-width/all-depth bound; does not give the width needed or divergence on n = L.
+Not contradicting the earlier "no fixed-rate threshold" (that was depth-independent multipliers of c/n; G0's grow as sqrt L).
+
+3. THEOREM B (proved, one step, width first): gain-rate repair alone is not enough
+eta_A = 0.5/n, eta_C = 1e-4 c/n, eta_gamma = 0.5 c, same embedding/head/init/loss/eps c^2/n => kappa_L = Theta(L) (18).
+Obstruction from the first matrix: (19) A^1 U^0 = a^0 - a 1{a^0>0} sign(R) E|U^0|, order-one covariance with R. Positive
+eps kept (for e_A <= 1, restrict R to 1-2 SDs). v recurrence v_{l+1} - v_l <= C c^2 + B' c/(1+v_l). Proof in note sec. 5.
+Not a failure of G1's fully corrected regime.
+Simultaneous repair at alpha = 1/2 (stored graph C = cB), sufficient, not unique/optimal:
+  A: lr c/n, eps e_A c/n;  C: lr c^2/n = L^-1/n, eps e_B/n;  gamma: lr c, eps e_gamma c/n;  embedding: lr 1, eps e_e/n.
+Gain eps c^2/n also covered one step after repairing rates (sign-like). Raising gain eps to 1/n with gain rate O(1)
+suppresses the gain projection (e_gamma ~ 1/c) but is not a multistep substitute and does not fix the matrices.
+(20) J_old ~ eta_gamma / (1 + n eps_gamma_raw / c): a compiler check, not an all-history criterion.
+
+4. THEOREM C (proved, one step, width first): boundary sufficiency for all alpha in [1/2, 1]
+c = c0 L^-alpha, h = L^(alpha-1). (21) eta_A = a h/n, eta_B = b h/n, eta_gamma = lambda h, eta_e = eta > 0 (upper bounds
+suffice); zero or positive matched normalised eps in matrix and gain groups; bounded normalised embedding eps; retentions
+in [r_min, r_max]. Then for every prefix (22) sum_{i,k<j} Gamma_ik <= K L^(2 alpha - 1) sum_{i<j} Gamma_ii, K explicit,
+independent of L, n and alpha. Includes the earlier c/n rates (c <= c0 h).
+Stored (23): eta_A ~ L^(alpha-1)/n, eta_C = c eta_B ~ 1/(L n), eta_gamma ~ L^(alpha-1).
+Constants (24)-(25): q_max = q0 + c0^2/2, g- = 1/(q_max+eps), g+ = 1/q0, r- = sqrt(q0+eps); G = r_max + lambda;
+J_n = r_max c0/(sqrt2 r-) + 2 lambda/pi, J_o = 2 lambda/pi; H = G + J_n/sqrt(rho) + a G; C_tr = J_n + sqrt(rho) a G + b rho H;
+Q_max = r_e^2 q0 + c0^2 H^2 + (eta + c0 C_tr)^2; a_min = eta E[G0^2 1{|G0|<=2}]/(2 sqrt(g+) + E_e);
+s* = a_min sqrt(g-)/sqrt(Q_max + eps); v = (r_min s*/8)^2; K_rel = (J_n + J_o + 2 sqrt(rho) a G)/sqrt(v) + b rho;
+K = max{1, (10 lambda/(r_min s*))^2, 4(1+K_rel)^2}.
+Proof: (26) gain regression |E[D gamma^1 U^1]|/d <= h J_n, |E[D gamma^1 U^0]|/d <= h J_o; hidden norm <= H; backward-
+dependent stream part <= eta + c0 C_tr; ||Proj_perp U^1|| >= s*; sigma_new >= r_min s* - lambda h, sigma_old <= lambda h;
+(27) E[G_new S] >= r_min s*/4 - 5 lambda h/4; if 10 lambda h <= r_min s*, E S^2 >= v; (28) P = c(M + D), ||D|| <= h K_rel ||M||,
+M independent Gaussian across layers; if h K_rel <= 1/2, kappa_j <= 4(1 + h K_rel sqrt j)^2 <= 4(1+K_rel)^2 L^(2alpha-1);
+otherwise kappa <= L = L^(2alpha-1)/h^2. For alpha > 1/2 this is the L^(2alpha-1) allowance, not a constant kappa.
+alpha = 1, finite width, any fixed t: Cauchy-Schwarz gives kappa <= L before expectations; actual Adam pathwise ratio
+bound A_s (beta1 < 1, 0 < beta2 < 1); ||x_j^t|| <= ||e^0|| + eta_e sum A_s + c0 A* B* G*; prefix-map Lipschitz
+(29) exp(c0 A* B* G*/sqrt eps). Upper stability only, no feature-learning lower bound.
+
+5. G1 / G3 / G4 STATUS
+G1: (30) J_H(gamma^t U^t) <= |p_t| J_H(U^t) + c Lambda_gamma,t if ||gamma^t - p_t||_inf <= c Lambda; O(c) bound on the
+channel change from replacing gamma^t by p_t at the same inputs/matrices. Not closed: O(c) local gain changes enter the
+stream at O(c^2) per block and can accumulate to O(1). Theorem B is not a counterexample to fully corrected G1 rates.
+G3 (gain-free t = 3): not proved, no divergence witness; bounded optimizer ratio is insufficient.
+G4: exact storage map has zero channel error; wrong map changes the optimization problem. (31) kappa_{n,j} <=
+(K L^(2alpha-1) + e_j)/(1 - d_j); no unconditional (L, n) region. Relative entrywise error r(L,n) needs
+r = O(L^(2alpha-2)) = O(h^2). Agazzi-Mosig Garcia-Trevisan (arXiv 2607.06290) quantitative TP bounds do not cover adaptive
+ReLU/Adam uniformly in depth.
+
+6. FLOAT64 CHECKS (source's code; float64, 1 CPU thread, independent blocks, loss -y, q0 = c0 = rho = 1, RMS eps 0.1,
+Adam (0.9, 0.999) actual bias-corrected; ratios pool numerators/denominators over seeds)
+Theorem A instance (a = b = 1e-3, gain and embedding 0.5, raw eps c^2/n), one-step full kappa:
+  n=64 L=64 seeds 0-7: 1.23032; L=256 seeds 0-15: 4.00641 (bootstrap 95% [3.72804, 4.27730], seed 20261013, 20000);
+  L=1024 seeds 0-7: 18.28804; L=4096 seeds 0-3: 89.31755; n=128 L=128: 1.90634; n=256 L=256: 3.82478.
+a = b = 0.5 (outside Theorem A's sufficient inequality, numerical only), n = 64, seeds 0-7: 4.24078 / 20.55435 /
+  94.61351 at L = 64 / 256 / 1024.
+Gain-only repair (Theorem B): 3.68107 (L=256), 16.12266 (L=1024), n = 64, seeds 0-7.
+Fully repaired (a = b = lambda = 0.5, boundary factors, normalised matched eps 0.1), n = 64, seeds 0-7:
+  L=64: step1 0.99375, step2 total 0.89815, step2 incr 1.18055, step3 incr 1.45795
+  L=256: 1.03512, 0.93570, 1.12116, 1.51066 (steps 2-3 empirical only).
+alpha = 0.75 boundary rates one step: 1.36691 (L=64), 2.15279 (L=256) (allowance L^(1/2)).
+Gauge audit: folded vs unfolded, seed 20261013, n = m = 12, L = 9, three Adam steps, positive eps, decay 0 and 0.1:
+  max stream discrepancy 1.55e-15, max channel discrepancy 6.66e-16; moments, gradients, parameters also checked.
+176 configuration-seed runs passed the operator-norm event check; max decomposition residual 4.97e-14; 5 tests passed.
+
+ENGINE IMPLICATION (source): do not classify literal G0 rules as covered by the c-scaled learned-gain theorem; the
+discrepancy involves the first matrix, the unfolded last matrix and the gain. Theorem-backed one-step boundary
+declaration (stored): eta_A ~ L^(alpha-1)/n, eta_C ~ L^-1/n, eta_gamma ~ L^(alpha-1); matched gain eps c/n. The compiler
+should canonicalise the optimizer and its state under storage changes before validating depth exponents.

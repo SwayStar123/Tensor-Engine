@@ -1,0 +1,126 @@
+External result (astra-pro, 2026-10-13), condensed transcription. Answer to Muon follow-up N1-N3.
+Bundle files named by the source (not available here): REPORT.md, muon_role_depth.zip (code, exact certificate, 25
+tests, numerical results). No real LLM checkpoint measured; no bfloat16 guarantee.
+
+HEADLINE: a pre-norm transformer does not by architecture alone guarantee kappa_in = Theta(1) for every role. Positive
+theorem for a fixed well-conditioned evaluated input frame; fresh-input capture has role-specific obstructions.
+- Keys can be structurally blind to a shared input mean (separately orthogonalised K, no position-dependent rotations).
+  Fused QKV can reintroduce it, but as a functionally null key shift.
+- SwiGLU does not inherit ReLU's order-one mean fraction under diffuse centred inputs; its mean fraction is set by input
+  effective rank or an existing macroscopic mean.
+- L^(alpha-1) needs transported coherence Theta(L), not descent at every layer; the earlier exact coherence theorem was
+  for a scalar network output.
+
+1. N1: INPUT LAW OF THE ACTUAL FORWARD USE
+Delta W = -eta s U; C = E[x x^T], H = tr(U C U^T); (1) (1/m) E||Delta W x||^2 = eta^2 s^2 H / m. Reference rate
+eta0 = sqrt(m)/(s sqrt(tr C)) gives output RMS sqrt(kappa), kappa = H / tr C. Own-batch: exact empirical identity; fresh
+context: a different certificate.
+Role table (bias-free pre-norm attention, SwiGLU): Q, K, V: RMS-normalised residual incl. learned gains (masks and
+positions specified). O: concatenated attention-weighted value rows incl. cross-head covariance (not residual covariance).
+MLP up/gate: normalised residual. MLP down: phi(W_gate a) . W_up a (or ungated activation). Dense embedding-adjacent
+projection: its actual input. Embedding table: one-hot, C = diag(p), trace 1. Readout: final normalised hidden vector.
+Tied embedding/readout: two uses, two laws. Fused QKV is one nonlinear group: a row slice of Phi(Y) is not Phi(row slice).
+Theorem 1: S = range(C), rank r, (2) C >= c (tr C / r) P_S, row(Y) in S, Y != 0, v_NS = ||Y||_F/(||Y||_F + eps_NS) >= v0.
+Pinned five-step quintic: (3) kappa_in >= 4 c v0^2/(9 r), kappa_in <= 25/16. Proof: quintic preserves right support,
+||U||_F^2 >= (4/9) v_NS^2; ||U||_op <= 5/4. At step 1 with zero momentum G = (1/N) Delta X^T so row(Y) in range(X): on a fixed
+evaluated frame with width-uniform Gram gap every nonzero first-step role has kappa_in = Theta(1); no mean or independent
+backward law needed. RMS normalisation alone does not prove the gap; constants depend on frame rank/conditioning. Exact
+zero gradients excluded (one-token attention has no Q/K signal; zero inits can suppress groups).
+After steps: momentum needs observability. C_t >= c (tr C_t / r_t) P_St, ||Y_t P_St||^2/||Y_t||^2 >= b0 gives
+(4) kappa_t >= 4 c b0 v0^2/(9 r_t). Counterexample: old momentum along v, current inputs along w perp v, zero current
+gradient: update nonzero, capture zero. Persistence (5): (1-delta) C <= C' <= (1+delta) C, ||(U'-U) C^(1/2)||_F <= eps
+sqrt(H_U) => (1-delta)(1-eps)^2 H_U <= H_U' <= (1+delta)(1+eps)^2 H_U.
+
+2. RMS INPUTS WITH A MEAN
+x = sqrt(q n) v + sqrt((1-q) n) z, z perp v, E z = 0, E z z^T = P_vperp/(n-1). (6) kappa = q ||U v||^2 + (1-q)/(n-1)
+(||U||_F^2 - ||U v||^2). Constant backward signal: G = b E[x]^T, rank-one update captures v, kappa = Theta(1). Backward
+correlated with a centred contrast: rank-one gradient along v-perp, kappa = Theta(1/n). Same forward law: RMSNorm and a
+macroscopic mean do not supply backward alignment.
+Sufficient (7): Y = b mu^T + R, ||R||_F <= eps ||b|| ||mu||, eps < 1, ||mu||^2 / tr C >= q0 => kappa >= (4 q0/9)
+(1-eps)^2 / (1 + eps + eps_NS/(||b|| ||mu||))^2 (via U^T U >= (4/9) Y^T Y/(||Y||_F + eps_NS)^2; no singular gap needed).
+Converse (8): kappa <= (||C||_op / tr C) min(A^2, (25/16) rank Y), A = 3.4445^5. ||C||_op = O(1), tr C = Theta(n): no
+order-one capture for bounded-energy updates (fixed-row Q/K head block, even with exact polar).
+
+3. ATTENTION
+3.1 K: E_ij = dL/ds_ij, sum_j E_ij = 0 (softmax shift invariance). Unrotated keys: delta k_j = sum_i E_ij q_i / sqrt(d_h),
+(9) sum_j delta k_j = 0. If x_j^T v = c_context constant across a context's keys: (10) G_K v = 0 (any loss, causal masks).
+Separately orthogonalised K: nullspace persists through Nesterov and quintic if the property holds through history.
+RMS mean model: (11) kappa_K = (1-q)/(n-1) ||U_K||_F^2. Width-bounded update energy => z = 1 on fresh population inputs;
+a global K with energy ~ n can compensate over its saturated range. Own finite frame: contrast directions can carry
+order-n empirical energy, kappa_K = Theta(1). Training-frame and fresh conclusions differ, not contradict.
+RoPE: pre-rotation derivative contains R_j^T; nullspace is not a general theorem with RoPE (no positive bound either).
+Fused QKV: Y = [[1,1],[0,1]], v = e1: row 2 annihilates v; fused 5-step map (12) Phi_5(Y) ~ [[0.80591744, 0.24332574],
+[-0.56259171, 0.80591744]]; nonzero lower-left has an exact rational sign certificate. That key component is a common-key
+shift, functionally null: check the contrast U_K (I - v v^T) or the full attention Jacobian.
+3.2 V: Z = V A^T, D_V = D_Z A, A 1 = 1 => (13) D_V 1 = D_Z 1: aggregate preserved, not forced to zero. Q: no universal
+cancellation either. Neither guarantees capture.
+3.3 O: (14) C_O = (1/S) W_V X A^T A X^T W_V^T (multihead: concatenated with cross-head blocks). X = mu 1^T + E =>
+X A^T = mu 1^T + E A^T; arbitrary empirical token average not preserved unless A column-stochastic. x_j = mu + eps_j iid,
+weights independent of noise: (15) E[u u^T] = mu mu^T + nu C0, nu = E sum_j a_j^2; uniform S-token: (16) mean fraction
+q/(q + (1-q)/S) (q = 0.1 -> 0.64 at S = 16). Weight/noise independence not automatic; (14) is the exact fallback.
+Sign-symmetric sequence law, bias-free QKV: x -> -x flips value output, population mean zero (also with linear RoPE).
+Zero-mean averaging with S growing with width: tr C_O ~ d/S; the trace exponent enters the local lr formula.
+Float64 attention check (2 contexts x 6 tokens, head 16, causal, q = 0.35, random QKV, squared output loss; seeds 11, 23, 47):
+  width 64: K fresh no-RoPE 0.088264, own-batch 0.485654, fresh RoPE 0.359509
+  width 256: 0.020180, 0.437247, 0.245997
+  width 1024: 0.005299, 0.453353, 0.256696
+  no-RoPE mean-direction update energy < 1.4e-27; (11) holds to float accuracy.
+
+4. GATED MLP INPUTS
+Theorem 3: h_j = phi(w_g^T x)(w_u^T x), no biases, phi(t) - phi(-t) = t (SiLU, GELU, ReLU). Any centrally symmetric
+evaluated law, any fixed weights: (17) mu_h,j = (1/2) w_g^T C_x w_u (phi = t/2 + even part). Holds after training if the
+input symmetry holds.
+Independent init N(0, I/n), m = Theta(n), ||x||^2 = n, v_phi = E phi(Z)^2, r_eff = n^2 / tr(C_x^2):
+E||mu_h||^2 = m tr(C_x^2)/(4 n^2), E tr C_h = m v_phi; (18) ||mu_h||^2 / tr C_h ~ 1/(4 v_phi r_eff). SiLU v_phi =
+0.3557755198173522, fraction ~ 0.7026903 / r_eff: O(1/n) isotropic, ~ 0.08784 at r_eff = 8. Concentration: numerator
+relative error > eps w.p. <= 8/(m eps^2); denominator <= 9/(m eps^2 v_phi^2).
+Macroscopic mean q: K_phi(q) = E[phi(Z) phi(Z')], Corr = q; (19) ||mu_h||^2 / tr C_h -> q K_phi(q)/K_phi(1) (ungated:
+drop leading q). SiLU table (q: SwiGLU / ungated SiLU): 0: 0 / 0.119998; 0.1: 0.019200 / 0.191997; 0.35: 0.135517 /
+0.387192; 0.75: 0.559234 / 0.745646 (quadrature orders 96 and 144 agree within 1.2e-16). Ungated ReLU isotropic: 1/pi.
+Negative theorem (embedding-adjacent gated block, input uniform on the RMS sphere, Gaussian init, fixed quintic depth,
+fixed number of bounded-lr raw Muon steps, no growing shape factor): (20) ||mu_h||^2 = O(1), tr C_h = Theta(n),
+||C_h||_op = O(log n); (21) kappa_down = O(A^2 log n / n). Outline: bounded Frobenius steps; sphere Poincare on
+grad_x(c^T h) = W_u^T diag(phi(g)) c + W_g^T diag(u phi'(g)) c; sub-Gaussian maxima. Constants can be large.
+
+5. EMBEDDING / READOUT; A POSITIVE TRAINED FAMILY
+Fixed vocabulary p_v > 0, RMS-normalised Gaussian embeddings: (22) ||mu||^2/n -> sum p_v^2, nonzero eigenvalues of C/n ->
+{p_v}: fixed-dictionary frame certifies first-step capture (constants can be small). Readout at zero logits, labels
+independent of hidden: (23) G_R = (uniform - pi) mu_h^T; matched prior gives zero population gradient.
+Channel-replication family (pre-RMS transformers, SwiGLU, all matrix roles trained): lift sqrt(r) J_r x, W^(r) =
+J_out W J_in^T; elementwise gates, RMSNorm, residual, attention with q^T k / d_head commute; (24) Phi(J_out Y J_in^T) =
+J_out Phi(Y) J_in^T; (25) F^(r)_t = F^(1)_t, kappa^(r) = kappa^(1). Correlated init, not iid-wide. Float64: 2 blocks, base
+width 8, SwiGLU x2, vocab 7, 2 contexts of length 3, CE, 4 Muon steps, all roles trained, widths 8/32/128/256, seeds 11, 23:
+max logit discrepancy 4.44e-15, max capture discrepancy 4.00e-13, min capture 0.3661 / 0.4159.
+
+6. N2: DEPTH FACTOR
+CompleteP convention h_{l+1} = h_l + L^-alpha F_l(h_l), (26) eta_hidden,depth ~ L^(alpha-1) (stated for AdamW in the
+paper; Muon extension conditional). b_l = final-output tangent of a unit local update (multiplier stripped);
+sum ||b_l||^2 = Theta(L k_L^2), C_L = ||sum b_l||^2 / sum ||b_l||^2 = Theta(L^omega) => (27) eta_L ~ L^(alpha - (1+omega)/2)
+/ k_L. L^(alpha-1) correct iff k_L = Theta(1) and omega = 1; generally omega + 2 tau = 1 for k_L ~ L^tau. omega = 0: the
+factor under-updates final-output RMS by L^-1/2.
+Scalar output, one example, rank-one current gradient, zero momentum: U_l = f(1) sign(r) j_l^T x_l^T/(||j|| ||x||);
+(28) v_l = -eta s f(1) sign(r) ||j_l|| ||x_l||: same sign, omega = 1. One example with many logits: not covered.
+Common cone <b_l, v_hat> >= c ||b_l|| gives C_L >= c^2 (sum ||b||)^2/sum ||b||^2 = Theta(L).
+Counterexample (29): b_l = (L^-1/2, (-1)^l), squared loss residual on coordinate 1: all gradients same sign, comparable
+steps, C_L = L/(L+1) -> 1 (omega = 0).
+Momentum: F = 3 w1 + 20 w1^2 + w2, L = (F+1)^2/2, zero init, lr 0.1/f(1): step 1 moves both by -0.1; step 2 gradient
+(-0.8, 0.8), Nesterov 0.95 gives Y = (0.057375, 0.123125); transported contributions +0.1, -0.1 cancel exactly.
+Remainder: ||F(theta+Delta) - F(theta) - v|| <= eps ||v|| bounds movement in [(1-eps), (1+eps)] ||v||. RMSNorm erases radial,
+attention a common-key shift. Cone witness (30): ||sum DF[Delta_l]|| >= [-sum <grad_l L, Delta_l>]_+ / ||grad_F L||;
+random layer-sign JVPs estimate sum ||DF[Delta_l]||^2.
+
+7. N3: WIDTH-SLOPE STATISTIC AT 256-4096
+(31) kappa_in >= <G, U>^2 / (E||delta||^2 E||x||^2), kappa_in >= ||U E x||^2 / E||x||^2 (lower bounds; a falling lower
+bound does not falsify). Sketch: S_j = sum_i x_i omega_ij, (32) H_hat = (1/k) sum_j ||U S_j / sqrt N||^2; E = H,
+Var = 2 tr(A_out^2)/k, A_out = U C U^T. r_inf = H/||A_out||_op, certified r* (r* = 1 safe): (33) P(|H_hat/H - 1| >
+2 sqrt(t/(k r*)) + 2t/(k r*)) <= 2 e^-t. Cost O(N d k + m d k). Mean deflation: H = ||U mu||^2 + H_centred.
+z_256:4096 = -log(kappa_4096/kappa_256)/log 16; t = log 80; (34) |z_hat - z| <= log((1+eps)/(1-eps))/log 16.
+  k (r*=1): 64: radius 0.6603, halfwidth 0.5722; 128: 0.4385, 0.3393; 256: 0.2959, 0.2200; 512: 0.2021, 0.1479;
+  1024: 0.1394, 0.1012. Columns to separate z = 0 from z0: z0 = 1: 76; 0.5: 207; 0.25: 694; 0.1: 3910 (r* = 16 divides
+  by ~16). Joint error allocation across roles/steps/widths.
+Predictions: common-mean attention without RoPE, separate K: kappa_K/||U_K||_F^2 = (1-q)/(n-1) on the fresh law; own-batch
+need not decline. Independent SwiGLU on diffuse symmetric RMS inputs: mean fraction ~ 0.70269/n; rank-8: ~ 0.08784.
+
+ENGINE: the role label supplies an input map and possible symmetries, not the capture lower bound. Positive local
+certificate: conditioned evaluated frame, joint mean-gradient witness, or measured kappa_in. Persistence: historical
+observability or a stable/invariant frame. L^(alpha-1): order-one stripped transport, coherence Theta(L), remainder bound.
