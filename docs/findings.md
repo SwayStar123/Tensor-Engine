@@ -9,7 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
+- [Imposed op scales now determine effective forward scales](findings_log.md#2026-10-13--imposed-op-scales-now-determine-effective-forward-scales)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 
@@ -99,6 +99,10 @@ when those coordinates retain independent parameter slices through reshapes, but
 
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
+
+Axis-dependent op multipliers marked as imposed reject conflicting explicit initialization exponents that contribute
+to the marked input, including a primitive's own declared multiplier. Automatic pinning remains unresolved for a
+normalised residual because its saturated norm-change bound makes the depth-independent learned step infeasible.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.
