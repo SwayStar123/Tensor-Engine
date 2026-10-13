@@ -119,6 +119,8 @@ ASSUMPTION_DISPOSITIONS = {
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate",
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
+    "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "post-filter normalisation requires fixed beta": "conditional transfer regime — a post-filter-normalised direction has no joint small-step limit when its momentum horizon grows",
