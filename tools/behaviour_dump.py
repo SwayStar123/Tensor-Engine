@@ -103,8 +103,8 @@ def derivation() -> str:
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
-    for how in ("aligned", "independent", "diluted", "1/2", "1/3"):
-        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how, P)}")
+    for how in ("aligned", "independent", "1/2", "1/3"):
+        buf.append(f"sum_gains {how}: {rules.sum_gains(n, how)}")
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")

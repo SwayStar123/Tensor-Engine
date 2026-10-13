@@ -115,6 +115,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.7.4 depth-assumption provenance (2026-10-13).** Derivations state the depth-coherence policy only when an op
+  reads a growing depth sum; fixed-depth graphs no longer overstate that dependency.
+
+- **P0.7.4 policy/structure boundary (2026-10-12).** The graph-derived tied/untied selector is regression-tested for
+  depth-push and hyper-residual graphs; the selected whole-channel PROP reading is documented and Lean-checked only as
+  a stated conditional policy. An external, unverified width-first proof supports the full untied PROP channel at one
+  step; grown terms affect its constant, not its exponent. Multistep and joint-ray validation remain open in `todo.md`.
+
 - **P0.7.4 (2026-10-10):** audited gradient-history search and corrected shared-parameter control; see
   [findings](findings_log.md#2026-10-10--hdepth-shared-control-correction).
 

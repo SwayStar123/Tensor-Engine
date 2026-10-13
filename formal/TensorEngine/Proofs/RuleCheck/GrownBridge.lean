@@ -117,7 +117,7 @@ theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx 
     `qg ≤ K qmu D (qx + qy)`. -/
 theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "residual")
     (hn : op.normalized = true) {k d : Exp} (hf : ctx.factor = some k) (hd : op.depth = some d) {ods : List Exp}
-    (hsg : sumGains d ctx.assumptions.depthAlignment (op.dilution.getD one) = pure ods)
+    (hsg : sumGains d "aligned" one = pure ods)
     {qx qy : ℝ → ℝ} {qmu kk qa D qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k)
     (hqa : Upper A r qa σ) (hD : UpperSum A r D ods)
     (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg qa ∧ Nonneg D) (K : ℝ)
@@ -132,7 +132,7 @@ theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (h
       rw [map_none_cons, map_none_cons] at h
       obtain ⟨nx, ny, nmu, nkk, nqa, nD⟩ := h0
       exact delta_residual_normalized_sound op hk hn { ctx with channel := "shared" } k d σ hf hd
-        ctx.assumptions.depthAlignment (Or.inl ⟨rfl, rfl⟩) ods hsg x y none none (some g) none [] s ts s' h qg
+        "aligned" (by simp [opDepthCoherencePolicy, depthCoherencePolicy]) ods hsg x y none none (some g) none [] s ts s' h qg
         (fun _ => 0) (fun _ => 0) qx qy qmu kk qa D (fun _ _ => rfl) (fun _ _ => rfl) hx hy hmu hkk hqa hD
         ⟨fun _ _ => le_rfl, fun _ _ => le_rfl, nx, ny, nmu, nkk, nqa, nD⟩ K (fun N hN => by simpa using hid N hN)
 

@@ -133,20 +133,17 @@ set_option maxHeartbeats 8000000 in
     its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). -/
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.localDepthAlignment)) ∨
-      (ctx.channel = "prop" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.propDepthAlignment)))
-    (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
+    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
+    (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (xr : List Exp) (dx dy : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: y :: xr) (dx :: dy :: dr) none ctx).run s = .ok (ts, s'))
     (qz qs qb kk D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy) (hkk : Upper A r kk k)
     (hD : UpperSum A r D ods) (h0 : Nonneg qs ∧ Nonneg qb ∧ Nonneg kk ∧ Nonneg D) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * D N * qb N)) : UpperSum A r qz ts := by
   have hts : ts = dx.toList ++ branchTerms k ods dy := by
-    rcases hhow with ⟨hc, rfl⟩ | ⟨hc, rfl⟩ | ⟨hc, rfl⟩ <;>
-    (try simp only [List.contains_iff_mem] at hsg) <;>
+    subst how
     cases dx <;> cases dy <;>
-    simp [delta, hk, hn, hf, hd, hc, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def]
   subst hts
   obtain ⟨ns, nb, nkk, nD⟩ := h0
