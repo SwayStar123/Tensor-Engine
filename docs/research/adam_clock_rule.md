@@ -292,8 +292,8 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
-  above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
-  (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their batch / duration factors need each transform's own stationary
+  above); transforms normalised after their momentum filter (Muon, Lion, sign) declare fixed or horizon memory
+  (`POST_FILTER_NORMALISATION_MEMORY`), so their batch / duration factors need each transform's own stationary
   averaged response and integrated covariance. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
   alternative needing only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the

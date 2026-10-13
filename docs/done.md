@@ -1,4 +1,7 @@
 # Done
+- **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** General transform-memory outputs select
+  stated weak-noise or signal/horizon scaling, report skew drift and slow OU state, branch on J/√Γ, and carry corrector status.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.

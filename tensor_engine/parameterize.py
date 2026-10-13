@@ -16,7 +16,7 @@ from .assumptions import Stated
 from .calculus import DecayRadius, MemoryClass, Optimizer
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
-from .sde import Dominance, TrainingScale, schedule
+from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -108,19 +108,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             transform = optimizer.transform_for(r.param, r.geometry)
             after_filter = optimizer.normalises_after_filter(r.param, r.geometry)
             second_moment = optimizer.second_moment_normalised(r.param, r.geometry)
-            if after_filter and memory != MemoryClass.FIXED:
-                raise DerivationError(
-                    f"{name}: transform {transform} normalises after its filter and requires fixed memory, "
-                    f"not {memory.value}")
             if memory == MemoryClass.HYBRID and not second_moment:
                 raise DerivationError(
                     f"{name}: transform {transform} has no running second moment required by hybrid memory")
-            if (memory == MemoryClass.FIXED and
-                    (group_training.first_moment != Dominance.NOISE or
-                     group_training.second_moment != Dominance.NOISE)):
-                raise DerivationError(
-                    f"{name}: batch/duration exponents are undetermined for fixed memory outside weak force; "
-                    "state the transform's stationary response and integrated covariance")
             extra = schedule(scale=group_training, update_power=e,
                              damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
                              normalises_after_filter=after_filter,

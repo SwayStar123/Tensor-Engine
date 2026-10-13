@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, POST_FILTER_NORMALISATION_FIXED_BETA
+from .calculus import MemoryClass, POST_FILTER_NORMALISATION_MEMORY
 from .claims import (ANYTIME_RULE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
                      SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
@@ -50,6 +50,34 @@ class Dominance(Choice):
     SIGNAL = "signal"
 
 
+class StationaryResponse(Choice):
+    """Stated centring of a fixed-memory transform's stationary output."""
+    CENTRED = "centred"
+    SKEWED = "skewed"
+    UNDETERMINED = "undetermined"
+
+
+class SkewBatchRegime(Choice):
+    """Batch size relative to sqrt(duration) for a skewed token law."""
+    ABOVE = "above_sqrt_duration"
+    CRITICAL = "sqrt_duration"
+    BELOW = "below_sqrt_duration"
+
+
+class EpsilonResponse(Choice):
+    """Whether damping preserves the stationary response ratio J/sqrt(Gamma)."""
+    CO_SCALED = "co_scaled"
+    FIXED_DOMINANT = "fixed_dominant"
+    UNDETERMINED = "undetermined"
+
+
+class CorrectorStatus(Choice):
+    """Status of the coloured-noise homogenisation corrector."""
+    ZERO = "zero"
+    COMPUTED = "computed"
+    NOT_CERTIFIED = "not_certified"
+
+
 @dataclass(frozen=True)
 class TrainingScale:
     """Assumed moment scaling and dominance over the requested batch/duration range."""
@@ -59,6 +87,10 @@ class TrainingScale:
     second_moment: Dominance = Dominance.NOISE
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
+    stationary_response: StationaryResponse = StationaryResponse.CENTRED
+    skew_batch_regime: SkewBatchRegime | None = None
+    epsilon_response: EpsilonResponse = EpsilonResponse.CO_SCALED
+    corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
 
     def __post_init__(self):
         try:
@@ -66,6 +98,18 @@ class TrainingScale:
             object.__setattr__(self, "second_moment", Dominance(self.second_moment))
         except ValueError:
             raise ValueError("unknown moment dominance") from None
+        for field_name, choice in (("stationary_response", StationaryResponse),
+                                   ("epsilon_response", EpsilonResponse),
+                                   ("corrector_status", CorrectorStatus)):
+            try:
+                object.__setattr__(self, field_name, choice(getattr(self, field_name)))
+            except ValueError:
+                raise ValueError(f"unknown {field_name.replace('_', ' ')}") from None
+        if self.skew_batch_regime is not None:
+            try:
+                object.__setattr__(self, "skew_batch_regime", SkewBatchRegime(self.skew_batch_regime))
+            except ValueError:
+                raise ValueError("unknown skew batch regime") from None
         seen = set()
         for axis, low, high in self.axis_ranges:
             if axis in seen or low <= 0 or high < low:
@@ -118,6 +162,9 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     assumes: tuple[Stated, ...] = field(repr=False)
+    corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
+    biased_drift: str | None = None
+    augmented_state: str | None = None
 
 
 def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = TrainingScale(), *,
@@ -128,10 +175,12 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     Shampoo^2 -1; from the optimizer calculus, `Optimizer.noise_powers`); ``normalises_gradient`` is the
     shorthand e = 0 (True) or 1 (False). ``damping_homogeneity`` gives the powers of the first moment and
     root second moment in the damped quantity (None: no damping).
-    ``normalises_after_filter`` holds beta fixed because its joint small-step scaling has no diffusion limit."""
+    ``normalises_after_filter`` uses the transform's declared fixed or horizon filter memory."""
     e = update_power if update_power is not None else (0 if normalises_gradient else 1)
     memory = MemoryClass(memory_class or
                          (MemoryClass.FIXED if normalises_after_filter else MemoryClass.SLOW))
+    if scale.epsilon_response is EpsilonResponse.UNDETERMINED:
+        raise ValueError("batch/duration exponents are undetermined: J/sqrt(Gamma) is not fixed")
     if (memory == MemoryClass.HYBRID and
             (scale.first_moment != Dominance.NOISE or scale.second_moment != Dominance.NOISE)):
         regime = f"{scale.first_moment.value}/{scale.second_moment.value}"
@@ -141,6 +190,29 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     sigma = SDE_GRADIENT_NOISE.exponent(batch=B)[0]
     two_moment = normalises_gradient if second_moment_normalised is None else second_moment_normalised
+    if normalises_after_filter:
+        h = B - D
+        weak = scale.first_moment is Dominance.NOISE and scale.second_moment is Dominance.NOISE
+        if memory is MemoryClass.FIXED and weak:
+            if scale.stationary_response is not StationaryResponse.CENTRED:
+                raise ValueError("fixed-memory post-filter response is not centred; drift and diffusion have no scalar rule")
+            lr = h * Fraction(1, 2)
+            decay = lr
+        else:
+            lr = h
+            decay = Mono()
+        assumptions = (ISO_HORIZON, FIXED_MEMORY_RESPONSE,
+                       Stated("stationary-response centring",
+                              f"The fixed-memory stationary response is stated {scale.stationary_response.value}."),
+                       POST_FILTER_NORMALISATION_MEMORY,
+                       Stated("optimizer memory class", f"This parameter group declares {memory.value} optimizer memory."))
+        return ScheduleExponents(
+            steps=steps, lr=lr, eps=None if damping_homogeneity is None else
+            scale.token_noise - B * Fraction(1, 2), weight_decay=decay,
+            weight_decay_decoupled=h, one_minus_beta1=Mono() if memory is MemoryClass.FIXED else h,
+            one_minus_beta2=Mono() if memory is MemoryClass.FIXED else h, assumes=assumptions,
+            corrector_status=scale.corrector_status,
+            augmented_state="integrated Ornstein-Uhlenbeck filter state" if memory is MemoryClass.SLOW else None)
     if two_moment or memory == MemoryClass.HYBRID:
         a, b, dominance = scale.moments()
         h = B - D
@@ -148,20 +220,41 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         assumptions = (ISO_HORIZON, dominance, Stated(
             "optimizer memory class", f"This parameter group declares {memory.value} optimizer memory."))
         if memory == MemoryClass.FIXED:
-            assumptions += (FIXED_MEMORY_RESPONSE, CENTRED_RESPONSE_SUSCEPTIBILITY)
+            assumptions += (FIXED_MEMORY_RESPONSE,)
+            if scale.stationary_response is StationaryResponse.CENTRED:
+                assumptions += (CENTRED_RESPONSE_SUSCEPTIBILITY,)
         elif memory == MemoryClass.HYBRID:
             assumptions += (HYBRID_LIMIT,)
         if normalises_after_filter:
-            assumptions += (POST_FILTER_NORMALISATION_FIXED_BETA,)
+            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         if scale.regime_change:
             assumptions += (FORGETTING_CONDITION,)
-        return ScheduleExponents(steps=steps, lr=h - u,
-                                 eps=None if damping_homogeneity is None else
-                                 a * damping_homogeneity[0] + b * damping_homogeneity[1],
-                                 weight_decay=u, weight_decay_decoupled=h,
+        biased_drift = None
+        if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.UNDETERMINED:
+            raise ValueError("fixed-beta stationary response centring is undetermined")
+        if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.SKEWED:
+            if scale.skew_batch_regime is None:
+                raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
+            if scale.skew_batch_regime is not SkewBatchRegime.ABOVE:
+                biased_drift = ("finite skew-induced stationary drift" if
+                                scale.skew_batch_regime is SkewBatchRegime.CRITICAL else
+                                "diverging skew-induced stationary drift; scalar transfer is undetermined")
+        lr = h - u
+        eps = None if damping_homogeneity is None else (
+            a * damping_homogeneity[0] + b * damping_homogeneity[1])
+        decay = u
+        if scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT:
+            lr = B - D * Fraction(1, 2)
+            eps = Mono()
+            decay = h - lr
+        return ScheduleExponents(steps=steps, lr=lr,
+                                 eps=eps, weight_decay=decay, weight_decay_decoupled=h,
                                  one_minus_beta1=Mono() if memory != MemoryClass.SLOW else h,
                                  one_minus_beta2=Mono() if memory == MemoryClass.FIXED else h,
-                                 assumes=assumptions)
+                                 assumes=assumptions, corrector_status=scale.corrector_status,
+                                 biased_drift=biased_drift,
+                                 augmented_state="integrated Ornstein-Uhlenbeck first moment" if
+                                 memory is MemoryClass.SLOW else None)
     noise = sigma
     s = SDE_NORMALISER.exponent(gradient=noise, update_gain=noise * e)[0]   # update ~ g / s = g^e
 
@@ -173,7 +266,7 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     if fixed:
         assumptions += (FIXED_MEMORY_RESPONSE,)
         if normalises_after_filter:
-            assumptions += (POST_FILTER_NORMALISATION_FIXED_BETA,)
+            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
     assumptions += (Stated("optimizer memory class",
                            f"This parameter group declares {memory.value} optimizer memory."),)
     return ScheduleExponents(
@@ -186,6 +279,7 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         one_minus_beta1=Mono() if fixed else SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
         one_minus_beta2=Mono() if fixed else SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
         assumes=assumptions,
+        corrector_status=scale.corrector_status,
     )
 
 

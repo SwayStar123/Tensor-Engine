@@ -10,7 +10,7 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, GradientScale
-from tensor_engine.calculus import POST_FILTER_NORMALISATION_FIXED_BETA
+from tensor_engine.calculus import POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
