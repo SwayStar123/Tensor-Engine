@@ -8,6 +8,7 @@
    the init rows from the changes is the gradient-independence assumption (Yang's GIA): it does not hold for a
    network actually trained by backpropagation (an earlier layer's step depends on the later init weights through
    the backward pass), so this is the corollary under GIA, not for an actual trained network. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.LinkNode
 import TensorEngine.Proofs.RuleCheck.Concrete
 

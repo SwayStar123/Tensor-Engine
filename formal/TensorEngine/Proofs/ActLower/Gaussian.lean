@@ -14,6 +14,9 @@
    * sigmoid':  1/(16√(1 + v)) ≤ E σ'(z)² ≤ (2 + v)/(8(4 + 3v));  any law in L²: exp(−EX²/2)/16 ≤ E σ'(X)².
    * silu':     1/8 ≤ E silu'(z)² ≤ 9/4.
    (φ' is the executed backward map at dy = 1: `Ops.reluVjp 1`, `Ops.tanhVjp 1`, ...) -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Limits.Gaussian
 

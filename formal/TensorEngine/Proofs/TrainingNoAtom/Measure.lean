@@ -6,6 +6,7 @@
    * `NS.comp_family`: if F is nonsingular and G(z) is, at every z, one of finitely many invertible linear
      maps A_S applied to z (a piecewise linear map with invertible pieces; the choice S(z) may be arbitrary, no
      measurability of the pieces is needed), then G ∘ F is nonsingular. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Training.Law
 
 open MeasureTheory ProbabilityTheory Finset

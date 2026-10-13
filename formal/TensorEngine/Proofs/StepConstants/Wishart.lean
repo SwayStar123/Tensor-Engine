@@ -5,6 +5,10 @@
    the diagonal terms are the second moment of a Gaussian quadratic form, (tr A)^2 + 2 tr(A^2), by the fourth-moment
    (Isserlis) identity E Z_i Z_j Z_k Z_l = [i = j][k = l] + [i = k][j = l] + [i = l][j = k]; the off-diagonal ones are
    E (W_a^T A W_b)^2 = tr(A^2) for two independent columns. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.AdamPositions.Pair
 import TensorEngine.Proofs.StepConstants.Chi

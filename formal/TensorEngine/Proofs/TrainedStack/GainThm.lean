@@ -3,6 +3,8 @@
    entries), the matrices by Adam (`PNBase`) or Muon (`PNCore` + `PNMuon`: a MIXED optimizer statement), at alpha = 1 with no
    further hypothesis and at alpha = 1/2 under the sign symmetry (the gain vectors' history invariant under the symmetry,
    like every other grown part and step). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedStack.Gain
 import TensorEngine.Proofs.TrainedDeep.Uniform
 

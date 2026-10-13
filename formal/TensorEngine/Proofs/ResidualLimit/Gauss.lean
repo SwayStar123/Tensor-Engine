@@ -2,6 +2,9 @@
    x_l = u_0 + c Σ_(j ≤ l) u_j with u the independent Gaussian G-vars of `Limits.gvars`, so its law is the Gaussian
    N(0, q) with q = Σ cf_j² v_j. Statement: the iterated Gaussian integral `Limits.gaussIter` of f ∘ (weighted sum)
    is E f(√q Z), f pseudo-Lipschitz, by induction over the number of terms (Gaussian convolution). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.Netsor
 
 open MeasureTheory ProbabilityTheory Filter Topology

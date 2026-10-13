@@ -7,6 +7,9 @@
    (`ContractClaims`) is in LinkContract.lean. The attention (`AttendClaims`) and the residual over L blocks
    (`ResidualClaims`) are derived in Proofs/RuleBundles/ (round 4, with their remaining hypotheses). Sizes are of order N^e (`SizeTheta`: integers between two positive
    multiples of N^e); the ratio n(N) / N^e is absorbed into the multiplier's quantity. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.LinkNorm
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.ConcreteDeep

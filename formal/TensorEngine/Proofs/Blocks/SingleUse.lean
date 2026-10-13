@@ -4,6 +4,10 @@
    diagonal (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c² the limit mean
    square of the input of square instruction c (`bell`, defined by recursion on c), for ANY measurable nonlinearities,
    piecewise ones included (`zG_singleUse`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.PwBlock
 import TensorEngine.Proofs.Programs.NonSmooth.Diag
 

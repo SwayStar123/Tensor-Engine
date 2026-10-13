@@ -4,6 +4,7 @@
    every channel, are in L² (`Mlp2Chg`): the integrability fields of `Mlp2TBase` for a nonzero history. The chain
    follows the network (linear change, bias change, ReLU change, ...); the changes that feed the next layer vanish off E
    by `Mlp2Vanish`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.History
 import TensorEngine.Proofs.TrainedRules.Mlp2
 

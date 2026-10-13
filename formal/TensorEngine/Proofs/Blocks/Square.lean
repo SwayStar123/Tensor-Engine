@@ -2,6 +2,9 @@
    spec is the original program (same matrices, orientations, scales, nonlinearities and moments), so the block
    theorems specialise to the square theorems (`square_master`). Also the default labelling of the embedded
    matrices (`Spec.mk'`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Block
 
 open MeasureTheory ProbabilityTheory Filter Topology

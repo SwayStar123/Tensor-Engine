@@ -1,5 +1,6 @@
 /- The EXECUTED residual network's output after t ≤ T μP SGD steps converges in probability (corollary of the program
    limit `resT_limit` and the exact identification `rState_exec`). The output is a moment, so no degree restriction. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ResidualLimit.ExecInv
 import TensorEngine.Proofs.ResidualLimit.Limit
 

@@ -56,6 +56,7 @@
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.AttnHeadDim

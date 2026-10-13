@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area TrainedDeep (`TensorEngine/Generated/TrainedDeep.lean`, generated
    from `tensor_engine/claims/trained_deep.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedDeep/`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedDeep
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedDeep.Alpha

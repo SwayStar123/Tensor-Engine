@@ -2,6 +2,8 @@
    trained router after an SGD step are piecewise (they depend on the step-0 selection), so the step-1 selection is a
    step of a piecewise expression. `selPE`, `gatePE`; the softmax-over-the-selected-set Jacobian `jacN` (Lipschitz) and
    its selection mixture `jacMix`, and `mixE`: a pseudo-Lipschitz function of (selection indicators, variables). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TopK
 
 open MeasureTheory ProbabilityTheory Filter Topology

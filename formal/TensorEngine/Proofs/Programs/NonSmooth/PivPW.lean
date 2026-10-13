@@ -7,6 +7,9 @@
    * `pivot_ne_pw`: the pivot is nonzero as soon as the residual is nonzero on a set of positive measure;
    * `stdPi_pos_of_sections`: Fubini for positivity: if on a positive-measure set A (not depending on coordinate j)
      every section of S along j has positive length, then S has positive measure. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

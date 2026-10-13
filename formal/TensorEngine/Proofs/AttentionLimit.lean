@@ -7,6 +7,7 @@
    second step's scores); round 7 (T14 A): `MCalc` (the limit row map as a calculus on L²(γ), in `Programs/General/X`), `Pos` (instruction positions
    by tag), `RowEval` (limit moments from the row map), `Gram` / `Gram2` (the limit Gram table of the step-2 setting), `Chain` (the moments
    from the table), `Step2Forms`, `Step2Limit` (step 2 as a theorem about `attnMomStar`), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionLimit
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttentionLimit.Limit

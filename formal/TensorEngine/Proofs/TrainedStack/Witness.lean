@@ -4,6 +4,7 @@
    hypotheses of `prenorm_trained_one_muon_natural` and `prenorm_trained_half_muon_sym_natural` hold on it, for both
    depth exponents, so their conclusions are instantiated (the hypotheses are jointly satisfiable on a growing ray with
    Gaussian init; a nonzero Muon history is not constructed here). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedStack.CoreC
 import TensorEngine.Proofs.TrainedDeep.Witness6
 

@@ -2,6 +2,9 @@
    and output moments in terms of the row functions (`xin_ideal`, `iMo_oI`), and the law of large numbers for
    vectors of ideal row quantities (`ideal_rows_lln`): averages of pseudo-Lipschitz test functions of the rows
    converge in probability to their expectation under the limit rows (`uStar`, `zStar`), from `lln_mom`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Consistent
 import TensorEngine.Proofs.Programs.InProb.MomLLN
 import TensorEngine.Proofs.Programs.Adam.Exec

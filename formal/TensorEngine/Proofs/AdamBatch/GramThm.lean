@@ -1,6 +1,7 @@
 /- The pivots of all uses of W for a batch with a nonsingular input Gram matrix (the slots interleaved by induction), tanh
    with the logistic loss on such a batch (no remaining pivot hypothesis), and a non-vacuity witness: for every batch size
    B ≥ 1 the standard basis vectors of ℝ^B have Gram matrix the identity. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.GramPiv
 import TensorEngine.Proofs.AdamBatch.TanhBatch
 

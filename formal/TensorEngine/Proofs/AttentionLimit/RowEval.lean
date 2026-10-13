@@ -5,6 +5,9 @@
    * the input of a tag is its constant part plus its linear form evaluated on the `ZF` (`inpM_eq`);
    * the limit moment of a tag is the bilinear form of its two forms against the Gram table `Gt a b = E[ZF a ZF b]`
      (`mstar_eq_bil`), so the moments of the program are Gram computations of the row map. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
 import TensorEngine.Proofs.Programs.General.X.MCalc
 

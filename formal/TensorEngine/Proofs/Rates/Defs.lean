@@ -5,6 +5,7 @@
    Notation: q_l = `Limits.kernel σ φ q0 l` (the limit variance of layer l + 1's pre-activations), L the
    Lipschitz constant of φ, a = |φ 0|, n the width. The constants depend on n only through terms of relative
    size 1/n (they decrease in n; their n = 1 values bound them for every n ≥ 1, `Rates.postConst_le_one`). -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Limits.Defs
 
 noncomputable section

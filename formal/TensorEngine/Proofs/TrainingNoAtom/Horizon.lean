@@ -5,6 +5,10 @@
    the nonlinearity at steps < t, and χ_p reads steps < p / B). Here the same proofs are restated with the hypothesis
    (and the conclusions) restricted to a horizon of T steps (H = T B loss gradients): χ_p for p ≤ H, outputs and
    feature changes after t steps with t B ≤ H. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.AdamT
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

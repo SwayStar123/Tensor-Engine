@@ -1,8 +1,11 @@
 """Public library surface and README workflow regressions."""
-import re
 import subprocess
 import sys
 from pathlib import Path
+
+from tools.package_check import readme_blocks
+
+README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
 
 
 def test_public_api_is_deliberate():
@@ -14,18 +17,33 @@ def test_public_api_is_deliberate():
         assert getattr(tensor_engine, name) is not None
 
 
-def test_root_import_does_not_load_scipy_optimize():
+def test_root_import_loads_neither_scipy_optimize_nor_torch():
     result = subprocess.run(
-        [sys.executable, "-c", "import sys, tensor_engine; assert 'scipy.optimize' not in sys.modules"],
+        [sys.executable, "-c", "import sys, tensor_engine; assert not {'scipy.optimize', 'torch'} & set(sys.modules)"],
         check=False, capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
 
 
+def test_without_torch_the_readme_derivation_runs_and_torch_names_name_the_extra():
+    blocker = """
+import importlib.abc, sys
+class NoTorch(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name.partition(".")[0] == "torch":
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+sys.meta_path.insert(0, NoTorch())
+from pathlib import Path
+from tools.package_check import check_library
+check_library(Path("README.md").read_text(encoding="utf-8"), torch=False)
+"""
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, "-c", blocker], cwd=root, check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_readme_library_python_blocks_run():
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    section = readme.split("## Library workflow", 1)[1].split("### Geometry and lr-free training", 1)[0]
-    blocks = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
+    blocks = readme_blocks(README)
     assert blocks
     namespace = {"__name__": "__readme__"}
     for block in blocks:

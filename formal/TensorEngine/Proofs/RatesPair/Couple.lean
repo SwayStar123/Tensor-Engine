@@ -4,6 +4,9 @@
    * `memLp_comp`: f(R z) is square integrable;
    * `pl1_var`: Var f(R z) ≤ 2 A² (Σ|R|)² + 6 B² (Σ|R|)⁴;
    * `pl1_diff`: |E f(R_G z) − E f(R_S z)| ≤ (A + 2 B Σ|R_S|) Σ|R_G − R_S| + B (Σ|R_G − R_S|)². -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RatesPair.Moments
 
 open MeasureTheory ProbabilityTheory

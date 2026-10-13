@@ -3,6 +3,10 @@
    (u, u') (`map_pair`), so the mean-square error of a row average is Var/n + (mean − c)² exactly (`pair_inner`),
    bounded through the Cholesky perturbation (`entry_bound`, `test_bound`); and the cross term ⟨h, h'⟩_n by
    polarization through the one-input layer (`cross_bound`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Rates.Gauss2
 import TensorEngine.Proofs.Rates.L1
 
