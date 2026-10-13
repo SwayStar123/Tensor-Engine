@@ -10,6 +10,9 @@
   exactly when torch normalises with batch statistics (training mode, or no running statistics); eval mode with
   running statistics rejects whatever `check`. The CNN / ResNet corpus traces drop `check=False`.
 
+- **P0.10.3 Conv2d padding (2026-10-13).** Reflect, replicate and circular padding trace and execute exactly;
+  fixed spatial padding changes constants but not channel fan exponents, and user-module conformance varies both fans.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
@@ -224,6 +227,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.6 search-certificate hardening (2026-10-09).** Search leaves are bound to the root's exact pin indices and
   values (including infeasible leaves), generated checks use kernel reduction, and every generated search theorem is
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
+
+- **P0.10.5 package check (2026-10-13).** `tools/package_check.py` builds both artifacts from HEAD twice (wheel
+  byte-identical, sdist content-identical), checks they ship exactly the tracked package and that wheel metadata embeds
+  the sdist README, and installs each into fresh venvs. Torch installs run the README workflow; base installs run its
+  marked torch-free derivation. Focused archive, reproducibility and provenance tests cover the release gates.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14.
