@@ -3,6 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-13 — Activation-correlation maps must share scalar quadrature
+
+The earlier scalar correction did not reach the coefficient path: `act_corr_map` retained a fixed integration window
+and a rounded input-RMS cache key. Sharing the dimensionless, kink-split quadrature for value and derivative
+correlations corrects the mapped coefficients at large input RMS and near both correlation endpoints. The execution
+golden remains for regeneration on the reference Windows machine.
+
+## 2026-10-13 — Expert granularity moves routed-expert initialization
+
+Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,
+where g is expert granularity; RoPE changes no exponent. The corrected replicas' derived rows were regenerated, while
+preregistered rows remain unchanged.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
 ## 2026-10-12 — Composite transforms require one memory clock
 
 Every stateful component advanced with a composite transform's shared betas must declare the same memory class.

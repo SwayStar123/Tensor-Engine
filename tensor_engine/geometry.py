@@ -53,8 +53,6 @@ MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(
 DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.18)), None),
                            (fixed_fan_in, Chain(Balanced(side="out")), None),
                            (fixed_fan_out, Chain(Balanced(side="in")), None)], "deepseek_v41")
-
-
 @dataclass(frozen=True)
 class Geometry:
     """Named optimizer/manifold assignment and rendering gauge.
