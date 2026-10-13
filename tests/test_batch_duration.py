@@ -7,7 +7,7 @@ from tensor_engine import SGD, ADAM, Mono, MUON, TrainingScale, derive, paramete
 from tensor_engine.calculus import (Grafted, Identity, Kronecker, MemoryClass, Rotated,
                                     Elementwise)
 from tensor_engine.sde import (CENTRED_RESPONSE_SUSCEPTIBILITY, FIXED_MEMORY_RESPONSE, HYBRID_LIMIT,
-                               schedule)
+                               SLOW_MEMORY_RESPONSE, Undetermined, schedule)
 from tensor_engine.update_norms import UnitRMS
 
 from . import references as ref
@@ -49,6 +49,78 @@ def test_memory_classes_have_separate_clocks_and_hybrid_keeps_weak_force_factors
     assert hybrid.eps == Mono.of(batch="-1/2")
 
 
+def test_fixed_filter_regimes_are_selected_from_stated_force_and_memory():
+    from tensor_engine import CorrectorStatus
+
+    weak = schedule(False, TrainingScale(stationary_response="centred", epsilon_response="co_scaled",
+                                         corrector_status="zero"), memory_class="fixed",
+                    normalises_after_filter=True, damping_homogeneity=None)
+    signal = schedule(False, TrainingScale(first_moment="signal", stationary_response="centred",
+                                           epsilon_response="co_scaled"), memory_class="fixed",
+                      normalises_after_filter=True, damping_homogeneity=None)
+    horizon = schedule(False, TrainingScale(epsilon_response="co_scaled"), memory_class="slow",
+                       normalises_after_filter=True, damping_homogeneity=None)
+    assert weak.lr == weak.weight_decay == Mono.of(batch="1/2", tokens="-1/2")
+    assert weak.corrector_status is CorrectorStatus.ZERO
+    assert signal.lr == horizon.lr == Mono.of(batch=1, tokens=-1)
+    assert signal.weight_decay == horizon.weight_decay == Mono()
+    assert horizon.augmented_state == "integrated Ornstein-Uhlenbeck filter state"
+    assert FIXED_MEMORY_RESPONSE in weak.assumes
+    assert SLOW_MEMORY_RESPONSE not in weak.assumes
+    assert SLOW_MEMORY_RESPONSE in horizon.assumes
+    assert FIXED_MEMORY_RESPONSE not in horizon.assumes
+
+
+def test_default_training_scale_leaves_fixed_memory_exponents_undetermined():
+    unresolved = schedule(True, TrainingScale(), memory_class="fixed")
+
+    for coefficient in (unresolved.lr, unresolved.eps, unresolved.weight_decay,
+                        unresolved.weight_decay_decoupled):
+        assert coefficient == Undetermined("fixed-beta stationary response centring is undetermined")
+
+
+def test_asymmetric_fixed_beta_reports_centring_and_bias_instead_of_new_exponent():
+    critical = schedule(True, TrainingScale(stationary_response="skewed",
+                                            skew_batch_regime="sqrt_duration"),
+                        memory_class="fixed")
+    assert critical.lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert critical.biased_drift == "finite skew-induced stationary drift"
+    centred = schedule(True, TrainingScale(stationary_response="skewed",
+                                           skew_batch_regime="above_sqrt_duration"),
+                       memory_class="fixed")
+    assert centred.biased_drift is None
+    below = schedule(True, TrainingScale(stationary_response="skewed",
+                                         skew_batch_regime="below_sqrt_duration"),
+                     memory_class="fixed")
+    assert isinstance(below.lr, Undetermined)
+    assert "no scalar transfer rule" in below.lr.reason
+    assert below.biased_drift == "diverging skew-induced stationary drift"
+    with pytest.raises(ValueError, match=r"requires the stated B versus sqrt\(D\) regime"):
+        schedule(True, TrainingScale(stationary_response="skewed"), memory_class="fixed")
+
+
+def test_epsilon_crossover_requires_fixed_response_ratio():
+    fixed = schedule(True, TrainingScale(epsilon_response="fixed_dominant"))
+    assert fixed.lr == Mono.of(batch=1, tokens="-1/2")
+    assert fixed.eps == Mono()
+    assert fixed.weight_decay == Mono.of(tokens="-1/2")
+    unknown = schedule(True, TrainingScale(epsilon_response="undetermined"))
+    assert isinstance(unknown.lr, Undetermined)
+    assert unknown.lr.reason == "J/sqrt(Gamma) response ratio is not fixed"
+
+
+def test_post_filter_epsilon_crossover_uses_changed_degree():
+    fixed = schedule(True, TrainingScale(stationary_response="centred", epsilon_response="fixed_dominant"),
+                     memory_class="fixed", normalises_after_filter=True)
+    assert fixed.lr == Mono.of(batch=1, tokens="-1/2")
+    assert fixed.eps == Mono()
+    assert fixed.weight_decay == Mono.of(tokens="-1/2")
+    unknown = schedule(True, TrainingScale(stationary_response="centred", epsilon_response="undetermined"),
+                       memory_class="fixed", normalises_after_filter=True)
+    assert isinstance(unknown.lr, Undetermined)
+    assert unknown.lr.reason == "J/sqrt(Gamma) response ratio is not fixed"
+
+
 @pytest.mark.parametrize("first_moment,second_moment", [
     ("signal", "noise"),
     ("signal", "signal"),
@@ -62,18 +134,18 @@ def test_hybrid_memory_rejects_nonweak_regimes(first_moment, second_moment):
         schedule(True, scale, memory_class=MemoryClass.HYBRID)
 
 
-def test_fixed_memory_nonweak_response_is_explicitly_undetermined():
-    import pytest
+def test_fixed_post_filter_signal_response_uses_horizon_rule():
     from tensor_engine import LION, derive_for
     from tensor_engine.model_zoo.models import mlp
 
-    with pytest.raises(Exception, match="W_.*:.*undetermined for fixed memory"):
-        parameterize(derive_for(mlp(biases=False), LION), LION,
-                     training=TrainingScale(first_moment="signal"))
+    rule = parameterize(derive_for(mlp(biases=False), LION), LION,
+                        training=TrainingScale(first_moment="signal", stationary_response="centred"))["W_h1"]
+    assert rule.lr.get("batch") == 1
+    assert rule.lr.get("tokens") == -1
+    assert rule.weight_decay.get("batch") == 0
 
 
 def test_memory_class_is_transform_configuration():
-    import pytest
     import torch
     from tensor_engine import EngineOptimizer, LION, MemoryClass, derive_for
     from tensor_engine.calculus import Chain, Elementwise, Identity
@@ -89,14 +161,16 @@ def test_memory_class_is_transform_configuration():
     )
     for transform, memory in configs:
         optimizer = Chain(transform)
-        rule = parameterize(derive_for(model, optimizer), optimizer, training=TrainingScale())["W_h1"]
+        training = TrainingScale(stationary_response="centred") if memory is MemoryClass.FIXED else TrainingScale()
+        rule = parameterize(derive_for(model, optimizer), optimizer, training=training)["W_h1"]
         engine = EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(2, 2))],
                                    "lr": 1.0, "transform": transform}])
         assert engine.param_groups[0]["memory_class"] == memory.value
         engine_rule = engine.beta_duration_rules[0]
         assert (engine_rule.one_minus_beta1, engine_rule.one_minus_beta2) == \
                (rule.one_minus_beta1, rule.one_minus_beta2)
-        assert engine_rule.assumes == tuple(a for a in rule.assumes if a in engine_rule.assumes)
+        if memory is not MemoryClass.FIXED:
+            assert engine_rule.assumes == tuple(a for a in rule.assumes if a in engine_rule.assumes)
         if memory is MemoryClass.SLOW:
             assert rule.one_minus_beta1 == rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
         elif memory is MemoryClass.HYBRID:
@@ -108,8 +182,7 @@ def test_memory_class_is_transform_configuration():
             assert FIXED_MEMORY_RESPONSE in rule.assumes
             assert (CENTRED_RESPONSE_SUSCEPTIBILITY in rule.assumes) is isinstance(transform, Elementwise)
 
-    with pytest.raises(ValueError, match="transform lion cannot use slow memory"):
-        Elementwise(damped=False, memory_class="slow")
+    assert Elementwise(damped=False, memory_class="slow").memory_class is MemoryClass.SLOW
     with pytest.raises(ValueError, match="transform sgd cannot use hybrid memory"):
         Identity(memory_class="hybrid")
     with pytest.raises(ValueError, match="memory_class is configured on its transform"):
@@ -176,7 +249,8 @@ def test_matrix_transform_vector_rules_keep_the_configured_memory_class(transfor
     graph = mlp()
     optimizer = Chain(transform)
     derivation = derive_for(graph, optimizer)
-    rules = parameterize(derivation, optimizer, training=TrainingScale())
+    training = TrainingScale(stationary_response="centred") if memory is MemoryClass.FIXED else TrainingScale()
+    rules = parameterize(derivation, optimizer, training=training)
     expected = {
         MemoryClass.SLOW: (Mono.of(batch=1, tokens=-1), Mono.of(batch=1, tokens=-1)),
         MemoryClass.HYBRID: (Mono(), Mono.of(batch=1, tokens=-1)),
@@ -462,7 +536,7 @@ def test_full_table_multiplies_width_depth_and_schedule():
     assert rules["W_up"].eps == Mono.of(width=-1, depth=-1, batch="-1/2")
     assert rules["q_norm"].one_minus_beta1 == Mono.of(batch=1, tokens=-1)
     # Muon's matrix eps damps its normalisation by ||G||_F; its vector rule preserves fixed memory.
-    muon = parameterize(d, MUON, training=TrainingScale())
+    muon = parameterize(d, MUON, training=TrainingScale(stationary_response="centred"))
     assert muon["W_up"].eps == Mono.of(depth=-1, batch="-1/2") and muon["ln_f"].eps == rules["ln_f"].eps
     assert muon["W_up"].one_minus_beta1 == Mono()       # post-filter normalisation requires fixed momentum
     assert muon["ln_f"].one_minus_beta1 == Mono()
@@ -484,7 +558,7 @@ def test_parameter_groups_can_state_distinct_moment_scalings():
 def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
     from tensor_engine import derive_for
     from tensor_engine.calculus import (LION, Assignment, Chain, Grafted, Identity, Orthogonal,
-                                        POST_FILTER_NORMALISATION_FIXED_BETA, Sphere)
+                                        POST_FILTER_NORMALISATION_MEMORY, Sphere)
     from tensor_engine.param_geometry import is_vector
     from tensor_engine.update_norms import Balanced, UnitRMS
 
@@ -492,23 +566,25 @@ def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
 
     fixed_sgd_rms = UnitRMS(Identity(memory_class="fixed"), by="actual")
     d = derive_for(mlp(biases=False), Chain(fixed_sgd_rms))
-    assert POST_FILTER_NORMALISATION_FIXED_BETA in d.stated
+    assert POST_FILTER_NORMALISATION_MEMORY in d.stated
     for transform in (Orthogonal(), Balanced(), fixed_sgd_rms,
                       Grafted(Orthogonal(), Orthogonal())):
         rule = parameterize(derive_for(mlp(biases=False), Chain(transform)), Chain(transform),
-                            training=TrainingScale())["W_h1"]
+                            training=TrainingScale(stationary_response="centred"))["W_h1"]
         assert rule.one_minus_beta1 == Mono()
         assert rule.lr.get("batch") == Mono.of(batch="1/2").get("batch")
 
     adam = parameterize(derive_for(mlp(biases=False), ADAM), ADAM, training=TrainingScale())["W_h1"]
     assert adam.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
     for name in ("W_h1", "b_h1"):
-        lion = parameterize(derive_for(mlp(), LION), LION, training=TrainingScale())[name]
+        lion = parameterize(derive_for(mlp(), LION), LION,
+                            training=TrainingScale(stationary_response="centred"))[name]
         assert lion.one_minus_beta1 == Mono()
-    assert POST_FILTER_NORMALISATION_FIXED_BETA in derive_for(mlp(), LION).stated
+    assert POST_FILTER_NORMALISATION_MEMORY in derive_for(mlp(), LION).stated
 
     assigned = Assignment([(is_vector, ADAM, None), (lambda geometry: True, MUON, None)], "mixed")
-    assigned_rules = parameterize(derive_for(mlp(), assigned), assigned, training=TrainingScale())
+    assigned_rules = parameterize(derive_for(mlp(), assigned), assigned,
+                                  training=TrainingScale(stationary_response="centred"))
     assert assigned_rules["W_h1"].one_minus_beta1 == Mono()
     assert assigned_rules["b_h1"].one_minus_beta1 == Mono.of(batch=1, tokens=-1)
 
@@ -516,13 +592,24 @@ def test_post_filter_normalisation_is_a_transform_fact_and_fixes_beta():
     for inner in (SGD, ADAM):
         normalized, raw = Sphere(inner), Sphere(inner, step="raw")
         assert parameterize(derive_for(mlp(), normalized), normalized,
-                            training=TrainingScale())["W_h1"].one_minus_beta1 == Mono()
+                            training=TrainingScale(stationary_response="centred"))["W_h1"].one_minus_beta1 == Mono()
         assert parameterize(derive_for(mlp(), raw), raw,
                             training=TrainingScale())["W_h1"].one_minus_beta1 == scaled
-        assert POST_FILTER_NORMALISATION_FIXED_BETA in derive_for(mlp(), normalized).stated
+        assert POST_FILTER_NORMALISATION_MEMORY in derive_for(mlp(), normalized).stated
     raw_muon = Sphere(MUON, step="raw")
     assert parameterize(derive_for(mlp(), raw_muon), raw_muon,
-                        training=TrainingScale())["W_h1"].one_minus_beta1 == Mono()
+                        training=TrainingScale(stationary_response="centred"))["W_h1"].one_minus_beta1 == Mono()
+
+
+def test_anytime_rejects_undetermined_schedules():
+    from tensor_engine.sde import anytime
+
+    crossover = schedule(True, TrainingScale(epsilon_response="undetermined"))
+    below = schedule(True, TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration"),
+                     memory_class="fixed")
+    for unresolved in (crossover, below):
+        with pytest.raises(ValueError, match="undetermined schedule"):
+            anytime(unresolved, 4000, 1000)
 
 
 def test_anytime_rendering_of_the_duration_rules():
