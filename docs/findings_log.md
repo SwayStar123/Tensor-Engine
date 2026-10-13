@@ -134,6 +134,22 @@ Adam/Muon changes at steps 2–4; the preregistered init-logits null was also mi
 labelled post-hoc two-term fits support a step-2 leading term beside an n^-1/2 transient. Open: derive propagation
 shares and the logarithmic linearisation's λ, support traced presets, and formalise the structural claim.
 
+## 2026-10-12 — Batch Adam cancellation is a width-limit prediction, not a finite-width property
+
+Adam feature positivity is false for a general batch. For the six inputs `(1,1)`, `(-1,-1)`, `(2,2)`, `(-2,-2)`,
+`(1,-1)`, `(-1,1)` with targets `1`, `-1`, `-1/2`, `1/2`, `1`, `-1`, the identity
+`φ(x) - φ(-x) = x` makes the population input-row gradient parallel to `(1,-1)` for ReLU, exact GELU and SiLU.
+Thus the population first-step update is exactly orthogonal to the tested input `(1,1)`, whose mean-loss derivative is
+`-1/6`. Whether this cancellation holds at every step of the predicted width-limit recursion is an open conjecture.
+Executed finite-width `EngineOptimizer` updates had a nonzero tested-feature residual and order-one parameter movement.
+Over widths 512, 2,048, 8,192 and 32,768 on independent seeds, the log-log fitted slopes of the tested-feature residual
+were -1.132 (ReLU), -1.146 (GELU), and -1.151 (SiLU), while the control slopes were 0.0031, 0.0030, and 0.0026. The fit
+was not null-calibrated, so it establishes neither a rate comparison nor the every-step invariant.
+
+A sufficient boundary for a batch positivity statement is an isolating direction `u` with
+`u · x_b0 > 0` and `u · x_b < 0` for all other examples (linearly independent inputs suffice), together with a
+nonzero first loss derivative for the isolated example. This condition is not needed when the batch has one example.
+
 ## 2026-10-10 — Post-filter normalisation requires fixed momentum for SDE transfer
 
 Let δ = 1 − β. For iid gradient noise, a momentum filter followed by a degree-zero normalisation produces unit-size

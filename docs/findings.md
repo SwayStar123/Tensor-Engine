@@ -35,6 +35,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
 
+- [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
 
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
@@ -90,6 +91,12 @@ explicitly unsupported by the TP limit.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.
+
+## Current beliefs (summary; updated 2026-10-12)
+
+The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
+conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
+A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

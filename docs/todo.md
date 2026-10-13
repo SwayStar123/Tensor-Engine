@@ -565,6 +565,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
+
+    6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
+       corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
+       (`docs/done.md`). Parked 2026-10-12 after two rounds. Missing: against `rsA` / `trajA`, prove a positive-measure
+       moving event for every finite `t >= 1` under executable Adam hyperparameters `0 <= b1 < 1`, `0 < b2 < 1`,
+       `eps > 0`, with a nondegenerate Gaussian witness and ReLU/GELU/SiLU corollaries. The proposed route is the
+       large-preactivation tail and its nonzero `z|z|` cusp, detected by the four-point contrast. For the six-input
+       batch counterexample, prove the conjectured population cancellation as an exact every-step width-limit invariant;
+       the finite-width regression reports only four-width fitted slopes and does not prove a rate or that invariant.
+    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
+      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
