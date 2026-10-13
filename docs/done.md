@@ -1,4 +1,10 @@
 # Done
+- **Damped first steps, partial (2026-10-12).** `damping` reports retained and built gradient terms, with built
+  exponents conditional on the reported `BUILT_DERIVATIVE_ORDER` genericity assumption, and leaves structurally
+  vanishing paths undetermined. Exact built inputs remain exact; uncertainty propagates. Cheap real runs exercise every
+  listed post-hoc case and optimizer family, including a multi-step criterion and a deliberately false criterion. V4's
+  first-order criteria fail and remain open (findings 2026-10-12). `onset_of` no longer reads a pretrained zero-init weight as zero.
+
 - **Test runtime, partial (2026-10-12).** Repeated certificate evaluations at the same rational point are cached and
   rulecheck corpora are cached as immutable serialized bytes; sampler-history and fixture-isolation regressions kept.
   Remaining work: P0.12.
