@@ -525,21 +525,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
        extra), then a versioned PyPI release.
-    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
-       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
-       scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
-       `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
-       noise σ scale and the axis range over which that holds. The three regimes in the note
-       are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
-       fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
-       stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
-       susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
-       these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
-       one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
-       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
-       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
-       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets).
+    6. **Two-moment batch / duration rule.** Transform-owned memory classes and wrapper resolution are done. Open:
+       prospective shipped-path validation; fixed-memory response/covariance (including Lion, rotating frames, and
+       sphere retractions); separate graft dampings. See `docs/research/adam_clock_rule.md`.
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
