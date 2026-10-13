@@ -533,9 +533,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        feature-reduction output dimensions, physical layout propagation through remaining primitives,
        noncanonical reduction layout support,
        growing-count scaling rules,
-       concatenation over physical axes, spatial-pool TP physical layouts and max-pool rules,
-       position-mean covariance-aware fluctuation transforms/first-step statistics
-       and spatial-pool moment/first-step statistics; TP position_mean with keepdim=False
+       concatenation over physical axes,
+       position-mean and spatial-pool covariance-aware TP fluctuation transforms/moment/first-step statistics;
+       TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.

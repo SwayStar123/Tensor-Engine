@@ -415,20 +415,67 @@ def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
         model.forward(tokens, inputs=inputs)
 
 
-@pytest.mark.parametrize("kind", ["avg", "adaptive_avg", "max", "adaptive_max"])
-@pytest.mark.parametrize("hook", ["limit", "limit_fluctuation"])
-def test_spatial_pool_tp_rejects_physical_layout(kind, hook):
+@pytest.mark.parametrize("kind,config", [
+    ("avg", {"kernel_size": (2, 3), "stride": (1, 2), "padding": (1, 0), "count_include_pad": False}),
+    ("max", {"kernel_size": (2, 2), "stride": (1, 2), "padding": (1, 0), "dilation": (1, 1),
+             "ceil_mode": True}),
+    ("adaptive_avg", {"output_size": (2, 3)}),
+    ("adaptive_max", {"output_size": (2, 3)}),
+])
+def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
     from tensor_engine import Graph
-    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+
+    height, width = 3, 5
+    graph = Graph()
+    features = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), features, "W_in")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", features, height, width), source_batch_axis=0)
+    pooled = graph.spatial_pool(spatial, "pool", {"kind": kind, **config},
+                                input_sizes=(2, 16, height, width))
+    tokens_out = graph.reshape(pooled, pooled.dims, "tokens")
+    graph.loss(graph.linear(tokens_out, graph.dim("out"), "W_out"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 16, "width": 16, "out": 8}, virtual=2, sample=16)
+    tokens, _, inputs = data(positions=height * width, dense=16)
+    values = model.forward(tokens, inputs=inputs)
+    source = values[("spatial", 0)]
+    actual = values[("pool", 0)]
+    functions = {
+        "avg": torch.nn.functional.avg_pool2d,
+        "max": torch.nn.functional.max_pool2d,
+        "adaptive_avg": torch.nn.functional.adaptive_avg_pool2d,
+        "adaptive_max": torch.nn.functional.adaptive_max_pool2d,
+    }
+    for exponent, term in source.value.terms.items():
+        batch, positions, features_size = term.coef.shape
+        assert positions == height * width
+        physical = term.coef.reshape(batch, height, width, features_size).permute(0, 3, 1, 2)
+        expected = functions[kind](physical, **config).permute(0, 2, 3, 1).reshape(batch, -1, features_size)
+        torch.testing.assert_close(actual.value.coef(exponent), expected)
+
+
+@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
+def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
 
     graph = Graph()
-    width = graph.dim("width", width=1)
-    x = graph.input("x", width, encoding="dense")
-    config = {"kind": kind, "output_size": 1} if "adaptive" in kind else {"kind": kind, "kernel_size": 2}
-    pooled = graph.spatial_pool(x, "pooled", config, input_shape=("batch", width, 2, 2))
-    op = pooled.producer
-    with pytest.raises(NotImplementedError, match="pooled.*spatial_pool TP physical layout"):
-        if hook == "limit":
-            of(op).limit(op, None, [], None, "pooled")
-        else:
-            of(op).limit_fluctuation(op, None, None, 0, 1)
+    hidden = graph.dim("hidden", width=1)
+    h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), hidden, "W_in")
+    out = graph.dim("out")
+    logits = graph.linear(h, out, "W_out")
+    spatial = graph.reshape(logits, logits.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", out, 3, 5), source_batch_axis=0)
+    config = {"kind": kind, "output_size": (2, 2)} if "adaptive" in kind else {
+        "kind": kind, "kernel_size": 2}
+    pooled = graph.spatial_pool(spatial, "pool", config, input_sizes=(2, 8, 3, 5))
+    graph.loss(pooled)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 16, "hidden": 16, "out": 8}, virtual=2, sample=16, fluctuations=False)
+    tokens, _, inputs = data(positions=15, dense=16)
+    with pytest.raises(NotImplementedError, match="pool: spatial_pool fluctuation requires position covariance"):
+        model.forward(tokens, inputs=inputs)
