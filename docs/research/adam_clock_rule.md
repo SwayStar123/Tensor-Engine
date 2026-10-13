@@ -234,12 +234,41 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
   step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
   zeroes the Nesterov input).
 
+## Eighth follow-up (external, 2026-10-13): fixed-momentum batch / duration rules
+
+Unverified condensed transcription (`external/2026-10-13e:staged/results/b1_fixed_momentum_batch.txt`); arithmetic
+checks are not retained.
+
+- **Matching conditions:** with h = B/D, the stationary mean update b_B and integrated covariance Γ_B must keep
+  η b_B / h and η² Γ_B / h fixed; for b_B ∝ B^a D^d, Γ_B ∝ B^g D^z a scalar lr exists only if 2a − g = 1 and
+  2d − z = −1. Decoupled wd follows from η λ / h fixed. An update homogeneous of degree q in the gradient (its
+  normaliser ε co-scaled with the filtered gradient) gives η ∝ B^((1+q)/2) in centred weak noise.
+- **Candidate exponents (frozen response):** these preserve the trajectory when the leading noise is θ-independent
+  (no homogenisation corrector); with state-dependent coloured noise the frozen response can miss an Itô drift, so a
+  rule must carry a corrector status (zero, computed, or not certified).
+  - Centred weak noise, fixed filter coefficients (Muon μ, Lion β1 and β2, sign μ): η, λ ∝ √(B/D) for Muon, Lion
+    and momentum sign. Muon's executed NS5 is scale-covariant (F_cε(cY) = F_ε(Y)), so with ε co-scaled it is degree
+    zero even where the quintic is locally linear; the source proves its susceptibility and integrated covariance are
+    nondegenerate. The D exponent needs a weak-force convention (A ∝ D^−½).
+  - Signal-dominated with fixed coefficients, or horizon memory (1 − μ ∝ B/D for Muon and sign; 1 − β2 ∝ B/D with
+    1 − β1 = o(√(B/D)) for Lion): η ∝ B/D, λ ∝ 1 (not Adam's √(B/D): post-filter normalisation removes the momentum
+    amplitude).
+  - Crossover or asymmetric noise: no scalar rule; drift and diffusion need different lr exponents (Gaussian sign at
+    filtered SNR 1: 0.646 vs 0.893).
+- **Centring is a separate certificate:** a bounded zero-mean asymmetric token law gives stationary mean updates in
+  [−0.98, −0.68] (float64) for the three; the bias must be o(√(B/D)). N_cov alone does not certify it.
+- **Muon ε** follows its storage gauge (B^−½ for fixed μ in noise-dominated training; zero needs none). With ε held
+  fixed and dominant the map is linear in the gradient (degree one), a different rule.
+- **The measured Adam lr exponent ≈ 0.36:** not a trajectory exponent; a one-step loss-optimal lr has exponent
+  rφ(r)/(2Φ(r)−1), 0.36 at filtered SNR r ≈ 0.978, and a fixed-β Adam quadratic gives 0.352 (numerical). A true 0.36
+  transfer would need b_B ∝ B^0.64 and Γ_B ∝ B^0.28 (testable).
+
 ## Open
 
 - The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
   above); transforms normalised after their momentum filter (Muon, Lion, sign) keep β fixed
   (`POST_FILTER_NORMALISATION_FIXED_BETA`), so their batch / duration factors need each transform's own stationary
-  averaged response and integrated covariance, not yet derived. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
+  averaged response and integrated covariance. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
   alternative needing only the weak force.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
