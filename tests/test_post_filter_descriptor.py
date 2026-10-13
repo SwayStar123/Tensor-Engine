@@ -47,8 +47,9 @@ def _probe_normalises(transform, normalise=False):
 def test_every_calculus_transform_and_combinator_derives_post_filter_normalisation():
     """Every calculus transform kind and descriptor composition agrees with its executed update-norm dependence."""
     transforms = [Identity(), Elementwise(), Elementwise(damped=False), Orthogonal(), Kronecker(), Rotated(),
-                  Grafted(Orthogonal(), Orthogonal()), Grafted(Identity(), Orthogonal()), UnitRMS(),
-                  UnitRMS(Identity(), by="actual"), Balanced()]
+                  Grafted(Orthogonal(), Orthogonal()),
+                  Grafted(Identity(memory_class="fixed"), Orthogonal()), UnitRMS(),
+                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced()]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
         if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls is not Transform

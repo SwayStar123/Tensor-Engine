@@ -143,7 +143,7 @@ def test_sde_weight_decay_is_the_same_principle(e, p):
 
     This algebraic check does not cover Muon/normalised momentum, whose post-filter normalisation violates that premise.
     """
-    s = schedule(scale=TrainingScale("noise"), update_power=e, eps_power=p)
+    s = schedule(scale=TrainingScale(), update_power=e, eps_power=p)
     sigma = Mono.of(batch=F(-1, 2))
     tau = (s.lr + sigma - sigma * (1 - e)) * 2
     (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=tau / 2, lr=s.lr)
