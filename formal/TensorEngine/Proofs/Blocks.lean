@@ -8,7 +8,6 @@
    (pseudo-Lipschitz transport), `Meas` (measurability), `Law` (the dense weights are a marginal of the embedded
    iid family), `Block` (the resampling law, the master theorem and the moments). -/
 import TensorEngine.Generated.Blocks
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.AttnWitness

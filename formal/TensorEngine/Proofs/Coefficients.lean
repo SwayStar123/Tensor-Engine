@@ -8,7 +8,6 @@
    by kernel evaluation), `Coefficients.<Name>.nonzero`: every certified coefficient is nonzero, in its enclosure, at
    every configuration in the certificate's box. -/
 import TensorEngine.Generated.Coefficients
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.SmoothShift

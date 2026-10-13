@@ -4,7 +4,7 @@ import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.StableDegree.Defs
 import TensorEngine.Proofs.Programs.Stability.Defs
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.CholeskyDefs
 import TensorEngine.Proofs.Programs.Transpose.Defs
 import TensorEngine.Proofs.Programs.General.Defs
 import TensorEngine.Proofs.Programs.General.X.MMom

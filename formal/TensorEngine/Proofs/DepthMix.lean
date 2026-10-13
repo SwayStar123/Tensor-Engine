@@ -3,7 +3,6 @@
    Residuals). One `<claim>_identity_holds` and `<claim>_scaling_holds` per claim. The mean of pairwise uncorrelated
    sources uses `integral_sq_sum` from `Proofs/Sums.lean`. -/
 import TensorEngine.Generated.DepthMix
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums
 
 open MeasureTheory ProbabilityTheory

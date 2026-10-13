@@ -17,7 +17,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Limits.Defs",
+LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Limits.ProgramDefs",
                 "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.Muon.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

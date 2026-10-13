@@ -21,7 +21,7 @@ from .core import Claim, claim_exports
 
 AREA = "StableDegree"
 LEAN_IMPORTS = ("TensorEngine.Proofs.StableDegree.Defs", "TensorEngine.Proofs.Programs.Stability.Defs",
-                "TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
+                "TensorEngine.Proofs.Programs.CholeskyDefs", "TensorEngine.Proofs.Programs.Transpose.Defs",
                 "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.General.X.MMom",
                 "TensorEngine.Proofs.Programs.General.X.MlpDefs", "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                 "TensorEngine.Proofs.Programs.Degenerate.Defs", "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",

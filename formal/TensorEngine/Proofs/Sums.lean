@@ -14,7 +14,8 @@
    * `uncorrelated_of_iIndepFun`: independent, mean-zero terms are pairwise uncorrelated (so the
      round-1 independent statements are corollaries). -/
 import TensorEngine.Generated.Sums
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
+import TensorEngine.Proofs.Common.Moments
 
 open MeasureTheory ProbabilityTheory
 

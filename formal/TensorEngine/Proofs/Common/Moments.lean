@@ -1,20 +1,9 @@
-/- Lemmas used by the proofs of several areas (`TensorEngine/Proofs/<Area>.lean`).
-
-   Shared file: edited by the integrator only. An area that needs a new general lemma proves it in its
-   own Proofs file (and it may be moved here later). -/
+/- Shared independent-sum moment lemmas. -/
 import Mathlib
-import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
-
-/-! ### Exponent readings (real powers of a positive base) -/
-
-/-- `(N ^ a) ^ 2 = N ^ (2 a)` for a positive base (exponent readings). -/
-lemma rpow_sq_eq {N : ℝ} (hN : 0 < N) (a : ℝ) : (N ^ a) ^ 2 = N ^ (2 * a) := by
-  rw [← Real.rpow_natCast, ← Real.rpow_mul hN.le, mul_comm]
-  norm_num
 
 /-! ### Second moments of weighted sums of independent terms (Finset form) -/
 

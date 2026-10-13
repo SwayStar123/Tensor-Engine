@@ -6,7 +6,7 @@
    a sum of orthogonal mean-zero terms (`orth_sum_sq`), and the weighted Jensen inequality used by the Sinkhorn step
    (`weighted_mean_sq_le`). -/
 import TensorEngine.Generated.StreamMix
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 import TensorEngine.Proofs.Sums
 
 open MeasureTheory ProbabilityTheory

@@ -5,7 +5,7 @@ import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Norm
 import TensorEngine.OpsReal.Attention
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.MLPDefs
 
 open MeasureTheory ProbabilityTheory
 

@@ -6,7 +6,6 @@
    second moment), `General` (a general bounded step, the infinite-width statement), `Structure` (P_eff: Cauchy-Schwarz,
    independent and equally correlated positions, the size certificate), `Witness` (the product space). -/
 import TensorEngine.Generated.AdamPositions
-import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

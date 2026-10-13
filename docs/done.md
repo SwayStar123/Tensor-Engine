@@ -1,4 +1,8 @@
 # Done
+- **Lean incremental imports (2026-10-13).** Added a reproducible reverse-import report, removed the unnecessary
+  `OpsReal` dependency, and split the Common, finite-depth limit, and reused-program definition aggregates by concept;
+  their former 443, 685, and 544 transitive-importer hubs now have none. Per-area claim/proof splitting remains P0.12.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

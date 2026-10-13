@@ -5,7 +5,7 @@
 import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Moments
 
 open MeasureTheory ProbabilityTheory
 

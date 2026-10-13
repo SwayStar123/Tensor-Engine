@@ -2,7 +2,7 @@
    integrable) under every centred Gaussian, their Gaussian average is continuous in the variance, and a
    matrix with iid standard Gaussian entries maps a fixed vector to iid Gaussians (the executed
    `Ops.linear`). -/
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.Base
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

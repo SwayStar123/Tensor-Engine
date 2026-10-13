@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area RuleBundles (`TensorEngine/Generated/RuleBundles.lean`, generated
    from `tensor_engine/claims/rule_bundles.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/RuleBundles/`. -/
 import TensorEngine.Generated.RuleBundles
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Moments
 import TensorEngine.Proofs.RuleBundles.Attained
 import TensorEngine.Proofs.RuleBundles.Orth
 import TensorEngine.Proofs.RuleBundles.Spread

@@ -3,7 +3,8 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Updates.lean` checks they use no
    `sorry`. -/
 import TensorEngine.Generated.Updates
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
+import TensorEngine.Proofs.Common.Moments
 import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 
 open MeasureTheory ProbabilityTheory

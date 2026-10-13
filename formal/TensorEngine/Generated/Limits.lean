@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Limits.lean. -/
 import Mathlib
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.MLPDefs
 
 open MeasureTheory ProbabilityTheory
 

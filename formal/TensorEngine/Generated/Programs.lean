@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Programs.lean. -/
 import Mathlib
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.CholeskyDefs
 import TensorEngine.Proofs.Programs.Transpose.Defs
 import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.Gelu.Pointwise

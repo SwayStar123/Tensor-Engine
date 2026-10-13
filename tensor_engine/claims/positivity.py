@@ -28,7 +28,7 @@ AREA = "Positivity"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable ops of the
 # areas whose primitives are bounded here, and the Gaussian weight law of the Limits area (`Limits.weightLaw`)
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Norm", "TensorEngine.OpsReal.Attention", "TensorEngine.OpsReal.Elementwise",
-                "TensorEngine.Proofs.Limits.Defs")
+                "TensorEngine.Proofs.Limits.MLPDefs")
 
 # ----- generic composition (non-cancellation) -------------------------------------------------------------------
 

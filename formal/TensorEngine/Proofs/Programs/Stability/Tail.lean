@@ -4,7 +4,7 @@
    `gaussian_tail`: P(Z ≥ s) ≤ exp(−s²/2) for Z ~ N(0, v), v ≤ 1, s ≥ 0 (Chernoff with the Gaussian mgf).
    `bilinear_tail`: P(Σ_ij u_i W_ij v_j ≥ s) ≤ exp(−s²/2) for one matrix W of the family `matsLaw` when
    ‖u‖² ‖v‖² ≤ 1. -/
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.CoreDefs
 
 open MeasureTheory ProbabilityTheory Finset
 

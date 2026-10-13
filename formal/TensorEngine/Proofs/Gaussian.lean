@@ -3,7 +3,7 @@
    checks they use no `sorry`. General lemmas are in `Proofs/Gaussian/Basic.lean`. -/
 import TensorEngine.Generated.Gaussian
 import TensorEngine.Proofs.Gaussian.Basic
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.Base
 
 open MeasureTheory ProbabilityTheory Matrix
 

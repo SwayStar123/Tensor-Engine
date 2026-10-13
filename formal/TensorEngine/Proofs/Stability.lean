@@ -2,7 +2,6 @@
    from `tensor_engine/claims/stability.py`). One `<claim>_identity_holds` per claim. The work is in
    `Proofs/Programs/Stability/` (`OpNorm.lean`, `Perturb.lean`, `Transfer.lean`, `Program.lean`, `Inputs.lean`). -/
 import TensorEngine.Generated.Stability
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Stability.Program
 import TensorEngine.Proofs.Programs.Stability.Inputs
 

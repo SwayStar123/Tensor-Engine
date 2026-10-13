@@ -5,7 +5,7 @@
    * `TailUI q G`: empirical uniform integrability of the q-th powers in probability;
    * `ConvDeg p G Z`: every pseudo-Lipschitz average of degree p of the array G converges in probability to the
      Gaussian expectation under the row map Z (`Limits.PseudoLipschitz f L p`: growth ‖u‖^(p+1)). -/
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.Programs.CoreDefs
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

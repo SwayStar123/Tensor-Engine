@@ -4,7 +4,7 @@ import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gelu
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.Base
 import TensorEngine.Proofs.ActLower.Check
 import TensorEngine.Proofs.ActLower.CdfCheck
 

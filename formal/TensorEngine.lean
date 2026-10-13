@@ -3,7 +3,8 @@
 import TensorEngine.MathSubset
 import TensorEngine.Ops
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
+import TensorEngine.Proofs.Common.Moments
 import TensorEngine.Axioms.Sums
 import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm

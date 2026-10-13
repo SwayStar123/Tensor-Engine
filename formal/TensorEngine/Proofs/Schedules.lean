@@ -3,7 +3,8 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Schedules.lean` checks they use no
    `sorry`. -/
 import TensorEngine.Generated.Schedules
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
+import TensorEngine.Proofs.Common.Moments
 import TensorEngine.Proofs.Sched3.LowerTail
 import TensorEngine.Proofs.Sched3.GaussChi
 import TensorEngine.Proofs.Sched3.SphereMomentum
