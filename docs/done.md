@@ -1,4 +1,7 @@
 # Done
+- **P0.1 imposed effective scales (2026-10-13).** Marked op inputs pin exactly the initialization exponents that
+  reach them through primitive forward rules; conflicts name the op and parameter, and normalisation stops dependence.
+
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
   (`onset.orders`); validation and remaining work in findings 2026-10-12 and P0.5.24.
 

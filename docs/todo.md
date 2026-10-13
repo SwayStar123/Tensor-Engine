@@ -16,11 +16,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **An imposed residual scale does not determine the effective branch scale** (findings 2026-10-13). Without
-   `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
-   the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
-   (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
-   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval).
+1. **No open work.** Imposed-scale semantics completed (`docs/done.md`).
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level

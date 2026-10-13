@@ -55,7 +55,8 @@ class Residual(Primitive):
         if normalized is not None:
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
-        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
+        imposed = {"imposed_scale_inputs": (1,)} if scale is not None and scale != ONE else {}
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, **imposed,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
