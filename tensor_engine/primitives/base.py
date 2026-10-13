@@ -13,7 +13,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`);
+  (`own_through`, `solve`), and which inputs its own parameter scales (``parameter_scaled_inputs``);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
@@ -163,6 +163,10 @@ class Primitive:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
         unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
+        return ()
+
+    def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
         return ()
 
     def stream_depth(self, op: Op):
