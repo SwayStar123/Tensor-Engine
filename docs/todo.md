@@ -20,7 +20,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
    the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
    (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
-   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval).
+   explicitly, and derive `deep_alpha_half` as α = ½ (derivation-golden change: needs approval). Add a storage-
+   covariance test: moving a width / depth monomial between init and multiplier changes the rules only by the exact
+   optimizer map (Adam: lr / |s|, ε · |s|, decoupled wd · |s|; SGD lr / s²; `hdepth_one_step.md` sixth follow-up).
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -248,8 +250,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           decay; `docs/research/hdepth_one_step.md`). The engine's HDEPTH stays open:
           verification, transfer to the finite-width event-truncated statement (needs a depth-uniform Gram error
           with a loss-modulus term; a 1/n rate is false), three or more feature-learning steps, learned gains beyond one step (the engine's α = ½ rules are the
-          external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
-          α = ½, other losses under Adam, the joint ray
+          external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
+          sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
         - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with O(1) constants
           inside the depth recursion: causal prefix rows at every position, the score-change sup bound on the ball, the
@@ -551,6 +553,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        orthogonalised K is blind to a shared input mean on the fresh law; SwiGLU's down input has mean fraction
        ≈ 0.70/r_eff at independent init; O reads the attention-output covariance), and the depth factor L^(α−1) needs
        transported coherence Θ(L) and order-one stripped transport, proved only for one example with a scalar output.
+       Verify the proposed structural capture certificates and, if sound, expose capture, persistence and depth
+       obligations in Muon derivations (`adam_clock_rule.md`, seventh follow-up).
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
