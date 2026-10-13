@@ -35,7 +35,6 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
-import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -1830,11 +1829,16 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-@functools.cache
-def _isolated_attribute_corpora():
-    module = importlib.import_module(__name__)
-    return tuple((name, pickle.dumps(getattr(module, name)(), protocol=pickle.HIGHEST_PROTOCOL))
-                 for name in ("_attribute_corpus", "_attribute_supplemental_calls"))
+def _isolated_attribute_corpus():
+    queries, failed, arms, calls = _attribute_corpus()
+    isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
+                           for args, reads in calls)
+    return queries, list(failed), arms, isolated_calls
+
+
+def _isolated_attribute_supplemental_calls():
+    candidates, calls = _attribute_supplemental_calls()
+    return list(candidates), tuple(calls)
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -1908,8 +1912,8 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name, serialized in _isolated_attribute_corpora():
-        corpus = pickle.loads(serialized)
+    for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
+                         ("_attribute_supplemental_calls", _isolated_attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 

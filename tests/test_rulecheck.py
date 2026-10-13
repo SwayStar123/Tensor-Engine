@@ -1,6 +1,6 @@
 """The Lean model of the rules reads the claims' coefficients from a generated file: it must be fresh, and must
 cover every claim `tensor_engine/rules.py` reads. (The model itself is compared with rules.py by
-tests/test_rulecheck_differential.py; its soundness theorems are checked with the other areas' proofs by
+tests/rulecheck_differential_shared.py; its soundness theorems are checked with the other areas' proofs by
 tests/test_claims.py, area RuleCheck.)
 
 The coverage gates: every registered kind is modelled or listed (`test_every_kind_is_modelled_or_listed`), and every
@@ -93,7 +93,7 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
     from tensor_engine.assumptions import POSITIONS_RANK, Structure
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import Balanced, UnitRMS
-    from tests import test_rulecheck_differential as differential
+    from tests import rulecheck_differential_shared as differential
 
     transforms = [getattr(opt, "transform", None) for opt in differential.OPTS.values()]
     checked = {type(transform).__name__ for transform in transforms if isinstance(transform, (Balanced, UnitRMS))}

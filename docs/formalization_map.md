@@ -44,7 +44,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 |---|---|
 | rule | The claim's coefficients are read by derivation code (rules, primitives, calculus transforms, `sde`, ...). Single source: change the claim and the rule changes; `tests/test_claims*.py` check it. |
 | executor | The claim is read by the training code path (`torch_optim`, `walk`, ...). |
-| rule model | The Lean model of `rules.py` (`Rules/Model.lean` and the modules it is built from), which `tests/test_rulecheck_differential.py` checks equal to the Python on every rule call of real derivations, and the theorems whose statements are about it (found by Lean from the statements, not the area names). The differential test samples the model; it does not prove it equal. |
+| rule model | The Lean model of `rules.py` (`Rules/Model.lean` and the modules it is built from), which `tests/rulecheck_differential_shared.py` checks equal to the Python on every rule call of real derivations, and the theorems whose statements are about it (found by Lean from the statements, not the area names). The differential test samples the model; it does not prove it equal. |
 | ops | The executable ops (`Ops*.lean`), which `tests/test_lean_differential*.py` check equal to `torch_ops.py` within 1e-12. |
 | TP | The claim is read only by the Tensor Programs limit calculator (`tensor_engine/tp/`). The TP comparison checks the calculator's limits against the engine's exponents: validation tooling, not the engine. |
 | cited | No code reads the claim, but its `used_by` names live engine code. The link is prose plus, at best, a numeric test (e.g. `torch_optim`'s closed forms in `tests/test_claims_schedules.py`). |

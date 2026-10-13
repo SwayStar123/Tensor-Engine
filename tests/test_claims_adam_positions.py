@@ -84,15 +84,11 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     for start in range(0, trials, chunk):
         c = min(chunk, trials - start)
         Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)
-        X = Z @ At.T                                          # (c, n, K)
-        G = X @ gt.T                                          # (c, n, m)
-        acts, terms = [], []
-        for t in range(c):
-            step = Elementwise().execute(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
-            acts.append(X[t, :, q] @ step)                    # (m,)
-            terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
-        out.append(torch.stack(acts))
-        ss_terms.append(torch.stack(terms))
+        tested = (Z @ At[q]).unsqueeze(-1)                    # (c, n, 1)
+        G = Z @ (At.T @ gt.T)                                 # (c, n, m)
+        step = Elementwise().execute(G.reshape(-1, G.shape[-1]), {}, 1, BETAS, eps).reshape_as(G)
+        out.append((tested * step).sum(dim=1))
+        ss_terms.append(((tested * step) ** 2).mean(dim=1))
     return torch.cat(out).numpy(), torch.cat(ss_terms).numpy()
 
 

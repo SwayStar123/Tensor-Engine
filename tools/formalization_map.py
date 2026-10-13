@@ -16,7 +16,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
-   (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
+   (`tests/rulecheck_differential_shared.py`). A declaration counts for it when it is reachable from the model's
    module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
