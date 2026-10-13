@@ -1,4 +1,7 @@
 # Done
+- **P0.1 imposed residual scales (2026-10-13).** Imposed scales constrain the maximal forward input scale; a
+  subdominant initialized alternative remains free, while a dominating mismatch rejects.
+
 - **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
   TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
 
@@ -485,8 +488,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
-    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
-    is non-lazy; the derivation dump is byte-identical.
+    `unmet()` says so) and a pinned SP init is non-lazy; the derivation dump is byte-identical.
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from

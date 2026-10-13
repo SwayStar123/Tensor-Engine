@@ -172,8 +172,7 @@ def test_the_gauge_orbit_stays_in_S_with_the_slack_of_every_exact_row(name):
                     assert sum(k * z[i] for i, k in form.items()) == sum(k * x[i] for i, k in form.items())
 
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam", "AttentionScaledAdam",
-                                  "PrenormTanhHalfSgd"])
+@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam", "AttentionScaledAdam"])
 def test_maximising_the_pivots_first_returns_the_engine_point(name):
     """Lean's `pivots_first`, run through `solve._solve_axis`: any order that lists the pivots first, in the engine's
     relative order, and then the other objectives in any order, gives x* on every objective (the pivots are maximised,
