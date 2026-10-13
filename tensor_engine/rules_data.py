@@ -16,8 +16,9 @@ from .sde import TrainingScale
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 4
-COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta")
+SCHEMA_VERSION = 5
+COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
+                "one_minus_beta1", "one_minus_beta2")
 
 
 @dataclass(frozen=True)
@@ -305,14 +306,16 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
-            elif status == "not_applicable" and coefficient in ("lr", "eps", "weight_decay", "one_minus_beta"):
+            elif status == "not_applicable" and coefficient in ("lr", "eps", "weight_decay",
+                                                                  "one_minus_beta1", "one_minus_beta2"):
                 values[coefficient] = None
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
-                            values["eps"], values["weight_decay"], values["one_minus_beta"], assumes=assumes,
+                            values["eps"], values["weight_decay"], values["one_minus_beta1"],
+                            values["one_minus_beta2"], assumes=assumes,
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}

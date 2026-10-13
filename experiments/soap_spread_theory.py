@@ -45,14 +45,14 @@ def draw(factors, positions: int, gen) -> torch.Tensor:
 
 def measure(n_out, n_in, decay_out, decay_in, positions, beta=0.99, steps=None, seed=0, reps=60, transform=None):
     """Energy statistics of fresh gradients over the executed eigenbases: (PR_left, PR_right) as ratios of expectations
-    and as means of ratios. ``beta`` is the statistics' EMA (``stat_beta``); the optimizer's betas are the default."""
-    transform = transform or Rotated(stat_beta=beta)
+    and as means of ratios. ``beta`` is the executed second-moment clock."""
+    transform = transform or Rotated()
     steps = steps or math.ceil(8 / (1 - beta))
     gen = torch.Generator().manual_seed(seed)
     factors = gradient_factors(n_out, n_in, decay_out, decay_in, gen)
     state: dict = {}
     for t in range(1, steps + 1):
-        transform.execute(draw(factors, positions, gen), state, t, BETAS, EPS)
+        transform.execute(draw(factors, positions, gen), state, t, (BETAS[0], beta), EPS)
     sums = np.zeros(4)
     ratios = np.zeros(2)
     for _ in range(reps):

@@ -525,6 +525,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: an automated reproducible wheel/sdist build and fresh-venv install check (with and without the `torch`
        extra), then a versioned PyPI release.
+    6. **Memory-class batch / duration rule.** Transform-owned slow/fixed/hybrid configuration, shared wrapper
+       resolution and cross-path clock regressions are done. Open: prospective shipped-path validation per memory class; derive
+       stationary response and integrated covariance for fixed-beta post-filter transforms; cover Lion's
+       direct-gradient weight, rotating frames and sphere retractions, which remain undetermined; support separate
+       component dampings for grafts.
+
     6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
        transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
        scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so

@@ -77,7 +77,7 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(), TrainingScale("signal")):
+                    for ts in (None, TrainingScale(), TrainingScale(first_moment="signal", second_moment="signal")):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -92,13 +92,14 @@ def derivation() -> str:
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
                   "soapfull": Rotated(True, True, rank="full"),
                   "soapspread": Rotated(True, True, spread=(rules.frac("3/4"), 0)),
-                  "graft": Grafted(Elementwise(), Kronecker(0.25, 0.25))}
+                  "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
     for e in (0, 1, -1):
         for p in (None, 1, 2):
-            for reg in ("noise", "signal"):
-                buf.append(f"sde e={e} p={p} {reg}: {sde.schedule(scale=TrainingScale(reg), update_power=e, eps_power=p)}")
+            for label, scale in (("noise", TrainingScale()),
+                                 ("signal", TrainingScale(first_moment="signal", second_moment="signal"))):
+                buf.append(f"sde e={e} p={p} {label}: {sde.schedule(scale=scale, update_power=e, eps_power=p)}")
     buf.append(f"sde legacy: {sde.schedule(True)} {sde.schedule(False)}")
     buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
     n = Mono.of(width=1)
@@ -164,7 +165,7 @@ def _mono(d):
     return None if d is None else Mono.from_dict({a: Fraction(p) for a, p in d.items()})
 
 
-RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta")
+RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
 def _write_frozen_rules(frozen) -> None:
@@ -535,10 +536,10 @@ def optimizer_section() -> list[str]:
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
     # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
-    default_settings = dict(stat_beta=0.99, momentum=0.95, e_left=0.25, e_right=0.25, every=10)
+    default_settings = dict(momentum=0.95, e_left=0.25, e_right=0.25, every=10)
     for kind in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
         for settings, betas in (({}, (0.9, 0.99)),
-                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2, "stat_beta": 0.9},
+                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2},
                                  (0.8, 0.95))):
             torch.manual_seed(0)
             w, w3, b = _params()
