@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area TrainedRules (`TensorEngine/Generated/TrainedRules.lean`, generated
    from `tensor_engine/claims/trained_rules.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedRules/`. -/
 import TensorEngine.Generated.TrainedRules
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 import TensorEngine.Proofs.TrainedRules.NaturalThm
 import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.InProbMlp

@@ -10,7 +10,6 @@
    induction over the steps), `Limit` (the limit theorems), `Rank` (RankStableG from the transposed pivots), `Pivots` (the transposed
    pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
 import TensorEngine.Generated.AdamLimit
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 import TensorEngine.Proofs.Programs.InProb.Bridge
 

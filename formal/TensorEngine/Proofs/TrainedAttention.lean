@@ -21,7 +21,6 @@
      near-orthogonal), `GaussFwd` (`BaseOnly`), `GaussFinal` (the theorem), `GaussRes` (exact second moments for the
      probability: ⟨h, o⟩ and the scores), `GaussProb` (the probability of the event), `GaussHalf` (where it crosses 1/2). -/
 import TensorEngine.Generated.TrainedAttention
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedAttention.Concentration
 
 open MeasureTheory ProbabilityTheory

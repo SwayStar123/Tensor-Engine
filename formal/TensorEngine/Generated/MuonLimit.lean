@@ -3,7 +3,7 @@
 import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.ProgramDefs
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.Muon.Defs
 

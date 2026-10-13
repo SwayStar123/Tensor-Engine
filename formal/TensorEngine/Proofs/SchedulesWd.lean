@@ -3,7 +3,7 @@
    orthogonal updates of constant norm and its limit, (b) the decay that puts the equilibrium at a given radius and its
    two-sided bound, (c) on a sphere coupled decay is a pure lr rescaling. Imported by `Proofs/Schedules.lean`. -/
 import TensorEngine.Generated.Schedules
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 
 open Filter Topology
 

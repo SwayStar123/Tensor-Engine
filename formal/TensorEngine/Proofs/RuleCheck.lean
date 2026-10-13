@@ -38,7 +38,6 @@
      `ConcreteCatNorm.lean`: lower bounds carried through concatenations; `Violated.lean`: runs past a violated
      requirement (sound where no violation is upstream; not in general downstream). -/
 import TensorEngine.Generated.RuleCheck
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
 import TensorEngine.Proofs.RuleCheck.Backward
 import TensorEngine.Proofs.RuleCheck.Delta2

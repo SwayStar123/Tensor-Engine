@@ -4,7 +4,6 @@
    (Laplace's representation), `Chain` + `Numeric` (continued-fraction truncation bound), `Total` (assembly),
    `GeluBridge` (GELU and its backward). -/
 import TensorEngine.Generated.ErfBridge
-import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

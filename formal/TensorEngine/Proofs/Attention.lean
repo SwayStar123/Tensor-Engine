@@ -8,7 +8,7 @@
    <backward(dOut), dx>), and the softmax map is the row's Jacobian-vector product
    (`causalSoftmaxRow_hasDerivAt`). -/
 import TensorEngine.Generated.Attention
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 import TensorEngine.Proofs.Sums
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract

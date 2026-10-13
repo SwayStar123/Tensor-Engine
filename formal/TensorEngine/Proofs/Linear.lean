@@ -3,7 +3,7 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Linear.lean` checks they use no
    `sorry`. -/
 import TensorEngine.Generated.Linear
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 import TensorEngine.Proofs.Sums
 import TensorEngine.Proofs.AttnCalc2.Grown
 

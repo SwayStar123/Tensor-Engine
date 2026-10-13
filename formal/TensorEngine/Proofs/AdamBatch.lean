@@ -9,7 +9,6 @@
    `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems), `Rank`
    (RankStableG from the transposed pivots). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
 import TensorEngine.Generated.AdamBatch
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AdamBatch.DiagThm
 import TensorEngine.Proofs.AdamBatch.GramThm
 import TensorEngine.Proofs.AdamBatch.Grad

@@ -1,7 +1,7 @@
 /- Definitions for the rate of the cross-input kernel (two inputs x, x' through the SAME weights; imported by
    `Generated/Rates.lean`): the centred Gaussian pair with covariance [[a, c], [c, b]] in Cholesky form, the
    pair kernel recursion, and the explicit constants. No proofs here; they are in `Proofs/Rates/Pair*.lean`. -/
-import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.Base
 
 open MeasureTheory ProbabilityTheory
 

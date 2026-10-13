@@ -1,4 +1,7 @@
 # Done
+- **Lean incremental imports (2026-10-13).** Added reverse-import branch reporting, split shared definition hubs and
+  Norm and Sums claims into one module per claim, and separated the executable rule model from its shared exponent definitions.
+
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 

@@ -1,5 +1,5 @@
 /- Regression fixtures for the statement classifier in `tools/lean_decl_deps.lean`. -/
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.Executable
 
 namespace TensorEngine.Rules
 

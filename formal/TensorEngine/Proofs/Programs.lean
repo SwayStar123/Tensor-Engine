@@ -37,7 +37,6 @@
    nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenMlp` / `FrozenMlpLimit` (the MLP
    training programs without pivot hypotheses))). -/
 import TensorEngine.Generated.Programs
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.Transpose.MasterT
 import TensorEngine.Proofs.Programs.Stein

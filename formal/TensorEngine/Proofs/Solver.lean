@@ -11,7 +11,6 @@
    (order independent), which compete (a certified witness; some unbounded alone, a certified ray), and the
    reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
 import TensorEngine.Generated.Solver
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Solver.MlpSgd
 import TensorEngine.Proofs.Solver.MlpAdam
 import TensorEngine.Proofs.Solver.MlpMuon

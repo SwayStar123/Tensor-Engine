@@ -4,7 +4,7 @@
    short causal convolution's window sum, and the bounded decay gate. One `<claim>_identity_holds` and one
    `<claim>_scaling_holds` per claim. -/
 import TensorEngine.Generated.Recurrence
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
 
 open MeasureTheory ProbabilityTheory
 

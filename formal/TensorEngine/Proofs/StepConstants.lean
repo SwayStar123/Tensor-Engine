@@ -7,7 +7,6 @@
    map's second moment), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance), `Wishart` (the second
    moments of a Gaussian map composed after a fixed Jacobian, through the fourth-moment identity of Gaussian coordinates). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
 import TensorEngine.Generated.StepConstants
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.StepConstants.Expect
 import TensorEngine.Proofs.StepConstants.Chi

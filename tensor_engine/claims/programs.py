@@ -16,7 +16,7 @@ from .core import Claim, claim_exports
 
 AREA = "Programs"
 # definitions the statements are about
-LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
+LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.CholeskyDefs", "TensorEngine.Proofs.Programs.Transpose.Defs",
                 "TensorEngine.Ops.Elementwise", "TensorEngine.Proofs.Gelu.Pointwise",
                 "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.Training.Defs",
                 "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.General.X.MlpDefs",

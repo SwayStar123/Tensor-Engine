@@ -2,7 +2,6 @@
    from `tensor_engine/claims/update_norms.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
    claim has an exponent reading) per claim. Helper names carry the prefix `un` (the root file imports every area). -/
 import TensorEngine.Generated.UpdateNorms
-import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

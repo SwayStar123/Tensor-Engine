@@ -3,7 +3,6 @@
    exponent reading); `TensorEngine/Axioms/Pairing.lean` checks they use no `sorry`. Helper lemmas live in
    `TensorEngine/Proofs/Pairing/Lemmas.lean` (namespace `TensorEngine.Pairing`). -/
 import TensorEngine.Generated.Pairing
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.Pairing.Lemmas
 

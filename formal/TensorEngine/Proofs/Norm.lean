@@ -2,8 +2,14 @@
    from `tensor_engine/claims/norm.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Norm.lean` checks they use no
    `sorry`. -/
-import TensorEngine.Generated.Norm
-import TensorEngine.Proofs.Common
+import TensorEngine.Generated.Norm.RmsNormOutput
+import TensorEngine.Generated.Norm.RmsNormOutputNonuniform
+import TensorEngine.Generated.Norm.RmsNormBackward
+import TensorEngine.Generated.Norm.RmsNormBackwardAdjoint
+import TensorEngine.Generated.Norm.L2NormOutput
+import TensorEngine.Generated.Norm.L2NormBackward
+import TensorEngine.Generated.Norm.L2NormBackwardAdjoint
+import TensorEngine.Proofs.Common.Rpow
 
 open MeasureTheory ProbabilityTheory
 

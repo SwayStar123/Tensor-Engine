@@ -8,7 +8,6 @@
    `FirstStep` (exact symmetry arguments on the frozen program: the first-step gradient at the attention logits and the
    first-step scores vanish in the limit). -/
 import TensorEngine.Generated.AttentionHeads
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttentionHeads.Limit
 import TensorEngine.Proofs.AttentionHeads.Grad
 import TensorEngine.Proofs.AttentionHeads.OneHot

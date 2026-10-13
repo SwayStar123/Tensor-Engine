@@ -3,7 +3,8 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Elementwise.lean` checks they use no
    `sorry`. -/
 import TensorEngine.Generated.Elementwise
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Common.Rpow
+import TensorEngine.Proofs.Common.Moments
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Gelu.Elementwise
 
