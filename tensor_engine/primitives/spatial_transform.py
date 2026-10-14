@@ -1,0 +1,130 @@
+"""Fixed padding and nearest-neighbour resizing of physical spatial axes."""
+from __future__ import annotations
+
+from .. import provenance, rules
+from ..exponents import ONE
+from .base import Primitive, passes
+
+
+def _inserts_constant(transform) -> bool:
+    """Padding writes a nonzero constant only where some amount is positive (negative amounts crop)."""
+    return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
+
+
+class SpatialTransform(Primitive):
+    kind = "spatial_transform"
+    builders = ("spatial_transform",)
+
+    @staticmethod
+    def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
+        return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
+                         input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
+
+    def forward(self, op, xs, p, ctx):
+        return [xs[0], ONE] if _inserts_constant(op.attrs["transform"]) else [xs[0]]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._keep(dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return [g]
+
+    def homogeneous(self, op):
+        return () if _inserts_constant(op.attrs["transform"]) else (0,)
+
+    def coordinate_scale_input(self, op, dims):
+        return 0 if self.homogeneous(op) else None
+
+    def carried(self, op):
+        return op.inputs
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return ins[0]
+
+    def forward_zero(self, op, z, pz):
+        return z[0] and not _inserts_constant(op.attrs["transform"])
+
+    def backward_zero(self, op, z, pz):
+        return [False], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d)
+
+    def invariance(self, op, out, copies):
+        return [passes(out)]
+
+    def init_parity(self, op, xs, sweep):
+        return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
+
+    def run(self, op, xs, w, ctx):
+        import torch.nn.functional as F
+
+        transform = op.attrs["transform"]
+        if transform[0] == "pad":
+            _, pad, value = transform
+            return F.pad(xs[0], pad, mode="constant", value=value)
+        if transform[0] == "interpolate":
+            return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
+        raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
+
+    def predict(self, op, xs, ctx):
+        raise NotImplementedError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
+
+    def first_step(self, op, xs, y, sc):
+        raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
+
+    def limit(self, op, model, xs, layer, name):
+        shape = op.attrs["input_shape"]
+        if len(xs[0].axes) != 3 or xs[0].axes[:2] != ("B", "P"):
+            raise NotImplementedError(
+                f"{name}: spatial_transform requires canonical TP (batch, positions, features) layout")
+        if len(shape) < 3 or len(op.inputs[0].dims) != 1 or shape[:2] != ("batch", op.inputs[0].dims[0]):
+            raise NotImplementedError(
+                f"{name}: spatial_transform requires canonical physical (batch, feature, spatial...) layout")
+
+        sizes = op.attrs["input_sizes"]
+        if len(sizes) != len(shape):
+            raise NotImplementedError(f"{name}: spatial_transform TP requires concrete physical input sizes")
+        spatial_sizes = sizes[2:]
+
+        def transform(value):
+            batch, positions, features = value.shape
+            expected = 1
+            for size in spatial_sizes:
+                expected *= size
+            if positions != expected:
+                raise ValueError(
+                    f"{name}: spatial_transform input has {positions} positions, expected {expected}")
+            physical = value.transpose(1, 2).reshape(batch, features, *spatial_sizes)
+            return self.run(op, [physical], None, model.ctx).flatten(2).transpose(1, 2)
+
+        return model.smooth(transform, op, xs[0], model.act_axes(op.output.dims), name)
+
+    def limit_fluctuation(self, op, model, layer, exponent, coef):
+        raise NotImplementedError(
+            f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
+
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
+                                                          ("seq", 4), ("batch", 2)))
+
+
+def conformance_graph():
+    from ..graph import Graph
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    transformed = g.spatial_transform(spatial, "nearest", ("interpolate", (2, 3)),
+                                      input_shape=("batch", width, 2, 2), input_sizes=(2, 32, 2, 2))
+    transformed = g.spatial_transform(transformed, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25),
+                                      input_shape=("batch", width, 4, 6), input_sizes=(2, 32, 4, 6))
+    tokens = g.reshape(transformed, transformed.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
+    tokens.layout = ("batch", ONE, width)
+    averaged = g.position_mean(tokens, "mean", keepdim=True)
+    g.loss(g.linear(averaged, g.dim("out"), "W_out"))
+    return g

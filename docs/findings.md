@@ -11,6 +11,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [α = ½ depth-coherence measurements are finite-range evidence](findings_log.md#2026-10-14--α--½-depth-coherence-measurements-are-finite-range-evidence)
 
+- [Fixed spatial maps have exact TP execution](findings_log.md#2026-10-14--fixed-spatial-maps-have-exact-tp-execution)
+- [Spatial extent changes are not reshapes](findings_log.md#2026-10-14--spatial-extent-changes-are-not-reshapes)
+
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
 
 - [Full-order radial VJPs retain epsilon past diagnostic crossovers](findings_log.md#2026-10-14--full-order-radial-vjps-retain-epsilon-past-diagnostic-crossovers)
@@ -124,6 +127,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-14)
+
+Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
+reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
+rules remain open and reject explicitly.
 
 For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
 epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity

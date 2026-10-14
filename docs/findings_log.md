@@ -36,6 +36,19 @@ Lean: under AdamW the displacement follows from P's prefix bound and the own sum
 α = ½); both are unproved for gradient histories. The init maps' cross terms vanish in expectation when the history
 ignores each block's last init matrix (`prenorm_transformer_alpha_half_sym_prefix`).
 
+## 2026-10-14 — Fixed spatial maps have exact TP execution
+
+Padding, cropping and nearest interpolation act on every coefficient of a Tensor Programs series through the same
+fixed coordinate map; nonzero padding is affine and contributes its constant only to the leading coefficient. Exact
+TP execution is therefore available, while covariance-aware fluctuation statistics remain open.
+
+## 2026-10-14 — Spatial extent changes are not reshapes
+
+Constant padding inserts values and shifts coordinates; nearest interpolation duplicates coordinates and sums their
+gradients. Encoding either as a reshape therefore gave false value-preservation, moment and identity-backward
+first-step claims. A dedicated spatial-transform primitive now owns exact execution and extent provenance, while
+moment, first-step and Tensor Programs rules reject explicitly pending covariance-aware laws.
+
 ## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
 
 The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,

@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
+  interpolation with exact execution and extent tracking; covariance-based statistics remain open.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
