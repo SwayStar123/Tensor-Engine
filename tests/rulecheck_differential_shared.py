@@ -50,7 +50,7 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
 from tensor_engine.exponents import Envelope
-from tensor_engine.assumptions import POSITIONS_RANK
+from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import along_scale, total_size
@@ -335,9 +335,9 @@ GRAPHS = {
     "rope_fixed_input": rope_on_fixed_input,
 }
 OPTS = {**SHARED_OPTIMIZERS,
-        # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
+        # Muon with an explicit per-step hard-use rank cap (update_ranks; FLAT_UPDATE_ACTION's cap term)
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
-        # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
+        # a rank cap that follows each use's hard outer-product count (`USES_RANK`, resolved by the linear rule)
         "balanced": Chain(Balanced()),
         # fixed shape-rescaling of Muon's entries; represented by the resulting parameter scales and flat structure
         "muon_rms": Chain(UnitRMS())}
@@ -401,9 +401,9 @@ def _assumption_fields(a: Assumptions) -> dict:
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,
-            # a name's cap is the last entry of the dict; the sentinel `POSITIONS_RANK` goes in its own list
-            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != POSITIONS_RANK) or "-",
-            "urp": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == POSITIONS_RANK) or "-", "ic": ic,
+            # a name's cap is the last entry of the dict; the sentinel `USES_RANK` goes in its own list
+            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
+            "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-"}
 
@@ -425,7 +425,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth"):
+    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "depth"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
@@ -883,7 +883,7 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     if graphs is None or "frontier_depth_read" in graphs:
         graph = partial_depth_read_graph()
         assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                                  update_ranks=(("read", POSITIONS_RANK),))
+                                  update_ranks=(("read", USES_RANK),))
         xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
         for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
                        ([Mono.of(width=Fraction(2, 9)), None],
@@ -1530,10 +1530,10 @@ def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
 @pytest.mark.parametrize("contribution", ("query_update", "grown_query"))
 @requires_lean
 def test_depth_read_delta_separates_query_contributions(contribution, monkeypatch):
-    """Both query-change paths resolve the per-use positions rank cap like the Lean model."""
+    """Both query-change paths resolve the per-use hard-use rank cap like the Lean model."""
     graph = partial_depth_read_graph()
     assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                              update_ranks=(("read", POSITIONS_RANK),))
+                              update_ranks=(("read", USES_RANK),))
     xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
     if contribution == "query_update":
         dxs = [None, None]
@@ -1715,7 +1715,7 @@ def _attribute_rule_args(impl, op):
                                [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))],
                                Mono(), scales, Mono(), Mono(),
                                replace(a, update_alignment=alignment,
-                                       update_ranks=((op.param.name, POSITIONS_RANK),) if op.param else ()),
+                                       update_ranks=((op.param.name, USES_RANK),) if op.param else ()),
                                channel)
 
 
@@ -1798,8 +1798,8 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     assert collected()[0] is queries
     assumptions = [args[-2] for args, _ in calls]
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
-    assert any(rank != POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert any(rank == POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
 
 
@@ -2157,7 +2157,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
 
     def rank(op, assumptions):
         cap = real(op, assumptions)
-        if cap is not None and dict(assumptions.update_ranks).get(op.param.name) != POSITIONS_RANK:
+        if cap is not None and dict(assumptions.update_ranks).get(op.param.name) != USES_RANK:
             return cap + op.attrs.get("helper_finite_rank", Mono())
         return cap
 
@@ -2166,7 +2166,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
-    assert dict(args[-2].update_ranks)[args[2].param.name] != POSITIONS_RANK
+    assert dict(args[-2].update_ranks)[args[2].param.name] != USES_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
         _assert_attribute_encoding({key: witnesses[key]})
 
@@ -2262,6 +2262,7 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
 
 @pytest.mark.parametrize(("field", "encoded", "discarded"), [
     ("positions", "positions=width:2", "positions=_"),
+    ("uses", "uses=batch:6", "uses=_"),
     ("action_positions", "action_positions=width:3", "action_positions=_"),
     ("backward_action_positions", "backward_action_positions=depth:4", "backward_action_positions=_"),
     ("batched", "batched=1", "batched=0"),
@@ -2276,7 +2277,7 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
     op = graph.grouped(graph.input("x", (members, inp), encoding="dense"), members, out, "W",
                        positions=Mono.of(width=2)).producer
     op.attrs.update(action_positions=Mono.of(width=3), backward_action_positions=Mono.of(depth=4),
-                    support=Mono.of(batch=5), support_over=out)
+                    uses=Mono.of(batch=6), support=Mono.of(batch=5), support_over=out)
 
     def serialize():
         query, _ = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(),

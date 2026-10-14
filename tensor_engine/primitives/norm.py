@@ -55,6 +55,8 @@ class Norm(Primitive):
             attrs["default_eps"] = True
         if constant_gain != 1.0:
             attrs["constant_gain"] = constant_gain
+        if p is not None:
+            attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -107,6 +109,12 @@ class Norm(Primitive):
 
     def eps_dominated(self, op, z):
         return z[0]
+
+    def eps_moment(self, op, ins):
+        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+            return None
+        moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
+        return moment + total_size(op.attrs["over"]) if op.attrs.get("norm_kind", "rms") == "l2" else moment
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic

@@ -12,10 +12,21 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
 - [Multi-axis diagnostics do not detect coupling](findings_log.md#2026-10-14--multi-axis-diagnostics-do-not-detect-coupling)
 - [Coupled envelopes require global coverage](findings_log.md#2026-10-14--coupled-envelopes-require-global-coverage)
+
+- [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
+- [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
+- [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
+
+- [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
+
+- [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)
+- [CompleteP and engine differ on α = ½ hidden decay](findings_log.md#2026-10-14--completep-and-engine-differ-on-α--½-hidden-decay)
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
 
 - [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
+
+- [Executed AdamW witnesses require positive epsilon](findings_log.md#2026-10-14--executed-adamw-witnesses-require-positive-epsilon)
 
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
@@ -117,9 +128,13 @@ Under Muon or HyperP, a router whose expert count and input width grow together 
 although either coordinate axis alone is nondegenerate; whether real MoE gradients realize the assumed alignment is
 unverified.
 
+
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
 recorded, while preregistered rows remain unchanged.
+
+The fixed-head trained-transformer bound matches executed AdamW only at positive epsilon. Its constructed history
+establishes hypothesis satisfiability and nonzero parameter steps, not a positive transformer-stream displacement.
 
 Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined.
@@ -144,6 +159,13 @@ when those coordinates retain independent parameter slices through reshapes, but
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
 
+Four-step attention and MLP residual changes of the pre-norm transformer (Adam) have depth order zero, as the engine
+predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
+factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
+The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
+rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
+([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
 residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
@@ -201,7 +223,11 @@ before they are relied on.
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
-    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
+    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
+    hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
+  - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
+    engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
+    change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
   - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
     preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
     have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
@@ -247,6 +273,8 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
+  - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
+    correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.

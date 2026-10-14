@@ -26,18 +26,18 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import POSITIONS_RANK, Stated, Structure
+from .assumptions import USES_RANK, Stated, Structure
 from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
-    "A Sinkhorn-balanced update of a rank-R gradient (R: the independent positions per step, times the momentum's "
+    "A Sinkhorn-balanced update of a rank-R gradient (R: the hard outer-product terms per step, times the momentum's "
     "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
     "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact "
-    "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 need the positions' "
-    "terms to be comparable and nearly orthogonal, as for Muon's flat spectrum.")
+    "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 require comparable, "
+    "nearly orthogonal terms, as for Muon's flat spectrum.")
 
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
@@ -182,18 +182,18 @@ class Balanced(Transform):
     fan-in vector per output coordinate, e.g. a head's per-vocabulary rows) or "out" (columns: one fan-out vector per
     input coordinate, e.g. an embedding's per-token columns); `transposed` swaps it, so a table stored (vocab, d)
     normalises its token rows either way. ``rank``: R, the rank of the gradient it balances, as for `Orthogonal`:
-    "positions" (default: R grows like each use's independent positions per step, `Graph.linear`'s ``positions``),
+    "uses" (default: R follows each use's hard outer-product count, `Graph.linear`'s ``uses``),
     "full" (R >= every fan), "one", or a Mono. ``momentum``: b (not published; Muon's 0.95 by default).
 
     Exponents (claims): entries O(1), exponent 0, whatever the gradient's scale (BALANCED_UNIT_ROWS: unit-RMS rows,
     degree-0 homogeneous, no damping: ``tau`` is relative); structure "flat" with cap R (BALANCED_DIAGONAL: the step is
     a diagonal rescaling of its input, rank <= R; BALANCED_RANK_ONE_SIGN: on a rank-one gradient a sign outer product,
-    aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the positions dilute it only down
+    aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the rank dilutes it only down
     to the smaller fan, and not at all on a matrix with a fixed fan (embedding, head), unlike Adam's entrywise sign.
     Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
     balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the confinement null measures the executed
     map at each shape (`null_map_sampler`)."""
-    rank: str | Mono = POSITIONS_RANK
+    rank: str | Mono = USES_RANK
     momentum: float = 0.95
     tau: float = 1e-3
     iterations: int = 11
@@ -209,8 +209,8 @@ class Balanced(Transform):
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):
                 raise ValueError(f"Balanced rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one", POSITIONS_RANK):
-            raise ValueError(f"Balanced rank {self.rank!r}: 'positions', 'full', 'one' or a Mono")
+        elif self.rank not in ("full", "one", USES_RANK):
+            raise ValueError(f"Balanced rank {self.rank!r}: 'uses', 'full', 'one' or a Mono")
         if self.iterations < 1 or self.iterations % 2 == 0:
             raise ValueError(f"Balanced iterations {self.iterations}: an odd number (rows first and last)")
         if self.side not in ("in", "out"):
@@ -231,7 +231,7 @@ class Balanced(Transform):
     @property
     def cap(self):
         """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): None for "full", ONE for "one",
-        `POSITIONS_RANK` (resolved per use by the linear rule), or the Mono."""
+        `USES_RANK` (resolved per use by the linear rule), or the Mono."""
         if self.rank == "full":
             return None
         return ONE if self.rank == "one" else self.rank

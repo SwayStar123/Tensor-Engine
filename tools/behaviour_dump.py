@@ -59,6 +59,8 @@ def derivation() -> str:
             for t, v in getattr(d, name).items():
                 out.append(f"  {name} {t}: {v}")
         out.append(f"  issues={d.issues}")
+        if d.assumed:
+            out.append(f"  assumed={d.assumed}")
         out.append(f"  factors={dict(d.factors)}")
         out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")
         return "\n".join(out)

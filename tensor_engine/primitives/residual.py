@@ -46,15 +46,18 @@ class Residual(Primitive):
         if normalized is not None:
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
+        uses = graph._parameter_uses(stream, stream.dims, name=name) if param is not None else None
         imposed = {"imposed_scale_inputs": (1,)} if scale is not None and scale != ONE else {}
-        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, **imposed,
-                         free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, uses=uses,
+                         **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        # the renormalisation divides by sqrt(ms + eps)
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
+
+    def eps_moment(self, op, ins):
+        return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

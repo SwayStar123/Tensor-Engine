@@ -596,13 +596,13 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
-    the rank of the gradient it orthogonalises: at most the linearly independent positions per step (batch x
+    the rank of the gradient it orthogonalises: at most the hard outer-product terms per step (batch x
     sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
     ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the per-step independent
-    terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
+    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the hard per-step
+    outer-product terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
     rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like

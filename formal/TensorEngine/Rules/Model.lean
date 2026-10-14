@@ -35,7 +35,7 @@ structure Assumptions where
   gradientScale : String := "training"
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
-  positionsRank : List String := []         -- parameters whose cap is `POSITIONS_RANK` (this use's positions); disjoint from `updateRanks`
+  usesRank : List String := []              -- parameters whose cap is `USES_RANK` (this use's hard count); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
@@ -57,6 +57,7 @@ structure OpInfo where
   paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
   transpose : Bool := false          -- attrs.get("transpose")
   positions : Option Exp := none     -- attrs.get("positions", ONE)
+  uses : Option Exp := none          -- attrs.get("uses", ONE)
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
@@ -192,17 +193,17 @@ def positionsOf (op : OpInfo) : Exp := op.actionPositions.getD (op.positions.get
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
 
 /-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
-    cap; the sentinel `POSITIONS_RANK`: this use's declared positions). A parameter is in one of the two lists
+    cap; the sentinel `USES_RANK`: this use's hard outer-product count). A parameter is in one of the two lists
     (a Python dict has one entry per name; the test serialises it so). -/
 def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   let name ← need op.paramName "op.param"
-  if a.positionsRank.contains name then return some (op.positions.getD Exp.one)
+  if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
 def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op) (← rankOf op a)
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
   let mut out := []
   if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
   if let some grown := p.bind (·.grown) then

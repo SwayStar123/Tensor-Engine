@@ -265,6 +265,20 @@ def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
     assert torch.allclose(after / before, ratio.view(1, 1, 4, 1).expand_as(after), atol=1e-5)
 
 
+def test_gain_matches_one_repeated_dimension_occurrence_from_the_right():
+    g = Graph()
+    width = g.dim("width", width=1)
+    gain = g.gain(g.input("x", (width, width)), "gain", (width,)).producer
+    assert gain.attrs["uses"] == Mono.of(width=1)
+
+
+def test_gain_rejects_a_dimension_absent_from_the_input_with_parameter_context():
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1))
+    with pytest.raises(ValueError, match="gain.*parameter dims"):
+        g.gain(x, "gain", (g.dim("other"),))
+
+
 def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     """Parameters named by module path ('h.0.c_attn.weight') contain dots, which torch forbids in a module's names:
     `GraphModel` keeps them under a stand-in character and reads them back as given, so a traced model runs on the
