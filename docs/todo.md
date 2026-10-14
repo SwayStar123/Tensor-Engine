@@ -539,7 +539,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (unfold, padding, interpolation and transposed convolution),
        noncanonical reduction layout support,
        growing-count scaling rules,
-       concatenation over physical axes,
        exact tied-leading max-pool TP expansions, position-mean and spatial-pool covariance-aware TP fluctuation
        transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
