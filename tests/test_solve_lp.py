@@ -100,6 +100,7 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
+    assert with_memo.sampled == without_memo.sampled
     assert with_memo.joint_optimality_unchecked == without_memo.joint_optimality_unchecked
     assert with_memo.issues == without_memo.issues
 
@@ -162,6 +163,63 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
     assert solve.highs_status(Ambiguous()) == getattr(status, expected)
     assert list(model.getLp().col_cost_) == [0.0, -1.0]
+
+@pytest.mark.parametrize("infeasible", [True, False])
+def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
+    from types import SimpleNamespace
+
+    graph = SimpleNamespace(params={})
+    variable = Var("mu", "weight")
+    unmet = {}
+
+    real_solver = solve._solve_axis
+
+    def axis_solver(rows, variables, order, axis, pinned, desiderata=()):
+        if desiderata and infeasible:
+            impossible = [(Affine(Mono(), ((variable, F(1)),)), "upper"),
+                          (Affine(Mono.of(width=1), ((variable, F(-1)),)), "lower")]
+            return real_solver(impossible, variables, order, axis, pinned)
+        return {variable: Fraction(0)}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
+                     {variable: {}}, lambda w: {}, lambda values, w: object(),
+                     lambda: (object(),), lambda d, w: True, unmet=unmet)
+    assert set(unmet) == {"depth=1, width=1"}
+    assert ("HiGHS Infeasible; stability constraints are infeasible"
+            if infeasible else "still violates") in unmet["depth=1, width=1"]
+    assert "Fraction(" not in unmet["depth=1, width=1"]
+    assert "{'" not in unmet["depth=1, width=1"]
+
+
+def test_couplings_combine_independent_axis_groups(monkeypatch):
+    """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
+    from types import SimpleNamespace
+
+    axes = ["a", "b", "c", "d"]
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        rate = lambda axis: weights.get(axis, F(0))
+        return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], [variable], [variable], axes,
+        {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    expected = {
+        Mono.of(a=1, c=1),
+        Mono.of(a=1, d=1),
+        Mono.of(b=1, c=1),
+        Mono.of(b=1, d=1),
+    }
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.kind == "min"
+    assert set(envelope.terms) == expected
+
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
     d = derive_for(mlp(), ADAM)

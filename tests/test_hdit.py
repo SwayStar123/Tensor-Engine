@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
 from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import FrontendError, trace
 
@@ -64,8 +64,12 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     d = hdit_half_derivation
     r = parameterize(d, ADAM)
     assert d.issues == []
-    assert r["time_in"].lr == Mono.of(width=-1, depth_outer="-1/2", depth_mid="-1/2")
-    assert any("joint optimality is not checked" in note for note in d.joint_optimality_unchecked)
+    # min over the two stacks, not the (conservative) product of both depths; sampled, not exact
+    lr = r["time_in"].lr
+    assert isinstance(lr, Envelope) and "mu[time_in]" in d.sampled
+    for outer, mid in ((16, 4), (4, 16), (9, 9)):
+        expected = max(outer, mid) ** -0.5          # the deeper stack binds
+        assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12
     assert r["enc.wq"].lr == Mono.of(width=-1, depth_outer="-1/2")
     assert r["mid.wq"].lr == Mono.of(width=-1, depth_mid="-1/2")
     assert r["merge"].lr == r["split"].lr == n(-1)
@@ -107,12 +111,13 @@ def test_hdit_stacks_found_by_building_two_depths():
             (r_declared[k].init_std, r_declared[k].lr, r_declared[k].eps), k
 
 
-def test_joint_optimality_is_unchecked_for_multi_axis_derivations(hdit_derivation, hdit_half_derivation):
+def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, hdit_half_derivation):
     from tensor_engine.model_zoo.models import deep_transformer
     ordinary = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
-    assert all("joint optimality is not checked" in note for note in ordinary.joint_optimality_unchecked)
-    assert all("joint optimality is not checked" in note for note in hdit_derivation.joint_optimality_unchecked)
-    assert all("joint optimality is not checked" in note for note in hdit_half_derivation.joint_optimality_unchecked)
+    assert ordinary.sampled == {} and hdit_derivation.sampled == {}
+    sampled = hdit_half_derivation.sampled
+    assert sampled and all(label.startswith(("mu[time_in]", "mu[map")) for label in sampled)
+    assert hdit_half_derivation.joint_optimality_unchecked == []
     # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
     # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
     # the shallower one dominate before the sum over blocks was counted)
@@ -130,8 +135,7 @@ def test_independent_level_widths_derive_cross_level_rules():
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {}
-    assert all("joint optimality is not checked" in note for note in d.joint_optimality_unchecked)
+    assert d.issues == [] and d.lazy() == {} and d.sampled == {}
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
     assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))

@@ -14,7 +14,8 @@ import torch
 from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
                            parameterize, sde)
 from tensor_engine import calculus
-from tensor_engine.exponents import mono_min
+from tensor_engine import Envelope, solve
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
@@ -102,15 +103,32 @@ def test_envelope_weight_decay_is_exact_on_every_ray(skew):
         assert wd.at(w) == 2 * (mu.at(w) - sigma.at(w)) - lr.at(w)
 
 
-def test_adam_with_positions_keeps_uncertified_product():
+def test_adam_with_positions_envelopes():
+    """With a positions-dependent lr = min(n^-1/2, positions^1/2 n^-1) (a sampled envelope), the init reading gives
+    wd = lr - 2 sigma and the update reading -lr, exactly on every ray of the returned rule."""
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     init = parameterize(d, ADAM, decay_radius="init")
     update = parameterize(d, ADAM)
-    assert any("joint optimality is not checked" in note for note in d.joint_optimality_unchecked)
+    pos = Mono.of(positions=F(1, 2))
+    assert init["W_q"].weight_decay == mono_min([n * F(1, 2), pos])
+    assert init["unembed"].weight_decay == mono_min([n * F(3, 2), pos + n])       # sigma = n^-1
     for name in ("W_q", "W_down", "unembed"):
-        assert isinstance(init[name].lr, Mono)
-        assert update[name].weight_decay == -init[name].lr
-        assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma
+        assert isinstance(init[name].lr, Envelope) and f"mu[{name}]" in d.sampled
+        assert update[name].weight_decay == -init[name].lr == mono_max([-t for t in init[name].lr.terms])
+        assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma, name
+
+
+def test_a_product_fallback_names_each_rule_it_leaves_unchecked(monkeypatch):
+    """Where the coupled pieces are not identified, each affected rule is the per-axis product and the diagnostic
+    names it; its weight decay follows the product."""
+    monkeypatch.setattr(solve, "_envelope", lambda found, samples: None)
+    d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
+    trained = ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up", "W_down", "unembed")
+    assert d.sampled == {} and d.joint_optimality_unchecked == [
+        f"mu[{name}]: positions, width coupled but pieces not identified; per-axis product kept, joint optimality is "
+        "not checked" for name in trained]
+    init = parameterize(d, ADAM, decay_radius="init")
+    assert init["W_q"].lr == n * -1 and init["W_q"].weight_decay == n * -1 - 2 * d.params["W_q"].sigma
 
 
 def test_unknown_radius_is_rejected():

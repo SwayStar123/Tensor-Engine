@@ -6,9 +6,11 @@ import random
 from fractions import Fraction
 
 import pytest
+from scipy.optimize import linprog
 
 from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
-from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
+from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
+                                        mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import dropout_stack, slow_stream
@@ -332,9 +334,76 @@ def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterate
 
 def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
     """The median of k axes as a max of pairwise mins grows with k; past `MAX_MONOMIALS` it is refused."""
-    axes = [Mono.of(**{f"a{i}": 1}) for i in range(9)]
-    with pytest.raises(ScaleTooComplex):
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
+    with pytest.raises(ScaleTooComplex, match="42 monomials"):
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def _has_positive_ray(rows) -> bool:
+    """An independent oracle (HiGHS, floating point): max s over s <= r . w, w >= 0, sum w = 1 is positive."""
+    if any(not r.powers for r in rows):
+        return False
+    axes = sorted({a for r in rows for a in r.axes})
+    result = linprog([0.0] * len(axes) + [-1.0], A_ub=[[-float(r.get(a)) for a in axes] + [1.0] for r in rows],
+                     b_ub=[0.0] * len(rows), A_eq=[[1.0] * len(axes) + [0.0]], b_eq=[1.0],
+                     bounds=[(0, None)] * len(axes) + [(None, 1)])
+    return -result.fun > 1e-9
+
+
+def _random_groups(rng, count, size, axes):
+    return tuple(tuple(Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in axes})
+                       for _ in range(rng.randint(1, size))) for _ in range(count))
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_ray_search_is_exact_against_an_independent_lp(seed):
+    rng = random.Random(seed)
+    for _ in range(25):
+        axes = rng.sample(AXES, rng.randint(1, 4))
+        rows = [r for (r,) in _random_groups(rng, rng.randint(1, 12), 1, axes) if r.powers] or [Mono.of(width=-1)]
+        ray = _positive_ray(rows)
+        assert (ray is not None) == _has_positive_ray(rows)
+        assert ray is None or all(r.at(ray) > 0 for r in rows)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_strict_minimiser_search_decides_le_as_the_exhaustive_choice_search(seed):
+    """`_violation` branches on each group's strict minimiser; the definition branches on any member below min F."""
+    rng = random.Random(seed)
+    for _ in range(10):
+        axes = rng.sample(AXES, rng.randint(2, 4))
+        f, g = _random_groups(rng, 2, 3, axes), _random_groups(rng, 4, 3, axes)
+        exhaustive = any(_has_positive_ray([m - h for h in choice for m in group])
+                         for group in f for choice in itertools.product(*g))
+        assert (_violation(f, g) is not None) == exhaustive
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_normal_form_keeps_the_value_on_every_ray(seed):
+    """Groups dropped by insertion and monomials dropped afterwards never change the max: checked both ways by the
+    exhaustive search and on sampled rays."""
+    rng = random.Random(seed)
+    axes = rng.sample(AXES, 3)
+    groups = _random_groups(rng, 6, 3, axes)
+    reduced = mono_max([mono_min(g) for g in groups])
+    for left, right in ((groups, _groups(reduced)), (_groups(reduced), groups)):
+        assert not any(_has_positive_ray([m - h for h in choice for m in group])
+                       for group in left for choice in itertools.product(*right))
+    assert all(reduced.at(w) == max(min(m.at(w) for m in g) for g in groups) for w in _rays(rng))
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_sum_drops_only_pairs_that_never_attain_it(seed):
+    """`Envelope.__add__` keeps the pairs of groups that attain the sum on an open set (`_summands`): equal, as a
+    function, to the max over all pairs; with groups that tie on an open set (min(a, b) and min(a, c) where a binds)."""
+    rng = random.Random(seed)
+    axes = rng.sample(AXES, 3)
+    a, b, c = (Mono.of(**{axis: 1}) for axis in axes)
+    x = mono_max([mono_min([a, b]), mono_min([a, c]), mono_min(_random_groups(rng, 1, 3, axes)[0])])
+    y = mono_max([mono_min(g) for g in _random_groups(rng, 4, 3, axes)])
+    every_pair = Envelope(tuple(tuple(m + h for m in g for h in k) for g in _groups(x) for k in _groups(y)))
+    assert x + y == every_pair
+    assert all((x + y).at(w) == x.at(w) + y.at(w) for w in _rays(rng))
 
 
 def test_redundant_expansion_is_reduced_before_the_size_bound():

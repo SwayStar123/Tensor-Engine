@@ -1,6 +1,9 @@
 # Done
-- **Restored joint rules (2026-10-14).** Joint solves again recover coupled parameter rules, including CompleteP's
-  alpha-half query/key learning-rate minimum; scalable exact normal-form comparison remains open.
+- **Exact normal form in polynomial time (2026-10-14).** `Envelope` comparison branches on each group's strict
+  minimiser (disjoint open cones of a hyperplane arrangement: polynomially many for a fixed number of axes), its LP
+  is an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and the normal
+  form inserts groups against the kept irredundant set. The frontier replicas' reductions (up to 103,079,215,104
+  Cartesian choices, refused past 65,536) now finish (findings 2026-10-14 'Normal form without a Cartesian search').
 
 - **Piecewise integration repairs (2026-10-14).** Positivity witnesses track the current returned terms, Muon's
   rank-capped spectral learning rate cancels the hard-use rank branch, and preregistration explanations match the

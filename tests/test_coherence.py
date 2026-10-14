@@ -1,7 +1,10 @@
-"""Adam's update coherence on coordinate axes and the uncertified coupled candidate."""
+"""Adam's update coherence: the engine derives lr ~ min(n^-1/2, sqrt(P_eff)/n) from the sign-update
+semantics alone (rules.update_gains), matching the Stein's-lemma formula in docs/findings.md. The joint rule is
+sampled (certificate-checked on the sampled rays), not exact."""
+import math
 from fractions import Fraction
 
-from tensor_engine import SGD, ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine import SGD, ADAM, Envelope, Graph, Mono, derive_for, parameterize
 
 
 def mlp_with_positions() -> Graph:
@@ -13,10 +16,13 @@ def mlp_with_positions() -> Graph:
     return g
 
 
-def test_engine_keeps_the_coordinate_axis_rule_without_a_cone_certificate():
+def test_engine_derives_adam_coherence_law():
     d = derive_for(mlp_with_positions(), ADAM)
-    assert parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
-    assert any("joint optimality is not checked" in note and "uncertified candidate" in note for note in d.joint_optimality_unchecked)
+    lr = parameterize(d, ADAM)["W_h"].lr
+    assert isinstance(lr, Envelope) and "sampled (certificate-checked on the samples)" in d.sampled["mu[W_h]"]
+    for n, p_eff in ((64, 16), (64, 4096), (1024, 16), (1024, 4096), (8192, 256)):
+        expected = min(n ** -0.5, math.sqrt(p_eff) / n)
+        assert abs(lr.value({"width": n, "positions": p_eff}) - expected) < 1e-12 * expected
 
 
 def test_fixed_positions_recover_mup():
@@ -26,11 +32,11 @@ def test_fixed_positions_recover_mup():
         if op.kind == "linear":
             op.attrs["positions"] = Mono()
     d = derive_for(g, ADAM)
-    assert d.joint_optimality_unchecked == [] and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
+    assert d.sampled == {} and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
 
 
 def test_sgd_updates_are_not_sign_like():
-    assert derive_for(mlp_with_positions(), SGD).joint_optimality_unchecked == []
+    assert derive_for(mlp_with_positions(), SGD).sampled == {}
 
 
 def test_sum_gains_special_cases():

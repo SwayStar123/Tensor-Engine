@@ -10,17 +10,30 @@ max(N^-1/2 k^-1/2, n^-1/2), where n is input width, N is expert count and k is e
 N = n with fixed k, both terms vanish as n^-1/2; either coordinate axis alone leaves the other term constant. Thus
 the engine diagnoses a linearized router activation. Real-gradient validation of the assumed aligned sum remains open.
 
-## 2026-10-14 — Multi-axis diagnostics do not detect coupling
+## 2026-10-14 — Normal form without a Cartesian search
 
-Without global cone coverage, the engine keeps the per-axis product as an uncertified candidate and reports that joint
-optimality is undetermined. The diagnostic does not supply evidence of coupling.
+`Envelope` comparison decided min F > max_k min H_k by searching every choice of one member per H_k: up to
+103,079,215,104 choices on DeepSeek-V4 / Muon (28 groups, 60 monomials, 4 axes), refused past 65,536, so the frontier
+replicas' shares fell back to bounds. Exact replacement, polynomial for a fixed number of axes d:
+- the violating rays form an open set, so one exists iff one exists where every H_k has a unique minimiser;
+  branching on that strict minimiser makes the partial choices disjoint open cones of the arrangement of the
+  hyperplanes m = h, at most O(N^(d-1)) for N hyperplanes, each visited node one LP;
+- the LP is the matrix game max over the simplex of min_r r . w, an integer-preserving simplex on d tableau rows whose
+  answer is checked either way (the ray on every row, or a Gordan certificate y >= 0, y . rows <= 0); Bland's rule
+  visits each basis once, so its pivots are polynomial for fixed d;
+- the normal form inserts groups one at a time against the kept irredundant set, so each check is against the output
+  so far, not all groups.
+DeepSeek-V4 / Muon's worst instance: 7 groups kept, 439 LPs, 1 s (was: not finished). Every replica derives
+(todo P0.10.1 has the measured work).
 
-## 2026-10-14 — Coupled envelopes require global coverage
+## 2026-10-14 — Coupled rules are sampled, not exact
 
-Fixed ray samples and finite differences cannot certify that a narrow binding cone was not omitted. Until exact
-parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the per-axis product
-as an uncertified candidate and reports that joint optimality is undetermined. This supersedes the 2026-10-12 interpretation that
-finite-ray reconstruction established coupled rules on every ray.
+`_couplings` (master's) reads coupled pieces off finite differences on fixed rays; a narrow cone between the samples
+where another piece binds would be missed. Its rules are returned as sampled: certificate-checked on the samples
+(`solve._verify_sampled_rules`), the gradients evaluated exactly at the returned rules and checked against each ray
+solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact evaluation adds an issue is not returned:
+the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
+reading that finite-ray reconstruction established coupled rules on every ray.
 
 ## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
 
@@ -311,7 +324,7 @@ derive coherence for momentum, decoupled decay, or stale optimizer histories. Se
 
 ## 2026-10-12 — Scales are piecewise monomials
 
-Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima. Until coupled-rule discovery has a global cone-coverage certificate, `derive` keeps the per-axis product and reports the limitation. Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
+Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima: coupled rules are sampled (2026-10-14 'Coupled rules are sampled, not exact'). Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
 
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 

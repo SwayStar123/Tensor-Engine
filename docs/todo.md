@@ -522,12 +522,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Piecewise representation and the previously derived joint rules are restored (`docs/done.md`). Coupled-rule
-       discovery still has no global cone coverage certificate. Open: exact parametric-LP/polyhedral
-       coverage; then exercise shipped `derive_for` in the Lean comparison using
-       its certificates, including an adversarial primitive that differs only on a narrow cone missed by the sampled
-       rays and a mutation that removes or alters a coupled piece. Normal-form comparison still needs an exact
-       output-sensitive replacement for its Cartesian search: frontier cases require up to 103,079,215,104 choices;
+       Joint rules (sampled, provisional): `_couplings` (master's) reads coupled mu / alpha pieces off sampled rays;
+       each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), the gradients
+       are evaluated exactly at the returned rules and checked against each ray solve's recorded evaluation
+       (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
+       (`Derivation.joint_optimality_unchecked`). Open: exact cone coverage (a parametric-LP / polyhedral certificate
+       that no cone between the samples binds another piece); then exercise shipped `derive_for` in the Lean comparison
+       using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the
+       sampled rays and a mutation that removes or alters a coupled piece;
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not

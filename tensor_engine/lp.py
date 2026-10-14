@@ -37,6 +37,8 @@ class Certificate:
     pin_values: dict[int, Fraction] = field(default_factory=dict)
     weights: dict[str, Fraction] = field(default_factory=dict)
     infeasible: dict[int, Fraction] = field(default_factory=dict)
+    samples: dict[str, Fraction] = field(default_factory=dict)
+    sample_inputs: dict[str, dict[int, Fraction]] = field(default_factory=dict)
 
     @property
     def order(self) -> list[int]:

@@ -10,8 +10,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
-- [Multi-axis diagnostics do not detect coupling](findings_log.md#2026-10-14--multi-axis-diagnostics-do-not-detect-coupling)
-- [Coupled envelopes require global coverage](findings_log.md#2026-10-14--coupled-envelopes-require-global-coverage)
+- [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
+- [Coupled rules are sampled, not exact](findings_log.md#2026-10-14--coupled-rules-are-sampled-not-exact)
 
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
@@ -149,9 +149,9 @@ covariance but incoherent sign action. A checked conditional claim tied to the p
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
 
-Envelope algebra and comparisons are exact over nonnegative scaling rays. Without a global coverage certificate, the
-engine keeps the per-axis product as an uncertified candidate and reports that joint optimality is undetermined;
-finite-ray Lean comparisons do not certify coupled rules.
+Envelope algebra and comparisons are exact over nonnegative scaling rays, in polynomial time for a fixed number of
+axes. Coupled rules are sampled: certificate-checked on the sampled rays, not on the cone; one whose exact evaluation
+adds an issue falls back to the per-axis product, named in `joint_optimality_unchecked`.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

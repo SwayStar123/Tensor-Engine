@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce
-from math import gcd, lcm, prod
+from math import gcd, lcm
 from typing import Iterable, Mapping, Union
 
 from .errors import ScaleTooComplex
@@ -17,6 +17,9 @@ Number = Union[int, Fraction, str]
 
 # Short names used when printing exponents.
 AXIS_SYMBOLS = {"width": "n", "depth": "L", "batch": "B", "tokens": "D"}
+
+
+ZERO = Fraction(0)
 
 
 def frac(x: Number) -> Fraction:
@@ -39,19 +42,19 @@ class Mono:
         return Mono(tuple(sorted((a, p) for a, p in items if p != 0)))
 
     def get(self, axis: str) -> Fraction:
-        return dict(self.powers).get(axis, Fraction(0))
+        return next((p for a, p in self.powers if a == axis), ZERO)
 
     def at(self, rates: Mapping[str, Fraction]) -> Fraction:
         """The exponent along the ray on which each given axis's log-size grows at its rate (the others fixed)."""
-        return sum((r * self.get(a) for a, r in rates.items()), Fraction(0))
+        return sum((p * rates[a] for a, p in self.powers if a in rates), ZERO)
 
     @property
     def axes(self) -> set[str]:
         return {a for a, _ in self.powers}
 
     def _combine(self, other: "Mono", op) -> "Mono":
-        axes = self.axes | other.axes
-        return Mono.from_dict({a: op(self.get(a), other.get(a)) for a in axes})
+        mine, theirs = dict(self.powers), dict(other.powers)
+        return Mono.from_dict({a: op(mine.get(a, ZERO), theirs.get(a, ZERO)) for a in mine.keys() | theirs.keys()})
 
     def __add__(self, other):
         if isinstance(other, Envelope):
@@ -90,7 +93,8 @@ class Mono:
         """At most ``other`` on every ray."""
         if isinstance(other, Envelope):
             return _violation(_groups(self), other.groups) is None
-        return all(self.get(a) <= other.get(a) for a in self.axes | other.axes)
+        mine, theirs = dict(self.powers), dict(other.powers)
+        return all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
 
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
@@ -148,7 +152,7 @@ class Envelope:
         if isinstance(other, Mono):
             return Envelope(_sorted([[m + other for m in g] for g in self.groups]))
         if isinstance(other, Envelope):
-            return _normal([[a + b for a in g for b in h] for g in self.groups for h in other.groups])
+            return _normal([[a + b for a in g for b in h] for g, h in _summands(self.groups, other.groups)])
         return NotImplemented
 
     __radd__ = __add__
@@ -250,23 +254,21 @@ def _key(m: Mono):
     return m.powers
 
 
-# Limits for the reduced representation and the combinations explored while obtaining it. Every derivation of the
-# behaviour dump and routed blocks needs at most 10 monomials; the work limit stops exponential max-of-min reductions.
+# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
 MAX_MONOMIALS = 32
-MAX_NORMAL_FORM_WORK = 1 << 16
 
 
 def _normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
-    groups = _sorted(groups)
+    return _reduced(_sorted(groups))
+
+
+@lru_cache(maxsize=1 << 16)
+def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
     groups = _sorted(groups)
     singles = [g[0] for g in groups if len(g) == 1]
     groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
-    work = prod(map(len, groups))
-    if work > MAX_NORMAL_FORM_WORK:
-        raise ScaleTooComplex(f"normal-form reduction needs up to {work} combinations "
-                              f"(more than {MAX_NORMAL_FORM_WORK})")
     result = _normal_form(groups)
     reduced_size = sum(map(len, _groups(result)))
     if reduced_size > MAX_MONOMIALS:
@@ -276,7 +278,8 @@ def _normal(groups) -> Scale:
 
 @lru_cache(maxsize=1 << 16)
 def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
-    """Return an irredundant sorted form; the representation is not proven unique."""
+    """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
+    one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
     reduced = []
     for g in groups:
         g = [m for m in g if not any(o.le(m) and o != m for o in g)]
@@ -285,22 +288,30 @@ def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
             if rest and _violation((tuple(rest),), ((m,),)) is None:
                 g = rest
         reduced.append(g)
-    kept = list(_sorted(reduced))
-    singles = [g[0] for g in kept if len(g) == 1]          # cheap first: a group with a member below a monomial
-    kept = [g for g in kept if not any(m.le(h) and g != (h,) for m in g for h in singles)]
+    kept = []
+    for g in sorted(_sorted(reduced), key=len):
+        # insertion: kept stays irredundant with the max of the groups seen, so each check is against the kept groups
+        # only, not all of them
+        if kept and _violation((g,), tuple(kept)) is None:
+            continue
+        for h in list(kept):
+            if _violation((h,), tuple(o for o in kept + [g] if o != h)) is None:
+                kept.remove(h)
+        kept.append(g)
+    kept = list(_sorted(kept))
     changed = True
-    while changed:                            # drop groups, then monomials whose removal leaves the max unchanged
+    while changed:                            # drop monomials whose removal leaves the max unchanged, then groups
         changed = False
-        for g in list(kept):
+        for i, g in enumerate(kept):
+            for m in g:
+                fewer = tuple(o for o in g if o != m)
+                if fewer and _violation((fewer,), tuple(kept)) is None:
+                    kept[i] = g = fewer
+                    changed = True
+        for g in list(kept) if changed else ():
             rest = tuple(h for h in kept if h != g)
             if rest and _violation((g,), rest) is None:
                 kept.remove(g)
-        for i, g in enumerate(kept):
-            for m in g if len(g) > 1 else ():
-                fewer = tuple(o for o in g if o != m)
-                if _violation((fewer,), tuple(kept)) is None:
-                    kept[i] = g = fewer
-                    changed = True
         kept = list(_sorted(kept))
     if len(kept) == 1 and len(kept[0]) == 1:
         return kept[0][0]
@@ -327,62 +338,93 @@ def _same(f, g) -> bool:
 
 @lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
 def _violation(f, g) -> dict[str, Fraction] | None:
-    """A ray on which max-of-mins ``f`` exceeds max-of-mins ``g`` (both as groups), or None. min F > max_k min H_k
-    holds at w iff for every k some h in H_k lies below every m of F at w: a linear feasibility problem per choice,
-    searched depth first, a partial choice that is already infeasible ending its branch."""
+    """A ray on which max-of-mins ``f`` exceeds max-of-mins ``g`` (both as groups), or None.
+
+    min F > max_k min H_k holds at w iff every H_k has a member below min F at w. That set of rays is open, so if it is
+    nonempty it holds at a ray where every H_k has a unique minimiser (distinct monomials tie only on hyperplanes):
+    the search chooses each H_k's strict minimiser, depth first, and a partial choice whose rays are empty ends its
+    branch. Partial choices are disjoint open cones of the arrangement of the hyperplanes m = h (m, h among the
+    monomials), so for a fixed number of axes the search visits polynomially many."""
     for group in f:
-        # an h that some m of F lies below on every ray can never be chosen
-        options = sorted(([h for h in hs if not any(m.le(h) for m in group)] for hs in g), key=len)
-        if all(options):
-            w = _choose(options, [], group)
-            if w is not None:
-                return w
+        # an h that some m of F lies below on every ray is never below min F
+        options = [(group, [h for h in hs if not any(m.le(h) for m in group)]) for hs in g]
+        w = _search(options)
+        if w is not None:
+            return w
     return None
 
 
-def _choose(options: list[list[Mono]], rows: list[Mono], group) -> dict[str, Fraction] | None:
-    for h in options[0]:
-        more = rows + [m - h for m in group]
-        w = _positive_ray(more)
-        if w is not None and len(options) > 1:
-            w = _choose(options[1:], more, group)
+@lru_cache(maxsize=1 << 16)
+def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
+    """The pairs (F, G) of groups of f and g whose sum attains f + g on an open set of rays; the other pairs never
+    exceed them. Where f + g is attained by (F, G) both attain their maxima; those sets are closed and cover the cone, so
+    the ones with interior cover a dense set and, by continuity, attain f + g on every ray. (F, G) has interior iff on an
+    open set every other group of f has a member below or equal to every member of F, and likewise for g."""
+    def options(group, others):
+        return [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)]) for hs in others if hs != group]
+    return [(a, b) for a in f for b in g if _search(options(a, f) + options(b, g)) is not None]
+
+
+def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fraction] | None:
+    """A ray where every (F, H) of ``options`` has a strict minimiser h of H with h < m (or h = m) for each m of F."""
+    if not all(hs for _, hs in options):
+        return None
+    return _choose(sorted(options, key=lambda o: len(o[1])), [], None) if options else {}
+
+
+def _choose(options, rows: list[Mono], ray) -> dict[str, Fraction] | None:
+    (group, first), rest = options[0], options[1:]
+    for h in first:
+        new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
+        # the parent's ray serves where it already lies in this cone
+        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + new)
+        if w is not None and rest:
+            w = _choose(rest, rows + new, w)
         if w is not None:
             return w
     return None
 
 
 def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
-    """A ray w >= 0 with r . w > 0 for every row (exact rational simplex), or None."""
-    axes = sorted({a for r in rows for a in r.axes})
-    n, m = len(axes), len(rows)
+    """A ray w >= 0 with r . w > 0 for every row, or None. Exact: the matrix game max over w in the simplex of min_r
+    r . w, with integer rows A = scale * rows + shift > 0, solved as max sum(y) over A^T y <= 1, y >= 0 (one tableau row
+    per axis; integer-preserving pivots over the last pivot; Bland's rule); w is read off the slack columns' reduced
+    costs. Both answers are checked: the returned w on every row, None by a nonzero y >= 0 with y . rows <= 0 on every
+    axis (Gordan's alternative)."""
     if any(not r.powers for r in rows):
         return None
-    # maximise s over: s - r.w <= 0 (each row), sum w <= 1, s <= 1; w, s >= 0. Columns: w, s, then the slacks.
-    table = [[-r.get(a) for a in axes] + [Fraction(1)] + [Fraction(int(i == j)) for j in range(m + 2)] + [Fraction(0)]
-             for i, r in enumerate(rows)]
-    table.append([Fraction(1)] * n + [Fraction(0)] + [Fraction(int(j == m)) for j in range(m + 2)] + [Fraction(1)])
-    table.append([Fraction(0)] * n + [Fraction(1)] + [Fraction(int(j == m + 1)) for j in range(m + 2)] + [Fraction(1)])
-    cost = [Fraction(0)] * n + [Fraction(-1)] + [Fraction(0)] * (m + 3)
-    basis = list(range(n + 1, n + m + 3))
+    if not rows:
+        return {}
+    axes = sorted({a for r in rows for a in r.axes})
+    n, m = len(axes), len(rows)
+    scale = lcm(*(p.denominator for r in rows for _, p in r.powers))
+    ints = [[int(r.get(a) * scale) for a in axes] for r in rows]
+    shift = max(1, 1 - min(map(min, ints)))
+    table = [[ints[i][j] + shift for i in range(m)] + [int(k == j) for k in range(n)] + [1] for j in range(n)]
+    table.append([-1] * m + [0] * (n + 1))                                    # the objective row
+    basis = list(range(m, m + n))
+    divisor = 1                                                               # the entries are over the last pivot
     while True:
-        enter = next((j for j in range(n + m + 3) if cost[j] < 0), None)      # Bland's rule: no cycling
+        enter = next((j for j in range(m + n) if table[n][j] < 0), None)      # Bland's rule: no cycling
         if enter is None:
             break
-        ratios = [(row[-1] / row[enter], basis[i], i) for i, row in enumerate(table) if row[enter] > 0]
-        _, _, leave = min(ratios)
-        pivot = table[leave][enter]
-        table[leave] = [x / pivot for x in table[leave]]
+        leave = min((i for i in range(n) if table[i][enter] > 0),
+                    key=lambda i: (Fraction(table[i][-1], table[i][enter]), basis[i]))
+        pivot_row, pivot = table[leave], table[leave][enter]
         for i, row in enumerate(table):
-            if i != leave and row[enter]:
+            if i != leave:
                 factor = row[enter]
-                table[i] = [x - factor * y for x, y in zip(row, table[leave])]
-        factor = cost[enter]
-        cost = [x - factor * y for x, y in zip(cost, table[leave])]
+                table[i] = [(x * pivot - factor * y) // divisor for x, y in zip(row, pivot_row)]
+        divisor = pivot
         basis[leave] = enter
-    values = {basis[i]: row[-1] for i, row in enumerate(table)}
-    if values.get(n, Fraction(0)) <= 0:
-        return None
-    return {a: values[j] for j, a in enumerate(axes) if values.get(j)}
+    duals = table[n][m:m + n]
+    w = {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
+    if all(r.at(w) > 0 for r in rows):
+        return w
+    y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m}
+    if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
+        raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
+    return None
 
 
 @dataclass(frozen=True)
