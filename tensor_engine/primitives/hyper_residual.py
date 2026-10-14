@@ -1,26 +1,4 @@
-"""hyper_residual: a multi-stream residual update X'_k = sum_j M_jk X_j + scale * c_k b, repeated in every block.
-
-The stream X has n parallel copies of the model's features (dims (n, *d), n fixed); each block mixes them with M (n, n),
-indexed [source, target] as DeepSeek's mHC kernel does, and writes its branch b (dims *d) into every stream with a
-write vector c (n,), times the residual multiplier ``scale``. M and c are activations computed by the block (mHC: a
-gated projection of the normalised stream through a Sinkhorn projection and a sigmoid). The mixing's producer states
-how the executed matrix acts (`Primitive.mixing_bound`, the finite eps-final Sinkhorn: column sums 1 - eta_k <= 1, no
-row control, an entry floor).
-
-Theory, the residual's (`primitives.residual`) generalised:
-* forward and backward: column sums at most one transport the stream (max over streams) and its gradient (sum over
-  streams) without expanding them at every layer (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), so the stream is its start
-  plus the writes summed over depth, bounded by claims.HYPER_DEPTH_BOUND;
-* change: the stream's change passes through the mixing; each block adds its write's and branch's changes and its
-  mixing's change applied to the stream, summed over depth (`rules.depth_coherence`). A change of exactly
-  column-stochastic weights acts on the stream's deviation from copies only (claims.FIXED_SUM_ANNIHILATION);
-* deviation from copies (`copies`, `Channel.DEVIATION`): the entry floor contracts it geometrically, so it is one
-  block's write and, for column sums that vary (eps > 0), the mixing's deviation times the stream (the
-  mean-to-difference forcing), not a sum over depth (claims.HYPER_STREAM_DEVIATION);
-* gradients of M and c: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT); of b:
-  sum_k c_k g_k over the streams (claims.WEIGHTED_SUM_*).
-``scale=None`` lets the engine derive the residual multiplier (its depth exponent).
-"""
+"""Multi-stream residual update ``X'_k = sum_j M_jk X_j + scale * c_k b``."""
 from __future__ import annotations
 
 from .. import provenance, rules

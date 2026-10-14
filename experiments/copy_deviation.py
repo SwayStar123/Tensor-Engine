@@ -1,15 +1,4 @@
-"""Finite-width coordinate check of the multi-stream (mHC) gates of the DeepSeek replicas (validation).
-
-The replicas start with identical stream copies, a symmetric point where the gate pre-activations' gradients can fall below
-their generic scale. Per variant (``symmetric``: zero static biases as built; ``random``: base_pre / base_post / base_res
-drawn at random) the loss-gradient RMS of every gate tensor (names with ".hc." or "collapse", and the outputs of sinkhorn /
-mix ops) is measured through `tp.finite.finite_trace` at several width ratios and seeds, per step. Reported: the log-log
-slope per seed (mean +- sd), and for symmetric rows the null calibration against the random variant, the generic control:
-diff = slope_sym - slope_rand, sd = sqrt(sd_s^2/n + sd_r^2/n), z = diff / sd. Engine columns: width exponent of the
-init-scale gradient and of the training-scale gradient. Nothing here feeds a derivation.
-
-    python -m experiments.copy_deviation --model deepseek_v4 [--from-json results/copy_deviation_deepseek_v4_adam.json]
-"""
+"""Measure finite-width copy-symmetry breaking in multi-stream gate gradients."""
 from __future__ import annotations
 
 import argparse
