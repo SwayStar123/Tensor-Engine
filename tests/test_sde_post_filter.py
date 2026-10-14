@@ -16,12 +16,15 @@ from tensor_engine.model_zoo.models import mlp
 GRAPH = mlp(biases=False)
 DERIVATION = derive_for(GRAPH, MUON)
 BASE = {"in": 16, "hidden": 16, "out": 16}
+FIXED_SCALE = TrainingScale(stationary_response="centred",
+                            stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
+                            integrated_covariance=Mono())
 
 
 def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
     """Finite-horizon pure noise with coupled decay, through the shipped coefficient and group path."""
     torch.manual_seed(seed)
-    rules = parameterize(DERIVATION, MUON, training=TrainingScale())
+    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
     if old_beta_rule:
         rules["W_h1"] = replace(rules["W_h1"], one_minus_beta1=Mono.of(batch=1, tokens=-1))
     shape = Shape(BASE, {"width": 1, "batch": batch / 4, "tokens": tokens / 512}, {})

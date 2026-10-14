@@ -9,6 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
+
+- [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
+- [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
 - [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
 - [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
@@ -101,6 +105,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-13)
 
+Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined.
+When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
+co-scaled response data do not determine them.
+
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
 special case (with factor `2/pi` for a sign step at zero epsilon); nonlinear RMS-normalised inputs can have coherent
@@ -114,6 +123,10 @@ when those coordinates retain independent parameter slices through reshapes, but
 
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
+
+Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
+Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
+residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.

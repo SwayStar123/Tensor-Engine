@@ -12,6 +12,7 @@ import torch
 
 from .graph import Graph, Param
 from .parameterize import Rule
+from .sde import Undetermined
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 
@@ -53,6 +54,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rules[name]
         if rule.lr is None:
             continue        # a frozen engine parameter: no lr
+        for coefficient in ("lr", "eps", "weight_decay"):
+            value = getattr(rule, coefficient)
+            if isinstance(value, Undetermined):
+                raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
