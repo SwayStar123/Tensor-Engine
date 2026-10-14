@@ -3,8 +3,8 @@
    inputs at every j <= i, so a bound in the token's own movement or in the token average is not T-uniform). The stack
    theorems read a sublayer only through four pointwise bounds along the realised trajectory: its output (`F`), its shared
    and local channel changes (`U0`, `U1`), and the Lipschitz bound of its prop channel in the stream's change
-   (`Λ`: mxs db_P <= Λ mxs s). The MLP sublayer acts per token (`MixedStack.lean`); the attention sublayer's bounds are
-   proved globally (`AttnSub.lean`). The hypothesis may hold only on a ball mxs s <= S0: the Gronwall bound closes the ball
+   (`Λ`: mxs db_P <= Λ mxs s). The attention and MLP sublayers' bounds are proved globally (`AttnSub.lean`,
+   `MlpSub.lean`; the exact pair stack in `PairStack.lean`). The hypothesis may hold only on a ball mxs s <= S0: the Gronwall bound closes the ball
    by induction (`gronwall_ball`). -/
 import TensorEngine.Proofs.TrainedDeep.Stream
 

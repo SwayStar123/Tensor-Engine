@@ -19,8 +19,10 @@ step gain `W0 diag(G_g)` and `W0 diag(Delta_g)`), `PNNet.absorb`; the stack theo
 (`gains_absorb`, `gs_absorb`). With the matrices trained by Adam or by Muon (a mixed optimizer) this gives the engine's
 exponents for the absorbed stack at alpha = 1 (no further hypothesis) and at alpha = 1/2 (sign symmetry).
 
-The attention sublayer's four bounds are proved (`attention_sublayer_bounds`, from `attention_ops_global`) and discharged
-in the [attention, MLP] stack (`prenorm_attn_mixed_stream`), for plain causal attention with a fixed head count.
+The pre-norm TRANSFORMER (`prenorm_transformer_trained_alpha_one`): the attention sublayer (plain or QK-norm, a fixed head
+count; `attention_sublayer_bounds`, `attention_score_features`) and the MLP sublayer (relu or gelu; `mlp_sublayer_bounds`) as
+EXACT sublayers, so the executed trained network's stream (Adam, Gaussian init, the engine's alpha = 1 scales) stays within
+O(1) of its init stream uniformly in width, depth and sequence length.
 
 NOT covered, and not claimed anywhere in this area: a growing head count, alpha = 1/2 for the attention stack, the gain's
 CHANNEL attribution of the engine's gain graph (the engine puts the gain's change in the norm's shared channel, the absorbed
@@ -35,7 +37,7 @@ from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _
 
 AREA = "TrainedStack"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
-                                 "TensorEngine.Proofs.TrainedStack.AttnStack", "TensorEngine.Proofs.TrainedStack.SubWitness",
+                                 "TensorEngine.Proofs.TrainedStack.TfWitness", "TensorEngine.Proofs.TrainedStack.SubWitness",
                                  "TensorEngine.Proofs.TrainedStack.WitnessGain")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
@@ -56,15 +58,27 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.witness_one_gain", "Rules.TrainedDeep.Witness.witness_half_gain",
     "Rules.TrainedDeep.Witness.witness_one_muon_gain", "Rules.TrainedDeep.Witness.witness_half_muon_gain",
     "Rules.TrainedDeep.gronwall_ball", "Rules.TrainedDeep.substack_ss_bound", "Rules.TrainedDeep.substack_xs_bound",
-    "Rules.TrainedDeep.substack_ss_uniform", "Rules.TrainedDeep.SubOK.mono", "Rules.TrainedDeep.PNNet.blk_gen",
-    "Rules.TrainedDeep.mixed_ok", "Rules.TrainedDeep.normSub_ok", "Rules.TrainedDeep.substack_normSub",
+    "Rules.TrainedDeep.substack_ss_uniform", "Rules.TrainedDeep.SubOK.mono", "Rules.TrainedDeep.normSub_ok",
+    "Rules.TrainedDeep.substack_normSub",
     "Rules.TrainedDeep.ms_rmsnorm_lip", "Rules.TrainedDeep.ms_rmsnormGain_lip", "Rules.TrainedDeep.ms_rmsnormGain_gain",
     "Rules.TrainedDeep.mad_le_half_osc", "Rules.TrainedDeep.csr_l1_osc", "Rules.TrainedDeep.csr_l1_sup",
     "Rules.TrainedDeep.sq_comb_le", "Rules.TrainedDeep.head_value", "Rules.TrainedDeep.head_prob",
     "Rules.TrainedDeep.attnCore_le", "Rules.TrainedDeep.attnCore_lip", "Rules.TrainedDeep.own_O",
     "Rules.TrainedDeep.own_V", "Rules.TrainedDeep.own_Q", "Rules.TrainedDeep.own_K", "Rules.TrainedDeep.own_gain",
     "Rules.TrainedDeep.prop_le", "Rules.TrainedDeep.attnSub_sum", "Rules.TrainedDeep.attn_bounds",
-    "Rules.TrainedDeep.attnSub_ok", "Rules.TrainedDeep.attn_mixed_stream",
+    "Rules.TrainedDeep.feat_sq_le", "Rules.TrainedDeep.feat_lip_sq", "Rules.TrainedDeep.feat_step_sq",
+    "Rules.TrainedDeep.AttnConst.KU_mono", "Rules.TrainedDeep.AttnConst.U1_mono", "Rules.TrainedDeep.AttnConst.Λ_mono",
+    "Rules.TrainedDeep.attnSub_bound", "Rules.TrainedDeep.ms_le_of_heads", "Rules.TrainedDeep.featG_qkNorm",
+    "Rules.TrainedDeep.featS_qkNorm", "Rules.TrainedDeep.mlpSub_sum", "Rules.TrainedDeep.mlp_out",
+    "Rules.TrainedDeep.mlp_own", "Rules.TrainedDeep.mlp_prop", "Rules.TrainedDeep.mlpSub_bound",
+    "Rules.TrainedDeep.actOK_relu", "Rules.TrainedDeep.actOK_gelu", "Rules.TrainedDeep.subx_eq_stream",
+    "Rules.TrainedDeep.sub_exact", "Rules.TrainedDeep.SubBound.ok", "Rules.TrainedDeep.pair_stream",
+    "Rules.TrainedDeep.opG_gains", "Rules.TrainedDeep.gain1_bounds", "Rules.TrainedDeep.attnEnv_ags",
+    "Rules.TrainedDeep.lay_gains", "Rules.TrainedDeep.ub_hidden", "Rules.TrainedDeep.ags_of_adam",
+    "Rules.TrainedDeep.PNTf.fwd_init", "Rules.TrainedDeep.PNTf.fwd_trained", "Rules.TrainedDeep.mlpEnv_mgs",
+    "Rules.TrainedDeep.mgs_of_adam", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
+    "Rules.TrainedDeep.measure_ptEvent_compl", "Rules.TrainedDeep.tf_trained_one_natural",
+    "Rules.TrainedDeep.TfWitness.net_adam", "Rules.TrainedDeep.TfWitness.zs_law",
 )
 
 _MUON = (
@@ -411,32 +425,54 @@ ATTENTION_OPS_GLOBAL = Claim(
 
 _ATTN = (
     "The ATTENTION SUBLAYER (`attnSub`, built from the shipped ops: u_j = rmsnormGain(eps, g, x_j); per head h of a layout "
-    "e : Fin n ≃ Fin H × Fin D the scores `contract κ` of the slices of linear(kq, W_q) u_i and linear(kk, W_k) u_j, the weights "
-    "`causalSoftmax`, the output `attendMap` of the slices of linear(kv, W_v) u_j; output linear(ko, W_o) of the merged heads) from "
-    "a base point θ = (g, W_q, W_k, W_v, W_o) to a trained point θ': output f(x; θ); shared channel the O and V steps, local "
-    "channel the Q, K and gain steps, by the hybrids θ -> O' -> (O', V') -> (O', V', Q') -> (O', V', Q', K') -> θ'; prop channel "
-    "f(x + s; θ') - f(x; θ'). ENVELOPES (`AttnEnv`): eps > 0, the gains at most G and their step at most δg entrywise, every "
-    "matrix (with its factor) of θ' and W_k, W_v, W_o of θ with squared gain at most a² (ms(k W x) <= a² ms x; a = aq, ak, av, ao) "
-    "and every step with squared gain at most δ² (δq, δk, δv, δo). With ν = |κ| n (ν = H for κ = 1/D) and "
-    "KU = 2 H ao² av² (1 + 4 ν² aq² ak² G⁴): F = H ao² av² G², U0 = 2 H G² (δo² av² + ao² δv²), "
-    "U1 = 3 (H ao² av² ν² G⁶ (δq² ak² + aq² δk²) + KU δg²), Λ = KU G²/eps. ")
+    "e : Fin n ≃ Fin H × Fin D the scores `contract κ` of the slices of the query and key FEATURES fq(linear(kq, W_q) u_i) and "
+    "fk(linear(kk, W_k) u_j), the weights `causalSoftmax`, the output `attendMap` of the slices of linear(kv, W_v) u_j; output "
+    "linear(ko, W_o) of the merged heads) from a base point θ = (g, W_q, W_k, W_v, W_o, fq, fk) to a trained point θ': output "
+    "f(x; θ); shared channel the O and V steps, local channel the Q (matrix and feature map), K and gain steps, by the "
+    "hybrids θ -> O' -> (O', V') -> (O', V', Q', fq') -> (O', V', Q', K', fq', fk') -> θ'; prop channel f(x + s; θ') - f(x; θ'). "
+    "The feature maps are the identity (plain attention) or QK-norm (`qkNorm`, a per-head rmsnormGain with one gain over "
+    "the head dimension, as `deep_transformer`'s q_norm / k_norm); the bounds read them only through ρ (ms f(x) <= ρ² ms x and "
+    "ms(f x - f y) <= ρ² ms(x - y), `FeatG`) and μ (ms(f' x - f x) <= μ² ms x, `FeatS`). ENVELOPES (`AttnEnv`): eps > 0, the "
+    "gains at most G and their step at most δg entrywise, every matrix (with its factor) of θ' and W_k, W_v, W_o of θ with "
+    "squared gain at most a² (ms(k W x) <= a² ms x; a = aq, ak, av, ao), every step with squared gain at most δ² (δq, δk, δv, "
+    "δo), the four feature maps within ρ and their steps within μ. With ν = |κ| n (ν = H for κ = 1/D), "
+    "mv(a, δ) = 2 μ² a² + 2 ρ² δ² and KU = 2 H ao² av² (1 + 4 ν² ρ⁴ aq² ak² G⁴): F = H ao² av² G², U0 = 2 H G² (δo² av² + "
+    "ao² δv²), U1 = 3 (H ao² av² ν² ρ² G⁶ (ak² mv(aq, δq) + aq² mv(ak, δk)) + KU δg²), Λ = KU G²/eps. ")
+
+ATTENTION_SCORE_FEATURES = Claim(
+    name="attention_score_features",
+    used_by=("the attention sublayer's bounds (`attention_sublayer_bounds`) for plain attention and for QK-norm "
+             "(`deep_transformer(qk_norm=True)`): the constants ρ and μ of the two score feature maps"),
+    statement=("Deterministic, global. (1) The identity is a score feature map with ρ = 1 and step μ = 0. (2) QK-NORM "
+               "(`qkNorm e eps γ`: the executed rmsnormGain(eps, γ) on every head's D coordinates, one gain vector γ over the head "
+               "dimension shared by the heads) with eps > 0 and |γ| <= Γ has ρ = Γ/sqrt(eps) (RMSNorm is 1/sqrt(eps)-Lipschitz, "
+               "`attention_ops_global`, and maps 0 to 0, so the size bound follows from the Lipschitz bound), and a gain step "
+               "|γ' - γ| <= δ moves the feature by μ = δ/sqrt(eps) (ms rmsnorm(x) <= ms x / eps). Per-head bounds sum to the "
+               "mean-square bounds over the n coordinates."),
+    terms=(),
+    lean_identity="""(∀ n : ℕ, Rules.TrainedDeep.FeatG n id 1 ∧ Rules.TrainedDeep.FeatS n id id 0) ∧
+  ∀ (n H D : ℕ) (e : Fin n ≃ Fin H × Fin D) (eps : ℝ), 0 < eps → ∀ (γ γ' : Fin D → ℝ) (Γ δ : ℝ), (∀ o, |γ o| ≤ Γ) →
+    (∀ o, |γ' o - γ o| ≤ δ) →
+    Rules.TrainedDeep.FeatG n (Rules.TrainedDeep.qkNorm e eps γ) (Γ / Real.sqrt eps) ∧
+      Rules.TrainedDeep.FeatS n (Rules.TrainedDeep.qkNorm e eps γ) (Rules.TrainedDeep.qkNorm e eps γ') (δ / Real.sqrt eps)""",
+)
 
 ATTENTION_SUBLAYER_BOUNDS = Claim(
     name="attention_sublayer_bounds",
-    used_by=("the depth recursion of the residual rules for a stack with plain (no QK-norm) causal pre-norm attention and a fixed "
-             "head count: the sublayer supplies the four bounds of `substack_stream_bound` with constants independent of "
-             "sequence length and depth, and of width when ν = |κ| n stays bounded (the 1/D score scale; not 1/sqrt(D)). "
-             "`deep_transformer` (QK-norm, heads growing with width) is not covered"),
+    used_by=("the depth recursion of the residual rules for a stack with causal pre-norm attention (plain or QK-norm) and a "
+             "fixed head count: the sublayer supplies the four bounds of `substack_stream_bound` with constants independent of "
+             "sequence length and depth, and of width when ν = |κ| n stays bounded (the engine's score multiplier n^-1 at a "
+             "fixed head count; not 1/sqrt(D))"),
     statement=("Deterministic, global in the stream and its change (no ball), fixed head count. " + _ATTN + "Statement, for every "
                "stream x, change s and position i: the three channels sum EXACTLY to f(x + s; θ') - f(x; θ) (telescope); "
                "ms f_i <= F; ms db_S,i <= U0; ms db_L,i <= U1; and in the PREFIX norm, if ms s_j <= D for every j <= i then "
                "ms db_P,i <= Λ D (a bound in s_i alone is false: earlier keys and values move output i). Proof: RMSNorm and "
                "softmax global Lipschitz (`attention_ops_global`), the value route (a causal row combines vectors without growth) "
                "and the probability route (a row change of l1 size Δ combines them into at most Δ times their size), the score "
-               "change by Cauchy-Schwarz per head. The value routes cost a factor H (each head attends to its own positions): a "
-               "growing head count at fixed head size is NOT covered, and with the 1/sqrt(D) score scale ν = H sqrt(D) grows with "
-               "width. Witness: `AttnEnv` holds for any parameters with a and δ the operator norms of the matrices and steps; "
-               "nonzero instances are checked numerically (tests/test_claims_trained_substack.py), not in Lean."),
+               "change by Cauchy-Schwarz per head through the feature maps' constants. The value routes cost a factor H (each "
+               "head attends to its own positions): a growing head count at fixed head size is NOT covered "
+               "(`deep_transformer`'s default scale_heads=True), and with the 1/sqrt(D) score scale ν = H sqrt(D) grows with "
+               "width. The envelopes are discharged for trained networks in `prenorm_transformer_trained_alpha_one`."),
     terms=(),
     lean_identity="""∀ (T n H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin n ≃ Fin H × Fin D) (θ θ' : Rules.TrainedDeep.AttnPar n)
     (K : Rules.TrainedDeep.AttnConst), Rules.TrainedDeep.AttnEnv c θ θ' K → ∀ (x s : Fin T → Fin n → ℝ) (i : Fin T),
@@ -450,39 +486,109 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
     Rules.TrainedDeep.ms n ((Rules.TrainedDeep.attnSub c e θ θ').db x s 2 i) ≤ K.Λ c n H * Dv""",
 )
 
-PRENORM_ATTN_MIXED_STREAM = Claim(
-    name="prenorm_attn_mixed_stream",
-    used_by=("solve.evaluate on a pre-norm stack of [attention sublayer; relu-MLP sublayer] blocks at alpha = 1: the stream's "
-             "change and the base stream stay Theta(1) through 2L sublayers given O(1) envelopes (`AttnEnv`, `BlockGains`; not "
-             "linked to an optimizer history); plain attention with a fixed head count, not `deep_transformer`"),
-    statement=("Deterministic, pointwise. The stack is [A_0, MLP_0, A_1, MLP_1, ...] on T tokens (`PNNet.mixSub`): A_l the attention "
-               "sublayer from θ_l to θ'_l (`attnSub`), MLP_l block l of a `PNNet` (norm, W_a, relu, W_b) applied to every token. " + _SUB
-               + _ATTN + "Hypotheses: every MLP block has the gains (gA, sA, tA, gB, sB, tB) at the draw (what the operator-norm event "
-               "and the steps' bounds give, as in `Gs`), every attention sublayer is within the SAME envelopes, and "
-               "k² (2L)² (Λ + blkG) <= c1, k² (2L)² (U0 + blkU0 + U1 + blkU1) <= c2. Statement: mxs s_i <= (4 mxs s_0 + 4 c2) exp(4 c1) "
-               "for every i <= 2L and mxs x_j <= 2 mxs x_0 + 2 k² (2L)² (F + gB gA): the attention sublayers' bounds "
-               "(`attention_sublayer_bounds`) discharge the stack's hypothesis globally, so at alpha = 1 (k = c/L) the recursion closes "
-               "uniformly in length and depth with no smallness condition, and in width when the head count and ν = |κ| n "
-               "stay bounded (the 1/D score scale). The envelopes are hypotheses: nothing here links them to the init event or "
-               "to Adam / Muon histories. alpha = 1/2 is NOT "
-               "covered: it needs the propagated changes' coherence at every partial depth and position, or an input-normalised Gram "
-               "bound λ_max <= B0, which is not proved for trained attention."),
+MLP_SUBLAYER_BOUNDS = Claim(
+    name="mlp_sublayer_bounds",
+    used_by=("the depth recursion of the residual rules for the MLP sublayer of a pre-norm transformer "
+             "(`deep_transformer`'s ln_mlp, W_up, gelu, W_down), as an EXACT sublayer: the trained network's executed change, "
+             "not the engine's channel model"),
+    statement=("Deterministic, global, per token. The MLP SUBLAYER (`mlpSub`: f(x; θ) = linear(kb, W_down) φ(linear(ka, W_up) "
+               "rmsnormGain(eps, g, x)) on every token, θ = (g, W_up, W_down)) from θ to θ', with its whole own change "
+               "f(x; θ') - f(x; θ) in the shared channel, local channel 0, prop channel f(x + s; θ') - f(x; θ'): the channels sum "
+               "EXACTLY to f(x + s; θ') - f(x; θ). ACTIVATIONS (`ActOK φ Lφ`): |φ a| <= |a| and Lφ-Lipschitz; the executed relu "
+               "(Lφ = 1) and gelu (exact erf form, Lφ = 5/4) qualify. ENVELOPES (`MlpEnv`): eps > 0, gains at most G, gain step at "
+               "most δg, W_up and W_down of θ and θ' with squared gains aA², aB², their steps δA², δB². Statement: for every "
+               "stream and change, mxs f <= F = aB² aA² G², mxs db_S <= U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), "
+               "db_L = 0, mxs db_P <= Λ mxs s with Λ = aB² Lφ² aA² G²/eps (`SubBound`)."),
     terms=(),
-    lean_identity="""∀ (Ω : ℝ → Type) (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3), 0 < M.eps →
-  ∀ (N : ℝ) (ω : Ω N) (T H D : ℕ) (c : Rules.TrainedDeep.AttnCfg) (e : Fin (n N) ≃ Fin H × Fin D)
-    (θ θ' : ℕ → Rules.TrainedDeep.AttnPar (n N)) (K : Rules.TrainedDeep.AttnConst),
-  ∀ (L : ℕ), 0 < L → (∀ l < L, Rules.TrainedDeep.AttnEnv c (θ l) (θ' l) K) →
-  ∀ (k : ℝ) (x0 s0 : Fin T → Fin (n N) → ℝ) (gA sA tA gB sB tB c1 c2 : ℝ),
-  (∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) →
-  k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * (K.Λ c (n N) H + Rules.TrainedDeep.blkG M.eps gA sA tA gB sB tB) ≤ c1 →
-  k ^ 2 * ((2 * L : ℕ) : ℝ) ^ 2 * ((K.U0 H + Rules.TrainedDeep.blkU0 gA sA tA gB sB tB)
-    + (K.U1 c (n N) H + Rules.TrainedDeep.blkU1 gA sA tA gB sB tB)) ≤ c2 →
-  (∀ i ≤ 2 * L, Rules.TrainedDeep.mxs T (n N)
-      (Rules.TrainedDeep.subs (M.mixSub N ω fun l => Rules.TrainedDeep.attnSub c e (θ l) (θ' l)) k x0 s0 i) ≤
-    (4 * Rules.TrainedDeep.mxs T (n N) s0 + 4 * c2) * Real.exp (4 * c1)) ∧
-  ∀ j ≤ 2 * L, Rules.TrainedDeep.mxs T (n N)
-      (Rules.TrainedDeep.subx (M.mixSub N ω fun l => Rules.TrainedDeep.attnSub c e (θ l) (θ' l)) k x0 s0 j) ≤
-    2 * Rules.TrainedDeep.mxs T (n N) x0 + 2 * (k ^ 2 * (((2 * L : ℕ) : ℝ) ^ 2 * (K.F H + gB * gA)))""",
+    lean_identity="""(Rules.TrainedDeep.ActOK (Ops.relu : ℝ → ℝ) 1 ∧ Rules.TrainedDeep.ActOK (Ops.gelu : ℝ → ℝ) (5 / 4)) ∧
+  ∀ (T n m : ℕ) (c : Rules.TrainedDeep.MlpCfg) (φ : ℝ → ℝ) (θ θ' : Rules.TrainedDeep.MlpPar n m)
+    (K : Rules.TrainedDeep.MlpConst), Rules.TrainedDeep.MlpEnv c φ θ θ' K →
+  (∀ (x s : Fin T → Fin n → ℝ) (i : Fin T) (a : Fin n),
+    (Rules.TrainedDeep.mlpSub c φ θ θ').db x s 0 i a + (Rules.TrainedDeep.mlpSub c φ θ θ').db x s 1 i a
+      + (Rules.TrainedDeep.mlpSub c φ θ θ').db x s 2 i a
+    = Rules.TrainedDeep.mlp c φ θ' (fun b => x i b + s i b) a - Rules.TrainedDeep.mlp c φ θ (x i) a) ∧
+  Rules.TrainedDeep.SubBound (T := T) (Rules.TrainedDeep.mlpSub c φ θ θ') K.F K.U0 0 (K.Λ c)""",
+)
+
+_TF = (
+    "The TRANSFORMER STACK (`PNTf`) along the width ray: the embedding W_e (d0 -> n), L(N) blocks of [attention, MLP] with "
+    "their own layers (W_q, W_k, W_v, W_o, W_up, W_down: init matrix, grown part, step; the norm gains and QK-norm's gains "
+    "as gain vectors, 1 at init), plain or QK-norm attention with H FIXED heads of D = n/H coordinates (any layout), score "
+    "multiplier κ(N), an activation of `ActOK`, branch multiplier k(N), norms' eps. Its STREAM on T tokens (`fwd`): the "
+    "embedded tokens, then the 2L(N) sublayers x <- x + k f(x); `fwd false` with every layer at its init (gains 1), "
+    "`fwd true` with every layer at init + grown part + step: the executed network after t optimizer steps. The two are "
+    "the base stream and the base stream plus the change of the EXACT pair stack (`fwd_init`, `fwd_trained`). "
+    "HYPOTHESES (`PTAdam`, alpha = 1): sizes d0 Θ(1), n and m Θ(N^width), L Θ(N^depth); the engine's scales for "
+    "`deep_transformer(scale_heads=False)` (multipliers O(1); init sd² O(1) for the embedding, O(N^-width) for every block "
+    "matrix; κ² n² O(1), the engine's score factor n^-1; k² O(N^-2 depth), the residual factor L^-1); QK-norm's eps > 0; "
+    "every matrix and gain vector stepped by ADAM's executed direction for t >= 1 steps of ANY gradient sequences (no "
+    "decoupled weight decay) with learning rates O(1) for the embedding and every gain, O(N^-width) for every block matrix. "
+    "GAUSSIAN INIT (`PTIsGauss`, `PTLaw`): every init matrix is sd times a matrix of independent standard Gaussians; the "
+    "operator-norm event E (`PTEvent`) is the intersection of the 6L + 1 per-matrix events. ")
+
+PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
+    name="prenorm_transformer_trained_alpha_one",
+    used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
+             "MLP) at alpha = 1 under Adam: the engine's exponents (score factor n^-1, residual L^-1, block init n^-1/2 and lr "
+             "n^-1, gains' lr 1) keep the trained network's residual stream within O(1) of its init stream, uniformly in width, "
+             "depth and sequence length (the stability half of the maximal-update rule; a lower bound is not claimed)"),
+    statement=("alpha = 1, TRAINED by Adam, Gaussian init, the EXECUTED trained network. " + _TF + "Statement: for every input "
+               "bound Cx there are constants S and Xs such that at every width N >= 1, every draw of E, every sequence length T "
+               "and all T tokens with mean square at most Cx, at every one of the 2L(N) sublayers the trained stream's "
+               "displacement from the init stream has largest token mean square at most S and the init stream at most Xs; and "
+               "E fails with probability at most (9 e^-8)^(d0 + n) + L (4 (9 e^-8)^(2n) + 2 (9 e^-8)^(n + m)). S and Xs do not "
+               "depend on N, L, T, the draw or the tokens; they grow with the number of steps t and the base constants. "
+               "Proof: the attention and MLP sublayers' global bounds (`attention_sublayer_bounds`, `mlp_sublayer_bounds`) with "
+               "the envelopes built from the layers' gains on E (init operator norm, Adam's bounded entries), the pair stack's "
+               "Gronwall bound (`substack_stream_bound`), exactness. NOT covered: a growing head count (the default "
+               "`deep_transformer`), alpha = 1/2, Muon or other optimizers for the attention and MLP matrices, decoupled weight "
+               "decay, RoPE, the readout and the loss; t fixed as width and depth grow."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
+  Rules.TrainedDeep.PTAdam Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
+  ∀ (Z : Rules.TrainedDeep.PTZ Ω d0 n m), Rules.TrainedDeep.PTIsGauss Mt Lb Z → Rules.TrainedDeep.PTLaw Lb Z → ∀ Cx : ℝ,
+  (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Lb N,
+      Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S ∧
+        Rules.TrainedDeep.mxs T (n N) (Mt.fwd false N ω X j) ≤ Xs) ∧
+  ∀ N : ℝ, volume (Rules.TrainedDeep.PTEvent Lb Z N)ᶜ ≤ Rules.TrainedDeep.gtail (d0 N) (n N)
+    + (Lb N : ENNReal) * (4 * Rules.TrainedDeep.gtail (n N) (n N) + 2 * Rules.TrainedDeep.gtail (n N) (m N))""",
+)
+
+_TW = "Rules.TrainedDeep.TfWitness"
+
+PRENORM_TRANSFORMER_TRAINED_NONVACUOUS = Claim(
+    name="prenorm_transformer_trained_nonvacuous",
+    used_by=("the satisfiability of `prenorm_transformer_trained_alpha_one`'s hypotheses on a ray where width and depth grow, "
+             "for Adam on any gradients"),
+    statement=("For every fixed head count H >= 1, plain or QK-norm attention (eps > 0), every activation of `ActOK` (relu, "
+               "gelu), Adam's betas and eps, t >= 1 steps, learning-rate constant c and EVERY gradient family (`TfWitness.Grad`: "
+               "the gradient sequence of every entry of every layer and gain vector, any dependence on the draw, so the "
+               "real training gradients included), the witness transformer (`TfWitness.net`: width n = m = H (ceil(N) + 1), "
+               "L = ceil(N) + 1 blocks, one input feature, independent standard Gaussian init at the engine's scales, score "
+               "multiplier 1/n, branch multiplier N^-1, eps 1, t Adam steps on the gradients with learning rate c N^-1 for "
+               "every block matrix and c for the embedding and every gain) satisfies every hypothesis, so the theorem's "
+               "conclusion holds for it; on the frozen gradient 1 with c != 0 its steps are nonzero at every width."),
+    terms=(),
+    lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t →
+  ∀ (c : ℝ) (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ), Rules.TrainedDeep.ActOK φ Lφ →
+  ∀ Cx : ℝ,
+  (c ≠ 0 → ∀ N : ℝ, 0 < N → ∀ (ω : {_TW}.Om H N) (i j : Fin ({_TW}.nW H N)) (o : Fin ({_TW}.Dh N)),
+    (({_TW}.net H b1 b2 ε t c qk φ ({_TW}.frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
+    (({_TW}.net H b1 b2 ε t c qk φ ({_TW}.frozen H)).gq 0).Δ N ω o ≠ 0) ∧
+  ∀ g : {_TW}.Grad H,
+  (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N,
+    ∀ (T : ℕ) (X : Fin T → Fin (Rules.TrainedDeep.Witness.d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (Rules.TrainedDeep.Witness.d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N,
+      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (fun i a => ({_TW}.net H b1 b2 ε t c qk φ g).fwd true N ω X j i a
+        - ({_TW}.net H b1 b2 ε t c qk φ g).fwd false N ω X j i a) ≤ S ∧
+      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (({_TW}.net H b1 b2 ε t c qk φ g).fwd false N ω X j) ≤ Xs) ∧
+  ∀ N : ℝ, volume (Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N)ᶜ ≤
+    Rules.TrainedDeep.gtail (Rules.TrainedDeep.Witness.d0 N) ({_TW}.nW H N)
+      + (Rules.TrainedDeep.Witness.Lb N : ENNReal) * (4 * Rules.TrainedDeep.gtail ({_TW}.nW H N) ({_TW}.nW H N)
+        + 2 * Rules.TrainedDeep.gtail ({_TW}.nW H N) ({_TW}.nW H N))""",
 )
 
 SUBSTACK_NONVACUOUS = Claim(
@@ -503,7 +609,8 @@ CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, 
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
                              PRENORM_GAIN_TRAINED_NONVACUOUS,
-                             SUBSTACK_STREAM_BOUND, ATTENTION_OPS_GLOBAL, ATTENTION_SUBLAYER_BOUNDS,
-                             PRENORM_ATTN_MIXED_STREAM, SUBSTACK_NONVACUOUS)
+                             SUBSTACK_STREAM_BOUND, ATTENTION_OPS_GLOBAL, ATTENTION_SCORE_FEATURES,
+                             ATTENTION_SUBLAYER_BOUNDS, MLP_SUBLAYER_BOUNDS, PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE,
+                             PRENORM_TRANSFORMER_TRAINED_NONVACUOUS, SUBSTACK_NONVACUOUS)
 
 __all__ = claim_exports(globals())

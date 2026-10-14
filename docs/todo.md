@@ -273,12 +273,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           external one-step boundary rates, `hdepth_one_step.md` fifth follow-up), whether those rates are non-lazy at
           α = ½, other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
-        - attention in the stack: the fixed-head four bounds are proved and discharged at α = 1
-          (`attention_sublayer_bounds`, `prenorm_attn_mixed_stream`). Open: link the envelopes (`AttnEnv`) to the init
-          event and the Adam / Muon histories, as `Gs` does for the MLP; a growing head count at fixed head size (the
-          value routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
+        - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
+          upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
+          routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½ (propagated coherence at every partial depth and position, or an
-          input-normalised Gram bound λ_max(B) ≤ B0; external one-step measurement κ ≤ 2.04, not proved);
+          input-normalised Gram bound λ_max(B) ≤ B0; external one-step measurement κ ≤ 2.04, not proved); Muon and
+          decoupled weight decay for the transformer's matrices; RoPE;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;

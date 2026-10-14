@@ -1,6 +1,8 @@
 # Done
-- **P0.2 attention sublayer's four bounds (2026-10-13).** Proved for plain causal pre-norm attention with fixed heads on
-  the shipped ops and discharged in the T-token depth recursion at α = 1 (`attention_*`, `prenorm_attn_mixed_stream`).
+- **P0.2 trained transformer stack in Lean (2026-10-14).** Attention (plain or QK-norm, fixed heads) and MLP (relu or gelu)
+  as exact sublayers on the shipped ops; at α = 1 with Gaussian init and Adam, the executed trained stream stays within O(1)
+  of the init stream uniformly in width, depth and length (`prenorm_transformer_trained_alpha_one`, nonzero witness).
+  The scales are the engine's for `deep_transformer(scale_heads=False)` (tested).
 
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).

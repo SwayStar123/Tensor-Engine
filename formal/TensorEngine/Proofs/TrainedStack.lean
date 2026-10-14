@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedStack.Witness
 import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.WitnessGain
-import TensorEngine.Proofs.TrainedStack.AttnStack
+import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
 
 open MeasureTheory ProbabilityTheory
@@ -65,13 +65,25 @@ theorem attention_ops_global_identity_holds : attention_ops_global_identity :=
   ⟨fun n eps heps x y => Rules.TrainedDeep.ms_rmsnorm_lip n eps heps x y,
     fun _ i a d m M hd => Rules.TrainedDeep.csr_l1_osc i a d m M hd⟩
 
+theorem attention_score_features_identity_holds : attention_score_features_identity :=
+  ⟨fun _ => ⟨Rules.TrainedDeep.featG_id, Rules.TrainedDeep.featS_id⟩,
+    fun _ _ _ e _ heps _ _ _ _ hγ hδ => ⟨Rules.TrainedDeep.featG_qkNorm e heps hγ, Rules.TrainedDeep.featS_qkNorm e heps hδ⟩⟩
+
 theorem attention_sublayer_bounds_identity_holds : attention_sublayer_bounds_identity :=
   fun _ _ _ _ c e θ θ' _ hE x s i =>
     ⟨fun a => Rules.TrainedDeep.attnSub_sum c e θ θ' x s i a, Rules.TrainedDeep.attn_bounds (e := e) hE x s i⟩
 
-theorem prenorm_attn_mixed_stream_identity_holds : prenorm_attn_mixed_stream_identity :=
-  fun _ _ _ _ _ M heps _ ω _ _ _ c e θ θ' K L hL hE k x0 s0 _ _ _ _ _ _ _ _ hg hc1 hc2 =>
-    Rules.TrainedDeep.attn_mixed_stream M heps ω c e θ θ' K L hL hE k x0 s0 hg hc1 hc2
+theorem mlp_sublayer_bounds_identity_holds : mlp_sublayer_bounds_identity :=
+  ⟨⟨Rules.TrainedDeep.actOK_relu, Rules.TrainedDeep.actOK_gelu⟩,
+    fun _ _ _ c φ θ θ' _ hE => ⟨fun x s i a => Rules.TrainedDeep.mlpSub_sum c φ θ θ' x s i a,
+      Rules.TrainedDeep.mlpSub_bound hE⟩⟩
+
+theorem prenorm_transformer_trained_alpha_one_identity_holds : prenorm_transformer_trained_alpha_one_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ _ _ _ Ht _ hg hz Cx => Rules.TrainedDeep.tf_trained_one_natural hr Ht hg hz Cx
+
+theorem prenorm_transformer_trained_nonvacuous_identity_holds : prenorm_transformer_trained_nonvacuous_identity :=
+  fun H hH _ _ _ hb1 hb hb2 hε _ ht c _ hqk _ _ hφ Cx =>
+    Rules.TrainedDeep.TfWitness.tf_witness H c hH hb1 hb hb2 hε ht hqk hφ Cx
 
 theorem substack_nonvacuous_identity_holds : substack_nonvacuous_identity :=
   fun T n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub T n L hL heps c x0 s0

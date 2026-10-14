@@ -992,7 +992,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
-- [x] New area `TrainedStack` (13 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,MixedStack,SubWitness,AttnOps,AttnSub,AttnStack}.lean`):
+- [x] New area `TrainedStack` (16 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
   - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
@@ -1001,16 +1001,18 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     graph attributes the gain's change to the norm's shared channel, so it is not an equality with the engine's per-channel table;
   - the sublayer stack: `substack_stream_bound`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers on T tokens (`Sub` / `substate`,
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
-  - attention: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_sublayer_bounds` (the shipped-op
-    sublayer's four bounds, global, fixed head count, Λ in the prefix norm, exact O/V/Q/K/gain telescope), `prenorm_attn_mixed_stream` (the
-    [attention, MLP] stack with both sublayers' bounds proved, uniform in depth at α = 1, in width only for ν = |κ| n bounded (1/D scores);
-    the envelopes `AttnEnv` and `BlockGains` are hypotheses).
+  - the transformer: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_score_features` (identity
+    and QK-norm), `attention_sublayer_bounds` (the shipped-op sublayer's four bounds, global, fixed head count, Λ in the prefix norm, exact
+    telescope), `mlp_sublayer_bounds` (relu, gelu), `prenorm_transformer_trained_alpha_one` (the EXECUTED network: Gaussian init, Adam, the
+    engine's α = 1 scales for `deep_transformer(scale_heads=False)`; the trained stream within O(1) of the init stream, uniformly in width,
+    depth and length; envelopes from the operator-norm event and Adam's bounded entries), `prenorm_transformer_trained_nonvacuous`.
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
-  with growing heads or at α = ½, mixed optimizers beyond Muon matrices + Adam gains, a nonzero Muon witness, the full-limit-object Θ(L^e) at training step 1.
+  with growing heads or at α = ½, the transformer under Muon or weight decay, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
+  Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
-  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), attention in the stack (fixed heads, α = 1).
+  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1).
 - Verification: a full `lake build` completes with no error; every theorem's axiom list is [propext, Classical.choice, Quot.sound].
 
 T2 (attention):
