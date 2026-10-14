@@ -10,7 +10,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.rules import ParamScales
@@ -140,3 +140,44 @@ def test_a_read_of_anything_but_an_input_scale_is_an_error(monkeypatch):
     monkeypatch.setattr(Act, "forward", shifted)
     with pytest.raises(DerivationError, match="not an input's scale"):
         derive_for(_act_on("gelu", ONE), ADAM)
+
+
+@pytest.mark.parametrize("scaled", [True, False])
+def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
+    """The user's path (`frontend.trace`): ``gelu(fc(x) / width)`` traces to a fixed width^-1 factor, flagged."""
+    import torch
+    import torch.nn.functional as F
+    from torch import nn
+    from tensor_engine.frontend import trace
+
+    class Unfused(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.out, self.width = nn.Linear(8, width), nn.Linear(width, 8), width
+
+        def forward(self, x):
+            h = self.fc(x)
+            return self.out(F.gelu(h / self.width if scaled else h))
+
+    traced = trace(Unfused, lambda m: (torch.randn(2, 3, 8),), (8, 16), {"x": "BTF"})
+    assert _degenerate(derive_for(traced.graph, ADAM)) == ([
+        "degenerate: act gelu reads its input truediv below its own O(1) scale on the ray width=1: the read (trained: "
+        "init scale or change) n^-1 vanishes there"] if scaled else [])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [ADAM, MUON])
+def test_the_mhc_mixing_logits_measured_vanish_with_depth(optimizer):
+    """Findings 2026-10-14 on the shipped executor (`validate.measure`, the hyper-residual conformance settings, 3
+    seeds): after 10 steps the Sinkhorn's input falls with depth at the engine's rate, a Theta(1) gate input does not."""
+    import numpy as np
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.validate import measure
+    g, ratios = conformance_graph(), (1, 2, 4, 8)
+    d = derive_for(g, optimizer)
+    assert _rays(d)[("B", "S_res")] == {"depth": 1} and _rays(d)[("A", "S_pre")] is None
+    _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
+                         batch=2, seq=4, seeds=3, step=10, init_independent_of=(), derivation=d)
+    for tensor in ("S_res", "S_pre"):
+        slope = np.polyfit(np.log(ratios), np.log([data[r][("forward", tensor)] for r in ratios]), 1)[0]
+        assert abs(slope - float(d.trained(tensor).get("depth"))) < 0.1, (tensor, slope)
