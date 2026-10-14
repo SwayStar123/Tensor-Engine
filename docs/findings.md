@@ -12,6 +12,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
 
+- [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
+
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
@@ -128,6 +130,10 @@ when those coordinates retain independent parameter slices through reshapes, but
 
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
+
+Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
+Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
+residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.

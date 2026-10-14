@@ -16,6 +16,12 @@ quadrature around declared activation kinks restores the large-scale ReLU correl
 correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
 on the reference Windows machine.
 
+## 2026-10-13 — Imposed scales respect additive forward maxima
+
+An imposed op scale constrains the maximum over its marked input's forward alternatives. A negative initialization
+exponent on one additive branch is valid when another branch remains at exponent zero; an alternative that raises the
+maximum conflicts. Normalised-residual learned-step initialization remains unresolved (P0.1).
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its

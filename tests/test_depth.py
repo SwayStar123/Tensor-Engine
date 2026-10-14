@@ -54,16 +54,13 @@ def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
 
 
-def test_alpha_half_without_init_convention_moves_depth_into_last_weight():
-    """Without fixing init across depth, the engine keeps block internals non-lazy by shrinking
-    only each branch's last weight: branch multiplier and that weight's scale are gauge-equivalent."""
+def test_alpha_half_imposed_scale_determines_effective_branch_scale():
+    """An imposed branch exponent cannot be cancelled by shrinking the branch's last weight."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
     rules = parameterize(d, ADAM)
-    # Branch outputs start small and change by as much (they learn relative to their own
-    # scale). (With unit-init biases, the biases added to them would be lazy; zero-init ones are not.)
-    assert set(d.lazy()) == set()
-    assert rules["W_o"].init_std == Mono.of(width="-1/2", depth="-1/2")
+    assert rules["W_o"].init_std == Mono.of(width="-1/2")
     assert rules["W_q"].init_std == Mono.of(width="-1/2")
+    assert rules["W_o"].lr == Mono.of(width="-1", depth="-1/2")
 
 
 def test_alpha_below_half_is_unstable():
