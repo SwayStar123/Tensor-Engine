@@ -1,4 +1,5 @@
 # Done
+- **P0.5 full-series TP backward (2026-10-14).** Smooth VJPs now differentiate the retained series; RMSNorm/LayerNorm radial identities and structurally derived first-block null updates hold through later steps. A two-step mHC conformance run rose from 12.56 s to 15.82 s (26%).
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined

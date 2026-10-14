@@ -103,6 +103,34 @@ def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
         tape.linear_map(node, fn, node.axes, operation)
 
 
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+@pytest.mark.parametrize("step", [2, 3])
+def test_norm_radial_gradient_is_zero_at_every_series_order(kind, step):
+    """After several updates a norm input has several orders, but its full radial direction remains exactly null."""
+    from fractions import Fraction
+
+    from tensor_engine import Graph
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    tape = Tape(Layout(Graph(), {}, 4), torch.float64)
+    leading = torch.tensor([[[1.0, 2.0, -1.0, 3.0]]], dtype=torch.float64)
+    change = step * torch.tensor([[[0.3, -0.7, 0.2, 0.4]]], dtype=torch.float64)
+    value = Series.of(leading) + Series.of(change, Fraction(-1, 2))
+    x = Node(value, ("B", "P", "F"), tuple(leading.shape), "x")
+
+    def norm(a):
+        if kind == "layer":
+            a = a - a.mean(-1, keepdim=True)
+        return a / a.square().mean(-1, keepdim=True).sqrt()
+
+    y = tape.smooth(norm, [x], [0], x.axes, name=kind)
+    radial_gradient = tape.entries[-1].vjp(y.value)[0]
+    assert y.value.coef(Fraction(-1, 2)).abs().max() > 0.1
+    for exponent in (Fraction(0), Fraction(-1, 2), Fraction(-1)):
+        torch.testing.assert_close(radial_gradient.coef(exponent), torch.zeros_like(leading), rtol=0, atol=3e-15)
+
+
 def test_sink_softmax_limit():
     from tensor_engine.primitives.sink_softmax import conformance_graph
     tokens, targets, inputs = data(positions=8, dense=8)
@@ -163,19 +191,20 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
     graph = conformance_graph(random_biases=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
+    steps = 3
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
-                       seed=0, base_eps=None).train(tokens, targets, 1)
+                       seed=0, base_eps=None).train(tokens, targets, steps)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
     from tensor_engine.onset import first_block_null
     null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}
-    assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
+    for step, updates in enumerate(trace.updates):
+        for name in null:
+            assert updates[f"{name}__0"] is None, (step, name)
+        assert updates["S_pre__1"] is not None
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
-    # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
-    # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
-    # lower orders; `docs/findings_log.md`)
 
 
 def test_expand_over_growing_heads_limit():

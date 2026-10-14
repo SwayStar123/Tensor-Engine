@@ -279,14 +279,15 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
 
 
 def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like: list | None = None,
-           window: Fraction = WINDOW, linear: int | None = None) -> Series:
+           window: Fraction = WINDOW, linear: int | None = None, even: int | None = None) -> Series:
     """Second-order expansion of a smooth map ``fn(*arrays)`` of series.
 
     ``degrees[i]``: fn is positively homogeneous of that degree in input i (e.g. relu: 1, a norm: 0),
     so the expansion is around the input's leading order; None: a general map, expanded around order
     0 (its input must stay O(1)). ``shift``: an extra fixed exponent of the output. ``odd``: fn is an
     odd function of its single input (parity is kept). ``linear``: fn is linear in that input (odd, degree 1, the
-    others fixed), so a term keeps the parity of that input's part times a generic function of the others'."""
+    others fixed), so a term keeps the parity of that input's part times a generic function of the others'. ``even``
+    identifies an input in which ``fn`` is even, as a VJP of an odd map is in its primal input."""
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
@@ -297,7 +298,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             return par_generic(*args)
         return par_mul(args[linear], par_generic(*(a for j, a in enumerate(args) if j != linear)))
 
-    zeroth_par = pars[0] if (odd and len(xs) == 1) else parity(pars)
+    base_pars = [par_even(p) if i == even else p for i, p in enumerate(pars)]
+    zeroth_par = pars[0] if (odd and len(xs) == 1) else parity(base_pars)
     out = Series()
     out.add_term(out_e, fn(*arrays), zeroth_par)
     corrections = []          # (relative order, input index, tangent, parity)
@@ -309,7 +311,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()
         _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        if linear is not None:
+        if even is not None:
+            args = list(base_pars)
+            args[i] = par_mul(par, pars[i]) if i == even else par
+            term_par = parity(args)
+        elif linear is not None:
             term_par = parity([par if j == i else p for j, p in enumerate(pars)])
         else:
             term_par = par_generic(par, *pars) if not odd else par_mul(par, par_even(pars[0]))
@@ -326,7 +332,20 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 return torch.func.jvp(fn, args, _tu)[1]
 
             _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            if linear is None or i == j == linear:      # (the second derivative in a linear input is zero)
+            if even is not None:
+                args = list(base_pars)
+                if i == even and j == even:
+                    args[even] = par_mul(par_mul(pu, pv), par_even(pars[even]))
+                elif i == even:
+                    args[even], args[j] = par_mul(pu, pars[even]), pv
+                elif j == even:
+                    args[i], args[even] = pu, par_mul(pv, pars[even])
+                elif i == j:
+                    args[i] = par_generic(pu, pv, pars[i])
+                else:
+                    args[i], args[j] = pu, pv
+                term_par = parity(args)
+            elif linear is None or i == j == linear:      # (the second derivative in a linear input is zero)
                 term_par = par_generic(pu, pv, *pars)
             elif i == j:
                 term_par = parity([par_generic(pu, pv, pars[i]) if m == i else p for m, p in enumerate(pars)])

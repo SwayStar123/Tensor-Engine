@@ -275,6 +275,8 @@ class LimitModel:
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
+        from ..onset import first_block_null
+        self.first_block_null = first_block_null(graph)
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self._fluct_step = 0
@@ -586,6 +588,11 @@ class LimitModel:
                 grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
         self.tape.backward(seeds)
+        for name in self.first_block_null:
+            parameter = self.params[f"{name}__0"]
+            if self.is_grown(parameter):
+                raise NotImplementedError(f"first-block null projection for grown parameter {name!r}")
+            parameter.grad = None
 
     def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
         """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
