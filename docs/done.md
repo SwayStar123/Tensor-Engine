@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 spatial extent transforms (2026-10-14).** Signed fixed-integer constant `F.pad` and nearest
+  `F.interpolate` with fixed positive integer scale factors preserve runtime extent lineage and execute exactly;
+  homogeneous variants preserve score-clip coordinate scaling; moment and first-step statistics reject pending exact
+  spatial rules.
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
