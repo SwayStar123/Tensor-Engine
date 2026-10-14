@@ -5,6 +5,13 @@
    Helpers here: the Schur test for nonnegative matrices with row and column sums at most c (`schur_contract`) and
    its doubly-stochastic case (`ds_contract`), the second moment of a constant plus a sum of orthogonal mean-zero
    terms (`orth_sum_sq`), and the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`). -/
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StreamMix
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums

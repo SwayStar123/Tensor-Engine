@@ -13,7 +13,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`);
+  (`own_through`, `solve`), and which inputs its own parameter scales (``parameter_scaled_inputs``);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
@@ -47,10 +47,11 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
-from ..exponents import ONE
+from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from ..graph import Op
@@ -81,6 +82,15 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     return ALL if ANY in out else out & frozenset(kinds)
 
 
+@dataclass(frozen=True)
+class MixingBound:
+    """An executed stream mixing (`Primitive.mixing_bound`): the stated depth-uniform transport and copy-deviation
+    contraction (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT, claims.HYPER_STREAM_DEVIATION), and the scale of its column
+    sums' shortfall from one (None: exact sums)."""
+    stated: Stated
+    defect: Mono | None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -91,6 +101,9 @@ class Primitive:
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
+
+    def validate_shape(self, op, ctx) -> None:
+        """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
@@ -174,6 +187,10 @@ class Primitive:
         unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
         return ()
 
+    def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
+        return ()
+
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
@@ -245,21 +262,14 @@ class Primitive:
         """Axes whose sum is exactly input-independent in the executed output."""
         return frozenset()
 
-    def mixing_bound(self, op: Op, source: str) -> Stated | None:
-        """A stated depth-uniform operator-norm bound when ``source`` is the summed matrix axis."""
+    def mixing_bound(self, op: Op, source: str) -> MixingBound | None:
+        """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
+        not a stream mixing."""
         return None
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale."""
         return False
-
-    def mixing_contraction(self, op: Op, source: str) -> Stated | None:
-        """A stated uniform contraction modulo constants along a summed matrix axis."""
-        return None
-
-    def derivation_error(self, op: Op) -> str | None:
-        """A structural reason this op has no parameterization rule."""
-        return None
 
     def equivariant_at(self, op: Op) -> bool:
         """`equivariant` for this op (a variant of the kind may not be)."""
@@ -291,13 +301,12 @@ class Primitive:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
         copies' state ``sym`` (`copies.OpSymmetry`; None: a copy-constant gradient). An op whose backward annihilates the
         copy-constant part of an input's gradient returns that centered part as the gradient. Default: `backward`, and
-        `copies.centered`: first order in the deviations of what the Jacobian reads."""
+        for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
+        another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
         from .. import copies
-        from ..errors import DerivationError
         grads = self.backward(op, xs, g, p, factor, a)
-        # For affine maps the Jacobian varies only through the parameter, so its relative deviation is sufficient.
-        if not self.affine and (sym.out_axes or any(sym.axes)):
-            raise DerivationError(f"centered backward of {op.kind} {op.output.name} is undetermined")
+        if not self.affine:
+            return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:

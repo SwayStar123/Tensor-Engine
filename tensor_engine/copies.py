@@ -14,8 +14,10 @@ from .rules import Channel, ParamScales
 COPY_DEVIATION = Stated(
     "copy deviation",
     "Copy-axis deviations propagate through primitive deviation rules; centered gradients use each primitive's "
-    "Jacobian rule. Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded input "
-    "density at each kink.")
+    "Jacobian rule, and an op without one bounds them by the whole gradient (sound, loose where the copies' symmetry "
+    "would make them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded "
+    "input density at each kink.")
+
 
 UNDAMPED_STEPS = Stated(
     "undamped copy-breaking steps",

@@ -2,7 +2,13 @@
    whose inputs at one input coordinate are linear images x_k = <A_k, Z> of R independent N(0, 1) variables, the
    covariance of the inputs across positions being the Gram matrix S = A Aᵀ (any positive semidefinite matrix has such an
    A); the row's backward signals g_k sum into the gradient entry G = Sum_k g_k x_k = <Aᵀ g, Z>. -/
-import Mathlib
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
 
 open MeasureTheory ProbabilityTheory
 

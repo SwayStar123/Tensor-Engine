@@ -3,6 +3,7 @@
    of the loss Σ_p (f_p − y*_p)²/2. For every direction D, d/dt loss(W + t D) at t = 0 is the inner product of the
    executed gradient with D (`aStep_grad`, `eStep_grad`), by forward-mode differentiation through the executed ops
    (tangents) and the adjoint identities (`head_adj` per head, `AttnNet.lin_adj`, `AttnNet.sum_outer`). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.HeadGrad
 

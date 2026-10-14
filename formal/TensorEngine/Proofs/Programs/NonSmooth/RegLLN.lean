@@ -3,6 +3,9 @@
    N(0, I). Proof: on {‖θ̂ − θ₀‖ ≤ 1/(j+1)} the average moves by at most the average of the envelope |D_j|, whose
    expectation → 0 as j → ∞ (dominated convergence: D_j → 0 a.e., polynomial bound); then three laws of large
    numbers (for F(θ₀, ·) and |D_j|, measurable with polynomial growth, hence in L²). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

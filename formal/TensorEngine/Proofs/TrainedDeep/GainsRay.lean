@@ -2,6 +2,7 @@
    matrices' operator-norm gains are O(1) (for the readout too: the spectral reading), the steps' and grown parts' gains
    are O(N^uS) for the blocks (uS = 2 val mu + 2 val width: 0 at alpha = 1, -val depth at alpha = 1/2) and O(1) for the
    embedding and readout. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Hyp
 
 set_option linter.unusedSimpArgs false

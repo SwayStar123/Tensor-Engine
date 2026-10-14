@@ -9,6 +9,9 @@
    Conventions: width n, matrices `blk Ws w` with iid N(0, 1) entries under `matsLaw M n`, used with the factor
    1/√n (as `Ops.linear (1/√n)` in `GenX.gvarsT`). "In probability" is stated with the (outer) measure of the bad
    set, as in the master theorems. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory Filter

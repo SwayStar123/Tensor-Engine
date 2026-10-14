@@ -1,5 +1,6 @@
 /- General NETSOR⊤, part (II): every coordinate of the row map is pseudo-Lipschitz in (parameters, row), uniformly
    for parameters near any θ₀ (`locPL_stG`), so the LLN with a random parameter (`lln_param`) applies to it. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.RowAlg
 import TensorEngine.Proofs.Programs.Transpose.MasterT
 

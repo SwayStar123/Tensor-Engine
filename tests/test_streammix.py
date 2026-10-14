@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import FrontendError, _build_check_graph, trace
@@ -112,7 +112,7 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
-    with pytest.raises(ValueError, match="column-substochastic"):
+    with pytest.raises(ValueError, match="mixing_bound"):
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
@@ -126,6 +126,36 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
         assert d.params["W_post"].mu == Mono.of(width=-1)
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+
+
+def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
+    graphs = [conformance_graph(), conformance_graph()]
+    block = roles.blocks(graphs[1])["stream"]
+    graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
+    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    assert untied.assumptions.depth_tied == ()
+    assert tied.assumptions.depth_tied == ("res",)
+
+    cases = (
+        (untied, rules.Coherence.INDEPENDENT, Mono.of(depth="-1/2")),
+        (tied, rules.Coherence.ALIGNED, Mono()),
+    )
+    for derivation, coherence, expected in cases:
+        op = next(op for op in derivation.graph.ops if op.kind == "hyper_residual")
+        is_tied = rules.stream_depth_tied(op, derivation.assumptions)
+        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        ctx = _Ctx(derivation.assumptions)
+        ctx.channel = rules.Channel.PROP
+        assert of(op).delta(
+            op, [Mono()] * 4, [None, None, None, Mono.of(depth=-1)], None, ctx
+        ) == [expected]
+
+    # A solver-visible consequence of the selected independent/aligned depth reading (the read gate's gradient is
+    # first order in the streams' deviation from copies, `copies`).
+    assert untied.params["W_pre"].grad == Mono.of(depth=-2)
+    assert tied.params["W_pre"].grad == Mono.of(depth=-1)
+
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
@@ -200,9 +230,11 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
     assert torch.all(ratio <= bound + 1e-6)
 
 
-def test_hyper_residual_reports_bounded_logit_contraction():
-    d = derive_for(conformance_graph(), ADAM)
-    assert any(s.name == "bounded mixing logits" for s in d.stated)
+def test_hyper_residual_reports_the_executed_mixing():
+    names = {eps: {s.name for s in derive_for(conformance_graph(eps=eps), ADAM).stated} for eps in (0.0, 1e-6)}
+    assert "finite Sinkhorn mixing" in names[0.0] and "sinkhorn eps scale" not in names[0.0]
+    assert {"finite Sinkhorn mixing with eps", "sinkhorn eps scale"} <= names[1e-6]
+
 
 @pytest.mark.parametrize("iters", [1, 2, 20])
 @pytest.mark.parametrize("eps", [0.0, 1e-6])
@@ -289,18 +321,29 @@ def test_asymmetric_finite_sinkhorn_contracts_only_after_recentering():
         assert state.abs().sum() <= bound + 1e-12
 
 
-def test_positive_epsilon_hyper_residual_does_not_propagate_exact_copies():
+def _positive_eps_stream(eps_scale=None):
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n")
     stream = g.stream(g.input("x", (n, d), encoding="dense"), "stream", depth=L)
-    mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing")
+    mixing = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "mixing", eps_scale=eps_scale)
     write = g.act(g.input("write_logits", (n,), encoding="dense"), "sigmoid", name="write")
-    branch = g.input("branch", (d,), encoding="dense")
+    return g, stream, mixing, write, g.input("branch", (d,), encoding="dense")
+
+
+def test_positive_epsilon_hyper_residual_reads_eps_within_the_leak_budget():
+    """Positive eps: no exact copies, the column sums' eps-scaled variation in the rules, and a derivation."""
+    g, stream, mixing, write, branch = _positive_eps_stream()
     result = g.hyper_residual(stream, mixing, write, branch, "res")
-    assert not result.producer.attrs["fixed_mixing_sum"]
+    assert not result.producer.attrs["fixed_mixing_sum"] and result.producer.attrs["defect"] == Mono.of(depth=-1)
     g.loss(result)
-    with pytest.raises(DerivationError, match="hyper_residual res: mixing mixing has no depth-uniform contraction"):
-        derive(g)
+    assert {"finite Sinkhorn mixing with eps", "sinkhorn eps scale"} <= {s.name for s in derive(g).stated}
+
+
+def test_fixed_epsilon_over_growing_depth_is_undetermined():
+    """A fixed eps leaks the stream by (1 - eta)^L: no depth-uniform reading, rejected."""
+    g, stream, mixing, write, branch = _positive_eps_stream(eps_scale=Mono())
+    with pytest.raises(ValueError, match=r"hyper_residual res: .*leaks the stream .*undetermined"):
+        g.hyper_residual(stream, mixing, write, branch, "res")
 
 
 def test_growing_stream_count_is_explicitly_undetermined():

@@ -56,7 +56,7 @@ def ResidualNormalizedClaims (A : Finset String) (r : String → ℝ) (qx qb qz 
       ∀ c, Nonneg (D c) ∧ Nonneg (chq qx c) ∧ Nonneg (chq qb c)) ∧
     (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ Kf) ∧
     (∀ c (N : ℝ), 1 ≤ N → chq qv c N ≤ Kv * (chq qx c N + kk N * qa N * D c N * chq qb c N +
-      muQ qmu c N * D c N * (qx.1 N + qb.1 N))) ∧
+      kk N * muQ qmu c N * D c N * (qx.1 N + qb.1 N))) ∧
     (Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2 ∧ Nonneg qz.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qz.2.1 N = 0 ∧ qz.2.2.1 N = 0) ∧
     ∀ N : ℝ, 1 ≤ N → qz.2.2.2 N ≤ K * (qv.2.1 N + qv.2.2.1 N + qv.2.2.2 N)
@@ -106,7 +106,7 @@ theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : N
 theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d σs μ gr : Exp}
     {ods : Fin 3 → List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual")
     (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
     NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
@@ -147,7 +147,7 @@ theorem Ngpt.evaluate_eq :
 def Ngpt.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5].contains i
 
 theorem Ngpt.hsg14 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[14]'(by decide)).op (Ngpt.ops[14]'(by decide)).ctx.assumptions c)
-    ((Ngpt.ops[14]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
+    one = pure (Deep.ods c) := by
   intro c
   match c with
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
@@ -155,7 +155,7 @@ theorem Ngpt.hsg14 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[14]'(by decid
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Ngpt.hsg19 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[19]'(by decide)).op (Ngpt.ops[19]'(by decide)).ctx.assumptions c)
-    ((Ngpt.ops[19]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
+    one = pure (Deep.ods c) := by
   intro c
   match c with
   | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)

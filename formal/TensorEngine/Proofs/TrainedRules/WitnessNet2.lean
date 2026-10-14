@@ -1,4 +1,6 @@
 /- Non-vacuity witness, part 3: the network and its facts (see WitnessNet.lean). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.WitnessNet
 
 set_option linter.unusedSimpArgs false

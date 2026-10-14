@@ -4,6 +4,10 @@
      with kurtosis κ; Gaussian κ = 3), E[S_qq²] = factor² (d² s⁴ + d (κ - 1) s⁴): Var S_qq / (E S_qq)² = (κ - 1)/d;
    * deterministic Cauchy–Schwarz: for factor ≥ 0, S_kk ≥ 0 and |S_qk| ≤ √(S_qq S_kk), so every entry of the score
      matrix is at most the geometric mean of the two diagonal entries it couples. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Sums
 

@@ -7,6 +7,12 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Steps"
+LEAN_IMPORTS = (
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Basic.Real.Sign",
+    "Mathlib.Probability.Distributions.Gaussian.Real",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- one SGD step on a two-layer net: the exact change of the output -------------------------------------
 

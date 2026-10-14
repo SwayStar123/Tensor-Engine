@@ -8,11 +8,14 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 import math
 
 import pytest
+import torch
+from torch import nn
 
-from tensor_engine import Graph, Mono
+from tensor_engine import Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
+from tensor_engine.frontend import trace
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 
@@ -61,6 +64,32 @@ def test_transformer_depth():
     # the engine bounds them as coherent (docs/findings.md, depth coherence)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
+
+
+@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
+def test_frontend_conv2d_padding_mode_conformance(padding_mode):
+    """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
+    channel fan-in, fan-out, gradient or update exponents.  Vary both channel dimensions read by those rules."""
+    class Convolution(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode=padding_mode, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, 6, 6),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.3) == []
 
 
 def test_attention_sequence_gradients():
@@ -194,10 +223,12 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
-# Kinds measured only through the reference models above or not at all yet (`docs/todo.md`: give each a case).
-# Every primitive added since has a case of its own, which this test requires.
-WITHOUT_OWN_CASE = {"act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp", "linear",
-                    "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream"}
+# Covered only inside shared reference graphs: none yet isolates the kind while varying every
+# dimension or attribute read by its rule (`docs/todo.md`).
+WITHOUT_OWN_CASE = {
+    "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
+    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
+}
 
 
 def test_every_new_primitive_has_a_conformance_case():

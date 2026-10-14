@@ -12,6 +12,7 @@
    `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
    `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`, `forward`, `delta`, `backward`,
    `param_activation` ↦ `paramActivation`; `primitive.forward` ↦ `forwardPrim`. Lean core only (linked into the `rulecheck` executable). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.Claims
 
 namespace TensorEngine.Rules
@@ -32,12 +33,9 @@ structure Assumptions where
   propagation : Propagation := {}   -- Python: None (not derived) reads as `Propagation()`
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
-  depthAlignment : String := "diluted"
-  localDepthAlignment : String := "diluted"
-  propDepthAlignment : String := "independent"   -- the "prop" channel's depth sum (stream changes through blocks)
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
-  positionsRank : List String := []         -- parameters whose cap is `POSITIONS_RANK` (this use's positions); disjoint from `updateRanks`
+  usesRank : List String := []              -- parameters whose cap is `USES_RANK` (this use's hard count); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
@@ -59,6 +57,7 @@ structure OpInfo where
   paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
   transpose : Bool := false          -- attrs.get("transpose")
   positions : Option Exp := none     -- attrs.get("positions", ONE)
+  uses : Option Exp := none          -- attrs.get("uses", ONE)
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
@@ -67,7 +66,6 @@ structure OpInfo where
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
   depth : Option Exp := none         -- attrs["depth"]
-  dilution : Option Exp := none      -- attrs.get("dilution", ONE)
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
   targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
@@ -91,11 +89,9 @@ structure OpInfo where
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
-  copies : Bool := false             -- hyper_residual: streams started as copies
   streamSize : Option Exp := none    -- hyper_residual: number of streams
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
   fixedMixingSum : Bool := false     -- hyper_residual: mixing changes have zero column sum
-  mixingContraction : Bool := false  -- hyper_residual: deviation channel has geometric memory
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -107,6 +103,17 @@ structure Ctx where
   exact : Option Exp := none
   deviationAxis : String := ""
   deviation : Option Exp := none
+
+/-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
+def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
+  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  else "independent"
+
+def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
+  depthCoherencePolicy channel (a.depthTied.contains op.outputName)
+
+theorem untiedPropPolicyEvaluatesIndependent : depthCoherencePolicy "prop" false = "independent" := by decide
+theorem tiedPropPolicyEvaluatesAligned : depthCoherencePolicy "prop" true = "aligned" := by decide
 
 /-- Digits to a natural number (`none`: empty or a non-digit); structural, so the kernel evaluates it. -/
 def parseNatChars : List Char → Option Nat
@@ -190,17 +197,17 @@ def positionsOf (op : OpInfo) : Exp := op.actionPositions.getD (op.positions.get
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
 
 /-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
-    cap; the sentinel `POSITIONS_RANK`: this use's declared positions). A parameter is in one of the two lists
+    cap; the sentinel `USES_RANK`: this use's hard outer-product count). A parameter is in one of the two lists
     (a Python dict has one entry per name; the test serialises it so). -/
 def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   let name ← need op.paramName "op.param"
-  if a.positionsRank.contains name then return some (op.positions.getD Exp.one)
+  if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
 def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op) (← rankOf op a)
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
   let mut out := []
   if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
   if let some grown := p.bind (·.grown) then
@@ -412,7 +419,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       | _ => throw "residual forward: not two terms"
     if ctx.assumptions.depthTied.contains op.outputName then
       -- the layers share their weights and read near-identical inputs: the branch outputs add coherently
-      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" (op.dilution.getD Exp.one)
+      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" Exp.one
       for gain in gains do
         requireLe ((((← ctxFactor ctx).add gain).add branch).sub x) Exp.one
     else
@@ -493,13 +500,10 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let branch ← nth xs 3 "branch"
     let factor ← ctxFactor ctx
     let depth ← need op.depth "attrs[depth]"
-    let terms ← HYPER_STREAM_FORWARD.exponent [("stream", stream), ("factor", factor), ("depth", depth),
-      ("write", write), ("branch", branch)]
-    let kept ← nth terms 0 "kept stream"
     let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
       ("branch", branch), ("stream", stream)]) 0 "depth bound"
     requireLe gap Exp.one
-    return [kept]
+    return [stream]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -570,17 +574,14 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "residual" then
     let streamChange := dx
     let branchChange ← nth dxs 1 "dxs[1]"
-    let how ← match ctx.channel with
-      | "shared" => pure a.depthAlignment
-      | "deviation" => pure a.depthAlignment    -- the copies' deviation, caused by the updates
-      | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
-      | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
-      | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
-    let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
-    let k ← residualFactor op p (← ctxFactor ctx)
+    let how := opDepthCoherencePolicy op a ctx.channel
+    let overDepth ← sumGains (← need op.depth "attrs[depth]") how Exp.one
+    let factor ← ctxFactor ctx
+    let k ← residualFactor op p factor
     let own := match mu with
       | none => []
-      | some m => overDepth.flatMap fun gain => xs.map fun x' => sumOpt [some m, some gain, some x']
+      | some m => overDepth.flatMap fun gain => xs.map fun x' =>
+        sumOpt [some factor, some m, some gain, some x']
     return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
   if kind == "dropout" then
     let r ← ctxFactor ctx
@@ -619,9 +620,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "depth_push" then
     let depth ← need op.depth "the depth stack's sources"
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", depth)]) 0 "weight"
-    let how := if ctx.channel == "shared" || ctx.channel == "deviation" then a.depthAlignment
-      else if ctx.channel == "local" then a.localDepthAlignment else "independent"
-    let gains ← sumGains depth how (op.dilution.getD Exp.one)
+    let how := opDepthCoherencePolicy op a ctx.channel
+    let gains ← sumGains depth how Exp.one
     let entry ← nth dxs 1 "dxs[1]"
     return keep ([dx] ++ gains.map fun gain => sumOpt [entry, some gain, some weight])
   if kind == "depth_read" then
@@ -719,7 +719,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dBranch ← nth dxs 3 "d_branch"
     let factor ← ctxFactor ctx
     let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
-    if ctx.channel == "deviation" && ctx.deviationAxis != "" && op.mixingContraction then
+    if ctx.channel == "deviation" && ctx.deviationAxis != "" then
       let mut terms := match dStream with | some d => [d] | none => []
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch factor)
       let actedOn := if op.fixedMixingSum then dStream.toList else [some stream, dStream].filterMap id
@@ -729,20 +729,17 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
           terms := terms ++ mixed.map (·.add sources)
         else if let some dm := dMixing then terms := terms ++ [dm.add dev |>.add sources]
       return terms
-    let how := if ctx.channel == "shared" then a.depthAlignment else if ctx.channel == "local" then
-      a.localDepthAlignment else "independent"
+    let how := opDepthCoherencePolicy op a ctx.channel
     let depth ← need op.depth "attrs[depth]"
-    let overDepth ← sumGains depth how (op.dilution.getD Exp.one)
+    let overDepth ← sumGains depth how Exp.one
     let mut terms ← match dStream with
-      | some d => DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", d)]
+      | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
       | none => pure []
     for gain in overDepth do
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
-    let deviation ← if op.fixedMixingSum && ctx.deviationAxis != "" then
-        pure (ctx.deviation.toList)
-      else if op.fixedMixingSum then HYPER_STREAM_DEVIATION.present [("start", if op.copies then none else some stream),
-        ("factor", some factor), ("depth", some depth), ("write", some write), ("branch", some branch)]
-      else pure ([some stream, dStream].filterMap id)
+    let deviation := if op.fixedMixingSum && ctx.deviationAxis != "" && ctx.deviation.isSome then
+        ctx.deviation.toList
+      else [some stream, dStream].filterMap id
     for gain in overDepth do
       for dev in deviation do
         if op.fixedMixingSum then
@@ -985,7 +982,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
     let branch ← nth xs 3 "branch"
-    let dStream ← maxOf (← DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", g)])
+    let dStream ← maxOf (← COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", g)])
     let count ← need op.featureSize "attrs[feature_size]"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
     let dMixing := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
@@ -1013,9 +1010,14 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "gain" then
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
                                                      ("noise", one)]) a
-  if op.kind == "lerp" || op.kind == "residual" then
+  if op.kind == "lerp" then
     let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  if op.kind == "residual" then
+    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
+    let activation ← pick (← GAIN_PARAM_GRADIENT.exponent
+      [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+    return factor.add activation
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"

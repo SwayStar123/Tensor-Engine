@@ -22,7 +22,6 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
-
 # the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
 # the value maps what changed (a parameter's init scale) to the explanation.
 STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
@@ -36,13 +35,30 @@ COPY_MIXING = ("the Sinkhorn mixing acts on the streams' deviation from copies, 
                "and static bias lose their depth factor")
 V4_MIXING = [f"blocks.0.{s}.hc.{p}" for s in ("csa", "hca", "moe1", "moe2") for p in ("alpha_res", "base_res")]
 V41_MIXING = [f"{stage}.0.{s}.hc.{p}" for stage in ("dec", "enc") for s in ("attn", "moe") for p in ("alpha_res", "base_res")]
+EXPERT_INPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
+                "narrows along that axis, so its input matrix gains the granularity^-1/2 init factor")
+EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
+                 "narrows along that axis, so its output matrix gains the granularity^1/2 factor")
+V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
+V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
+K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
+
+
+def expert_changes(names: list[str]) -> dict[str, str]:
+    return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
+
+
 CHANGED = {
     "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
     "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
-    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **{name: COPY_MIXING for name in V4_MIXING}}
+    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **expert_changes(V4_EXPERTS),
+                              **{name: COPY_MIXING for name in V4_MIXING}}
        for opt in ("adam", "muon")},
-    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER},
-                               **{name: COPY_MIXING for name in V41_MIXING}} for opt in ("adam", "muon")},
+    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER}, **expert_changes(V41_EXPERTS),
+                               **{name: COPY_MIXING for name in V41_MIXING}}
+       for opt in ("adam", "muon")},
+    **{f"{model}/{opt}": expert_changes(K3_EXPERTS)
+       for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
 }
 
 

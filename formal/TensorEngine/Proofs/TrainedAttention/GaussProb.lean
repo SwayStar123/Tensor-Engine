@@ -8,6 +8,11 @@
    although ms(h) ≥ 1/2 forces ⟨h, o⟩ < -7d/32, and E⟨h, o⟩² ≤ T d³/N² exactly (`ho_sq`), Markov; (4) the score event's
    complement, Markov on E S² ≤ κ² D d²/N² (`score_tail`) per head and key. The terms (3) and (4) are polynomial (1/N) with
    the true constants (no operator-norm bound), not exponential. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussRes
 import TensorEngine.Proofs.TrainedAttention.GaussChi
 
@@ -17,6 +22,7 @@ set_option linter.unusedSectionVars false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory Finset
+open scoped Classical
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 

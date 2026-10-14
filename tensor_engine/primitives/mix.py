@@ -291,9 +291,8 @@ class Mix(Primitive):
             tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),
                                        node.name + "_broadcast_source")
             tensor.producer.attrs["source_batch_axis"] = weights.storage_axes.index("batch")
-            tensor.producer.attrs["physical_shape"] = tuple(
-                "batch" if weights.axes[k].role == "batch" else weights.axes[k].dim
-                if weights.axes[k].role == "feat" else builder.sizes(w_node, k)[0] for k in kept)
+            shape = builder.physical_shape(w_node, weights.axes, kept)
+            tensor.producer.attrs["physical_shape"] = tuple(shape)
             weights = Value(tensor, [weights.axes[k] for k in kept])
         y = builder.g.mix(weights.tensor, values.tensor, over, node.name, keys=keys)
         roles = [a.role for a in values.axes]

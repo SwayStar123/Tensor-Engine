@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area TrainedDeep (`TensorEngine/Generated/TrainedDeep.lean`, generated
    from `tensor_engine/claims/trained_deep.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedDeep/`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedDeep
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedDeep.Alpha
@@ -13,8 +14,7 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 theorem prenorm_prop_alpha_identity_holds : prenorm_prop_alpha_identity :=
-  ⟨by rw [Rules.PreNorm.evaluate_eq, Rules.PreNorm.evaluate_aligned_eq], Rules.PreNorm.evaluate_half_ne,
-    Rules.PreNorm.evaluate_eq, Rules.PreNorm.evaluate_half_eq, Rules.PreNorm.evaluate_half_aligned_eq⟩
+  ⟨Rules.PreNorm.prop_delta_half_independent, Rules.PreNorm.prop_delta_half_aligned⟩
 
 theorem prenorm_adam_trained_alpha_one_identity_holds : prenorm_adam_trained_alpha_one_identity :=
   fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hinde hlawe hinda hlawa hindb hlawb hindo hlawo =>

@@ -27,8 +27,10 @@ from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_
 AREA = "Positivity"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable ops of the
 # areas whose primitives are bounded here, and the Gaussian weight law of the Limits area (`Limits.weightLaw`)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Norm", "TensorEngine.OpsReal.Attention", "TensorEngine.OpsReal.Elementwise",
+LEAN_IMPORTS = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+                "TensorEngine.OpsReal.Norm", "TensorEngine.OpsReal.Attention", "TensorEngine.OpsReal.Elementwise",
                 "TensorEngine.Proofs.Limits.Defs")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- generic composition (non-cancellation) -------------------------------------------------------------------
 
@@ -877,16 +879,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
-        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
-    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+        "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
+        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
+         'coherent depth sum (the stated depth-coherence policy); '
          + _OWN),
-    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x1'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
-         ' / dilution assumption); '
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x1'):
+        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
+         'coherent depth sum (the stated depth-coherence policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
@@ -904,9 +906,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
-        'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
-    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'): 'exact',
+    ('residual', 'param_activation', 'gain_param_gradient', 0, 'factor+x0+x1'):
+        ('upper_only: the residual factor multiplies the gradient exactly; the coherent term needs '
+         'sum_c (branch - stream)_c not to cancel (assumption)'),
+    ('residual', 'param_activation', 'gain_param_gradient', 1, 'factor+x0+x1'): 'exact',
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',

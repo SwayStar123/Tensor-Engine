@@ -5,6 +5,8 @@
      entry of Adam's gradient history of every first-layer column j by (1/B) Σ_a δ_a act'(h1_(t0,a)) x_(a,j);
    * `adS_newest_deriv`: the Adam update, as a function of its newest gradient entry, has a positive derivative at 0;
    * `dual_zero`: Σ_a y_a x_a = 0 implies y = 0 when K is nonsingular. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Pivots
 import TensorEngine.Proofs.Programs.Adam.Pivots
 

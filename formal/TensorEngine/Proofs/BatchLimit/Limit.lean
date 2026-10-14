@@ -1,5 +1,7 @@
 /- The batch program's limit with no nondegeneracy hypothesis: `netsorGenM_master_frozen` applied to the batch
    program (`limit_free`), and the executed network's outputs along training (`exec_out_limit_free`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.InvStep
 import TensorEngine.Proofs.BatchLimit.Stab
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit

@@ -9,6 +9,11 @@
      √(progVar) (the limit G-vars are independent N(0, progVar)); `integral_limStage_used_once`: the two
      presentations of the limit agree, E ψ(limStage ξ) = gaussIter (progVar) ψ.
    * `netsor_master_of_reuse`: `Limits.netsor_master`, re-derived from `netsor_master_reuse`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

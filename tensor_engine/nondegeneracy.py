@@ -33,6 +33,7 @@ from unittest import mock
 
 from . import primitives, rules, solve
 from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
+from .assumptions import DEPTH_COHERENCE
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
@@ -261,13 +262,9 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     m = _STREAM.match(why)
     if m:
         kinds = {v.kind for v in _vars(term)}
-        if "mu" in kinds or "Dshared" in kinds:
-            assumption = "depth_alignment"           # blocks' own updates add coherently over depth
-        elif "Dlocal" in kinds:
-            assumption = "local_depth_alignment"
-        else:
-            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum (prop_depth_alignment)
-        return "stream", "S", m.group(1), assumption
+        if not kinds & {"mu", "Dshared", "Dlocal"}:
+            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
+        return "stream", "S", m.group(1), DEPTH_COHERENCE.name   # blocks' own updates add coherently over depth
     m = _STABLE.match(why)
     if m:
         return "stability", None, m.group(1) or m.group(2), None
@@ -312,12 +309,14 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
 
 def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
     rows, row_ops, calls, emitted = build
+    producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
         op, phase = row_ops[r]
         m, s = _TERM.match(why), _STREAM.match(why)
         term = None
         if m:
+            op = producers.get(m.group(2), op)
             term = expr + Affine.var(Var(m.group(1), m.group(2)))
         elif s:
             term = expr + Affine.var(Var("S", s.group(1)))
@@ -339,7 +338,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         if term is not None and not any(ref.how in MATCHES for ref in refs):
             refs += _pseudo_source(term)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
-                             phase == "forward", str(term) if term is not None else "", refs, assumption,
+                             channel == "F" or (channel is None and phase == "forward"),
+                             str(term) if term is not None else "", refs, assumption,
                              _symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))

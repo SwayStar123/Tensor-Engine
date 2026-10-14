@@ -5,6 +5,7 @@
    whose image W dx lies entirely in head 0, so head 0 carries H times the average share D · ms(W dx) of the squared
    norm. With a bounded number of heads (H ≤ β) the share is at most β times the average (`headSup_of_heads_le`), which
    is why the head_dim-growing block needs no hypothesis. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Final
 
 set_option linter.unusedSimpArgs false

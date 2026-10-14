@@ -30,12 +30,12 @@ What this test cannot see: the model reads the claims' coefficients from a file 
 sides agree; only the claim's `<claim>_scaling_holds` proof (tests/test_claims.py) catches that. The test checks the
 wiring of claims to op inputs, branches, effects and helpers.
 """
+# Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
 import copy
 import functools
 import importlib
-import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -45,7 +45,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
-from tensor_engine.assumptions import POSITIONS_RANK
+from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import total_size
@@ -132,12 +132,11 @@ def same_qk_delta_rule_graph() -> Graph:
     return g
 
 
-def diluted_depth_graph() -> Graph:
-    """A depth push with independently growing depth and dilution."""
+def depth_push_graph() -> Graph:
+    """A depth push onto a stack growing along depth."""
     g = Graph()
     d = g.dim("hidden", width=1)
-    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1),
-                          dilution=Mono.of(positions=1))
+    stack = g.depth_stack(g.input("stack_input", d), "stack", depth=Mono.of(depth=1))
     g.loss(g.depth_push(stack, g.input("entry", d), "push"))
     return g
 
@@ -280,6 +279,7 @@ GRAPHS = {
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     **SHARED_GRAPHS,
+
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
     # (the `cc` assumption: common part present / absent)
     "deep_tied": lambda: M.deep_transformer(tied_depth=True),
@@ -318,9 +318,9 @@ GRAPHS = {
     "rope_fixed_input": rope_on_fixed_input,
 }
 OPTS = {**SHARED_OPTIMIZERS,
-        # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
+        # Muon with an explicit per-step hard-use rank cap (update_ranks; FLAT_UPDATE_ACTION's cap term)
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
-        # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
+        # a rank cap that follows each use's hard outer-product count (`USES_RANK`, resolved by the linear rule)
         "balanced": Chain(Balanced()),
         # fixed shape-rescaling of Muon's entries; represented by the resulting parameter scales and flat structure
         "muon_rms": Chain(UnitRMS())}
@@ -329,6 +329,7 @@ ASSUME = {
     # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
     "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
                                                             for name in ("W_out", "unembed", "Wout", "W_side")))),
+
 }
 # also run with every assumption set
 FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_heads",
@@ -376,11 +377,10 @@ def _assumption_fields(a: Assumptions) -> dict:
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": rules.prop_depth_alignment(a),
             "vi": a.value_independence,
-            # a name's cap is the last entry of the dict; the sentinel `POSITIONS_RANK` goes in its own list
-            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != POSITIONS_RANK) or "-",
-            "urp": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == POSITIONS_RANK) or "-", "ic": ic,
+            # a name's cap is the last entry of the dict; the sentinel `USES_RANK` goes in its own list
+            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
+            "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-"}
 
@@ -402,7 +402,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "depth", "dilution"):
+    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "depth"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
@@ -410,7 +410,6 @@ def _op_fields(op) -> dict:
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
         f["depth"] = _m(start.attrs["depth"])
-        f["dilution"] = _o(start.attrs.get("dilution"))
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
@@ -426,11 +425,9 @@ def _op_fields(op) -> dict:
     f["erase"] = "1" if at.get("erase") else "0"
     f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
         op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
-    f["copies"] = "1" if at.get("copies") else "0"
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["fixed_mixing_sum"] = "1" if at.get("fixed_mixing_sum") else "0"
-    f["mixing_contraction"] = "1" if at.get("mixing_contraction") is not None else "0"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -704,18 +701,16 @@ def _expect(fn, *args) -> tuple | str:
 def _helper_queries(queries: dict) -> None:
     n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
-    hows = ["aligned", "independent", "diluted", "1/2", "1/3", "0", "2"]
+    hows = ["aligned", "independent", "1/2", "1/3", "0", "2"]
     for size in sizes:
         for how in hows:
-            for dil in (Mono(), P, n + P):
-                queries[_query("sum_gains", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules.sum_gains, size, how, dil)
-                queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
-                queries[_query("effective_count", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
-                    _expect(rules._effective_count, size, how, dil)
+            queries[_query("sum_gains", {"size": _m(size), "how": how})] = _expect(rules.sum_gains, size, how)
+            queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
+            queries[_query("effective_count", {"size": _m(size), "how": how})] = \
+                _expect(rules._effective_count, size, how)
     for fi in sizes:
         for fo in sizes:
-            for how in ["aligned", "independent", "sign", "flat", "1/2", "diluted"]:
+            for how in ["aligned", "independent", "sign", "flat", "1/2"]:
                 for pos in (Mono(), P):
                     for rank in (None, Mono(), P):
                         fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
@@ -774,7 +769,7 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
     if graphs is None or "frontier_depth_read" in graphs:
         graph = partial_depth_read_graph()
         assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                                  update_ranks=(("read", POSITIONS_RANK),))
+                                  update_ranks=(("read", USES_RANK),))
         xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
         for dxs, p in (([None, None], rules.ParamScales(None, Mono.of(batch=Fraction(-3, 10)), None)),
                        ([Mono.of(width=Fraction(2, 9)), None],
@@ -1015,7 +1010,7 @@ def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
         assert _mismatches(queries())
     from tensor_engine.primitives import residual
     with monkeypatch.context() as m:
-        m.setattr(residual, "_tied", lambda op, a: False)                        # every stream read as untied
+        m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
         assert _mismatches(queries())
 
 
@@ -1288,7 +1283,6 @@ def _hyper_residual_queries() -> dict:
     ordinary = hyper_residual_graph()
     ordinary_op = next(op for op in ordinary.ops if op.kind == "hyper_residual")
     ordinary_op.attrs["fixed_mixing_sum"] = False
-    ordinary_op.attrs["mixing_contraction"] = None
     queries.update(_direct_query(ordinary, "hyper_residual", "delta", xs, dxs=dxs))
     return queries
 
@@ -1405,10 +1399,10 @@ def test_depth_read_delta_isolates_each_input(changed, monkeypatch):
 @pytest.mark.parametrize("contribution", ("query_update", "grown_query"))
 @requires_lean
 def test_depth_read_delta_separates_query_contributions(contribution, monkeypatch):
-    """Both query-change paths resolve the per-use positions rank cap like the Lean model."""
+    """Both query-change paths resolve the per-use hard-use rank cap like the Lean model."""
     graph = partial_depth_read_graph()
     assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
-                              update_ranks=(("read", POSITIONS_RANK),))
+                              update_ranks=(("read", USES_RANK),))
     xs = [Mono.of(width=Fraction(-2, 7)), Mono.of(depth=Fraction(3, 8))]
     if contribution == "query_update":
         dxs = [None, None]
@@ -1430,31 +1424,12 @@ def test_depth_read_delta_separates_query_contributions(contribution, monkeypatc
                                      assumptions=assumptions))
 
 
-@requires_lean
-def test_depth_push_delta_uses_growing_dilution(monkeypatch):
-    """Diluted depth alignment reads the stack's independently growing dilution exponent."""
-    graph = diluted_depth_graph()
-    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="aligned")
-    xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
-    dxs = [None, Mono.of(batch=Fraction(1, 7), width=Fraction(3, 10))]
-    queries = _direct_query(graph, "depth_push", "delta", xs, dxs=dxs, assumptions=assumptions)
-    assert not _mismatches(queries)
-    real = rules.sum_gains
-
-    def undiluted(size, how, diluted_by=Mono()):
-        return real(size, how, Mono())
-
-    monkeypatch.setattr(rules, "sum_gains", undiluted)
-    assert _mismatches(_direct_query(graph, "depth_push", "delta", xs, dxs=dxs,
-                                     assumptions=assumptions))
-
-
 @pytest.mark.parametrize("changed", (0, 1))
 @requires_lean
 def test_depth_push_delta_isolates_each_input(changed, monkeypatch):
     """The inherited stack and pushed entry changes are each observable alone."""
-    graph = diluted_depth_graph()
-    assumptions = Assumptions(depth_alignment="diluted", local_depth_alignment="independent")
+    graph = depth_push_graph()
+    assumptions = Assumptions()
     xs = [Mono.of(width=Fraction(-1, 4)), Mono.of(depth=Fraction(2, 9))]
     dxs = [None, None]
     dxs[changed] = Mono.of(batch=Fraction(changed + 1, 7), width=Fraction(changed + 3, 10))
@@ -1597,8 +1572,7 @@ class _AttributeReads(dict):
 
 
 def _attribute_rule_args(impl, op):
-    assumptions = (*ASSUME.values(), Assumptions(depth_alignment="diluted",
-                                               propagation=Propagation(default=None)))
+    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
     for fn in impl:
         for a in assumptions:
             for alignment in ("aligned", "sign", "flat"):
@@ -1610,7 +1584,7 @@ def _attribute_rule_args(impl, op):
                                [Mono.of(batch=Fraction(i + 1, 5)) for i in range(len(op.inputs))],
                                Mono(), scales, Mono(), Mono(),
                                replace(a, update_alignment=alignment,
-                                       update_ranks=((op.param.name, POSITIONS_RANK),) if op.param else ()),
+                                       update_ranks=((op.param.name, USES_RANK),) if op.param else ()),
                                channel)
 
 
@@ -1693,8 +1667,8 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     assert collected()[0] is queries
     assumptions = [args[-2] for args, _ in calls]
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
-    assert any(rank != POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert any(rank == POSITIONS_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
+    assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
 
 
@@ -1712,7 +1686,7 @@ def test_attribute_corpus_preserves_mutated_query_owners():
 @functools.cache
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
-    factories = [*GRAPHS.values(), growing_mix_graph, diluted_depth_graph, routed_linear_graph,
+    factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
                  asymmetric_grouped_graph]
     graphs = [factory() for factory in factories]
     candidates = [(graph, op) for graph in graphs for op in graph.ops]
@@ -1727,7 +1701,6 @@ def _attribute_encoding_witnesses():
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "copies": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
@@ -1829,11 +1802,16 @@ def _assert_attribute_encoding(witnesses):
     list(_attribute_witness_calls(witnesses))
 
 
-@functools.cache
-def _isolated_attribute_corpora():
-    module = importlib.import_module(__name__)
-    return tuple((name, pickle.dumps(getattr(module, name)(), protocol=pickle.HIGHEST_PROTOCOL))
-                 for name in ("_attribute_corpus", "_attribute_supplemental_calls"))
+def _isolated_attribute_corpus():
+    queries, failed, arms, calls = _attribute_corpus()
+    isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
+                           for args, reads in calls)
+    return queries, list(failed), arms, isolated_calls
+
+
+def _isolated_attribute_supplemental_calls():
+    candidates, calls = _attribute_supplemental_calls()
+    return list(candidates), tuple(calls)
 
 
 def test_slots_attribute_witness_encoding(monkeypatch):
@@ -1907,8 +1885,8 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
 @pytest.fixture
 def isolated_attribute_corpora(monkeypatch):
     module = importlib.import_module(__name__)
-    for name, serialized in _isolated_attribute_corpora():
-        corpus = pickle.loads(serialized)
+    for name, corpus in (("_attribute_corpus", _isolated_attribute_corpus()),
+                         ("_attribute_supplemental_calls", _isolated_attribute_supplemental_calls())):
         monkeypatch.setattr(module, name, functools.cache(lambda corpus=corpus: corpus))
 
 
@@ -2040,7 +2018,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
 
     def rank(op, assumptions):
         cap = real(op, assumptions)
-        if cap is not None and dict(assumptions.update_ranks).get(op.param.name) != POSITIONS_RANK:
+        if cap is not None and dict(assumptions.update_ranks).get(op.param.name) != USES_RANK:
             return cap + op.attrs.get("helper_finite_rank", Mono())
         return cap
 
@@ -2049,7 +2027,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
-    assert dict(args[-2].update_ranks)[args[2].param.name] != POSITIONS_RANK
+    assert dict(args[-2].update_ranks)[args[2].param.name] != USES_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
         _assert_attribute_encoding({key: witnesses[key]})
 
@@ -2145,6 +2123,7 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
 
 @pytest.mark.parametrize(("field", "encoded", "discarded"), [
     ("positions", "positions=width:2", "positions=_"),
+    ("uses", "uses=batch:6", "uses=_"),
     ("action_positions", "action_positions=width:3", "action_positions=_"),
     ("backward_action_positions", "backward_action_positions=depth:4", "backward_action_positions=_"),
     ("batched", "batched=1", "batched=0"),
@@ -2159,7 +2138,7 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
     op = graph.grouped(graph.input("x", (members, inp), encoding="dense"), members, out, "W",
                        positions=Mono.of(width=2)).producer
     op.attrs.update(action_positions=Mono.of(width=3), backward_action_positions=Mono.of(depth=4),
-                    support=Mono.of(batch=5), support_over=out)
+                    uses=Mono.of(batch=6), support=Mono.of(batch=5), support_over=out)
 
     def serialize():
         query, _ = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(),

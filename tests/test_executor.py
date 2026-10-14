@@ -142,6 +142,22 @@ def test_rope_rotates_the_last_dim_for_any_number_of_feature_dims(features):
     assert torch.allclose(y, torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1))
 
 
+def test_rope_rejects_an_odd_rotary_dimension():
+    from tensor_engine import torch_ops
+
+    with pytest.raises(ValueError, match=r"rope: rotary feature dimension must be even, got 3"):
+        torch_ops.rope(torch.randn(2, 4, 3), lead=0)
+
+
+def test_graph_model_rejects_an_odd_rotary_dimension():
+    g = Graph()
+    d = g.dim("d", width=1)
+    g.rope(g.input("x", d, encoding="dense"), "rot", over=d)
+
+    with pytest.raises(ValueError, match=r"rope 'rot': rotary feature dimension must be even, got 3"):
+        GraphModel(g, None, {}, Shape({"d": 2}, {"width": 1.5}, {}))
+
+
 def test_tied_uses_get_their_own_unit_scale_base_gain():
     """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
     (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
@@ -247,6 +263,20 @@ def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
     ratio = (after / before).mean(dim=(0, 1, 3))
     assert torch.allclose(ratio / ratio[0], torch.arange(1.0, 5.0), atol=1e-5)
     assert torch.allclose(after / before, ratio.view(1, 1, 4, 1).expand_as(after), atol=1e-5)
+
+
+def test_gain_matches_one_repeated_dimension_occurrence_from_the_right():
+    g = Graph()
+    width = g.dim("width", width=1)
+    gain = g.gain(g.input("x", (width, width)), "gain", (width,)).producer
+    assert gain.attrs["uses"] == Mono.of(width=1)
+
+
+def test_gain_rejects_a_dimension_absent_from_the_input_with_parameter_context():
+    g = Graph()
+    x = g.input("x", g.dim("width", width=1))
+    with pytest.raises(ValueError, match="gain.*parameter dims"):
+        g.gain(x, "gain", (g.dim("other"),))
 
 
 def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():

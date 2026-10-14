@@ -147,10 +147,11 @@ theorem upperSum_flatMap_pair {α : Type} (l : List α) (f g : α → Exp) {q q1
   rw [sum_map_flatMap_pair, List.map_append, List.sum_append, List.map_map, List.map_map]
 
 /-- The own-update terms of a normalised residual's delta: the step's update times the stream and the branch. -/
-def ownTerms (mu : Option Exp) (ods : List Exp) (x y : Exp) : List (Option Exp) :=
+def ownTerms (k : Exp) (mu : Option Exp) (ods : List Exp) (x y : Exp) : List (Option Exp) :=
   match mu with
   | none => []
-  | some m => ods.flatMap fun gain => [sumOpt [some m, some gain, some x], sumOpt [some m, some gain, some y]]
+  | some m => ods.flatMap fun gain =>
+    [sumOpt [some k, some m, some gain, some x], sumOpt [some k, some m, some gain, some y]]
 
 theorem keep_map_sumOpt_none (c : Exp) (l : List Exp) :
     keep (l.map (fun gain => sumOpt [some c, some gain, none])) = [] := by
@@ -164,8 +165,9 @@ theorem keep_map_sumOpt_some (c b : Exp) (l : List Exp) :
   | nil => rfl
   | cons a l ih => simp only [List.map_cons] at ih ⊢; rw [← ih]; rfl
 
-theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
-    keep (ownTerms (some m) l x y) = l.flatMap fun gain => [(m.add gain).add x, (m.add gain).add y] := by
+theorem keep_ownTerms (k m x y : Exp) (l : List Exp) :
+    keep (ownTerms k (some m) l x y) =
+      l.flatMap fun gain => [((k.add m).add gain).add x, ((k.add m).add gain).add y] := by
   induction l with
   | nil => rfl
   | cons a l ih =>
@@ -174,27 +176,24 @@ theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
 
 /-- `delta` of a normalised (nGPT) residual (stream x, branch y) in any channel: the stream's change, the branch
     changes over the depth sum with the factor times the learned step (`hD`: the depth sum's quantity), and the step's
-    own update times (branch - stream): ms ≤ K (qs + kk qa D qb + qmu D (qx + qy)). -/
+    own update times (branch - stream): ms ≤ K (qs + kk qa D qb + kk qmu D (qx + qy)). -/
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.localDepthAlignment)) ∨
-      (ctx.channel = "prop" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.propDepthAlignment)))
-    (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
+    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
+    (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (qz qs qb qx qy qmu kk qa D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy)
     (hx : Upper A r qx x) (hy : Upper A r qy y) (hmu : OptScale A r qmu mu) (hkk : Upper A r kk k)
     (hqa : Upper A r qa σs) (hD : UpperSum A r D ods)
     (h0 : Nonneg qs ∧ Nonneg qb ∧ Nonneg qx ∧ Nonneg qy ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg qa ∧ Nonneg D) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * qa N * D N * qb N + qmu N * D N * (qx N + qy N))) :
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * qa N * D N * qb N + kk N * qmu N * D N * (qx N + qy N))) :
     UpperSum A r qz ts := by
   obtain ⟨ns, nb, nx, ny, nmu, nkk, nqa, nD⟩ := h0
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
-      ownTerms mu ods x y)) := by
-    rcases hhow with ⟨hc, rfl⟩ | ⟨hc, rfl⟩ | ⟨hc, rfl⟩ <;>
-    (try simp only [List.contains_iff_mem] at hsg) <;>
-    simp [delta, hk, hn, hf, hd, hc, hsg, nth, need, ctxFactor, residualFactor] at h <;>
+      ownTerms k mu ods x y)) := by
+    subst how
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> cases mu <;> rfl
   subst hts
   have nkqa : Nonneg (fun N => kk N * qa N) := nonneg_mul nkk nqa
@@ -217,29 +216,32 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
         max K 0 * (kk N * qa N * D N * qb N)) (fun N _ => le_of_eq (by ring))
       exact upperSum_congr u (by simp [List.map_map, Function.comp_def]; intros; ring)
   -- the step's own update
-  have u3 : UpperSum A r (fun N => max K 0 * (qmu N * D N * (qx N + qy N))) (keep (ownTerms mu ods x y)) := by
+  have u3 : UpperSum A r (fun N => max K 0 * (kk N * qmu N * D N * (qx N + qy N))) (keep (ownTerms k mu ods x y)) := by
     cases mu with
     | none => exact upperSum_nil fun N hN => by simp [(hmu : ∀ N : ℝ, 1 ≤ N → qmu N = 0) N hN]
     | some m =>
       rw [keep_ownTerms]
       have hm : Upper A r qmu m := hmu
-      have ux := upperSum_congr (upperSum_map_add hD (upper_mul hm hx nmu nx) nD (nonneg_mul nmu nx) 1
-        (q := fun N => D N * (qmu N * qx N)) (fun N _ => le_of_eq (by ring)))
-        (ts' := ods.map fun gain => (m.add gain).add x) (by simp [List.map_map, Function.comp_def]; intros; ring)
-      have uy := upperSum_congr (upperSum_map_add hD (upper_mul hm hy nmu ny) nD (nonneg_mul nmu ny) 1
-        (q := fun N => D N * (qmu N * qy N)) (fun N _ => le_of_eq (by ring)))
-        (ts' := ods.map fun gain => (m.add gain).add y) (by simp [List.map_map, Function.comp_def]; intros; ring)
-      refine upperSum_of_le (upperSum_flatMap_pair ods (fun gain => (m.add gain).add x)
-        (fun gain => (m.add gain).add y) ux uy (q := fun N => D N * (qmu N * qx N) + D N * (qmu N * qy N))
+      have kmx := upper_mul (upper_mul hkk hm nkk nmu) hx (nonneg_mul nkk nmu) nx
+      have kmy := upper_mul (upper_mul hkk hm nkk nmu) hy (nonneg_mul nkk nmu) ny
+      have ux := upperSum_congr (upperSum_map_add hD kmx nD (nonneg_mul (nonneg_mul nkk nmu) nx) 1
+        (q := fun N => D N * (kk N * qmu N * qx N)) (fun N _ => le_of_eq (by ring)))
+        (ts' := ods.map fun gain => ((k.add m).add gain).add x) (by simp [List.map_map, Function.comp_def]; intros; ring)
+      have uy := upperSum_congr (upperSum_map_add hD kmy nD (nonneg_mul (nonneg_mul nkk nmu) ny) 1
+        (q := fun N => D N * (kk N * qmu N * qy N)) (fun N _ => le_of_eq (by ring)))
+        (ts' := ods.map fun gain => ((k.add m).add gain).add y) (by simp [List.map_map, Function.comp_def]; intros; ring)
+      refine upperSum_of_le (upperSum_flatMap_pair ods (fun gain => ((k.add m).add gain).add x)
+        (fun gain => ((k.add m).add gain).add y) ux uy (q := fun N => D N * (kk N * qmu N * qx N) + D N * (kk N * qmu N * qy N))
         (fun N _ => le_refl _)) (max K 0) (fun N hN => le_of_eq (by ring)) (fun N hN => add_nonneg
-          (mul_nonneg (nD N hN) (mul_nonneg (nmu N hN) (nx N hN))) (mul_nonneg (nD N hN) (mul_nonneg (nmu N hN) (ny N hN))))
-  rw [show keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++ ownTerms mu ods x y))
-    = dx.toList ++ (keep (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy])) ++ keep (ownTerms mu ods x y))
+          (mul_nonneg (nD N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN)))
+          (mul_nonneg (nD N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (ny N hN))))
+  rw [show keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++ ownTerms k mu ods x y))
+    = dx.toList ++ (keep (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy])) ++ keep (ownTerms k mu ods x y))
     by cases dx <;> simp [keep, List.filterMap_append]]
   refine upperSum_append u1 (upperSum_append u2 u3 (fun N _ => le_refl _)) (fun N hN => ?_)
   have := hid N hN
   have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nqa N hN)) (nD N hN)) (nb N hN)
-  have a2 := mul_nonneg (mul_nonneg (nmu N hN) (nD N hN)) (add_nonneg (nx N hN) (ny N hN))
+  have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nD N hN)) (add_nonneg (nx N hN) (ny N hN))
   have a3 := ns N hN
   nlinarith [le_max_left K 0, le_max_right K 0]
 

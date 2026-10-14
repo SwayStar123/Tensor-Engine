@@ -2,6 +2,10 @@
    logits are linear forms in one Gaussian array whose coefficients do not depend on it (`glin`), so their second
    moments are the sums of the coefficients' second moments, with no independence between the coefficient vectors and no
    Gaussian fourth moment: E[q_i²] ≤ n/N, E[S²] ≤ κ² D n²/N², E[ms(logits)] ≤ n/N². -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussBounds
 
 set_option linter.unusedSimpArgs false
@@ -10,6 +14,7 @@ set_option linter.unusedSectionVars false
 set_option maxHeartbeats 8000000
 
 open MeasureTheory ProbabilityTheory Finset
+open scoped Classical
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 

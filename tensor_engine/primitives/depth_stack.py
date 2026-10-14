@@ -48,14 +48,12 @@ class DepthStack(Primitive):
     builders = ("depth_stack",)
 
     @staticmethod
-    def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE, dilution: Mono | None = None) -> Tensor:
+    def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:
         """Start a depth stack whose first entry is ``x``, through ``depth`` repeated blocks (e.g.
         ``Mono.of(depth=1)``; the frontend sets it from the stack of blocks that reads it). As for a residual stream,
         the graph describes ONE representative block: the ops after this one that read the stack, up to its last
-        `depth_push`, are repeated ``depth`` times. ``dilution``: K, where K^-1/2 is the relative size of the direction
-        the blocks' backward signals share (default: the graph's ``depth_dilution``)."""
-        return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth,
-                         dilution=graph.depth_dilution if dilution is None else dilution)
+        `depth_push`, are repeated ``depth`` times."""
+        return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
 
     # ----- theory: the first entry; what it is read as is `depth_read`'s ---------------------------------------------
     def forward(self, op, xs, p, ctx):

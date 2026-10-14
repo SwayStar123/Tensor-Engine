@@ -1,5 +1,6 @@
 /- NETSOR⊤+ instance: definitions of the program of one μP SGD step of an MLP with an n x n hidden matrix (the
    statements are in `MlpStep.lean`, which documents the program). -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section

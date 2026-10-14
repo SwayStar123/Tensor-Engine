@@ -3,6 +3,8 @@
    event E (the operator-norm event) is measurable; the truncation `mlp2Trunc E M` preserves "the step is Adam's /
    Muon's" (the truncated step is the same direction of the zero sequence off E, which is zero), so the hypotheses on
    the truncated network follow from those on M. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.MuonThm
 import TensorEngine.OpsReal.Updates
 

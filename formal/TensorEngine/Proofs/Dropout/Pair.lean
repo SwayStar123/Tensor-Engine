@@ -1,5 +1,9 @@
 /- Dropout: bounded-mask integrability, the product of two independent masks, and the three parts of
    `dropout_fresh_pair` (coherent mean, self term, variance). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Dropout.Basic
 
 set_option linter.unusedSectionVars false

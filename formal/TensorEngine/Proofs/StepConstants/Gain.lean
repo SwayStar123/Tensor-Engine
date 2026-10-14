@@ -1,4 +1,8 @@
 /- The first-order gains and step sizes of SGD, sign and Muon for a rank-one gradient (`step_first_order_gain`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.Pairing

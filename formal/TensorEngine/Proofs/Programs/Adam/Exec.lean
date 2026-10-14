@@ -8,6 +8,8 @@
    output is the event f_t = (1/n) Σ_l v_t,l act(h2_t,l), the backprop signals are δh2_t and δx1_t, all read
    from the rows and events of the executed program `Xexec` (`run_identity`). The program's G-vars are the
    executed ops on these inputs (`aA_fI`, `aA_bI`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 

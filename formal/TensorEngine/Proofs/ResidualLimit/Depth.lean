@@ -2,7 +2,16 @@
    With the engine's multiplier c = L^-α and γ = c² σ², l ≤ L blocks: bounded uniformly in L when α ≥ ½ and
    F(q) ≤ C q (relu, tanh, any Lipschitz act with act 0 = 0); exactly q_0 (1 + γ/2)^l for relu; unbounded in L for
    α < ½ when F(q) ≥ C' q > 0. -/
-import Mathlib
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.GCongr
 
 open Filter Topology
 

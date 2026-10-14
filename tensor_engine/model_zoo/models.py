@@ -59,7 +59,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
-                     tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
+                     tied: bool = False, positions=None, stream: str = "prenorm",
                      logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
                      kv_groups: bool = False, tied_depth: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
@@ -67,7 +67,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
     pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2. ``tied`` shares the embedding
     matrix with the output head (used transposed, with an engine-derived multiplier).
-    ``positions``, ``depth_dilution``: see `Graph`, e.g. ``Mono.of(positions=1)``.
+    ``positions``: see `Graph`, e.g. ``Mono.of(positions=1)``.
     ``stream="normalized"``: nGPT's stream instead of pre-norm residuals: the stream stays at unit
     RMS, blocks read it directly, their outputs are normalised, and each block moves the stream by a
     learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
@@ -81,7 +81,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
     """
     from tensor_engine import Mono
-    g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
+    g = Graph(positions=positions or Mono())
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
     head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)
@@ -305,7 +305,7 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
 def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False) -> Graph:
     """A pre-norm residual relu-MLP stack: a dense input -> W_e -> stream -> [RMS norm ln -> W_a -> relu -> W_b] added
     to the stream with the multiplier ``branch_scale`` over L = depth blocks (None: derived, alpha = 1; e.g.
-    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2, derive it with ``init_independent_of=("depth",)``) -> RMS norm ln_f
+    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2) -> RMS norm ln_f
     -> W_out (fixed output). No biases; the norms have no gain unless ``gain`` / ``final_gain``. Used by the TrainedDeep
     rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean, tests/test_claims_trained_deep.py)."""
     from tensor_engine import Mono
@@ -422,12 +422,13 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     return g
 
 
-def multi_stream(blocks: int = 3, mixing: str = "sinkhorn") -> Graph:
+def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -> Graph:
     """The mHC stack of `primitives.hyper_residual.conformance_graph` from generic primitives, unrolled: the embedding
     copied into n streams (``expand``), per block per-stream read, write and Sinkhorn mixing gates (linear, bias,
     sigmoid / ``sinkhorn``), the read a weighted sum (``mix``) into a norm and an MLP, the streams mixed by a weighted
     sum with target dims (X'_k = sum_j B_jk X_j) plus the write C_k b (``mul`` of two ``expand``s); the streams collapsed
-    by a weighted sum and read out. ``mixing="sigmoid"``: an unconstrained per-entry mixing gate (hyper-connections)."""
+    by a weighted sum and read out. ``mixing="sigmoid"``: an unconstrained per-entry mixing gate (hyper-connections);
+    ``eps``: the Sinkhorn's."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies")
@@ -439,7 +440,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn") -> Graph:
 
         A = g.act(gate((n,), "pre"), "sigmoid", name=f"A{l}")
         C = g.act(gate((n,), "post"), "sigmoid", name=f"C{l}")
-        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", eps=0) if mixing == "sinkhorn"
+        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", eps=eps) if mixing == "sinkhorn"
              else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
         h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
         b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")

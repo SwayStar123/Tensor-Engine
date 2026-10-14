@@ -71,9 +71,9 @@ def test_sinkhorn_exact_and_finite_residuals_match_theory():
                        (projected.sum(-2) - 1).abs().max().item())
         assert residual > 1e-15
 
-    graph = multi_stream()
-    sinkhorn_op = next(op for op in graph.ops if op.kind == "sinkhorn")
-    assert Sinkhorn().fixed_sums(sinkhorn_op) == {sinkhorn_op.attrs["rows"].name}
+    for eps, fixed in ((0.0, True), (1e-6, False)):
+        sinkhorn_op = next(op for op in multi_stream(eps=eps).ops if op.kind == "sinkhorn")
+        assert Sinkhorn().fixed_sums(sinkhorn_op) == ({sinkhorn_op.attrs["rows"].name} if fixed else set())
 
 
 def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
@@ -97,12 +97,28 @@ def test_random_static_biases_break_the_symmetry():
     assert d.deviation[("S_pre", "n")] == ONE
     assert copies.onset(d.graph, d, ADAM).deficit == {}
 
+GATES = {"W_pre", "S_pre", "W_res", "S_res", "W_head_pre", "S_head_pre"}
+
+
+def _onset(**graph):
+    d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
+    return copies.onset(d.graph, d, ADAM)
+
+
 def test_onset_of_the_copy_breaking():
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    onset = copies.onset(d.graph, d, ADAM)
+    onset = _onset(eps=0.0)
     assert onset.undetermined_after == 1
-    assert set(onset.deficit) == {"W_pre", "S_pre", "W_res", "S_res", "W_head_pre", "S_head_pre"}
+    assert set(onset.deficit) == GATES
     assert set(onset.deficit.values()) == {(Mono.of(width="-1/4"),)}
+
+
+def test_positive_eps_forcing_bounds_the_onset_deficit():
+    """The eps forcing (eps times the mixing's deviation times the mean) caps the copies' symmetry: a width-constant eps
+    leaves no width deficit, eps ~ n^-1/4 halves it, eps <= n^-1/2 restores the exact-sum one."""
+    assert _onset().deficit == {}
+    halved = _onset(eps_scale=Mono.of(depth=-1, width="-1/4")).deficit
+    assert set(halved) == GATES and set(halved.values()) == {(Mono.of(width="-1/8"),)}
+    assert _onset(eps_scale=Mono.of(depth=-1, width="-1/2")).deficit == _onset(eps=0.0).deficit
 
 def test_gaussian_sign_correlation_has_square_root_deficit():
     """The Gaussian sign-correlation lemma has a square-root correlation deficit."""
@@ -138,7 +154,7 @@ def test_chain_direction_adam_first_step_has_the_predicted_copy_power():
 
 
 def test_copy_onset_uses_the_named_parameter_transform():
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
     adam = copies.onset(d.graph, d, ADAM)
     linear = copies.onset(d.graph, d, ADAM, linear_steps=True)
     assert adam.deficit["W_pre"] == (Mono.of(width="-1/4"),)

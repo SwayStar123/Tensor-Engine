@@ -7,7 +7,7 @@
    * At Float they are the executed functions, by `rfl` (`taylorLoop_float`, `cfLoop_float`, `floatErf_eq`).
    * `realErf` is the odd extension of `erfPos` at ℝ: the algorithm's arithmetic evaluated exactly (no rounding).
    * The loops as left folds (`taylorSt`, `cfSt`), by `rfl`. -/
-import Mathlib
+import Mathlib.Basic.Real.Basic
 import TensorEngine.Ops.Gelu
 import TensorEngine.OpsReal.Gelu
 

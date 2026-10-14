@@ -41,8 +41,8 @@
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
-     depth (opt), dilution (opt), normalized, fixed_mixing_sum, mixing_contraction,
+     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
+     depth (opt), normalized, fixed_mixing_sum,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
@@ -50,12 +50,13 @@
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
-     aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
-     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
-     the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
+     aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
+     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
+     the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.AttnHeadDim
@@ -134,8 +135,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
   let ur := str f "ur" "-"
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
-  let urp := str f "urp" "-"
-  let positionsRank := if urp == "-" then [] else urp.splitOn "|"
+  let uru := str f "uru" "-"
+  let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
   let dt := str f "dt" "-"
@@ -149,9 +150,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
-           propDepthAlignment := str f "pda" "independent",
-           valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent, depthTied, copyCommon }
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -159,11 +158,11 @@ def opInfo (f : Fields) : Except String OpInfo := do
   if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
   return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
-           positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
+           positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
-           depth := ← opt f "depth", dilution := ← opt f "dilution",
+           depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
@@ -172,9 +171,9 @@ def opInfo (f : Fields) : Except String OpInfo := do
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
-           erase := bool f "erase", scalarDecay := bool f "scalar_decay", copies := bool f "copies",
+           erase := bool f "erase", scalarDecay := bool f "scalar_decay",
            streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
-           fixedMixingSum := bool f "fixed_mixing_sum", mixingContraction := bool f "mixing_contraction" }
+           fixedMixingSum := bool f "fixed_mixing_sum" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none

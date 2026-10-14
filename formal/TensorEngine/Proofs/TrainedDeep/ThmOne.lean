@@ -2,6 +2,8 @@
    change is bounded pointwise on the operator-norm event by the coherent Gronwall bound
    (4 ms s_0 + 4 k² L² (U0 + U1)) exp(4 k² L² G), uniform in L because k² L² = O(1) (the branch multiplier depth^-1),
    and the base-point stream by the coherent depth sum. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Core
 
 set_option linter.unusedSimpArgs false

@@ -1,5 +1,7 @@
 /- Pseudo-Lipschitz and measurability facts for the embedding of a block program: the embedded input, moment and
    test functions are the block ones composed with coordinate-sum maps (Lipschitz with constant D). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Embed
 
 open MeasureTheory ProbabilityTheory

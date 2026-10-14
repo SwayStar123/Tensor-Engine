@@ -31,9 +31,11 @@ from .core import Claim, claim_exports  # noqa: F401
 from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SEMANTICS, _binders
 
 AREA = "TrainedStack"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Independence.Basic",
+                                 "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
                                  "TensorEngine.Proofs.TrainedStack.MixedStack", "TensorEngine.Proofs.TrainedStack.SubWitness",
                                  "TensorEngine.Proofs.TrainedStack.WitnessGain")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
     "Rules.TrainedDeep.gs_of_muon", "Rules.TrainedDeep.core_bounds_c", "Rules.TrainedDeep.stream_one_c",
@@ -369,7 +371,7 @@ SUBSTACK_STREAM_BOUND = Claim(
     name="substack_stream_bound",
     used_by=("the depth recursion of the residual rules (`rules._residual_delta`, solve's stream loop) for a stack whose blocks are "
              "ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth "
-             "(`prop_depth_alignment='aligned'`, the worst case, exact at alpha = 1)"),
+             "(the tied reading of the stated `rules.depth_coherence` policy, the worst case, exact at alpha = 1)"),
     statement=("Deterministic, pointwise (one draw, one width). " + _SUB + "Statement: (1) the stream's change through L sublayers "
                "obeys the discrete Gronwall inequality with the COHERENT depth sums (Cauchy-Schwarz, every channel, no orthogonality): if "
                "every sublayer l < L satisfies its four bounds whenever the stream's changes before it are all at most S0, and "

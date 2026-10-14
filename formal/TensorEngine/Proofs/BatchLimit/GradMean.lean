@@ -1,5 +1,6 @@
 /- The executed batch step is the SGD step of the MEAN loss (1/B) Σ_(b<B) ℓ_b(f(x_b)): the derivative of a mean is the mean
    of the per-example derivatives (`Grad.lean`), and the step subtracts η n times it. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Grad
 
 noncomputable section

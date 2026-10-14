@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area ResidualLimit (`TensorEngine/Generated/ResidualLimit.lean`, generated
    from `tensor_engine/claims/residual_limit.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/ResidualLimit/`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ResidualLimit
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ResidualLimit.Stage1

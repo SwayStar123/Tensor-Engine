@@ -12,6 +12,11 @@
    * `contract_gaussian_rows_not_independent`: in that setting the query row and the key row are NOT independent (their
      squared coordinates are correlated through the shared scale), so the round-1 hypothesis fails here while the
      conditional claim holds. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttnCond.Contract
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Elementwise

@@ -16,21 +16,24 @@ from tensor_engine.model_zoo.models import mlp
 GRAPH = mlp(biases=False)
 DERIVATION = derive_for(GRAPH, MUON)
 BASE = {"in": 16, "hidden": 16, "out": 16}
+FIXED_SCALE = TrainingScale(stationary_response="centred",
+                            stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
+                            integrated_covariance=Mono())
 
 
 def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
     """Finite-horizon pure noise with coupled decay, through the shipped coefficient and group path."""
     torch.manual_seed(seed)
-    rules = parameterize(DERIVATION, MUON, training=TrainingScale())
+    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
     if old_beta_rule:
-        rules["W_h1"] = replace(rules["W_h1"], one_minus_beta=Mono.of(batch=1, tokens=-1))
+        rules["W_h1"] = replace(rules["W_h1"], one_minus_beta1=Mono.of(batch=1, tokens=-1))
     shape = Shape(BASE, {"width": 1, "batch": batch / 4, "tokens": tokens / 512}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
     groups = param_groups(model, 0.01, 1e-10, optimizer=MUON, base_weight_decay=0.1)
     group = next(group for group in groups if group["name"] == "W_h1__0")
     weight = group["params"][0]
     weight.data.zero_()
-    beta_factor = rules["W_h1"].one_minus_beta.value(shape.ratios)
+    beta_factor = rules["W_h1"].one_minus_beta1.value(shape.ratios)
     optimizer = EngineOptimizer([group], momentum=1 - 0.1 * beta_factor)
     tail = []
     for step in range(tokens // batch):
