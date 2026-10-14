@@ -286,6 +286,7 @@ class Context:
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
+    runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

@@ -4,6 +4,25 @@
   pruned of dominated alternatives; `derive` evaluates at the rules it returns; the Lean differential compares
   piecewise calls along rays. Findings 2026-10-12; open items in `todo.md` P0.10.1.
 
+- **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
+  solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
+  undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
+  rules.
+
+- **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
+  TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
+
+- **P0.10.3 runtime position layout (2026-10-13).** Convolution, spatial pools, constant-bound position slicing,
+  position concatenation, flattening and block pooling transform runtime extent expressions, including through
+  subsequent reshapes; encoded integer inputs retain that lineage through their GraphModel inputs. Runtime-derived
+  slice bounds and unsupported runtime position splits reject.
+
+- **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
+  scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
+  damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
+
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
+
 - **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
 
 - **P0.10.1 BatchNorm modes (2026-10-13).** BatchNorm1d/2d/3d (also on a transposed token layout) trace and check
@@ -12,6 +31,9 @@
 
 - **P0.10.3 Conv2d padding (2026-10-13).** Reflect, replicate and circular padding trace and execute exactly;
   fixed spatial padding changes constants but not channel fan exponents, and user-module conformance varies both fans.
+
+- **P0.10.8 Muon width assumptions, partial (2026-10-13).** `Orthogonal` now reports an executable fixed-depth
+  polar-like validity condition and evaluated-input capture; matrix regressions cover spectral and weighted-sample cases.
 
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
@@ -26,8 +48,9 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
-  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend, step-constant, and sampled-walk
+  tests for loadfile distribution; replaced whole-corpus serialization with isolated read-set copies, and vectorized
+  Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
@@ -570,7 +593,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;
-  the probe avoids a use-by-use covariance matrix. Coherence laws remain declared graph inputs (todo P0.7.3).
+  the probe avoids a use-by-use covariance matrix. Explicit zero-coherence states contribute zero before state
+  averaging. The optimizer-response probe reports the exact row-aggregated squared uncentered cosine of actual
+  updates. Coherence laws remain declared graph inputs (todo P0.7.3).
 
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains

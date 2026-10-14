@@ -19,12 +19,21 @@ torch is not imported here (`orthogonalise` only calls tensor methods; `orthogon
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
+
+
+@dataclass(frozen=True)
+class SpectrumStatus:
+    """Fixed-depth Newton--Schulz behavior over the counted singular directions."""
+    polar_like: bool
+    mapped_fraction: float
+    effective_rank_fraction: float
 
 # (rho, h(rho)): the normalised higher-chaos part of Newton-Schulz orthogonalisation's correlation map,
 # measured on 128 x 128 Gaussian pairs, 1500 per rho (`orthogonal_map(ORTHOGONAL_TABLE_SHAPE, rhos, 1500)`;
@@ -58,6 +67,34 @@ def newton_schulz_polynomial(s):
     for _ in range(NEWTON_SCHULZ_STEPS):
         s = a * s + b * s ** 3 + c * s ** 5
     return s
+
+
+def spectrum_status(normalised_singular_values, weights=None,
+                    polar_band: tuple[float, float] = (17 / 25, 121 / 100)) -> SpectrumStatus:
+    """Summarize the executed map over Frobenius-normalized singular values.
+
+    ``weights`` permits numerical quadrature; without it each supplied direction has equal weight. The validity
+    predicate is per-direction, rather than an operator-norm check. Effective rank is reported as a fraction of the
+    counted directions.
+    """
+    values = np.asarray(normalised_singular_values, dtype=float)
+    if values.ndim != 1 or not values.size or not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("Newton-Schulz spectrum must be a nonempty finite vector of nonnegative singular values")
+    if weights is None and not math.isclose(float(values @ values), 1.0, rel_tol=1e-6, abs_tol=1e-9):
+        raise ValueError("Newton-Schulz singular values must be Frobenius-normalized")
+    measure = np.ones(values.size) if weights is None else np.asarray(weights, dtype=float)
+    if measure.shape != values.shape or not np.isfinite(measure).all() or (measure < 0).any() or measure.sum() <= 0:
+        raise ValueError("Newton-Schulz spectrum weights must be finite, nonnegative, and match the singular values")
+    measure = measure / measure.sum()
+    if not 0 <= polar_band[0] <= polar_band[1]:
+        raise ValueError(f"Newton-Schulz polar band is invalid: {polar_band}")
+    mapped = np.asarray(newton_schulz_polynomial(values))
+    in_band = (mapped >= polar_band[0]) & (mapped <= polar_band[1])
+    energy = float(np.sum(measure * mapped * mapped))
+    if energy == 0:
+        raise ValueError("Newton-Schulz spectrum maps to zero energy")
+    effective = energy * energy / float(np.sum(measure * mapped ** 4))
+    return SpectrumStatus(bool(np.all(in_band[measure > 0])), float(np.sum(measure[in_band])), effective)
 
 
 def orthogonal_linear_fraction(rows: int, cols: int, points: int = 4001) -> float:

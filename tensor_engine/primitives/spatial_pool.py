@@ -5,6 +5,62 @@ from .reshape import Reshape
 from .position_mean import fixed_reduction_dims, reduction_shape
 
 
+def _pair(value):
+    """PyTorch's pair normalisation: a one-element sequence repeats, a scalar doubles."""
+    values = tuple(value) if isinstance(value, (tuple, list)) else (value,)
+    return values * 2 if len(values) == 1 else values
+
+
+def _max_pool_unique_winners(value, config, adaptive):
+    import torch
+    import torch.nn.functional as F
+
+    if adaptive:
+        maxima, winners = F.adaptive_max_pool2d(value, return_indices=True, **config)
+        out_height, out_width = maxima.shape[-2:]
+        height, width = value.shape[-2:]
+        rows = torch.arange(out_height, device=value.device)
+        columns = torch.arange(out_width, device=value.device)
+        row_start = torch.div(rows * height, out_height, rounding_mode="floor")
+        row_end = torch.div((rows + 1) * height + out_height - 1, out_height, rounding_mode="floor")
+        column_start = torch.div(columns * width, out_width, rounding_mode="floor")
+        column_end = torch.div((columns + 1) * width + out_width - 1, out_width, rounding_mode="floor")
+        window_height = int((row_end - row_start).max())
+        window_width = int((column_end - column_start).max())
+        row_indices = row_start[:, None] + torch.arange(window_height, device=value.device)
+        column_indices = column_start[:, None] + torch.arange(window_width, device=value.device)
+        valid_rows = row_indices < row_end[:, None]
+        valid_columns = column_indices < column_end[:, None]
+        indices = (row_indices.clamp_max(height - 1)[:, None, :, None] * width
+                   + column_indices.clamp_max(width - 1)[None, :, None, :])
+        valid = valid_rows[:, None, :, None] & valid_columns[None, :, None, :]
+    else:
+        maxima, winners = F.max_pool2d(value, return_indices=True, **config)
+        out_height, out_width = maxima.shape[-2:]
+        height, width = value.shape[-2:]
+        kernel = _pair(config["kernel_size"])
+        stride = _pair(config.get("stride") or config["kernel_size"])
+        padding = _pair(config.get("padding", 0))
+        dilation = _pair(config.get("dilation", 1))
+        rows = (torch.arange(out_height, device=value.device)[:, None] * stride[0] - padding[0]
+                + torch.arange(kernel[0], device=value.device) * dilation[0])
+        columns = (torch.arange(out_width, device=value.device)[:, None] * stride[1] - padding[1]
+                   + torch.arange(kernel[1], device=value.device) * dilation[1])
+        valid_rows = (rows >= 0) & (rows < height)
+        valid_columns = (columns >= 0) & (columns < width)
+        indices = (rows.clamp(0, height - 1)[:, None, :, None] * width
+                   + columns.clamp(0, width - 1)[None, :, None, :])
+        valid = valid_rows[:, None, :, None] & valid_columns[None, :, None, :]
+
+    indices = indices.reshape(1, 1, out_height * out_width, -1)
+    valid = valid.reshape(1, 1, out_height * out_width, -1)
+    flat = value.flatten(2).unsqueeze(2).expand(-1, -1, out_height * out_width, -1)
+    candidates = flat.gather(3, indices.expand(value.shape[0], value.shape[1], -1, -1))
+    remaining = valid & (indices != winners.flatten(2).unsqueeze(-1))
+    runner_up = candidates.masked_fill(~remaining, -torch.inf).max(dim=-1).values
+    return (runner_up != maxima.flatten(2)).reshape_as(maxima)
+
+
 class SpatialPool(Reshape):
     kind = "spatial_pool"
     builders = ("spatial_pool",)
@@ -12,7 +68,7 @@ class SpatialPool(Reshape):
     claims = ()
 
     @staticmethod
-    def spatial_pool(graph, x, name, config, input_shape=None):
+    def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
@@ -22,7 +78,7 @@ class SpatialPool(Reshape):
             raise ValueError(f"{name}: spatial_pool unverified reduction layout for {x.name}; "
                              "requires canonical (batch, feature, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
-                         reduced_dims=reduced)
+                         reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
 
     def keeps_entries(self, op):
         return False
@@ -58,10 +114,50 @@ class SpatialPool(Reshape):
         raise NotImplementedError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: spatial_pool TP physical layout is not supported")
+        shape = op.attrs["input_shape"]
+        if len(xs[0].axes) != 3 or xs[0].axes[:2] != ("B", "P"):
+            raise NotImplementedError(f"{name}: spatial_pool requires canonical TP (batch, positions, features) layout")
+        channel = shape[1]
+        if channel != op.inputs[0].dims[0]:
+            raise NotImplementedError(f"{name}: spatial_pool TP channel layout does not match its feature dimension")
+
+        sizes = op.attrs["input_sizes"]
+        if len(sizes) != 4:
+            raise NotImplementedError(f"{name}: spatial_pool TP requires concrete physical input sizes")
+        height, width = sizes[2:]
+
+        def physical(value):
+            batch, _, features = value.shape
+            if height * width != value.shape[1]:
+                raise ValueError(f"{name}: spatial_pool input has {value.shape[1]} positions, expected {height * width}")
+            return value.transpose(1, 2).reshape(batch, features, height, width)
+
+        def pool(value):
+            pooled = self.run(op, [physical(value)], None, model.ctx)
+            return pooled.flatten(2).transpose(1, 2)
+
+        kind = op.attrs["spatial_pool"]["kind"]
+        if "max" in kind and xs[0].value.lead is None:
+            raise NotImplementedError(
+                f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
+            )
+        if "max" in kind:
+            leading = xs[0].value.terms[xs[0].value.lead].coef
+            leading_physical = physical(leading)
+            config = dict(op.attrs["spatial_pool"])
+            config.pop("kind")
+            unique = _max_pool_unique_winners(leading_physical, config, kind == "adaptive_max")
+            if not bool(unique.all()):
+                raise NotImplementedError(
+                    f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
+                )
+
+        return model.smooth(pool, op, xs[0], model.act_axes(op.output.dims), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise NotImplementedError(f"{op.output.name}: spatial_pool TP physical layout is not supported")
+        raise NotImplementedError(
+            f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"
+        )
 
     def conformance_case(self):
         from ..validate import ConformanceCase
@@ -79,7 +175,8 @@ def conformance_graph():
     spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
     out = g.dim("out")
     for kind in ("avg", "max"):
-        pooled = g.spatial_pool(spatial, kind + "_pool", {"kind": kind, "kernel_size": 2})
+        pooled = g.spatial_pool(spatial, kind + "_pool", {"kind": kind, "kernel_size": 2},
+                                input_sizes=(2, 16, 2, 2))
         tokens = g.reshape(pooled, pooled.dims, kind + "_tokens")
         tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
         g.loss(g.linear(tokens, out, "W_" + kind))

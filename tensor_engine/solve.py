@@ -145,6 +145,8 @@ class Derivation(DesiderataReport):
     # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
     # transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
+    # Assumptions attached by the optimizer transform selected for each trained parameter.
+    param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
     # graph without a noise source
@@ -920,9 +922,11 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
     updates = onset(graph, zero).update
-    used = tuple(s for name, p in graph.params.items() if p.trainable
-                 for s in optimizer.assumptions_for(p, geometry[name], updates[name]))
+    by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
+                for name, p in graph.params.items() if p.trainable}
+    used = tuple(s for assumptions in by_param.values() for s in assumptions)
     d.stated = tuple(dict.fromkeys(d.stated + used))
+    d.param_stated = by_param
     return d
 
 
