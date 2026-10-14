@@ -204,6 +204,14 @@ transcription).
 - **Measurement:** the width slope over 256–4096 from a calibrated, mean-deflated Gaussian input sketch (sample sizes
   in the raw text).
 
+- **Checked here** (float64; `tests/test_capture.py`, `experiments/capture_claims.py`): the mean-model identity (6)
+  exactly; the K null (10) by autograd and its loss under RoPE, Q and V not cancelling; the fused Φ5 entries; the O
+  share 0.64; v_φ, 0.70269 / r_eff, the q-table, ungated 0.119998, ReLU 1/π; the gated mean (17). With per-token
+  RMSNorm of the mean model, fresh κ_K is 0.083, 0.021, 0.0059 at n = 64, 256, 1024 (source: 0.088, 0.020, 0.0053).
+  **Refined:** (11) needs per-key factors that agree. When the fluctuation's per-token scale varies by Θ(1) (uniform in
+  [0.5, 1.5]) |G_K v| / |G_K| stays ≈ 0.13 and fresh κ_K is 0.13, 0.072, 0.059, not ~1/n. Not checked: (20)-(21), the
+  concentration constants, the sketch radii.
+
 ## Seventh follow-up (external, 2026-10-13): structural capture certificates
 
 Unverified; raw text `external/2026-10-13d:staged/results/muon_graph_certificates.txt` (condensed transcription).
@@ -233,6 +241,18 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
   recurrences bound the momentum outside the current frame; at β = 0.95 capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at every
   step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
   zeroes the Nesterov input).
+
+- **Proved here** (Lean, `Proofs/Capture.lean`): for `Ops.orthogonalise` at every step count, rule A with lower =
+  17/25 (U^T U >= (17/25)^2 g^T g / (||g||_F + eps)^2, so 289/625 in place of 4/9) and descent <g, U> >= (17/25)
+  ||g||_F^2 / (||g||_F + eps); the executed softmax's key invariance; abstractly, the ledger (26) with its uniform
+  bound and the Kantorovich inequality behind (18).
+- **Checked here:** in `tests/test_capture.py`, the quintic bounds (2/3) t <= f(t) <= min(A t, 5/4) by interval
+  arithmetic on the executed coefficients, rule A on random frames through the executed orthogonalisation, the ledger
+  (26) on random drifting frames through `Orthogonal.execute` (μ²/(1 − μ) = 18.05 from its filter) and the cone bound
+  (18) (tight: Kantorovich); printed against the source by `experiments/capture_claims.py`, the causal σ_min bound (12)
+  (random, ratio >= 3.5), C_L = L/(L + 1) for (22) and the sixth's Nesterov cancellation (Y = (0.057375, 0.123125),
+  contributions +0.1 and -0.1); the undetermined pair (7) as arithmetic. Not checked: the float64 tables, (15), the
+  channel-replication family. Used by `capture.py`.
 
 ## Eighth follow-up (external, 2026-10-13): fixed-momentum batch / duration rules
 

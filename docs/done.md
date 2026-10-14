@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 capture certificates, partial (2026-10-14).** Residual and stream capture joins are scale-aware, with a
+  growing-depth dominated-mean regression; obstructions leave lr undetermined, and executed rule-A/descent bounds are
+  formalized.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment

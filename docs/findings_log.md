@@ -3,6 +3,31 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Obstructed capture does not determine an lr
+
+A diffuse input law can show that a rank-capped update captures a vanishing population share, contradicting the
+capture contract used to size its lr. The engine now reports the parameter's lr as undetermined with the required
+correction, rather than publishing the uncorrected coefficient or treating the obstruction as a derivation premise.
+
+## 2026-10-14 — Capture-law sums require a non-cancellation premise
+
+A shared mean in one summand does not by itself survive addition: a co-leading unknown term or another mean-carrying
+term can cancel it. Capture-law propagation now reports such sums as unknown; only asymptotically dominated summands
+are ignored. Recovering a mean certificate would require a stated non-cancellation premise.
+
+## 2026-10-14 — Shared depth parameters do not inherit per-layer Muon descent
+
+A Muon update for a parameter shared across depth is formed from the sum of the layers' gradients. Descent for that
+sum does not imply descent for each layer contribution, which may cancel. The depth capture obligation is therefore
+undetermined for structurally depth-tied parameters; the existing conditional common-cone certificate applies only
+to independent block parameters.
+
+## 2026-10-14 — Muon capture is proved for rule A; rule B is input dependent
+
+Executed Muon satisfies the proved rule-A and descent bounds. Shipped-path measurements support row-space capture but
+show rule B is architecture/input dependent; correlated routing/products and several KDA operations remain unknown.
+See `experiments/muon_capture.py` for measurements.
+
 ## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
 
 The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
