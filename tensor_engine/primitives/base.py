@@ -92,6 +92,9 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
 
+    def validate_shape(self, op, ctx) -> None:
+        """Reject an op whose concrete feature dimensions violate its execution contract."""
+
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
         they depend on the op's attributes (a variant of the kind)."""

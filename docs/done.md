@@ -1,4 +1,16 @@
 # Done
+- **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
+  position-scale changes between traced builds.
+
+- **Frontier validation fix (2026-10-14).** Replica granularity now rejects non-positive and inexact expert widths;
+  torch routing rejects invalid top-k counts at its shared execution boundary.
+
+- **Frontier eager Torch routing (2026-10-11).** Added eager Torch modules for validated frozen-table hash routing,
+  persistent Quantile Balancing, and explicit-scale aux-free bias state.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
