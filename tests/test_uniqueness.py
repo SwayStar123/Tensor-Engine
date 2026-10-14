@@ -307,7 +307,7 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
                 continue
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
-            rows = cert.rows
+            rows = cert.rows[:cert.base_row_count]
             carriers = sc._carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
             sc._complete_point(rows + carriers, len(cert.names), fixed)
             tested += 1
@@ -399,10 +399,8 @@ def test_the_tied_embeddings_gauge_runs_through_the_frozen_norm_inputs():
     (g,) = [g for g in a.gauge if str(g.pivot) == "sigma[embed]"]
     assert {str(v): c for v, c in g.direction.items()} == {
         "sigma[embed]": -1, "mu[embed]": -1, "alpha[res_attn]": -1, "alpha[res_mlp]": -1, "alpha[unembed]": 1}
-    norms = {"q_norm", "k_norm", "ln_attn", "ln_mlp", "ln_f"}
-    owners = {re.search(r"\[(\w+)\]$", why).group(1) if why.startswith("term of D") else why.split()[0]
-              for why in (a.lp.whys[r] for r in a.lp.frozen)}
-    assert a.lp.frozen and owners == norms
+    # Exact-input desiderata now retain their affine input expressions rather than freezing them at x*.
+    assert not a.lp.frozen
 
 
 # ----- small synthetic LPs -----------------------------------------------------------------------------
@@ -446,6 +444,23 @@ def test_a_bounded_tradeoff_is_a_choice():
     assert t.alternative[B] == 1 and t.alternative[A] < t.engine        # any point of S where b rises costs a something
     assert t.competitors == {A: t.alternative[A] - t.engine} and t.comoving == {B: 1}
     assert sc.verify_uniqueness(a.certificate) == [] and "choice" in str(t)
+
+
+@pytest.mark.parametrize("relaxed_cap", [None, 3])
+def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
+    cases = _alt({A: -1}, 1), _alt({B: 1}, 2)
+    rows = [({A: 1}, 0), ({A: 1, B: 1}, 0)]
+    if relaxed_cap is not None:
+        rows.append(({B: 1}, relaxed_cap))
+    call = _lp([A, B], rows, [solve.Desideratum("non_lazy", cases, "split")])
+    analysis = uq.analyse(call)
+    space = uq.Space(analysis.lp)
+    relaxed = space.poly.maximize({call.variables.index(B): 1.0})
+    assert relaxed.value == relaxed_cap
+    (tradeoff,) = analysis.tradeoffs
+    assert (tradeoff.objective, tradeoff.partner, tradeoff.gain) == (A, B, 2)
+    assert "up to 2" in str(tradeoff) and "unbounded" not in str(tradeoff)
+    assert sc.verify_uniqueness(analysis.certificate) == []
 
 
 def test_a_pivot_determined_both_ways_is_rigid():

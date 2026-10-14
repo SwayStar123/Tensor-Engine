@@ -137,8 +137,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
+        stated = d.param_stated.get(name, ())
+        scheduled = () if extra is None else extra.assumes
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=() if extra is None else extra.assumes,
+                           assumes=tuple(dict.fromkeys(scheduled + stated)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,

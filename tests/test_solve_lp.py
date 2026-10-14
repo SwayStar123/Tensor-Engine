@@ -180,7 +180,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
+    solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
@@ -203,7 +203,7 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, _ = solve._couplings(
-        SimpleNamespace(params={}), [], [variable], [variable], axes,
+        SimpleNamespace(params={}), [], (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
