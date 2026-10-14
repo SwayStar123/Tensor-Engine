@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Coupled envelopes require global coverage
+
+Fixed ray samples and finite differences cannot certify that a narrow binding cone was not omitted. Until exact
+parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the conservative
+per-axis product and reports multi-axis rules as undetermined. This supersedes the 2026-10-12 interpretation that
+finite-ray reconstruction established coupled rules on every ray.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its
@@ -137,6 +144,78 @@ prospectively specified replacement null and a coherent/private provenance split
 the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
 derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
 `tensor_engine/assumptions.py`, and todo P0.7.4.
+
+## 2026-10-12 — Scales are piecewise monomials
+
+A scale is its exponent on each scaling ray (axes' log-sizes growing at rates w >= 0): a continuous piecewise-linear
+function of w, i.e. a max of mins of monomials (`exponents.Envelope`; a `Mono` where one monomial holds on every ray).
+Exact as Theta at every size, not only asymptotically: products, ratios, powers, sums of positive terms (max, within a
+factor 2) and saturations (min). Upper bounds only: signed sums (`ADD_BOUND`) and unattained claims. Projection to one
+exponent along a ray is always exact; a scale is one monomial exactly where it is linear. Comparisons are decided
+exactly by a linear program over the cone (`witness` returns a ray where they fail).
+
+The monomial engine took the componentwise max: exact on the coordinate rays, an over-estimate inside the cone, and an
+under-estimate once divided by. Per-axis LPs stayed sound for stability (a max of linear functions peaks on the
+axes) but not for ratios, mins or lower bounds. Counterexamples, now exact: normalised routing over scores
+width^-1 + depth^-1 under a bias step width^-1 depth^-1 changes by min(width^-1, depth^-1) (was width^-1 depth^-1); a
+norm over input width^-1 whose bias (init width^-1) moves by depth^-1 changes by min(1, width / depth) (was Theta(1));
+a GELU reading width^-1 + depth^-1 is linearised on the ray width = depth (was passed per axis).
+
+In the LP a min is a disjunction: a row takes x where it is provably the min, else the cap. A forward scale read
+negatively takes the previous solve's exact scale (frozen rows; was a free upper bound for route's normaliser and the
+residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
+of alternatives and desiderata that remove no feasible point.
+
+Degenerate reads (trained scale, init or change, vanishing on some ray: the op stays linear in training) are issues,
+evaluated at the rules `derive` returns (its coupled envelopes, not the per-axis product). Statically unit-scaled
+attention's scores vanish along seq.
+
+Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
+vanishing where both grow; per ray its lr is min(n^-1/2, experts^1/2 n^-1). QK-Clip's factor on a score n^1/2 L^-1 is
+min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is exact on every ray. `derive` evaluates the
+graph at the rules it returns, so gradients, scales, issues and degenerate reads follow them exactly (the sampled
+gradient search fell back silently to the per-axis product where its backward did not settle; it is gone).
+
+A coupling envelope is solved on sampled rays, never as a whole: it is returned only if the exact evaluation at it is
+as clean as the per-axis product's, else the product is kept and `coupled` says why. This catches real failures. The
+pre-registered `moe_granularity` / Adam rules (embed lr 1 beside the narrow experts' coupled down-projection lr) are
+unstable inside the cone: W_gate's change grows as min(granularity^1/4, n^1/4); the derivation now shrinks embed / ln
+to max(granularity^-1/2, n^-1/2) there, and its exact evaluation is clean. In DeepSeek-V4 / V4.1 and Kimi K3 under Muon
+the router's envelope lr is not returned: at it the residual-stream gradient grows every sweep. Mechanism (traced on
+Kimi K3 along width = experts): the route's score gradient reads <g, v_e - u> as aligned over width (the training
+alignment assumption, an upper bound), n (k / N)^1/2 / sum s; at the envelope lr the router's grown weights have
+Theta(1) operator norm and pass it back whole, +1/2 per layer, +2 per 4-layer block; at n^-1 they shrink it to gain 0.
+Scale-invariant updates keep every change O(1), so the LP accepts the envelope, but the gradient is no longer the same
+at every block (the typical-layer reading fails). Under that assumption nondegenerate routing and a depth-stationary
+gradient conflict. They keep n^-1, at which the router's input vanishes in training where width and the experts grow
+together, reported as degenerate. The MoE block and
+`moe_granularity` / Muon keep the envelope (clean).
+
+The Lean rule model stays on single power laws and verifies the engine ray by ray: on one ray every scale is one power
+law, and the engine's evaluation read on a ray equals the evaluation of the graph grown along it (tested on derived
+couplings, routing, the norm and the interior GELU). The differential test compares a piecewise call along rays; the one
+Lean-defined example whose engine scales are piecewise (rank-capped Muon, max(n^-1/2, positions^-1/2)) is checked as a
+bound: its componentwise values (a true theorem, now not tight) bound the engine's on every ray.
+
+Not every fixed point is a piecewise power law. A residual stream whose change climbs by a ray-dependent step per sweep
+until a norm caps it (`slow_stream`: width^1/8 depth^-1/2 per sweep) reaches the cap above width = 4 depth and never
+moves below it: discontinuous on the cone. Its symbolic sweep loop cannot settle; the evaluation stops at its cap,
+reports it (`Derivation.settled`), and reads propagation shares as the whole change built rather than deriving them from
+it (before, those rounds compounded the unsettled exponents 200-fold and normalisation stalled). Along any ray it is exact.
+
+A scale needing more than 32 monomials raises `ScaleTooComplex` (derivations need at most 10): Kimi K3's share iteration
+over envelope rules built ever larger ones (exponents doubling each round) and stalled for hours; it now falls back to
+the whole change built, reported.
+
+Derivation golden (no coefficient changes, checked with member order canonicalised): `deep_modern_tied_pos`, all five
+optimizers: tensor gradients follow the returned residual multiplier min(L^-1/2, L^-1 positions^1/2) (were the product
+L^-1 n^-1; `grad tokens` max(n^-1/2, positions^-1/2), was 1). Both LoRA presets now derive (master: case-split limit),
+with non-laziness of the frozen base's bias outputs along depth certified unattainable. Pre-registered propagation
+predictions (tests/golden/propagation_preregistered.json): DeepSeek-V4 / V4.1 and Kimi K3 (both) under Muon keep their
+router lr and now report the routers' degenerate reads, their output change printed as max(experts^-1/2, n^-1/2);
+moe_granularity: Muon router lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) (output change 1 at it), Adam embed / ln
+lr max(granularity^-1/2, n^-1/2); explained in the test's tables. The Tensor Programs verdict sections are untouched. Execution golden: not regenerated (byte-identical to
+master's dump on this machine; both differ from the Windows golden in table hashes).
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

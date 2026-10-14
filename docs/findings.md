@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Coupled envelopes require global coverage](findings_log.md#2026-10-14--coupled-envelopes-require-global-coverage)
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
@@ -27,6 +28,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
 - [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
+
+- [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -115,6 +118,10 @@ covariance but incoherent sign action. A checked conditional claim tied to the p
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
+
+Envelope algebra and comparisons are exact over nonnegative scaling rays. Coupled-rule discovery lacks a global
+coverage certificate, so the engine keeps the conservative per-axis product and reports detected coupling as
+undetermined; finite-ray Lean comparisons do not certify coupled rules.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

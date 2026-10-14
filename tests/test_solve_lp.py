@@ -181,7 +181,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
-                     {variable: {}}, lambda w: {}, lambda values, w: object(),
+                     {variable: {}}, lambda w: {}, lambda values, w: SimpleNamespace(issues=[]),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
     assert ("HiGHS Infeasible; stability constraints are infeasible"
@@ -190,33 +190,47 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     assert "{'" not in unmet["depth=1, width=1"]
 
 
-def test_couplings_combine_independent_axis_groups(monkeypatch):
-    """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
+def test_uncertified_couplings_keep_the_product(monkeypatch):
+    """Even visible independent couplings stay undetermined without global cone coverage."""
     from types import SimpleNamespace
 
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
 
     def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
-        rate = lambda axis: weights.get(axis, F(0))
+        def rate(axis):
+            return weights.get(axis, F(0))
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _ = solve._couplings(
+    envelopes, notes = solve._couplings(
         SimpleNamespace(params={}), [], [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
-    expected = {
-        Mono.of(a=1, c=1),
-        Mono.of(a=1, d=1),
-        Mono.of(b=1, c=1),
-        Mono.of(b=1, d=1),
-    }
-    envelope = envelopes[("mu", "weight")]
-    assert envelope.kind == "min"
-    assert set(envelope.terms) == expected
+    assert envelopes == {}
+    assert any("global cone coverage is not certified" in note and "product kept" in note for note in notes)
+
+
+def test_a_narrow_unsampled_binding_cone_is_not_published(monkeypatch):
+    """A piece binding only around a 3:5 ray cannot become a claimed coupled rule without a coverage proof."""
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        a, b = weights.get("a", F(0)), weights.get("b", F(0))
+        return {variable: -a if 14 * a < 9 * b < 16 * a else F(0)}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, notes = solve._couplings(
+        SimpleNamespace(params={}), [], [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+    assert envelopes == {}
+    assert any("global cone coverage is not certified" in note and "product kept" in note for note in notes)
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():

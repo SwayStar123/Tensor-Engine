@@ -1,9 +1,7 @@
-"""Adam's update coherence: the engine derives lr ~ min(n^-1/2, sqrt(P_eff)/n) from the sign-update
-semantics alone (rules.update_gains), matching the Stein's-lemma formula in docs/findings.md."""
-import math
+"""Adam's update coherence on coordinate axes and the uncertified coupled candidate."""
 from fractions import Fraction
 
-from tensor_engine import SGD, ADAM, Envelope, Graph, Mono, derive_for, parameterize
+from tensor_engine import SGD, ADAM, Graph, Mono, derive_for, parameterize
 
 
 def mlp_with_positions() -> Graph:
@@ -15,13 +13,10 @@ def mlp_with_positions() -> Graph:
     return g
 
 
-def test_engine_derives_adam_coherence_law():
+def test_engine_keeps_the_coordinate_axis_rule_without_a_cone_certificate():
     d = derive_for(mlp_with_positions(), ADAM)
-    lr = parameterize(d, ADAM)["W_h"].lr
-    assert isinstance(lr, Envelope)
-    for n, p_eff in ((64, 16), (64, 4096), (1024, 16), (1024, 4096), (8192, 256)):
-        expected = min(n ** -0.5, math.sqrt(p_eff) / n)
-        assert abs(lr.value({"width": n, "positions": p_eff}) - expected) < 1e-12 * expected
+    assert parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
+    assert any("global cone coverage is not certified" in note and "product kept" in note for note in d.coupled)
 
 
 def test_fixed_positions_recover_mup():

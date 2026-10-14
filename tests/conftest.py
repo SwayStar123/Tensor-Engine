@@ -38,6 +38,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
     "test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly",
     "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
+    "test_frontier_replicas.py::test_muon_gradients_do_not_grow_with_the_experts",
     "test_frontier_replicas.py::test_replica_derives_without_issues",
     "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",

@@ -14,6 +14,7 @@ import torch
 from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
                            parameterize, sde)
 from tensor_engine import calculus
+from tensor_engine.exponents import mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
@@ -82,45 +83,34 @@ def test_sphere_needs_no_weight_decay():
 
 def test_envelopes_scale_through_the_claim():
     """An lr that is an envelope (positions-dependent Adam lr) goes through the claim's coefficient -1."""
-    from tensor_engine import Envelope
-    lr = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
+    lr = mono_min([n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))])
     assert lr * -1 == -lr and (lr * 2).kind == "min" and (lr * 2).terms == tuple(t * 2 for t in lr.terms)
     (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=Mono(), lr=lr)
     assert wd == -lr
 
 
-def test_envelope_branches_pair_only_when_aligned():
-    """The init reading pairs the ratio's and the lr's envelope branch by branch, which needs lr - ratio to be one offset
-    on every branch (the same regime wins in both); otherwise the pairing is refused, not guessed."""
-    from tensor_engine import Envelope
-    mu = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
+@pytest.mark.parametrize("skew", [Mono(), Mono.of(depth=-1)])
+def test_envelope_weight_decay_is_exact_on_every_ray(skew):
+    """The init reading wd = 2 (mu - sigma) - lr with envelope mu and lr is exact on every ray, whether or not the same
+    regime wins in both (envelopes are closed under the claim's arithmetic; nothing is paired branch by branch)."""
+    mu = mono_min([n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))])
     sigma = n * F(-1, 2)
-    r = SimpleNamespace(mu=mu, sigma=sigma)
-    lr = Envelope("min", tuple(t + Mono.of(depth=-1) for t in (mu - sigma).terms))      # offset depth^-1 everywhere
-    wd = calculus.Optimizer().weight_decay(r, lr, "init")
-    assert wd == Envelope("min", tuple(2 * (m - sigma) - l for m, l in zip(mu.terms, lr.terms)))
-    skewed = Envelope("min", ((mu - sigma).terms[0], (mu - sigma).terms[1] + Mono.of(depth=-1)))
-    with pytest.raises(DerivationError, match="unaligned branches"):
-        calculus.Optimizer().weight_decay(r, skewed, "init")
-    with pytest.raises(DerivationError, match="unaligned branches"):
-        calculus.Optimizer().weight_decay(r, Envelope("max", lr.terms), "init")
+    first, second = (mu - sigma).terms
+    lr = mono_min([first + Mono.of(depth=-1), second + Mono.of(depth=-1) + skew])
+    wd = calculus.Optimizer().weight_decay(SimpleNamespace(mu=mu, sigma=sigma), lr, "init")
+    for w in ({"width": F(a), "positions": F(b), "depth": F(c)} for a in range(3) for b in range(3) for c in range(3)):
+        assert wd.at(w) == 2 * (mu.at(w) - sigma.at(w)) - lr.at(w)
 
 
-def test_adam_with_positions_envelopes():
-    """With a positions-dependent lr = min(n^-1/2, positions^1/2 n^-1) (an envelope), the init reading gives
-    wd = mu - 2 sigma on each branch; the update reading is -lr, so max over the negated branches."""
-    from tensor_engine import Envelope
+def test_adam_with_positions_keeps_uncertified_product():
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     init = parameterize(d, ADAM, decay_radius="init")
     update = parameterize(d, ADAM)
-    pos = Mono.of(positions=F(1, 2))
-    assert init["W_q"].weight_decay == Envelope("min", (n * F(1, 2), pos))
-    assert init["unembed"].weight_decay == Envelope("min", (n * F(3, 2), pos + n))       # sigma = n^-1
+    assert any("global cone coverage is not certified" in note for note in d.coupled)
     for name in ("W_q", "W_down", "unembed"):
-        assert isinstance(init[name].lr, Envelope)
-        assert update[name].weight_decay == Envelope("max", tuple(-t for t in init[name].lr.terms)) == -init[name].lr
-        assert init[name].weight_decay.terms == tuple(
-            m - 2 * d.params[name].sigma for m in init[name].lr.terms), name
+        assert isinstance(init[name].lr, Mono)
+        assert update[name].weight_decay == -init[name].lr
+        assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma
 
 
 def test_unknown_radius_is_rejected():
