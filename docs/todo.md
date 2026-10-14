@@ -589,7 +589,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
        (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
-       separates them; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
+       separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
+       unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
        rank-capped (fresh slope -0.89), but `delta_rule`, `sinkhorn`, `keymask` and routing scores have no law rule;
        (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block

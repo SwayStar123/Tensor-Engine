@@ -21,8 +21,7 @@ class Contract(Primitive):
     bilinear_score = True
 
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
-              "CONTRACT_BACKWARD_QUERIES",                # its change: `rules._product_delta` (claims.MUL_DELTA)
-              "KEY_POSITION_NULL")                        # `invariance`: a keys' shift is constant along the keys
+              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     builders = ("contract",)
 

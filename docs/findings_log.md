@@ -23,8 +23,11 @@ Follows up the entry below. Claims in `claims/capture.py`, proofs in `Proofs/Cap
   0.56-0.88, slopes -0.18 to +0.11 (21 per replica). Fixed fan-out weights, conditional on rule B's mean-gradient
   witness, split. The attention kv / gate projections hold (0.49-0.82, slopes -0.17 to +0.05). The in-block mHC mixing
   projections (`hc.fn`, fan-out 24) do not: κ_in 0.03-0.18, slopes -0.14 to -0.53. That is neither Θ(1) nor the
-  diffuse -1, so rule B's witness fails there. The final `collapse.fn`, on the same kind of input, stays flat at
+  diffuse -1: rule B's witness does not hold there at these widths. The final `collapse.fn`, on the same kind of input, stays flat at
   0.17-0.33. Routers are undetermined (unordered fans); measured 0.19-0.29.
+- **Full rank (Kimi K3, widths 64-256).** Row-space-share weights: median 0.82, median slope +0.02 (62 weights).
+  Fixed fan-out weights on rule B: median 0.37, median slope -0.18, down to -0.35 (`wq_b`); routers 0.11-0.13,
+  undetermined. Θ(1) with a slow drift and a slow decay cannot be told apart at these widths.
 - **Measurement caveat.** A first stacked run mapped later blocks' anonymous FX inputs to the first block's, making
   every affected κ_in ~1/n; inputs are now matched by structural position on one representative block. The entry
   below used module hooks and is unaffected.

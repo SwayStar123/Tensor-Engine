@@ -43,8 +43,7 @@ def momentum_ledger_identity : Prop :=
         ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
 
 /-- (1) The executed causal softmax (`Ops.causalSoftmax`) is invariant under adding to every score of a query row the same constant: the engine's KEYS invariance. (2) For row weights p summing to one and any upstream gradient g, the softmax vector-Jacobian product in its textbook form E_ij = p_ij (g_ij - sum_j' p_ij' g_ij') (not derived here from the executed op's derivative) sums to zero over the keys of each row; the keys' cotangent dk_j = sum_i E_ij q_i of scores q_i . k_j then sums to zero over the key positions; and the gradient G = sum_j dk_j x_j^T of a key projection k_j = W x_j annihilates every input direction v with x_j . v the same at every position: G v = 0. A per-position rotation or normalisation of the keys between W and the scores breaks (2)'s premise.
-    Used by: primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on the keys' operand), which `onset.invariances` composes into capture's ``position_null``.
-    Read by (generated): primitives.contract.Contract, primitives.softmax.Softmax. -/
+    Used by: primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on the keys' operand), which `onset.invariances` composes into capture's ``position_null``. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
     Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
