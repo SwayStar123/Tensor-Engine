@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — A normaliser's radial identity makes weighted reads of its input exact
+
+**Theory.** A norm f(x) = x / sqrt(ms(x) + eps) (RMS, LayerNorm, L2 over fixed dims) has x . J^T g =
+share(x) f(x) . g, share = eps / (ms + eps), pointwise off the normalised axes D. For an input out = sum_c w_c v_c with
+weights broadcast along D and S = sum_c w_c != 0: sum_D G . v_c = sum_t (w_t / S) sum_D G . (v_c - v_t) + R / S,
+R = sum_D out . G. So mHC's first-block read gates (copies) and a gate before a norm get exactly R / S: zero at eps = 0,
+the eps term otherwise.
+
+**Limit** (`Tape._weighted`, norm gradient at the full series). On the base commit (eps = 0, SGD) the first-block read
+gate had a step-1 gradient 7e-6 at r^0, and a scalar gate before an RMS norm took a step of 8.8e-3 at r^0, giving its
+output a spurious r^-1/2 order; now both are exactly absent at every step. With eps = 1e-2 the first-block gradient
+matches finite width (ratio 32) at steps 0 and 1. In later blocks the eps term would lead only beyond r ~ 1e24: it is
+dropped beyond `updates.REACH`, like Muon's damping. mHC null tests: 7808 tested / 5800 unresolved become 4752 / 3195;
+across the TP tests they rise (271536 to 316520 tested), from the extra orders of full-series gradients.
+
 ## 2026-10-14 — Hard use counts cap Muon rank
 
 Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the

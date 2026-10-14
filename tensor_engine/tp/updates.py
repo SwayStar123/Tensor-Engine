@@ -185,7 +185,8 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
 # ----- entrywise updates (Adam) --------------------------------------------------------------------
 
 def take_unreached() -> list[float]:
-    """The crossover ratios `muon_core` neglected since the last call (the damping dominates only beyond them), cleared."""
+    """The crossover ratios neglected since the last call (`muon_core`'s damping, a norm eps's radial term,
+    `tape._reached`: each dominates only beyond them), cleared."""
     out = list(UNREACHED)
     UNREACHED.clear()
     return out

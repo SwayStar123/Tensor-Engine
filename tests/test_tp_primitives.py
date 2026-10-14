@@ -150,32 +150,36 @@ def test_hyper_residual_limit():
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
 
 
-def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
+def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     """The first block of an mHC reads n identical copies of the embedding: whatever the gates, A X is (sum A) x, the
-    read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation (g orthogonal to its
-    input), (sum A) <g, x> = 0: exactly zero. The limit has no first-layer gradient, the finite float32 network has
-    rounding (1e-3 of the next block's gradient, whose streams the first write made generic)."""
+    read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation, (sum A) <g, x> is the
+    norm's radial moment share(x) f . g, share = eps / (ms + eps): the limit reads it in closed form (`Tape._weighted`),
+    so the first-layer read gates get only the eps term, at every step (eps = 0 gives exactly none,
+    `tests/test_tp_exact_zeros.py`). The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
+    the executed path's (`Series.flush`). The finite float32 network has rounding (1e-3 of the next block's gradient,
+    whose streams the first write made generic)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.tp.program import LimitModel
+    from .tp_checks import series_at
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
     graph = conformance_graph(random_biases=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
-                       seed=0, base_eps=None).train(tokens, targets, 1)
+                       seed=0, base_eps=None).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
     from tensor_engine.onset import first_block_null
     null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}
-    assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
+    for grads in trace.grads:
+        assert all((name, 0) not in grads for name in ("S_res", "W_res"))
+        first, second = (float(series_at(grads[("S_pre", layer)], 16).pow(2).mean().sqrt()) for layer in (0, 1))
+        assert 0 < first < 1e-9 * second
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
-    # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
-    # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
-    # lower orders; `docs/findings_log.md`)
 
 
 def test_expand_over_growing_heads_limit():

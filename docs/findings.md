@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A normaliser's radial identity makes weighted reads of its input exact](findings_log.md#2026-10-14--a-normalisers-radial-identity-makes-weighted-reads-of-its-input-exact)
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
@@ -109,6 +110,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-14)
+
+The TP limit reads a weighted sum's weights gradient against a normaliser exactly (radial identity, eps carried):
+first-block mHC read gates get only the eps term. The other zero means parity cannot prove are still null-tested.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

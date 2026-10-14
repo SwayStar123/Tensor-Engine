@@ -114,7 +114,7 @@ class Gain(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
-                                   name=name)
+                                   name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         w = model.param(op, layer).value

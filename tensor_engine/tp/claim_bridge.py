@@ -32,6 +32,10 @@ NOT_BRIDGED = (
     "series.py:smooth - truncated-series asymptotics (unclaimed; unproved)",
     "tape.py:Tape._summed - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
     "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity)",
+    "tape.py:Tape._radial - normaliser radial identity and full-series VJP (unclaimed; unproved; checked against "
+    "autograd of the executed norm)",
+    "tape.py:Tape._weighted - a weighted sum's weights gradient from the normaliser's radial moment (unclaimed; "
+    "unproved; checked against the executed gradient)",
     "updates.py:AdamRunning.push - optimizer damping-series asymptotics (unclaimed; unproved)",
     "updates.py:newton_schulz_core - finite-rank polynomial update algebra (unclaimed; unproved)",
     "updates.py:AdamPairs.apply - entrywise-update integral limit (unclaimed; unproved)",
@@ -41,6 +45,7 @@ NOT_BRIDGED = (
 NUMERICAL_POLICY = (
     "series truncation windows and parity-component caps",
     "Monte Carlo sample counts, null-test error-budget values, and numerical tolerances (estimation policy)",
+    "the weighted-sum conditioning bound tape.CONDITION (numerical policy)",
     "unreachable-width and unphysical-step cutoffs (diagnostic policy)",
     "optimizer filters and Newton--Schulz coefficients (read through calculus and newton_schulz)",
     "primitive values and derivatives (read through Primitive.limit and torch.func)",

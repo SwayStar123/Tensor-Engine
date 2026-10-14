@@ -5,7 +5,9 @@ also the query positions of attention scores), "K" (key positions), or a graph `
 dim (exponent 1 in width) has a *virtual* size (its particles); fixed dims keep their size.
 
 Backward passes use each op's derivative at its leading-order inputs (the Master Theorem limit of
-the gradient), applied to every order of the incoming gradient. Exponent bookkeeping:
+the gradient), applied to every order of the incoming gradient; a normaliser's is its exact derivative at the input's full
+series, with the radial moment that makes a weighted sum producing its input exact (`Tape.smooth`'s ``radial``,
+`Tape._weighted`). Exponent bookkeeping:
 * a sum over a width-growing dim of true size base * r is ``base * mean`` over its particles, one
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
@@ -13,8 +15,9 @@ the gradient), applied to every order of the incoming gradient. Exponent bookkee
 """
 from __future__ import annotations
 
+import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 import torch
@@ -22,10 +25,13 @@ import torch
 from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
                      par_even, par_generic, par_mul, smooth as series_smooth)
 from .nulltest import Resolution
+from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
 from ..provenance import OWN
 
+
+CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
 # Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
 # and each kept order is one more vector every Gaussian matrix on the way back is conditioned on
@@ -92,12 +98,45 @@ class Layout:
 class Node:
     """A value on the tape: its series, the axes of its arrays, and (for scores a key mask restricted) ``mask``, the
     boolean array of entries that are exactly -inf, whose series entries are 0 (a -inf is not a number a series can
-    carry across orders; ops that read a masked tensor take the mask, `Primitive.limit_masked`)."""
-    __slots__ = ("value", "axes", "shape", "grad", "name", "mask")
+    carry across orders; ops that read a masked tensor take the mask, `Primitive.limit_masked`).
+
+    Its loss gradient is ``grad`` plus ``cov``, the part normalising consumers passed back with their exact radial
+    moments: ``rad`` computes sum over the array axes ``over`` of value . cov, pointwise in the other axes, on demand
+    (`Tape.smooth`'s ``radial``); a weighted sum producing the value reads it instead of sampling it (`Tape.bilinear`)."""
+    __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
         self.value, self.axes, self.shape, self.name, self.mask = value, tuple(axes), tuple(shape), name, mask
+        self.clear()
+
+    def clear(self) -> None:
         self.grad: Series | None = None
+        self.cov: Series | None = None
+        self.rad: list = []
+        self.over: tuple | None = None
+
+    def cotangent(self) -> Series | None:
+        """The loss gradient (``grad`` + ``cov``)."""
+        if self.cov is None:
+            return self.grad
+        return self.cov if self.grad is None else self.grad + self.cov
+
+    def accept(self, pull: "Pull") -> None:
+        """Add what a consumer passed back: its contributions (each flushed against its reference, then the window), and a
+        covered part with its radial moment, kept as such if it is over the same axes as the one already held."""
+        total = Series()
+        for series, reference in pull.terms:
+            total = total + (series if reference is None else series.flush(reference))
+        if not total.prune(BACKWARD_WINDOW).is_zero:
+            self.grad = total if self.grad is None else self.grad + total
+        if pull.cov is None or pull.cov.prune(BACKWARD_WINDOW).is_zero:
+            return
+        if self.over not in (None, pull.over):         # a second normaliser over other axes: its moment is not over ours
+            self.grad = pull.cov if self.grad is None else self.grad + pull.cov
+            return
+        self.cov = pull.cov if self.cov is None else self.cov + pull.cov
+        self.rad = self.rad + pull.rad
+        self.over = pull.over
 
     def zeros(self, dtype) -> torch.Tensor:
         return torch.zeros(self.shape, dtype=dtype)
@@ -107,10 +146,26 @@ class Node:
 
 
 @dataclass
+class Pull:
+    """What a backward step passes to one input: ``terms`` (series, flush reference: the scale of the cotangent it was
+    computed from, `Series.flush`; None for an exact closed form, never flushed) and a covered part (`Node`)."""
+    terms: list
+    cov: Series | None = None
+    rad: list = field(default_factory=list)
+    over: tuple | None = None
+
+
+@dataclass
 class _Entry:
     out: Node
     inputs: list
     vjp: object
+    exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
+
+
+def _scale(g: Series) -> float:
+    """The scale of a series' leading order (lower ones may be huge): the reference of `Series.flush`."""
+    return float(g.terms[g.lead].coef.abs().max())
 
 
 def _broadcast_dims(out_axes, in_axes) -> list:
@@ -126,9 +181,9 @@ class Tape:
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
 
-    def record(self, out: Node, inputs: list, vjp) -> Node:
+    def record(self, out: Node, inputs: list, vjp, exact: bool = False) -> Node:
         if self.recording:
-            self.entries.append(_Entry(out, inputs, vjp))
+            self.entries.append(_Entry(out, inputs, vjp, exact))
         return out
 
     def clear(self) -> None:
@@ -136,16 +191,19 @@ class Tape:
 
     def backward(self, seeds: list[tuple[Node, Series]]) -> None:
         for node, g in seeds:
-            node.grad = g if node.grad is None else node.grad + g
+            node.accept(Pull([(g, None)]))
         for entry in reversed(self.entries):
-            g = entry.out.grad
+            g = entry.out.cotangent()
             if g is None or g.is_zero:
                 continue
-            reference = float(g.terms[g.lead].coef.abs().max())      # the scale of the leading order (lower ones may be huge)
-            for node, gi in zip(entry.inputs, entry.vjp(g)):
-                if node is None or gi is None or gi.flush(reference).prune(BACKWARD_WINDOW).is_zero:
-                    continue
-                node.grad = gi if node.grad is None else node.grad + gi
+            if entry.exact:
+                pulls = entry.vjp(entry.out)
+            else:
+                reference = _scale(g)
+                pulls = [None if gi is None else Pull([(gi, reference)]) for gi in entry.vjp(g)]
+            for node, pull in zip(entry.inputs, pulls):
+                if node is not None and pull is not None:
+                    node.accept(pull)
 
     # ----- helpers --------------------------------------------------------------------------
     def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
@@ -213,7 +271,13 @@ class Tape:
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
         node = Node(x.value.times(s), x.axes, x.shape, name)
-        return self.record(node, [x], lambda g: [g.times(s)])
+
+        def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
+            plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
+            if out.cov is None:
+                return [Pull(plain)]
+            return [Pull(plain, out.cov.times(s), out.rad, out.over)]
+        return self.record(node, [x], vjp, exact=True)
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = ()) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
@@ -249,10 +313,13 @@ class Tape:
         out.name = name
         return out
 
-    def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "") -> Node:
+    def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
+                 weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
-        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead."""
+        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
+        is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
+        weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
         fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
         fluctuation = (Fraction(shift) + sum_power(power, zero_mean=True), math.sqrt(coef)) \
@@ -263,55 +330,120 @@ class Tape:
                                 fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
+        operands = (a, b)
 
-        def vjp(g: Series):
-            ga, gb = Series(), Series()
-            for eg, tg in g.terms.items():
-                for eb, tb in b.value.terms.items():
-                    for cb, pb in tb.parts():
-                        _, back = torch.func.vjp(lambda u: fn(u, cb), a.zeros(self.dtype))
-                        _, back2 = torch.func.vjp(lambda u: fn(u, cb * cb), a.zeros(self.dtype))
+        def pull(i: int, g: Series, other: Series | None = None) -> Series:
+            """The gradient of operand i from the cotangent g (the other operand's value: ``other``, default its own)."""
+            inp, other = operands[i], operands[1 - i].value if other is None else other
+            out = Series()
+            for eo, to in other.terms.items():
+                for co, po in to.parts():
+                    def at(u, c):
+                        return fn(u, c) if i == 0 else fn(c, u)
+                    _, back = torch.func.vjp(lambda u: at(u, co), inp.zeros(self.dtype))
+                    _, back2 = torch.func.vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
+                    for eg, tg in g.terms.items():
                         for cg, pg in tg.parts():
-                            self._add_gradient(ga, node, a, eg + eb + shift, back(cg)[0], pg, pb, back2(cg * cg)[0])
-                for ea, ta in a.value.terms.items():
-                    for ca, pa in ta.parts():
-                        _, back = torch.func.vjp(lambda u: fn(ca, u), b.zeros(self.dtype))
-                        _, back2 = torch.func.vjp(lambda u: fn(ca * ca, u), b.zeros(self.dtype))
-                        for cg, pg in tg.parts():
-                            self._add_gradient(gb, node, b, eg + ea + shift, back(cg)[0], pg, pa, back2(cg * cg)[0])
-            return [ga.prune(), gb.prune()]
-        return self.record(node, [a, b], vjp)
+                            self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po, back2(cg * cg)[0])
+            return out.prune()
+
+        if weighted is None:
+            return self.record(node, [a, b], lambda g: [pull(0, g), pull(1, g)])
+
+        def vjp(out: Node):
+            g = out.cotangent()
+            exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
+            return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
+        return self.record(node, [a, b], vjp, exact=True)
+
+    def _weighted(self, fn, out: Node, operands: tuple, k: int, pull) -> Pull | None:
+        """The gradient of the weights w (operand k) of out = sum_c w_c v_c when out carries a covered part G with its
+        radial moment R = sum_D out . G (`Node`), D the covered axes, along which w is broadcast: since out = S x (mean_w v),
+        S = sum_c w_c, pointwise in the other axes,
+
+            sum_D G . v_c = sum_t (w_t / S) sum_D G . (v_c - v_t) + R / S,
+
+        where S's leading order is conditioned (|S| > CONDITION sum_c |w_c|): the moment against the output itself is read
+        from R, never sampled, and copies (bitwise equal values, as a copy makes them) contribute exactly nothing; values
+        equal only up to rounding leave a residue `Series.flush` treats. One weight per entry (no c) leaves R / w. Other
+        slices (zero or cancelling sums) and the rest of the cotangent take the executed gradient. None when the
+        covered axes are not all ones w is broadcast along."""
+        w, v = operands[k], operands[1 - k]
+        covered = [out.axes[i] for i in out.over]
+        if any(d in w.axes for d in covered):
+            return None
+        summed = [d for d in w.axes if isinstance(d, Dim) and d not in out.axes]      # the weighted dims c
+        if summed and (any(a not in v.axes for a in w.axes) or any(w.axes.count(d) > 1 or v.axes.count(d) > 1
+                                                                  for d in summed)):      # (values not matched by dim)
+            return None
+        on_w, on_v = [w.axes.index(d) for d in summed], [v.axes.index(d) for d in summed]
+
+        def total(c):           # S in the output's layout
+            ones = torch.ones(v.shape, dtype=self.dtype)
+            return fn(c, ones) if k == 0 else fn(ones, c)
+        if w.value.is_zero:
+            return None
+        lead = w.value.terms[w.value.lead].coef          # S's leading order is w's where conditioned
+        good = total(lead).abs() > CONDITION * total(lead.abs())
+        if not bool(good.any()):
+            return None
+        s_out = w.value.map(total)
+        cov_good, cov_bad = out.cov.map(lambda c: c * good), out.cov.map(lambda c: c * ~good)
+        executed = cov_bad if out.grad is None else out.grad + cov_bad
+        terms = [] if executed.is_zero else [(pull(k, executed), _scale(executed))]
+        if summed and not cov_good.is_zero:
+            share = series_smooth(lambda c: _ratio(c, c.sum(on_w, keepdim=True)), [w.value], [0])
+            deviation = Series()            # v_c - mean_w v as sum_t (w_t / S)(v_c - v_t): copies exactly zero
+            for t in itertools.product(*(range(w.shape[i]) for i in on_w)):
+                deviation = deviation + series_bilinear(lambda a, b: _into(a, w.axes, v.axes, b.shape) * b,
+                                                        share.map(lambda c, t=t: _at(c, on_w, t)),
+                                                        v.value.map(lambda c, t=t: c - _at(c, on_v, t)))
+            terms.append((pull(k, cov_good, deviation), _scale(out.cov)))
+        rad = sum((moment() for moment in out.rad), Series())
+        if not rad.is_zero:
+            def first(c):           # (R and S are constant along the covered axes)
+                return _at(c, out.over, (0,) * len(out.over))
+            moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1], linear=0)
+            dropped = [d for d in out.axes if d not in w.axes and d not in covered]
+            radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
+            if _reached(radial, sum((series for series, _ in terms), Series())):
+                terms.append((radial, None))
+        return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
                       par_other: dict, second: torch.Tensor | None = None) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
-        ``second``: the same sum of the squared terms, for `_split_null`). A growing broadcast dim is a sum over
-        n = base r coordinates of products g x other: with an even integrand a law of large numbers, base * mean (one power
-        of r per dim); with an odd one (exactly zero mean in the limit: the output gradient and the other operand are
-        independent mean-zero programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles'
-        sum scaled by sqrt(base / V) is the same Gaussian in law)."""
-        summed = _broadcast_dims(node.axes, inp.axes)
+        ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
+        self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), second,
+                      inp.name)
+
+    def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
+                 name: str) -> None:
+        """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
+        growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
+        base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
+        programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles' sum scaled by
+        sqrt(base / V) is the same Gaussian in law)."""
         coef, power = self.layout.sum_factor(summed)
-        parity = par_mul(par_g, par_other)
         if power == 0:
             out.add_term(exponent, array, parity)
         elif odd_product(self.layout.along(parity, summed), {}):
             out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
         else:
-            self._split_null(out, exponent, array, second, coef, power, parity, inp.name,
-                             self.layout.particles(_broadcast_dims(node.axes, inp.axes)))
+            self._split_null(out, exponent, array, second, coef, power, parity, name, self.layout.particles(summed))
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                     power: int, parity: dict, name: str = "", terms: int = 0) -> None:
-        """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero. Its sample mean over the
-        V particles has standard error sqrt(second) (the sum of squares: the sum of V terms of zero mean has exactly that
-        spread), so an entry within the threshold z (`nulltest.threshold`) standard errors of zero is *not resolved from a zero-mean
-        sum* at this particle count; the Monte Carlo residue of such a sum, scaled by r^power, would otherwise be read as a growing term of the
-        limit (a mean exactly zero by an independence parity cannot see, e.g. a gradient against the activation it
-        is a function of, E[g x] = sigma^2 E[g'] = O(1/n) by Stein's lemma). Those entries are taken as zero-mean sums,
-        their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the threshold is
-        derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of ``terms`` particles).
-        Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
+        """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
+        remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
+        sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
+        standard errors of zero is *not resolved from a zero-mean sum* at this particle count; the Monte Carlo residue of
+        such a sum, scaled by r^power, would otherwise be read as a growing term of the limit (e.g. Stein's
+        E[g x] = sigma^2 E[g'] for a gradient against the activation it is a function of). Those entries are taken as
+        zero-mean sums, their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the
+        threshold is derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of
+        ``terms`` particles). Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the
+        LLN)."""
         if second is None:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity)
             return
@@ -322,13 +454,19 @@ class Tape:
             out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {})
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
-               name: str = "", linear: int | None = None) -> Node:
+               name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
         """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
-        the input fn is linear in (parities)."""
+        the input fn is linear in (parities). ``radial`` = (share, over): fn normalises its single input x over the
+        array axes ``over``, f(x) = x / sqrt(ms(x) + eps) (a fixed gain or centring aside), and share(x) = eps / (ms + eps)
+        (kept along ``over``) is its closed form of x . J^T g = share(x) f(x) . g (`_radial`)."""
         likes = [x.zeros(self.dtype) for x in inputs]
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
+        if radial is not None and shift != 0:
+            raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
+        if radial is not None and self._radial_holds(inputs[0], radial[0]):
+            return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
         bases = base_points([x.value for x in inputs], degrees)
         arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
         pars = [t.parity if t is not None else {} for _, t in bases]
@@ -349,6 +487,82 @@ class Tape:
                         outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
+
+    @staticmethod
+    def _radial_holds(x: Node, share) -> bool:
+        """Whether the normaliser's series is the exact one: its input of order 0 (its eps compared with the true scale, not
+        a coefficient's) with no slice whose leading order vanishes (zero slices, where eps is the scale)."""
+        return x.value.lead == 0 and bool((share(x.value.terms[x.value.lead].coef) < 1).all())
+
+    def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
+        """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading
+        one; even in x, linear in g), passed back as covered with its radial moment R = share(x) sum_over f(x) . g, both
+        closed forms of the executed map (eps included); R, a moment of its own, is computed only if read."""
+        g = out.cotangent()
+        parts = [(e, c, p) for e, t in g.terms.items() for c, p in t.parts()]
+
+        def back(xs, gs):
+            return torch.func.vjp(fn, xs)[1](gs)[0]
+        # every (order, part) of g at once: the expansion in x is shared, g enters linearly (its parity a factor)
+        stacked = Series.of(torch.stack([c for _, c, _ in parts]))
+        batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1], linear=1, even=0)
+        cov = Series()
+        for i, (e, _, p) in enumerate(parts):
+            for d, t in batch.terms.items():
+                cov.add_parts(e + d, [(c[i], par_mul(q, p)) for c, q in t.parts()])
+
+        def radial() -> Series:
+            rho = series_smooth(share, [x.value], [None], even=0)
+            if rho.is_zero:
+                return rho
+            moment, dims = Series(), [out.axes[i] for i in over]
+            for ef, tf in out.value.terms.items():
+                for cf, pf in tf.parts():
+                    for eg, tg in g.terms.items():
+                        for cg, pg in tg.parts():
+                            self._add_sum(moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims,
+                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name)
+            return series_bilinear(lambda r, m: r * m, rho, moment.prune())
+        return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
+
+
+def _reached(radial: Series, rest: Series) -> bool:
+    """Whether a radial moment's term (a norm eps's: share = eps / (ms + eps)) wins where it leads at a reachable width,
+    as an optimizer's damping (`updates.REACH`): above the rest's leading order it is kept only if it overtakes the rest
+    before REACH; beyond, it is neglected and its crossover recorded (`Trace.damping`)."""
+    if radial.is_zero:
+        return False
+    if rest.is_zero or radial.lead <= rest.lead:
+        return True
+    ratio = rest.terms[rest.lead].coef.pow(2).mean().sqrt() / radial.terms[radial.lead].coef.pow(2).mean().sqrt()
+    crossover = float(ratio) ** (1 / float(radial.lead - rest.lead))
+    if crossover <= REACH:
+        return True
+    UNREACHED.append(crossover)
+    return False
+
+
+def _ratio(r: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
+    """r / s, 0 where s is (zero slices are read on the executed path)."""
+    return torch.where(s != 0, r / torch.where(s != 0, s, torch.ones_like(s)), torch.zeros_like(r))
+
+
+def _at(c: torch.Tensor, axes, index) -> torch.Tensor:
+    """The entries of c at ``index`` along ``axes``, kept as size-1 axes."""
+    for axis, i in zip(axes, index):
+        c = c.narrow(axis, i, 1)
+    return c
+
+
+def _into(c: torch.Tensor, axes: tuple, to: tuple, shape: tuple) -> torch.Tensor:
+    """c (laid out along ``axes``) summed over the axes ``to`` lacks, laid out along ``to`` and broadcast to ``shape``."""
+    kept = [a for a in axes if a in to]
+    c = c.sum([i for i, a in enumerate(axes) if a not in to]) if len(kept) < len(axes) else c
+    c = c.permute([kept.index(a) for a in to if a in kept])
+    for i, a in enumerate(to):
+        if a not in kept:
+            c = c.unsqueeze(i)
+    return c.expand(shape)
 
 
 __all__ = ["Layout", "Node", "Tape", "Saturated", "Scalar", "Series", "Term", "WINDOW"]

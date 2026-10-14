@@ -1,4 +1,8 @@
 # Done
+- **P0.5 TP limit: weighted reads of a norm input exact (2026-10-14).** A norm's input gradient is its VJP at the full series with
+  its closed-form radial moment (eps carried); mix and gain read their weights' gradient from it and exact value
+  deviations. Zero slices, growing L2 and batch statistics stay executed (`tests/test_tp_exact_zeros.py`).
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.
