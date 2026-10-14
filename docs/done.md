@@ -1,4 +1,7 @@
 # Done
+- **P0.10.10 CompleteP comparison (2026-10-14).** Checked source-anchored α = 1 and α = ½ AdamW references, including
+  hidden-bias LR, against a biased, no-QK-norm, ReLU-squared fixture; the α = ½ hidden-decay difference is in findings.
+
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
 

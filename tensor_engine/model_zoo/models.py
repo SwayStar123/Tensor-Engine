@@ -61,7 +61,8 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, stream: str = "prenorm",
                      logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
-                     kv_groups: bool = False, tied_depth: bool = False) -> Graph:
+                     kv_groups: bool = False, tied_depth: bool = False,
+                     mlp_activation: str = "gelu", square_mlp_activation: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -79,6 +80,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     query heads (``Graph.expand``, as `repeat_interleave` in tensor_engine/model_zoo/torch_models.py `LlamaBlock`). With ``scale_heads``
     (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
     ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
+    ``square_mlp_activation`` composes the selected activation with an elementwise square.
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono())
@@ -125,7 +127,9 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     if modern:
         u = g.mul(g.act(lin(m, d_ff, "W_gate"), "silu", name="gate"), lin(m, d_ff, "W_up"), "act")
     else:
-        u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
+        u = g.act(lin(m, d_ff, "W_up"), mlp_activation, name="act")
+        if square_mlp_activation:
+            u = g.mul(u, u, "act_squared")
     h = add(h, lin(u, d, "W_down"), "res_mlp")
     final = h if normalized else g.norm(h, "ln_f")
     if tied:
@@ -137,6 +141,17 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
         from tensor_engine import roles
         g.tie_depth(*{op.param.name for b in roles.blocks(g).values() for op in b.ops if op.param is not None})
     return g
+
+
+def completep_transformer(branch_scale=None) -> Graph:
+    """CompleteP's pre-LN, biased, ReLU-squared architecture for scaling derivations."""
+    return deep_transformer(
+        branch_scale=branch_scale,
+        qk_norm=False,
+        biases=True,
+        mlp_activation="relu",
+        square_mlp_activation=True,
+    )
 
 
 def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads") -> Graph:
