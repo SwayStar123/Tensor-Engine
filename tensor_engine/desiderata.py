@@ -24,6 +24,15 @@ class Read:
     tensor: str                 # the input
     what: str                   # its role in the rule ("input", "logits", ...)
     saturates: bool             # above that scale the op saturates (else it is scale-free there, as a norm)
+    gain: Mono                  # the op reads the input times this (`rules._regime`)
+    attained: bool              # the op's rules rest on attained claims only (`Claim.unattained`)
+
+    @property
+    def enforced(self) -> bool:
+        """A nondegeneracy desideratum (`Assumptions.desiderata`): a saturating read through attained claims. A norm's
+        read is reported only (enforcing it breaks a certified gauge, todo P0.10.1 nondegeneracy (d)); one through an
+        unattained claim too (enforcing the Sinkhorn logits under mHC moves the residual multiplier, measured wrong)."""
+        return self.saturates and self.attained
 
 
 @dataclass(frozen=True)
@@ -70,22 +79,25 @@ class DesiderataReport:
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None]:
         """Every input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation, a softmax,
-        a norm, ...), with a scaling ray on which its trained scale (`trained`: init scale or change per step, whichever
-        is larger) vanishes, an axis where one does; None: Theta(1) or larger on every ray. A ray means the op is
-        linear there in training. Reads of ops whose rules rest on an unattained claim are left out (`exempt`)."""
+        a norm, ...), with a scaling ray on which the read (its trained scale, init or change per step, times the
+        op's gain) vanishes, an axis where one does; None: Theta(1) or larger on every ray, where the claims it rests
+        on are attained (scales are upper bounds otherwise, so a ray is always sound). Every vanishing read is an
+        issue; the enforced ones (`Read.enforced`) are the desideratum (`degenerate`)."""
         self._structure()
-        return {r: _vanishing_ray(self.trained(r.tensor)) for r in self.reads}
+        return {r: _vanishing_ray(self._read(r)) for r in self.reads}
+
+    def _read(self, r: Read):
+        return self.trained(r.tensor) + r.gain
 
     def degenerate(self) -> dict[str, Mono]:
-        """The inputs `regimes` finds vanishing on some ray, with their trained scale. Empty for a derived
-        parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
-        return {r.tensor: self.trained(r.tensor) for r, ray in self.regimes().items() if ray is not None}
+        """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
+        unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        return {r.tensor: self._read(r) for r, ray in self.regimes().items() if r.enforced and ray is not None}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} in its linear regime on the ray "
-                f"{ray_label(ray)}: its trained scale (init scale or change) {self.trained(r.tensor)} vanishes there, "
-                "below the op's own O(1) scale"
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
+                f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if ray is not None]
 
     def _structure(self) -> None:
@@ -198,8 +210,8 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
         return m.at(weights)
 
     if "nondegenerate" in a.desiderata and any(
-            at(d.forward[r.tensor]) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor]) < 0)
-            for r in reads if r.saturates):
+            at(d.forward[r.tensor] + r.gain) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor] + r.gain) < 0)
+            for r in reads if r.enforced):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

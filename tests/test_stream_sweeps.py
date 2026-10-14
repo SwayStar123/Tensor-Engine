@@ -32,8 +32,8 @@ def test_the_slow_stream_converges_within_the_cap():
     """It needs ~40 sweeps, which the default cap allows."""
     g, scales = slow_stream()
     d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
-    assert d.issues == ["degenerate: norm ln reads its input stream in its linear regime on the ray width=1: its trained "
-                        "scale (init scale or change) n^(-1/8) vanishes there, below the op's own O(1) scale"]
+    assert d.issues == ["degenerate: norm ln reads its input stream below its own O(1) scale on the ray width=1: the read "
+                        "(trained: init scale or change) n^(-1/8) vanishes there"]
     assert d.delta["stream"] == n(width="-1/8")
 
 

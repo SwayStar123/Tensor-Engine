@@ -59,7 +59,9 @@ class Norm(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], "input", saturates=False)     # x / sqrt(ms + eps): linear once ms << eps
+        # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
+        length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
+        rules._regime(ctx, op, xs[0], "input", saturates=False, gain=length)
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):

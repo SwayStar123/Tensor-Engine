@@ -242,10 +242,10 @@ class _LPContext(_Channels):
         self.known = known   # exact forward scales from the previous solve, by tensor name
         self.exact: dict[str, Affine] = {}     # forward scales read as exact affine expressions (`sound`)
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
-        # for the op being built: id of each input's scale object -> its tensor, and the inputs its rule reads against
-        # an O(1) scale of its own (`rules._regime`), with what and whether it saturates
-        self.operands: dict[int, Tensor] = {}
-        self.reads: list[tuple[Tensor, str, bool]] = []
+        # for the op being built: id of each input's scale object -> its tensor (None past its forward rule's first
+        # call), and the inputs its rule reads against an O(1) scale of its own (`rules._regime`)
+        self.operands: dict[int, Tensor] | None = {}
+        self.reads: list[tuple[Tensor, str, bool, Mono]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
@@ -256,9 +256,12 @@ class _LPContext(_Channels):
             expr = Affine(expr)
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
-    def regime(self, op: Op, x, what: str, saturates: bool) -> None:
-        if id(x) in self.operands:          # (not the rule's re-reads at exact or earlier scales, `_build`)
-            self.reads.append((self.operands[id(x)], what, saturates))
+    def regime(self, x, what: str, saturates: bool, gain: Mono) -> None:
+        if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
+            return
+        if id(x) not in self.operands:
+            raise DerivationError(f"a rule reads its {what} against its own scale, but it is not an input's scale")
+        self.reads.append((self.operands[id(x)], what, saturates, gain))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         used, frozen, self.used_known = self.used_known, self.frozen, False
@@ -413,6 +416,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.used_known = False
         before = len(used)
         forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
+        ctx.operands = None
         forward_frozen = ctx.used_known
         if any(c.unattained for c in used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
             ctx.bounded.add(out.name)
@@ -442,14 +446,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not any(c.unattained for c in used)
         if not attained:
             exempt.append(out.name)
-        for t, what, saturates in dict.fromkeys(ctx.reads if attained else ()):
+        for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            reads.append(Read(out.name, op.kind, t.name, what, saturates))
+            read = Read(out.name, op.kind, t.name, what, saturates, gain, attained)
+            reads.append(read)
             scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
-            # a scale-free read (a norm) is reported, not enforced (todo P0.10.1, nondegeneracy (d))
-            if with_desiderata and "nondegenerate" in a.desiderata and scale and saturates:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
+            if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
+                desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         if with_desiderata and not _in_stream(op):
@@ -1078,7 +1082,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 _verify_returned_envelopes(derivation, tuple(certificates[start:]))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
-            applies = {"nondegenerate": bool(derivation.reads),
+            applies = {"nondegenerate": any(r.enforced for r in derivation.reads),
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
@@ -1523,8 +1527,8 @@ class _EvalContext(_Channels):
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
 
-    def regime(self, op: Op, x: Mono, what: str, saturates: bool) -> None:
-        return None         # checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)
+    def regime(self, x: Mono, what: str, saturates: bool, gain: Mono) -> None:
+        """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
 
     def issue(self, message: str) -> None:
         if message not in self.issues:

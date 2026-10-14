@@ -27,8 +27,8 @@ def test_static_unit_scaling_of_attention_costs_learning():
     attention pattern, the values and everything feeding them lazy by T^(-beta/2); the scores stay in the softmax's
     linear regime along seq (reported)."""
     d = derive(attention_block("scaled", unit=True))
-    assert d.issues == ["degenerate: softmax probs reads its input scores in its linear regime on the ray seq=1: its "
-                        "trained scale (init scale or change) seq^(-1/2) vanishes there, below the op's own O(1) scale"]
+    assert d.issues == ["degenerate: softmax probs reads its input scores below its own O(1) scale on the ray seq=1: the "
+                        "read (trained: init scale or change) seq^(-1/2) vanishes there"]
     assert d.factors["attn_scale"] == T("1/2")
     lazy = d.lazy()
     assert {"probs", "W_v", "embed"} <= set(lazy)
