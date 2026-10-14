@@ -118,7 +118,7 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "negligible sinkhorn eps": "conditional modelling assumption — whether epsilon dominates is set by numerical scale",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
-    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate",
+    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:71 via Derivation.regimes",
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",

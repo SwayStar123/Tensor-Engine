@@ -1,4 +1,10 @@
 # Done
+- **P0.10.1 nondegeneracy as a primitive rule (2026-10-14).** An op reading an input against an O(1) scale of its own
+  declares it (`rules._regime`): bounded activations, softmax, Sinkhorn, pool and sink logits, decay gates (saturating)
+  and norms (scale-free above eps, new). `Derivation.regimes` reports every such read with a ray where its trained
+  scale vanishes; the issue names the op and ray, and norm reads join the nondegeneracy desideratum. Findings
+  2026-10-14.
+
 - **P0.10.1 piecewise scales (2026-10-12).** Scales are max-of-min envelopes, exact on every ray; LP negative reads use
   the previous solve's exact scale; degenerate reads (trained scale vanishing on a ray) are issues; desiderata are
   pruned of dominated alternatives; `derive` evaluates at the rules it returns; the Lean differential compares

@@ -1,5 +1,5 @@
 """The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(a tensor an op reads through a saturating function has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
+(an input an op reads against an O(1) scale of its own has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
@@ -50,8 +50,8 @@ def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
 def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
-    assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"), ("norm", "res_attn"),
-                         ("act", "W_up"), ("norm", "res_mlp")]
+    assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
+                         ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
     assert {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
     assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
                for f in DESIDERATA)

@@ -522,8 +522,9 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
 
     A symmetry rescales what only covariant ops read. So: (a) a tensor read through a saturating op (`Derivation.reads`
     that saturate; a norm's input is scale-free above its eps, a gauge only upwards: below, `regimes` reports it) and
-    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose forward rule has several terms (a sum, a max: not a power law of
-    its inputs), all terms move by the same amount, the output by that amount: the op sees one common rescaling.
+    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
+    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
+    the output by that amount: the op sees one common rescaling.
     Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
     graph, assumptions, evaluate = _along(derivation, call)
     try:

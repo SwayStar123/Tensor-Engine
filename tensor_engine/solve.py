@@ -62,7 +62,8 @@ import highspy
 import numpy as np
 
 from . import primitives, rules
-from .desiderata import MAX_CASES, Desideratum, DesiderataReport, Read, enforce as _enforce, split as _split, violates as _violates
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, enforce as _enforce, split as _split,
+                         violates as _violates)
 from .claims.core import claims_used
 from .assumptions import (DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)

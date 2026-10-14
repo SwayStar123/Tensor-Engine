@@ -197,7 +197,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - negligible sinkhorn eps — conditional modelling assumption — whether epsilon dominates is set by numerical scale: `primitives.sinkhorn.NEGLIGIBLE_EPS`, `primitives.sinkhorn.Sinkhorn.assumes`
 - non-lazy tensors — solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy: `assumptions.NON_LAZY`
-- nondegenerate reads — solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate: `assumptions.NONDEGENERATE`
+- nondegenerate reads — solver obligation checked post-solve at tensor_engine/desiderata.py:71 via Derivation.regimes: `assumptions.NONDEGENERATE`
 - norm eps dominance — conditional modelling assumption — the input mean square need not dominate the executor epsilon: `assumptions.NORM_EPS_DOMINANCE`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`
 - orthogonal mixed terms — conditional modelling assumption — cross-term cancellation depends on the joint input law: `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum: `calculus.FLAT_SPECTRUM`

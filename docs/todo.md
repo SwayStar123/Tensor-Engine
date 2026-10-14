@@ -529,6 +529,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Python, not in the solver certificates; (e) the router conflict under scale-invariant
        updates (findings 2026-10-12): it rests on the score gradient's aligned sum over width; measure that alignment
        on the shipped path (router gradient vs. width = experts) before reading it as a property of real MoE training.
+       Nondegeneracy as a primitive rule (`rules._regime`): done 2026-10-14 (`docs/done.md`). Open: (a) a norm's own
+       rules (output = gain, gradient / rms) assume eps dominance from init: an input vanishing at init only
+       (`attention_block("norm", unit=True)` along seq) is eps-dominated there; a saturating forward min(1, x / sqrt(eps)) would
+       derive it; (b) the normalised residual renormalises a lerp of its inputs, not an input, so it has no read;
+       (c) parameters read against an O(1) scale (sink logit, positional bias) carry only the upper bound; (d) a norm
+       input's gauge is one-sided (degenerate below eps), but `uniqueness.symmetry_problems` does not pin it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -546,7 +552,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
-       The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
        (a fixed per-channel affine map), noncanonical position selection,
        runtime-ID comparison execution,
