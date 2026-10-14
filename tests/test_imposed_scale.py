@@ -10,7 +10,7 @@ from tensor_engine import Assumptions, DerivationError, Graph, Mono, derive_for,
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import Affine, Envelope, Var
 
 
 HALF = Mono.of(depth="-1/2")
@@ -131,6 +131,29 @@ def test_imposed_scale_accepts_subdominant_additive_alternative(subdominant):
 def test_imposed_scale_rejects_dominating_additive_alternative():
     with pytest.raises(DerivationError, match="residual op 'res'.*parameter.*'A'.*imposed scale cannot be honoured"):
         derive_for(_additive_branch_graph(), ADAM, init={"A": Mono.of(depth=1)})
+
+
+def test_imposed_scale_propagates_piecewise_forward_alternatives():
+    graph = Graph()
+    model = graph.dim("model", width=1)
+    output = graph.dim("output")
+    z = graph.input("z", model, encoding="dense")
+    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    stream = graph.residual(stream, branch, "res", scale=HALF)
+    graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
+    derivation = derive_for(
+        graph,
+        ADAM,
+        init={"A": Mono.of(width=-1), "B": Mono.of(width="-1/2", depth=-1)},
+    )
+    branch = derivation.forward["branch"]
+    assert isinstance(branch, Envelope)
+    assert branch.at({"width": 1, "depth": 1}) == Fraction(-1, 2)
+    assert derivation.params["A"].sigma == Mono.of(width=-1)
+    assert derivation.params["B"].sigma == Mono.of(width="-1/2", depth=-1)
+    assert any("joint optimality is not checked across depth, width" in issue
+               for issue in derivation.joint_optimality_unchecked)
 
 
 def test_additive_forward_paths_compose_without_a_cartesian_product():

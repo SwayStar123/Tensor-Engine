@@ -110,7 +110,7 @@ POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
 NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
                   "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
                   "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
-                  "carry more of it)")
+                  "carry more of it); the output matrix gains the matching granularity^1/2 factor")
 
 
 @pytest.mark.slow
@@ -121,16 +121,20 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
-POSTHOC_CHANGED = {"moe_granularity": {"W_gate", "W_up"},        # NARROW_EXPERTS
-                   "tied_roundtrip": set()}      # the share of W's detached use is 0 (built through the opposite
-                                                  # orientation), the old default's reading: nothing changes
+POSTHOC_CHANGED = {
+    "moe_granularity/adam": {"W_gate", "W_up", "W_down"},
+    "moe_granularity/sgd": {"W_gate", "W_up"},
+    "moe_granularity/muon": {"W_gate", "W_up"},
+    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
+    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+}
 
 
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
 def test_posthoc_changes_are_explained(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
-    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key.split("/")[0]], NARROW_EXPERTS
+    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key], NARROW_EXPERTS
 
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------

@@ -1,4 +1,14 @@
 # Done
+- **Joint-ray router diagnosis (2026-10-14).** Routing tests record the exact Muon/HyperP score-read degeneracy when
+  expert count and width grow together.
+
+- **Joint-optimality diagnostic (2026-10-14).** Multi-axis derivations label the per-axis product as an uncertified
+  candidate whose joint optimality is not checked; they do not claim that coupling was detected.
+
+- **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
+  algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
+  discovery remains open in `todo.md` P0.10.1.
+
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
 
