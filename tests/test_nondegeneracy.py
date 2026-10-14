@@ -426,11 +426,13 @@ def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser()
 
 
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases):
-    """mHC: the read gate (A) and the mixing gate (Sinkhorn input) of the first block, whatever the static biases (they
-    differ between the streams, the copies do not): doubly-stochastic mixing of identical streams does not depend on the
-    mixing. The write gate, the head's collapse and the later blocks are live."""
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases, eps):
+    """mHC: the read gate (A) of the first block is null whatever the static biases (they differ between the streams,
+    the copies do not); the mixing gate (Sinkhorn input) with it only for exact column sums (eps = 0): the mixing of
+    identical streams is (sum_j M_jk) x, which a positive eps makes depend on the mixing. The write gate, the head's
+    collapse and the later blocks are live."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
-    on = nd.onset(conformance_graph(random_biases=random_biases))
-    assert on.first_block_null == {"W_pre", "S_pre", "W_res", "S_res"}
+    on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
+    assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
