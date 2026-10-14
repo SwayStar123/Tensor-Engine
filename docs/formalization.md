@@ -275,11 +275,14 @@ Every claim the new primitives and transforms read is proved, with no sorry; the
 three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
-- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums, entries in [0, 1],
-  cross-ratio bounds, one step's derivative. Doubly-stochastic matrices: l2 contraction (Schur test), closure under
-  products, mean preservation. The hyper-stream forward bound; the streams' deviation from copies contracts by
-  1 - n m (entries >= m) with geometric memory (`hyper_stream_deviation`, 2026-10-11); a fixed-sum change annihilates
-  copies (`fixed_sum_annihilation`).
+- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
+  [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
+  `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
+  floor from a row-sum band, the column sums' eps-scaled derivative. Column-substochastic transport (max over
+  streams forward, sum over streams backward, products); the streams' deviation from copies contracts by
+  1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
+  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). Open: the floor's
+  composition over iterations (stated by compactness).
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key

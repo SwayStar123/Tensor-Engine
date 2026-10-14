@@ -1,4 +1,10 @@
 # Done
+- **P0.5 copy-aware mHC rules on the executed Sinkhorn (2026-10-14).** The streams' deviation from copies is in the IR
+  (`copies`, centered copy backward, `DISTINCT_STREAMS` retired). The executed eps-final Sinkhorn is a
+  column-substochastic mixing with an entry floor and eps column defects (Lean, incl. `Ops.sinkhorn` itself): geometric
+  copy memory for every eps, the eps forcing and mean coupling as explicit terms, eps read at a declared scale (default
+  the leak budget L^-1), a fixed eps over growing depth rejected. The DeepSeek replicas derive (findings 2026-10-14).
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.

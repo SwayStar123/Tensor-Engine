@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak
+
+`torch_ops.sinkhorn` ends on an eps-regularised column step, so its column sums are 1 - eta_k with
+eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (Lean, on `Ops.sinkhorn` for every iters). With an entry floor
+delta, d(M^T X) <= (1 - n delta - eta_lo) d(X) + (eta_hi - eta_lo) |mean|: copy deviations keep geometric memory for
+every eps >= 0, plus an eps forcing from the mean; a mixing change reaches the mean only through eps-scaled column sums.
+The defect also leaks the copy-constant part by (1 - eta_lo)^L, so fixed eps has no depth-uniform reading; under the
+budget eps L = O(1) the eps terms are one block's write and the eps = 0 exponents are derived, not assumed (DeepSeek
+mixing gates lose their L^-1/2). In width they are not: a width-constant eps caps the copies' symmetry, and the
+step-1 deficit n^-1/4 holds only for eps <= n^-1/2 (n^-1/8 at eps ~ n^-1/4); the measured deficits at eps = 1e-6
+are pre-asymptotic. The external eleventh follow-up's exact-final-column bound is the eta = 0 case.
+
 ## 2026-10-14 — Hard use counts cap Muon rank
 
 Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the

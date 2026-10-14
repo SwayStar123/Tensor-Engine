@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak](findings_log.md#2026-10-14--the-executed-eps-final-sinkhorn-geometric-copy-memory-eps-forcing-and-a-leak)
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
@@ -296,7 +297,9 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
-- **mHC copy flow:** first-step and Sinkhorn results are indexed in findings 2026-10-12; later onset remains undetermined.
+- **mHC copy flow:** the executed eps-final Sinkhorn contracts copy deviations geometrically for every eps, with an
+  eps forcing and a (1 - eta)^L leak; eps is read within the budget eps L = O(1) (findings 2026-10-14). First-step
+  results: findings 2026-10-12; later onset remains undetermined.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
@@ -331,11 +334,8 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
-- mHC's mixing lr L^-½ (a lazy upper bound, 2026-10-06). For the default positive-epsilon projection the engine now
-  assigns the learned residual mixing gate L^-1 initialization because its change acts on the full stream. Finite
-  Sinkhorn products have a depth-uniform `sqrt(k)` upper bound without iteration scaling. Positive epsilon or
-  unbounded logit ranges provide no geometric copy-deviation bound. Regardless of epsilon, the forward scale is
-  undetermined without structural survival. Depth transfer is unmeasured.
+- mHC's mixing gate carries no depth factor under the eps leak budget (findings 2026-10-14); depth transfer is
+  unmeasured, and the forward scale stays undetermined without structural survival.
 
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.
