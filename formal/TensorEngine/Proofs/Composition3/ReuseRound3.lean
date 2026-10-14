@@ -2,6 +2,11 @@
    an input change with ANY dependence on W (`transpose_reuse_upper`, in expectation; `transpose_reuse_spectral`, the
    tight form with high probability for Gaussian W, from `RectOpNorm.lean`). General lemmas in `StepsBound.lean`;
    the moments of W W^T dy in `ReuseMoments.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Steps
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound

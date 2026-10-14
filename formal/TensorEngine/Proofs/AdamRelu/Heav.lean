@@ -7,6 +7,9 @@
    so ms(heav X − heav X') ≤ (1/n) Σ_i tent δ (X'_i) + ms(X − X')/δ² (`ms_heav_le`). If the tent averages of X'
    converge to constants that are small for small δ (`close_heav`: the limit law of X' has no atom at 0,
    `exists_tent_small`), the step vectors are close in mean square. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.InProb.Vec
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
 import TensorEngine.Proofs.Programs.General.X.MlpDefs

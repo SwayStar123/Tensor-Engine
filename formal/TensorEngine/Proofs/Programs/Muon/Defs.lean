@@ -16,6 +16,9 @@
    rows with moment coefficients: a NETSOR⊤+ program. Layout = `MlpTDefs.lean` (`tMat`, `tTr`, `tK`): block t hosts
    ⟨x_r, x_t⟩ at position r ≤ t (r < T), W forward on x_t, f_t, ⟨δ_r, δ_t⟩ at T + 2 + r (r ≤ t), W transposed on
    δ_t. The normalisation map nz (τ ↦ 1/(√τ + ε0) executed, `nzExec`) is a parameter of the program. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.Muon.Core
 

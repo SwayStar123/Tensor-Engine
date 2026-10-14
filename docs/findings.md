@@ -9,10 +9,19 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
+- [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
+- [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
+- [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
+- [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
+
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 
+- [Optimizer response, not covariance, controls normalised updates](findings_log.md#2026-10-12--optimizer-response-not-covariance-controls-normalised-updates)
+
+- [Conditional squared coherence, not unconditional covariance, controls first-step Adam](findings_log.md#2026-10-12--conditional-squared-coherence-not-unconditional-covariance-controls-first-step-adam)
 
 - [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
 
@@ -94,6 +103,19 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-13)
 
+Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined.
+When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
+co-scaled response data do not determine them.
+
+Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
+an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
+special case (with factor `2/pi` for a sign step at zero epsilon); nonlinear RMS-normalised inputs can have coherent
+covariance but incoherent sign action. A checked conditional claim tied to the probe remains open.
+
+Every component whose state a composite advances with shared betas must use the same memory class; incompatible
+compositions are errors rather than a clock inferred from only one component.
+
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
 
@@ -123,7 +145,7 @@ before they are relied on.
 - Growing-axis unbind and position indexing reject pending sparse backward rules.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
-  placement for BatchNorm2d. Batch-position L2 rejects until reduction-size rules exist.
+  placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
   retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and

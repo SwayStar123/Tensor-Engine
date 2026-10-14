@@ -1,6 +1,8 @@
 /- From a truncated expectation bound to an in-probability bound on the unconditioned space: a random tensor X that
    agrees with X' on E, whose expected mean square has the scale e (`Upper`, as every `ChangeR` component of the
    trained network), has ms(X) <= t C N^(2 val e) except with probability at most 1/t + P(E^c). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Cond
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 

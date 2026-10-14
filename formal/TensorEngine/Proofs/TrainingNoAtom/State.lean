@@ -5,6 +5,9 @@
      u_j ← u_j − η v w_j,   v ← v − η Σ_j w_j u_j,   w = (1/(B √d)) Σ_b ϑ_b φ'(⟨u, ξ_b⟩/√d) ξ_b,
    i.e. z ← (I − η K_w) z with the symmetric matrix K_w = [[0, w], [wᵀ, 0]], where w depends on z only through
    the activation pattern S(z) = {b : ⟨u, ξ_b⟩ > 0}: w = w_S. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainingNoAtom.Measure
 import TensorEngine.Proofs.Programs.Training.Batch
 

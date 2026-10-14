@@ -1,5 +1,7 @@
 /- The T-step program is T executed SGD steps (part 4): one executed step preserves the invariant, so for every
    t ≤ T the executed forward and backward passes are the program's forms and moments (`exec_*`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Exec4
 
 open Finset

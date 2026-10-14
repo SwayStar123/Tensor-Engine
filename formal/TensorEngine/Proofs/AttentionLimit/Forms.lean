@@ -11,6 +11,7 @@
      gA_tp = bo_tp − η Σ_(r<t,p') ⟨gy_rp', gy_tp⟩ A_rp'
      dS_tpq = P_tpq (dP_tpq − Σ_j dP_tpj P_tpj), dP_tpq = ⟨gA_tp, V_tq⟩_n
      gV_tq = Σ_p P_tpq gA_tp,  gQ_tp = Σ_q dS_tpq K_tq,  gK_tq = Σ_p dS_tpq Q_tp. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Tags
 
 open Finset

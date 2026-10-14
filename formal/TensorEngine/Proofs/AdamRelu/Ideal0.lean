@@ -7,6 +7,7 @@
    the rows of the outer events have a finite second moment (`pb_rowF0`, `pb_rowG0`), which gives the Lipschitz
    limit outer functions of the relu program (`Exist.lean`), and the pivot machinery of the piecewise master
    theorem (`NonSmooth.pivot_ne_pw`) applies (`Pivots.lean`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.IdealSetup
 import TensorEngine.Proofs.Programs.Adam.Consistent
 

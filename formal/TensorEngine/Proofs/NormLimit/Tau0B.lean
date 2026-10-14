@@ -2,6 +2,7 @@
    forward: the transposed use of W_0 has coefficient c* = E[ξ_f ℓ'(f*) v act'(h2)] = 0, because the readout v is an independent
    mean-zero coordinate). Then the program's G-var of the transposed use is its pivot times its own fresh coordinate, which is
    independent of act(h1_0). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Tau0A
 
 open MeasureTheory ProbabilityTheory Finset

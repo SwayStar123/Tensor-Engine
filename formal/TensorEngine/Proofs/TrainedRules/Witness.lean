@@ -3,6 +3,7 @@
    engine's scales, widths Θ(N) along the ray N^1 of the axis "width", every hypothesis discharged. The training
    history is trivial (all steps zero); the hypotheses involve no other degeneracy (non-zero Gaussian init, sizes
    growing with N, biases at their initial value 0 so the forward independence holds). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessNet6
 
 set_option linter.unusedSimpArgs false

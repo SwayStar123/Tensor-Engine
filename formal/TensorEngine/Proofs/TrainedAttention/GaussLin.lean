@@ -2,6 +2,10 @@
    (area TrainedAttention, the Gaussian witness): E[(Σ_a c_a Z_(idx a))²] = Σ_a E[c_a²] when each coefficient c_a is
    square-integrable and depends only on the coordinates outside the range of `idx`. This is the CLT step of the
    base point's forward claims (scores, logits) and of the non-cancellation bound for the residual sum. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false

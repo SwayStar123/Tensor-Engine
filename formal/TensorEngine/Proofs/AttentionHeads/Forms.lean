@@ -14,6 +14,7 @@
      dS^h_tpq = P (dP − Σ dP P), dP^h_tpq = ⟨gA^h_tp, V^h_tq⟩_n
      gV^h_tq = Σ_p P^h_tpq gA^h_tp,  gQ^h_tp = Σ_q dS^h_tpq K^h_tq,  gK^h_tq = Σ_p dS^h_tpq Q^h_tp
      gH_tp = Σ_h Σ_k (bz^k_h,tp − η Σ_(r<t,p') ⟨gZ^k_rp', gZ^k_tp⟩ H_rp'). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Tags
 
 open Finset

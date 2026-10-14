@@ -1,46 +1,27 @@
-"""Keep new TensorEngine Lean modules from restoring Mathlib's all-modules umbrella import."""
+"""Keep TensorEngine Lean modules from restoring Mathlib umbrella imports."""
 from pathlib import Path
 
 import pytest
 
+from tools.lean_import_closure import imports
+
 
 ROOT = Path(__file__).resolve().parents[1] / "formal" / "TensorEngine"
-# Tokens that end a module header: any command after the imports starts with one of these.
-COMMANDS = {"def", "theorem", "lemma", "open", "namespace", "section", "variable", "set_option", "noncomputable",
-            "universe", "instance", "structure", "inductive", "abbrev", "example", "attribute", "macro", "syntax",
-            "private", "protected", "class", "end", "module"}
 
 
-def _strip_comments(source):
-    """Lean source with line and nested block comments removed."""
-    out, depth, i = [], 0, 0
-    while i < len(source):
-        if source.startswith("/-", i):
-            depth, i = depth + 1, i + 2
-        elif depth:
-            depth, i = (depth - 1, i + 2) if source.startswith("-/", i) else (depth, i + 1)
-        elif source.startswith("--", i):
-            end = source.find("\n", i)
-            i = len(source) if end < 0 else end
-        else:
-            out.append(source[i])
-            i += 1
-    return "".join(out)
+BROAD_MATHLIB_IMPORTS = {
+    "Mathlib",
+    "Mathlib.Analysis",
+    "Mathlib.MeasureTheory",
+    "Mathlib.Probability",
+    "Mathlib.Tactic",
+}
+MAX_DIRECT_MATHLIB_IMPORTS = 17
 
 
 def _imports_mathlib(source):
-    """Whether the module header (the leading `[public] import A B ...` commands) names `Mathlib` itself."""
-    importing = False
-    for token in _strip_comments(source).split():
-        if token == "public":
-            continue
-        if token == "import":
-            importing = True
-        elif not importing or token in COMMANDS or not all(p.isidentifier() for p in token.split(".")):
-            return False
-        elif token == "Mathlib":
-            return True
-    return False
+    """Whether the module header names a forbidden Mathlib umbrella."""
+    return not BROAD_MATHLIB_IMPORTS.isdisjoint(imports(source))
 
 
 @pytest.mark.parametrize("source", [
@@ -52,8 +33,15 @@ def test_broad_import_spellings(source):
     assert _imports_mathlib(source)
 
 
+@pytest.mark.parametrize("module", (
+    "Mathlib.Analysis", "Mathlib.MeasureTheory", "Mathlib.Probability", "Mathlib.Tactic",
+))
+def test_qualified_mathlib_umbrellas_are_broad(module):
+    assert _imports_mathlib(f"import {module}\n")
+
+
 @pytest.mark.parametrize("source", [
-    "import Mathlib.Data.Real.Basic\n", "-- import Mathlib\n",
+    "import Mathlib.Data.Real.Basic\n", "import Mathlib.Tactic.Ring\n", "-- import Mathlib\n",
     "/- import Mathlib /- nested -/ -/\n", "import Other.Mathlib\n",
     "import Other.Module\ndef s := \"import Mathlib\"\n", "def x := 1\nimport Mathlib\n",
 ])
@@ -64,18 +52,32 @@ def test_narrow_imports_and_comments(source):
 def test_lean_files_use_narrow_mathlib_imports():
     broad = [path.relative_to(ROOT).as_posix() for path in ROOT.rglob("*.lean")
              if _imports_mathlib(path.read_text(encoding="utf-8"))]
-    baseline = (ROOT / "BroadMathlibImports.txt").read_text(encoding="utf-8").splitlines()
-    assert sorted(broad) == sorted(baseline), (
-        "direct `import Mathlib` changed; migrate removals into the baseline and use TensorEngine.MathSubset or "
-        "specific Mathlib modules for additions")
+    assert not broad, f"forbidden Mathlib umbrella imports: {broad}"
 
 
-def test_math_subset_broad_import_requires_baseline(tmp_path, monkeypatch):
+def test_lean_files_limit_direct_mathlib_imports():
+    excessive = {
+        path.relative_to(ROOT).as_posix(): mathlib_imports
+        for path in ROOT.rglob("*.lean")
+        if len(mathlib_imports := [module for module in imports(path.read_text(encoding="utf-8"))
+                                   if module.startswith("Mathlib.")]) > MAX_DIRECT_MATHLIB_IMPORTS
+    }
+    assert not excessive, f"too many direct Mathlib imports (limit {MAX_DIRECT_MATHLIB_IMPORTS}): {excessive}"
+
+
+def test_math_subset_broad_import_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
     (tmp_path / "MathSubset.lean").write_text("import Mathlib", encoding="utf-8")
-    baseline = tmp_path / "BroadMathlibImports.txt"
-    baseline.write_text("", encoding="utf-8")
-    with pytest.raises(AssertionError, match="direct `import Mathlib` changed"):
+    with pytest.raises(AssertionError, match="forbidden Mathlib umbrella imports"):
         test_lean_files_use_narrow_mathlib_imports()
-    baseline.write_text("MathSubset.lean\n", encoding="utf-8")
-    test_lean_files_use_narrow_mathlib_imports()
+
+
+def test_direct_mathlib_import_ceiling_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+    modules = " ".join(f"Mathlib.Data.Nat.{name}" for name in (
+        "Basic", "Bits", "Choose.Basic", "Choose.Central", "Choose.Sum", "Factorial.Basic", "GCD.Basic",
+        "Interval", "Lattice", "Log", "Order.Basic", "Pairing", "Prime.Basic", "Prime.Factorial", "Prime.Finite", "Prime.Infinite", "Prime.NormNum", "Prime.FourSquares",
+    ))
+    (tmp_path / "Crowded.lean").write_text(f"import {modules}\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="too many direct Mathlib imports"):
+        test_lean_files_limit_direct_mathlib_imports()

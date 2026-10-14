@@ -211,6 +211,54 @@ Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condense
   least like log n (one of n heads has an extreme value difference), with or without QK-norm; normalising values per
   head as well gives constants uniform in n, H, d, T and L.
 
+## Ninth follow-up: normalised streams with learned steps (same source, unverified)
+
+Raw text `external/2026-10-13h:staged/results/p2_normalized_stream.txt` (condensed transcription). Setting: nGPT-style
+h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a learned per-coordinate step.
+
+- **Source claims:** depth-independent a_l(0) is compatible with stable, nonzero stream learning at α = ½. Three
+  requirements are distinct: bounded activations (easy under normalisation, even at depth-independent rates); a
+  non-saturating response to the base lr (η_a ~ L^(α−1), η_W ~ L^(α−1)/n, matched ε ~ L^−α/n); order-one own-block
+  change at fixed input, which needs effective exponent 1 (a_l(0) ~ L^−½ at imposed α = ½).
+- The normalisation cancels the first-order −s·h drift (N((1−s)h + su) = N(h + s/(1−s)·u)) but leaves a coherent
+  second-order curvature term, which matters at α = ½. Direct sources stay coherent (κ ~ L), as for pre-norm.
+- The source claims a proof for structured skew-orthogonal linear blocks under actual Adam at α ∈ {½, 1} (with
+  a_l(0) ~ 1): the one-step stream movement lies between depth-independent multiples of the base lr λ, and the second
+  step stays bounded. Ordinary MLP stacks are conditional on a pathwise transport bound. A saturating bound
+  (‖Δh‖ ≤ 2) must not be read as infeasibility.
+
+## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
+
+Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (condensed transcription).
+
+- **Source claims:** split the propagated change into the initial map on the actual moved inputs (Q_j) and a remainder
+  from the changed Q/K/V/O and gains (E_j). Actual Adam's update bounds and attention's smoothness give
+  ‖E_j‖ ≤ (C_E/L) D_j pathwise at finite width, so E's input-normalised Gram is O(1/L). Remaining:
+  ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j² for nonzero Gaussian init (unproved; weights reused through transposes can align).
+- The useful certificate is λ_max(B) ≤ K/L (bounded λ_max alone is automatic and does not close the recursion);
+  κ_P = O(1) is stronger than stability needs: a zero-O-init example has κ_P = Θ(L) with λ_max(B) = O(1/L).
+- Float64 (n = 256, T = 4, nonzero Gaussian init): κ_P ≤ 1.49 and L·λ_max(B) ≤ 1.53 up to L = 128, with and without
+  QK-norm.
+
+## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
+
+Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed transcription).
+
+- Source map: Z ∈ ℝ^{r×r} (r streams), ‖Z‖_∞ ≤ H, A = exp(Z); K rounds of row then column division by sum + ε (ε ≥ 0);
+  a final exact column division, so M is column-stochastic and P = Mᵀ row-stochastic.
+- **Source claims:** copy deviations obey D_{l+1} = Q P_l Q D_l + c Q U_l (Q = I − 11ᵀ/r). Every entry of M is
+  ≥ 1/(r e^{4H}) for any K, ε (diagonal-scaling ratio invariance), so P's Dobrushin coefficient is ≤ 1 − e^{−4H} =: 1 − γ,
+  which needs only P1 = 1: d(D_L) ≤ (W/γ) L^−α pathwise. Row defects δ_l = M_l1 − 1 leak into the mean
+  (‖E_L‖ ≤ Δ W L^(1−α)/(2γ), sharp), so a separate budget c Σ ‖δ_l‖ = O(1) is needed; δ decays geometrically in K,
+  so K = O(log L) suffices.
+- The maximal mixing-gate lr (B_res, α_res) is undetermined: it depends on the executed propagated coefficient,
+  which can vanish; an upper-safe rule exists (lr factor L^−½ at α = ½, 1 at α = 1 with D = O(c)). A small row defect
+  does not bound its derivative. Subtracting δ1ᵀ/r restores both marginals without changing the centred mixing.
+- `torch_ops.sinkhorn` executes a different map: softmax(Z) + ε entrywise (the source covers this initialiser),
+  then one column division and iters − 1 row / column pairs, each dividing by sum + ε, so it ends on an ε-regularised
+  column step. That last step
+  is not column-stochastic and adds mean-to-difference forcing, so the bound above does not apply to it.
+
 ## Open
 - Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
   step and at α ≠ ½; other losses for Adam.

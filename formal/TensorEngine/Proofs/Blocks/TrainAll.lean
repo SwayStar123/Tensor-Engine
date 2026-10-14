@@ -14,6 +14,9 @@
    a moment-free program. The readout: r¹ = r − η Σ_p λ_p y_p, u¹ = W_O,1ᵀ r¹/√n = u − η Σ_p λ_p W_Oᵀ y_p/√n
    − η <r, r¹>_n Σ_p λ_p o_p with <r, r¹>_n = <r, r>_n − η Σ_p λ_p f_p. So `block_master_stat` gives the limit of every
    statistic of the state after the step, with NO rank, pivot or nondegeneracy hypothesis. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainExec
 
 open MeasureTheory ProbabilityTheory Filter Topology

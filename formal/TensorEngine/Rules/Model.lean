@@ -12,6 +12,7 @@
    `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
    `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`, `forward`, `delta`, `backward`,
    `param_activation` ↦ `paramActivation`; `primitive.forward` ↦ `forwardPrim`. Lean core only (linked into the `rulecheck` executable). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.Claims
 
 namespace TensorEngine.Rules

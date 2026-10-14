@@ -6,6 +6,8 @@
    (`Λ`: mxs db_P <= Λ mxs s). The attention and MLP sublayers' bounds are proved globally (`AttnSub.lean`,
    `MlpSub.lean`; the exact pair stack in `PairStack.lean`). The hypothesis may hold only on a ball mxs s <= S0: the Gronwall bound closes the ball
    by induction (`gronwall_ball`). -/
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Stream
 
 set_option linter.unusedVariables false

@@ -10,7 +10,16 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Updates"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
 # executable ops over ℝ (formal/TensorEngine/OpsReal/Updates.lean)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Basic.Real.Sign",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Distributions.Gaussian.Real",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+    "TensorEngine.OpsReal.Updates",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ALIGNED_UPDATE_ACTION = Claim(
     name="aligned_update_action",
@@ -74,6 +83,8 @@ SIGN_UPDATE_COHERENCE = Claim(
                "sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain "
                "exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this "
                "exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). "
+               "This covariance-based P_eff reading is an assumption for conditionally Gaussian coordinates, not "
+               "a covariance-only law: non-Gaussian inputs can have coherent covariance but incoherent sign action. "
                "Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a "
                "gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t "
                "for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), "

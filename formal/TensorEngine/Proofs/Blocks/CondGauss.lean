@@ -5,6 +5,10 @@
    * `cond_rows_limit`: when X is itself iid N(0, 1) (n = m dh coordinates), its Gram tends to the identity, the
      Cholesky coefficients to the identity (`cholRec_cvp`, nonzero pivots at the identity), and by bounded convergence
      E H(Y) → E H(ζ) for every bounded continuous H. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Blocks.RandStream
 

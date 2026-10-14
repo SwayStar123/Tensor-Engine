@@ -11,6 +11,8 @@
      Delta_(l+1) = Delta_l + c (W_l (z^1_l - z^0_l)/sqrt n) - c (eta_W c <z^0_l, z^1_l>_n) delta_(l+1),
    with nrm z <= A |gamma|, hence |<z^0, z^1>_n| <= (A |gamma|)^2 with NO dependence on the size of the stream, and
      nrm Delta_(l+1) <= (1 + 8 |c| A K) nrm Delta_l + |c| (|eta_W| |c|) (A A gamma^2) D. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.Step
 import TensorEngine.Proofs.ResidualLimit.OneStep
 

@@ -10,6 +10,10 @@
      produces â_k e^k.
    * `phiT`, `thetaStar`: the limit: Z = phiT k θ* ξ, ξ ~ N(0, I_k), θ*_k = (a*_k, b*_k),
      a*_k = √(E x̃^k(Z)²), b*_k = E[Z_s x̃^k(Z)] / E[x̃^s(Z)²] (the Ż coefficient; 0 for forward uses). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory

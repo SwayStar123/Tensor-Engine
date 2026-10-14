@@ -1,4 +1,7 @@
 /- ε = 0 at initialisation, the limit theorem (`normNet_init_eps0`; definitions and the truncated scale in `Eps0.lean`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Eps0
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

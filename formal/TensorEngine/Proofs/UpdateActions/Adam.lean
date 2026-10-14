@@ -3,6 +3,11 @@
    ΔW = −η_t u_t and the grown part G = −Σ_{s<t} η_s u_s (the executed trajectory with a per-step learning-rate
    schedule) act on any input and change with the worst-case (aligned) gain n²: `actions_of_adam`, `actions_of_lion`
    conclude the `actions` field of `LinLayer.Claims` (Entries.lean). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Calculus
 import TensorEngine.Proofs.UpdateActions.Entries
 

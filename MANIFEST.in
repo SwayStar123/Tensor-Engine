@@ -1,0 +1,2 @@
+# the test suite needs the whole repository (formal/, tools/, goldens); it is not shipped
+prune tests

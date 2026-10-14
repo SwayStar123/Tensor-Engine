@@ -10,6 +10,8 @@
    Every block's norm gain feeds W_a,l; the final norm's gain feeds W_out. The gain vectors are trained by Adam with
    bounded entries (the vector analogue of `AdamStep`); the matrices by Adam (`PNAdam`) or Muon (`PNMuon`): a mixed
    optimizer statement for the Muon case. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedStack.CoreC
 
 set_option linter.unusedVariables false

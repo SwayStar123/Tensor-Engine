@@ -2,6 +2,8 @@
    (1.21)² R (rank cap: R directions, entries of mean square (1.21)² R / (m n)), and at least (17/25)² times the
    number of its normalised singular values above 7/2500 once five steps are taken. Exact form: ‖NS_k(X)‖_F² = Σ_j φ^k(d_j)
    over the eigenvalues d_j of XᵀX (X the Frobenius-normalised input). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false

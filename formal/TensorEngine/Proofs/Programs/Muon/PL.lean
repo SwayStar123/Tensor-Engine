@@ -2,6 +2,8 @@
    normalisation map nz are Lipschitz: the core R_w is a polynomial (`nsCore`, iterated) in the moments and
    nz(τ) C, τ = tr(Cᵀ P̂ C Q̂) a polynomial in the moments. The executed nz(τ) = 1/(√τ + ε0) is NOT Lipschitz in τ
    near 0 (√ is not); a clipped nz, e.g. τ ↦ 1/(√(max τ κ) + ε0) with κ > 0, ε0 ≥ 0, is (`lip_nzClip`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Muon.Rows
 
 open Finset Matrix

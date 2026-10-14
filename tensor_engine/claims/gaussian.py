@@ -21,7 +21,13 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 
 AREA = "Gaussian"
 # the matrix law and the complement projection the statements are about
-LEAN_IMPORTS = ("TensorEngine.Proofs.Gaussian.Defs",)
+LEAN_IMPORTS = (
+    "Mathlib.MeasureTheory.Measure.FiniteMeasurePi",
+    "Mathlib.Analysis.Matrix.MeasurableSpace",
+    "Mathlib.Probability.Independence.Basic",
+    "TensorEngine.Proofs.Gaussian.Defs",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _USED_BY = ("stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products "
             "already computed with it); no engine rule computes from it")

@@ -1,6 +1,10 @@
 /- The real attention row and the real residual stack as bundles of hypotheses (round 4): everything the derivations
    `attendClaims_of_real` / `residualClaims_of_real` assume, in one structure each, with the derived claim bundle as a
    field-free theorem. Used by the restated rule-level theorems (Restate.lean). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.AttendClaims
 import TensorEngine.Proofs.RuleBundles.ResidualClaims
 

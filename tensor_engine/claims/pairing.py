@@ -26,7 +26,17 @@ from .updates import NEWTON_SCHULZ_BAND
 AREA = "Pairing"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable
 # Newton-Schulz `Ops.orthogonalise` over ℝ
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+LEAN_IMPORTS = (
+    "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus",
+    "Mathlib.Basic.Real.Sign",
+    "Mathlib.LinearAlgebra.Matrix.PosDef",
+    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+    "Mathlib.Probability.Independence.Basic",
+    "Mathlib.Probability.Moments.Basic",
+    "TensorEngine.OpsReal.Updates",
+)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"
 # appended to every pairing statement about the step dW = -eta T(G) applied as is

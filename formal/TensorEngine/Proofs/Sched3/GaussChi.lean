@@ -1,7 +1,23 @@
 /- Laurent–Massart lower tail for Σ X_i², X_i ~ N(0, v_i) independent:
        P(Σ X_i² ≤ Σ v_i - t) ≤ exp(-t² / (4 Σ v_i²))   (t ≥ 0),
    from the exact Gaussian Laplace transform E exp(-λ X²) = 1/√(1 + 2λv) and log(1 + u) ≥ u - u²/2. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
 
 open MeasureTheory ProbabilityTheory Real
 

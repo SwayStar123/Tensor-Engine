@@ -6,6 +6,7 @@
    below `sI t` and z below 3 t B; v_t reads u below `sI t` and z below 3 t B; h2_(t,b), δh2_(t,b) read u below
    `fI t b + 1` and z below `eO t b + 1`. Event e reads the columns below ω + e and the events below e.
    Instruction k reads the columns below k and the events e with e + ω < k. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Layout
 
 open Finset

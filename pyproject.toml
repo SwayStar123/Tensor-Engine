@@ -1,11 +1,12 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensor-engine"
 dynamic = ["version"]
 description = "Derive hyperparameter scaling rules (muP-family) from a network's structure"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["numpy", "scipy", "highspy"]
 

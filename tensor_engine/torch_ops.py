@@ -76,9 +76,15 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
 
 def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, int],
                 stride: tuple[int, int] = (1, 1), padding: tuple[int, int] | str = (0, 0),
-                dilation: tuple[int, int] = (1, 1), groups: int = 1) -> torch.Tensor:
+                dilation: tuple[int, int] = (1, 1), groups: int = 1,
+                padding_mode: str = "zeros", pre_padding: tuple[int, int, int, int] | None = None) -> torch.Tensor:
     """Execute a 2-D convolution whose engine weight has a flattened kernel dimension."""
     weight = w.reshape(-1, w.shape[-2], *kernel_size)
+    if padding_mode != "zeros":
+        if pre_padding is None:
+            raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
+        x = F.pad(x, pre_padding, mode=padding_mode)
+        padding = (0, 0)
     return F.conv2d(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
 
 
@@ -280,6 +286,7 @@ class Context:
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
+    runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

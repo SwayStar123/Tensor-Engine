@@ -6,6 +6,7 @@
    kinks have no atom at 0 along the point map pt under μ (the hypothesis of the piecewise master theorem). It is
    closed under pseudo-Lipschitz maps and under the unit step of a function whose zero set along pt is μ-null
    (`NulAt`); with μ = 0 every step is allowed (a statement about well-formedness only). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.TrainEval
 
 open MeasureTheory

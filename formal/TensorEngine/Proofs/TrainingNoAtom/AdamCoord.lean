@@ -2,6 +2,8 @@
 
    a(m, N) = (m / c₁) / (N / c₂ + ε) with c₁ = 1 − β₁^(s+1), c₂ = √(1 − β₂^(s+1)) (`adamCoord`, the update of
    `rsA`): |a(m, N) − a(m', N')| ≤ (|m − m'| + K |N − N'|) / (c₁ ε). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Training.AdamT
 
 open MeasureTheory ProbabilityTheory Finset

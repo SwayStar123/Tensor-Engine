@@ -7,6 +7,11 @@
 
    Also here (`EXTRA_THEOREMS`): non-vacuity corollaries of the probabilistic lower bounds, with independent mean-zero
    entries (e.g. Gaussian init) in place of the uncorrelatedness hypotheses. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Positivity.NonCancel

@@ -1,6 +1,9 @@
 /- (copy for the abstract input map X, namespace `GenX`) -/
 /- General NETSOR⊤: the executed program is `Fprog` of its answers (`gvarsT_eq_Fprog`), and the algebra of the
    unrevealed parts Π_Y W Π_X (`Umat`) under one more use. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.Algebra
 
 open MeasureTheory ProbabilityTheory Finset

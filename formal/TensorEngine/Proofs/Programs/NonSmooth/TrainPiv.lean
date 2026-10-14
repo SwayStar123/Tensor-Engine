@@ -9,6 +9,8 @@
    * transposed use at step t: along the coordinate of the forward use at step t, the input
      ℓ'(f_t) v_t relu'(h2_t) jumps (h2_t affine in it with slope the forward pivot) on {v_t ≠ 0}, which has positive
      measure (`pos_v`: v_0 = ξ_1, and v_(t+1) = v_t where h2_t < 0). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 

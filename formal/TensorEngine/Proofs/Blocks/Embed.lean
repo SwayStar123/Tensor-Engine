@@ -7,6 +7,9 @@
    embedded vectors (a, b), b < D. Pairs outside the block sizes get the zero input (their output is 0 whatever the
    matrix), so no case distinction on the sizes is needed. The moments are the embedded moments at the stages
    k D², averaged over the m rows = blocks. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Defs
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 

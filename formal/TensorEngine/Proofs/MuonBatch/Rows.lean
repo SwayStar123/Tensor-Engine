@@ -1,5 +1,6 @@
 /- The row functions of the batch Muon program (`Defs.lean`): equations, and that each reads only the G-vars and
    moments of earlier stages (congruence). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Defs
 
 set_option linter.deprecated false

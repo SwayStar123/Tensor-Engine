@@ -2,6 +2,8 @@
    of N experts with its own router (N logits per block). The gate of expert e is the softmax of the block's N router
    logits (a per-block, bounded, 2-Lipschitz function), the hidden of expert e is act(u) on its df channels; the dense down
    projection sums over all groups. Pseudo-Lipschitz block nonlinearity, so `block_master_free` applies. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.Stat
 

@@ -1,6 +1,7 @@
 /- The batch Muon program is jointly pseudo-Lipschitz (`JointPL` of its inputs and moments) when act, act', ℓ' and the
    normalisation map nz are Lipschitz: the core R_w is a polynomial (`nsCore`, iterated) in the moments and
    nz(τ) C, τ = tr(Cᵀ P̂ C Q̂) a polynomial in the moments (round 3's `PlxM.coreIter`, any number of columns). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.RowsProg
 
 set_option linter.deprecated false
