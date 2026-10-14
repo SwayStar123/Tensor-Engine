@@ -273,8 +273,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½, reduced in Lean to three hypotheses on the executed network
           (`prenorm_transformer_alpha_half_reduction`): (a) the prefix bound k² mxs(Σ_{j<J} Q_j) ≤ (K0/L) Σ_{j<J} mxs s_j
-          for the init sublayers on the moved inputs, unproved for gradient histories (measured flat on the shipped
-          path, findings 2026-10-14; the λ_max(B) ≤ K/L certificate is not the target, `alpha_half_certificate_depth`);
+          for the init sublayers on the moved inputs, unproved for gradient histories (no depth growth on the shipped
+          path for Adam without decay, 1-3 steps, L ≤ 128, findings 2026-10-14; the λ_max(B) ≤ K/L certificate is not the target, `alpha_half_certificate_depth`);
           (b) remainders after γ Q_j with k² L² R = O(1) (needs the sublayers' second-order smoothness and O(L^-½) steps;
           the engine's α = ½ decay moves every weight by an O(1) fraction, a multiple of Q_j only for W_o, W_v);
           (c) O(1) own-change depth sums (coherent only for O(L^-½) steps; decaying W_o, W_down by one P adds

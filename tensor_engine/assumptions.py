@@ -158,10 +158,9 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
     "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
-    "independent reading stands for the prefix bound |sum_{j<J} Q_j|^2 <= (K/L) sum_{j<J} D_j^2 on the init blocks "
-    "applied to the moved stream (D_j its change), plus O(1/L) remainders and O(1) own-change depth sums "
-    "(claim prenorm_transformer_alpha_half_reduction); derived only for weight-independent histories of MLP stacks, "
-    "measured, not proved, for gradient histories (docs/research/hdepth_one_step.md, tenth follow-up).",
+    "independent reading stands for a prefix bound on the init blocks applied to the moved stream (claim "
+    "prenorm_transformer_alpha_half_reduction), derived only for sign-symmetric histories (MLP stacks), unproved for "
+    "gradient histories.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(

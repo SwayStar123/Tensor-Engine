@@ -57,7 +57,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.mgs_of_adamw", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
     "Rules.TrainedDeep.measure_ptEvent_compl", "Rules.TrainedDeep.tf_trained_one_natural",
     "Rules.TrainedDeep.TfWitness.net_adam", "Rules.TrainedDeep.TfWitness.zs_law",
-    "Rules.TrainedDeep.ownSum_le", "Rules.TrainedDeep.substack_half", "Rules.TrainedDeep.prefix_split",
+    "Rules.TrainedDeep.substack_half", "Rules.TrainedDeep.prefix_split",
     "Rules.TrainedDeep.PNTf.initProp_eq", "Rules.TrainedDeep.PNTf.tf_trained_half_of",
     "Rules.TrainedDeep.gram_rank_obstruction", "Rules.TrainedDeep.certificate_depth_le",
 )
@@ -585,15 +585,15 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
     statement=("Deterministic, one draw and input, the exact transformer `PNTf` (any training history). " + _HALF +
                "If the own channels' depth sums k² mxs(Σ db_S) + k² mxs(Σ db_L) are at most c2 at every partial depth, the "
                "INIT sublayers on the moved inputs, Q_l = out_l^init(x_l^trained) - out_l^init(x_l^init), are prefix-"
-               "incoherent with K0, and every sublayer's remainder (its prop change minus γ Q_l, γ a scalar shared by the "
-               "sublayers: 1 without decay) obeys mxs <= R mxs s_l with k² L² R <= KE, then the trained stream's displacement "
-               "is at most (4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded "
-               "here: alpha = 1/2 holds whenever they are O(1). Open: Q_l's prefix bound for gradient histories; the "
-               "remainder bound (R = O(1/L) needs the steps' O(L^-1/2) gains and second-order smoothness; under the "
-               "engine's alpha = 1/2 decay, lr wd depth-independent, every weight moves by an O(1) fraction: decaying W_o, "
-               "W_v alone by P_o, P_v adds exactly (P_o P_v - γ) Q_l, the decay of W_q, W_k and the norm gain is not a "
-               "multiple of Q_l); the own sums (coherent only for steps O(L^-1/2); decaying the output matrices W_o, W_down "
-               "alone by one P adds (P - 1) (x_j - x_0), the init stream's growth)."),
+               "incoherent with K0, and every sublayer's remainder (its prop change minus γ Q_l, one scalar γ for all "
+               "sublayers) obeys mxs <= R mxs s_l with k² L² R <= KE, then the trained stream's displacement is at most "
+               "(4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded here: "
+               "alpha = 1/2 holds whenever they are O(1). Open: Q_l's prefix bound for gradient histories; R = O(1/L) "
+               "(needs steps O(L^-1/2) and second-order smoothness of the sublayers); O(1) own sums (coherent only for "
+               "steps O(L^-1/2)). The engine's alpha = 1/2 decay (lr wd depth-independent) moves every weight by an O(1) "
+               "fraction: decaying W_o, W_v alone gives exactly (P_o P_v - γ) Q_l, absorbed by γ = P_o P_v only if the "
+               "MLP's decay product coincides; the decay of W_q, W_k, W_up and the norm gains is not a multiple of Q_l, so "
+               "R = O(1/L) fails under it; in the own sums decaying W_o, W_down alone by one P gives (P - 1)(x_j - x_0)."),
     terms=(),
     lean_identity="""∀ (Ω : ℝ → Type) (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (ω : Ω N)
     (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ), 0 < L → ∀ (c2 γ K0 R KE : ℝ), 0 ≤ K0 → 0 ≤ R →

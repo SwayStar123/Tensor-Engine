@@ -1,4 +1,9 @@
 # Done
+- **P0.7.4 α = ½ attention coherence, reduction and measurement (2026-10-14).** Lean reduces the exact transformer's
+  α = ½ displacement to a prefix bound on the init sublayers applied to the moved stream, plus remainder and own-sum
+  bounds (`prenorm_transformer_alpha_half_reduction`), and shows the λ_max(B) certificate is not depth-uniform at fixed
+  size (`alpha_half_certificate_depth`); `experiments/attention_coherence.py` measures the prefix bound on the shipped
+  path (findings 2026-10-14). The bounds themselves stay open (todo P0.7.4).
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.

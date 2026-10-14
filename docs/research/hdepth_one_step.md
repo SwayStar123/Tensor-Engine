@@ -246,8 +246,8 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   transformer's displacement is depth-uniform (Lean `prenorm_transformer_alpha_half_reduction`). The E_j claim is not
   checked, and fails as stated under the engine's α = ½ decay (lr·wd depth-independent): decaying W_o, W_v alone by
   P_o, P_v adds exactly (P_o P_v − 1) Q_j (covered by γ), but the decay of W_q, W_k and the norm gain is O(1) and not a
-  multiple of Q_j. The Gaussian-init prefix bound stays unproved; shipped-path float64 finds no growth (findings
-  2026-10-14).
+  multiple of Q_j. The Gaussian-init prefix bound stays unproved; shipped-path float64 (Adam without decay, 1-3
+  steps, L ≤ 128) finds no depth growth (findings 2026-10-14).
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 

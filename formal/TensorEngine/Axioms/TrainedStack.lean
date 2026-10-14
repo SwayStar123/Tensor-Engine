@@ -132,7 +132,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.tf_trained_one_natural
 #print axioms Rules.TrainedDeep.TfWitness.net_adam
 #print axioms Rules.TrainedDeep.TfWitness.zs_law
-#print axioms Rules.TrainedDeep.ownSum_le
 #print axioms Rules.TrainedDeep.substack_half
 #print axioms Rules.TrainedDeep.prefix_split
 #print axioms Rules.TrainedDeep.PNTf.initProp_eq

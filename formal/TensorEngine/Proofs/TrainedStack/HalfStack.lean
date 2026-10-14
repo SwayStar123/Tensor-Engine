@@ -1,13 +1,9 @@
-/- alpha = 1/2 on the exact sublayer stack. The coherent depth sums of `substack_ss_bound` cost k² L² Λ in the prop
-   channel, O(L) at k = c L^-1/2: alpha = 1/2 needs the propagated changes to add incoherently. The recursion consumes
-   only the PREFIX bound along the realised trajectory, k² mxs(Σ_{l<j} db_l,P) ≤ (K/L) Σ_{l<j} mxs s_l (`Prefix`), with
-   the own channels' depth sums bounded (`substack_half`; per-sublayer own bounds give them coherently, `ownSum_le`).
-   The prop channel splits into γ times the base map on the moved input, b_l(x_l + s_l) − b_l(x_l) (`initProp`), and the
-   rest (`remProp`; γ ≠ 1 when a decay scales the sublayer's output): the base-map prefix bound and a per-sublayer
-   remainder bound with k² L² R = O(1) give the prefix bound (`prefix_split`). For the exact transformer (`PNTf`) the base map is the init sublayer and the two streams are the init
-   and trained networks' (`PNTf.initProp_eq`), so `tf_trained_half_of` bounds the trained displacement at alpha = 1/2 from
-   these hypotheses. The stronger certificate λ_max(B) ≤ K/L on the input-normalised Gram B of the propagated changes
-   fails at every fixed T and n once L > K T n / tr B (`gram_rank_obstruction`, `certificate_depth_le`). -/
+/- alpha = 1/2 on the exact sublayer stack: the coherent prop sum of `substack_ss_bound` costs O(L) at k = c L^-1/2, so
+   the recursion needs the PREFIX bound k² mxs(Σ_{l<j} db_l,P) ≤ (K/L) Σ_{l<j} mxs s_l along the realised trajectory
+   (`Prefix`, `substack_half`). It follows from the same bound on the base maps of the moved input (`initProp`) and an
+   O(1)-summed remainder after γ times them (`prefix_split`); for the exact transformer the base maps are the init
+   sublayers (`PNTf.initProp_eq`, `tf_trained_half_of`). The Gram certificate λ_max(B) ≤ K/L instead forces
+   L ≤ K T n / tr B (`certificate_depth_le`). -/
 import TensorEngine.Proofs.TrainedStack.TfNet
 
 open Finset
@@ -32,17 +28,6 @@ noncomputable def remProp (γ : ℝ) (l : ℕ) : Fin T → Fin n → ℝ := fun 
     k² mxs(Σ_{l<j} v_l) ≤ (K/L) Σ_{l<j} mxs s_l for every j ≤ L. -/
 def Prefix (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ) (K : ℝ) : Prop :=
   ∀ j ≤ L, k ^ 2 * mxs T n (fun i a => ∑ l ∈ range j, v l i a) ≤ K / L * ∑ l ∈ range j, mxs T n (subs S k x0 s0 l)
-
-/-- The own channels' depth sums from per-sublayer bounds (coherent, Cauchy–Schwarz). -/
-theorem ownSum_le {U0 U1 : ℝ} {L : ℕ} (hU0 : 0 ≤ U0) (hU1 : 0 ≤ U1)
-    (h : ∀ l < L, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0) ≤ U0 ∧
-      mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1) ≤ U1) :
-    ∀ j ≤ L, k ^ 2 * mxs T n (subsum S k x0 s0 j 0) + k ^ 2 * mxs T n (subsum S k x0 s0 j 1)
-      ≤ k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) := fun j hj => by
-  have h0 := mxs_subsum_le S k x0 s0 hj hU0 0 fun l hl => (h l (by omega)).1
-  have h1 := mxs_subsum_le S k x0 s0 hj hU1 1 fun l hl => (h l (by omega)).2
-  have := sq_nonneg k
-  nlinarith [mul_le_mul_of_nonneg_left h0 this, mul_le_mul_of_nonneg_left h1 this]
 
 /-- **alpha = 1/2 from prefix incoherence.** If the own channels' depth sums are at most c2 and the prop channel is
     prefix-incoherent with constant K, then mxs s_j ≤ (4 mxs s_0 + 4 c2) exp(4 K) for every j ≤ L: uniform in the depth

@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [α = ½ attention coherence: the prefix bound is the target, not λ_max(B)](findings_log.md#2026-10-14--α--½-attention-coherence-the-prefix-bound-is-the-target-not-λ_maxb)
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
 - [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)
@@ -233,7 +234,9 @@ before they are relied on.
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
-    propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
+    propagated changes to add incoherently: a prefix bound on the init blocks applied to the moved stream (weaker than
+    κ = O(1) and than λ_max(B) ≤ K/L, which fails at fixed width), proved only for sign-symmetric histories; for the
+    transformer it is measured (no depth growth, 2026-10-14) and Lean reduces α = ½ to it plus two undischarged bounds. The shipped
     α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
