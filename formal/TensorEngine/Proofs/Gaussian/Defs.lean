@@ -3,7 +3,11 @@
    `Limits.weightLaw`, which is the case v = 1), and the orthogonal-complement projection
    P^⊥ = I - X (Xᵀ X)⁻¹ Xᵀ of the column span of X. No proofs here; they are in
    `Proofs/Gaussian/Basic.lean` and `Proofs/Gaussian.lean`. -/
-import Mathlib
+import Mathlib.Probability.Moments.Basic
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
 
 open MeasureTheory ProbabilityTheory Matrix
 

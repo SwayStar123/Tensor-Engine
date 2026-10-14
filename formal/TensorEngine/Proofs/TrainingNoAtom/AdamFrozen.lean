@@ -5,6 +5,9 @@
    initial row z_0 built from the linear maps K_(w_s), Adam's coordinatewise moments and the coordinate update
    `adamCoord`: z_(s+1) = z_s − η adamCoord(m_(s+1), N_(s+1)). We bound its Lipschitz constants in the sup norm:
    z_s − z_0 is `a_s`-Lipschitz, m_s and N_s are `G_s`-Lipschitz, with explicit recursions (`lipSeq`), a_s = O(η). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.AdamT
 import TensorEngine.Proofs.TrainingNoAtom.AdamCoord
 import TensorEngine.Proofs.TrainingNoAtom.State

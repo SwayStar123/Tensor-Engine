@@ -2,6 +2,9 @@
    `preT_limit` and the exact identification `rState_exec` with the norm's scale sc = `NormNet.sN ε`, ε > 0): its output, the
    mean square of its stream x_l^t (the norm's input) and the mean square of the norm's output (an exact function of it).
    The output and the mean squares are moments, so no degree restriction. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Scale
 import TensorEngine.Proofs.PreNormLimit.ExecInv
 import TensorEngine.Proofs.PreNormLimit.Limit

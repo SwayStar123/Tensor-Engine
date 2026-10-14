@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the results that use proven claims. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 

@@ -16,6 +16,9 @@
    * `AvgStab h m0`: the same for averages: (1/n) Σ_i h(m; G'_i) − (1/n) Σ_i h(m0; G_i) → 0 in probability. Contains
      products of two mean-square stable functions (second moments, inner products ⟨x, x̄⟩_n).
    * `momStar … K b`: the limit moment m*_b = E ψ_b(m*_(<b); Z^(b)). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.Stability.Defs
 

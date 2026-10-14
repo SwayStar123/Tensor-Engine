@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the results about the rule model's records and helpers. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 

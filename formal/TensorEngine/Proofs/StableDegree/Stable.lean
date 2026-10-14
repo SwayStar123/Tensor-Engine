@@ -6,6 +6,7 @@
    which holds automatically when the program is rank stable (`tailUI_of_rankStable`, from
    `GenX.netsorGenM_master_deg`) and is the one extra hypothesis otherwise. Applied to T μP SGD steps of the MLP
    (`mlpT_degree`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.StableDegree.Upgrade
 

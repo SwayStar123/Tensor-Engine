@@ -1,4 +1,5 @@
 /- The part of `Proofs/TrainedRules/WitnessHist3.lean` with the results that use proven claims. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessHist2
 import TensorEngine.Proofs.TrainedRules.WitnessHist3
 

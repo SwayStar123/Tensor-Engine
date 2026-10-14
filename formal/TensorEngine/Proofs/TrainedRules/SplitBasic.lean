@@ -1,5 +1,9 @@
 /- The part of `Proofs/TrainedRules/Split.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.TrainedRules.Theta

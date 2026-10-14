@@ -13,6 +13,10 @@
    * `weighted_mean_plus_noise_uncorr`: E[(Σ w_j (μ_j + ξ_j))²] = (Σ w μ)² + (Σ w²) s²;
    * `uncorrelated_of_iIndepFun`: independent, mean-zero terms are pairwise uncorrelated (so the
      round-1 independent statements are corollaries). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common

@@ -1,5 +1,6 @@
 /- The part of `Proofs/RuleCheck/Backward2.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Present
 

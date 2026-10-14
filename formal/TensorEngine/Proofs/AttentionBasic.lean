@@ -1,4 +1,10 @@
 /- The part of `Proofs/Attention.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.OpsReal.Attention
 import TensorEngine.Proofs.SumsBasic
 

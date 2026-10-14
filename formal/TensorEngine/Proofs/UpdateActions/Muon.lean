@@ -3,6 +3,9 @@
    at most (t − 1) 1.21 ηm: ms(k ΔW u) ≤ k² (1.21 ηm)² (n/m) ms(u) for every u, however u depends on the weights.
    The model's flat reading splits this as qmu · Gq with the rank r: entry scale (1.21 ηm)² r/(m n) and gain n²/r
    (the product, the only thing the action depends on, is independent of r). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.UpdateActions.Entries
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz

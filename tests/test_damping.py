@@ -88,7 +88,8 @@ def test_executed_transform_has_its_declared_below_damping_degree(optimizer):
         assert later_step(scale) / base == pytest.approx(scale ** degree, rel=2e-3, abs=2e-3)
 
 
-@pytest.mark.parametrize("transform", [ADAFACTOR.transform, Grafted(Elementwise(), Kronecker(0.25, 0.25))])
+@pytest.mark.parametrize("transform", [ADAFACTOR.transform,
+                                       Grafted(Elementwise(), Kronecker(block=(ONE, ONE)))])
 def test_unexecuted_transform_is_rejected(transform):
     assert not transform.executable
     with pytest.raises(NotImplementedError, match="no torch execution for transform"):

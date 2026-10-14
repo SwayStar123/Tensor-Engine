@@ -7,6 +7,8 @@
    The Lipschitz hypothesis may hold only on a ball ms s <= S0 (softmax is locally Lipschitz in the scores): the
    Gronwall bound closes the ball by induction (`gronwall_ball`), which is the honest form of "attention is Lipschitz
    once the stream's change is bounded". -/
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedVariables false

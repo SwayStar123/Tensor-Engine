@@ -10,9 +10,12 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
-# executable ops over ℝ (formal/TensorEngine/OpsReal/Attention.lean)
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
+# Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
+# shared bridge to ℝ (`OpsReal.lean`)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset",
+                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",

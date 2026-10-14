@@ -5,6 +5,9 @@
    * E[geluVjp(G, X)²] = E[G²] E[gelu'(X)²] for G independent of X;
    * the Gaussian-process kernel recursion with gelu stays positive;
    * any law in L⁴, R > 0: (E X² − E X⁴/R²) Φ(−R)² ≤ E gelu(X)². -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Compose
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Gelu.Pointwise

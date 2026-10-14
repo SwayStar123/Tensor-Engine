@@ -16,6 +16,10 @@
    orthogonal up to a constant), interpolating to the free κ_L ≤ L at α = 1. Not derived here: the incoherence of a
    given network (a hypothesis on the trained network, as HDEPTH in `prenorm_adam_trained_alpha_half`), and the
    backward bound D uniform in L (worst case: exp(8 S B_d K)). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.PreNormLimit.DepthTheta
 import TensorEngine.Proofs.PreNormLimit.OneStep
 import TensorEngine.Proofs.ResidualLimit.Witness

@@ -7,6 +7,8 @@
    the hypotheses (Gaussian init, base scales, `PNGainAdam`, the symmetry) are jointly satisfiable on a growing ray with
    nonzero gain steps. The mixed Muon-matrix statement is instantiated with the zero Muon history (learning rate 0) and the
    same nonzero gains. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.Witness
 

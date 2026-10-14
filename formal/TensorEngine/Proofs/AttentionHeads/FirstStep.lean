@@ -1,6 +1,8 @@
 /- The first SGD step and the executed network: the executed gradient at the attention probabilities and at the attention
    logits after 0 steps tends to 0, the executed scores after ONE step tend to 0 and the attention after one step is still
    uniform over the causal window (from `hdMomStar_dp_zero` and `hdMomStar_sc_one_zero`, `Dp0.lean`). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Dp0
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

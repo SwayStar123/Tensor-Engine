@@ -14,6 +14,7 @@
    T + 3 + r ⟨δh2_r, δh2_t⟩; 2T + 3 W transposed on δh2_t (`bI`); 2T + 4 τ_t = ⟨u_t, a_t⟩_n (`tauI`); 2T + 5 υ_t = ms(u_t);
    2T + 6 D_t = ms(dA_t). Every instruction that is not a use of W has its own fresh matrix with the constant input 1 (a
    placeholder: a moment of one stage is visible only to the inputs of later stages). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section

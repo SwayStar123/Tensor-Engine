@@ -76,7 +76,8 @@ class Pool(Primitive):
         if bias:
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
-        return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap)
+        uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
+        return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -183,6 +184,9 @@ class Pool(Primitive):
         block = builder.dim(*(int(r) for r in builder.literal(node, 2, "ratio")))
         overlap = bool(builder.literal(node, 4, "overlap", False)[0])
         axes = list(values.axes)
+        source = axes[1].runtime_position
+        if source is not None:
+            axes[1] = Axis("pos", runtime_position=("floordiv", source, block))
         if overlap:
             axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
         bias = _argument(builder, node, args, 3, "bias")
@@ -199,6 +203,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
+        if name:
+            feature_axes = tuple(i for i, axis in enumerate(axes) if axis.role == "feat")
+            out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(out, axes)
 
 

@@ -1,4 +1,7 @@
 /- The part of `Proofs/UpdateActions/Entries.lean` with the results about the rule model's records and helpers. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.UpdateActions.Entries
 

@@ -8,6 +8,10 @@
      limit directions are L²-orthonormal and L*_uu² = E res_u(ξ)², res_u the Gram-Schmidt residual (`resStar`).
    * Later-use pivot lemma (`pivot_ne_of_dep`): if moreover the limit input of u depends on a row coordinate j
      that comes after every earlier use of u's class, the pivot of u is nonzero. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

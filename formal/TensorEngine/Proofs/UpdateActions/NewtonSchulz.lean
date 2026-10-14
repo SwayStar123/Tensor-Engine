@@ -4,6 +4,8 @@
    diagonalised by the spectral theorem (Mathlib, symmetric matrices), one Newton-Schulz step maps a Gram matrix
    V diag(d) Vᵀ to V diag(φ(d)) Vᵀ with φ(t) = t (a + b t + c t²)² = p(√t)², and the orbit bound p^k(s) ≤ 1.21 on
    [0, 1] (`Updates.nsPoly_iterate`) bounds every eigenvalue. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Core
 import TensorEngine.Proofs.UpdatesBasic
 

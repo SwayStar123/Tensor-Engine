@@ -1,5 +1,8 @@
 /- `ResidualClaims` for a real residual stack (see ResidualBundle.lean), and the three depth-sum readings as
    providers of its `hDsum` hypothesis. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.ResidualBundle
 import TensorEngine.Proofs.RuleCheck.Link4Basic
 import TensorEngine.Proofs.RuleCheck.Sizes

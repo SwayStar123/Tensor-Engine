@@ -4,7 +4,20 @@
    hypothesis (vi) and (vii) state: given (x_l, U_l), the next stream's first coordinate is x_{l,0} + c (V_l φ)_0
    with (V_l φ)_0 Gaussian of variance v2 |φ|² (V_l ⟂ (x_l, U_l)); if φ = act(h) ≠ 0 it hits the one value that would
    make it 0 with probability 0 (Fubini over the law of (x_l, U_l)), and if φ = 0 then x_{l+1} = x_l. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Composition3.Claims
 import TensorEngine.Proofs.Composition3.Gaussian
 

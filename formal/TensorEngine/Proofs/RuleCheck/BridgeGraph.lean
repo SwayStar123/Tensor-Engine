@@ -1,4 +1,5 @@
 /- Forward soundness of a whole graph from the per-op theorems (`forward_graph_sound_of_claims`). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Bridge
 import TensorEngine.Proofs.RuleCheck.BridgeHyp
 import TensorEngine.Proofs.RuleCheck.Graph

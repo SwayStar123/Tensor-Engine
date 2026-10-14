@@ -6,6 +6,7 @@
    the program's G-vars and moments), `Exec` (the program IS the executed training), `PL` (joint pseudo-Lipschitz
    regularity; the clipped normalisation), `Limit` (two programs agreeing at the realised moments, the limit of the
    clipped program), `Pivots` (nondegeneracy), `LimCongr` (equal limits), `Final` (the clip internal), `TauGen` / `TauPos` (τ*_w > 0). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonLimit
 import TensorEngine.Proofs.Programs.Muon.TauPos
 

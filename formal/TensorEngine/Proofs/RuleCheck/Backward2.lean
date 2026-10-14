@@ -1,5 +1,6 @@
 /- Soundness of the model's backward rules, continued: contract, attend, expand, gain, lerp, l2 norm, the
    pass-through ops (bias, act, add, offset). -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic

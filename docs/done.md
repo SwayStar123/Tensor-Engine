@@ -3,7 +3,64 @@
   (`tools/lean_imports.py`, checked by a Lean test); the rule model is split by rule with one generated coefficient
   module per claim; 64 mixed proof files are split by dependence (`docs/formalization.md`). Rebuild sizes, modules
   (CPU s): generated area max 347 → 103, mean per claim 46 → 13 (468 → 98 s); `Rules/Model.lean` 228 → 63
-  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 132; statements unchanged.
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 132. Mathlib closures never grow
+  (a module re-imports only the Mathlib modules its declarations use); the rule model is Lean core again, so
+  `rulecheck` links without Mathlib. Statements unchanged up to which proof of the Prop `ContinuousSMul ℝ ℝ` 26
+  derivative statements carry (import load order picks between two equal-priority instances).
+
+- **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
+  parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
+  Graph primitive builders add feature axes to the frontend's physical batch/position count.
+
+- **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
+  position-scale changes between traced builds.
+
+- **Frontier validation fix (2026-10-14).** Replica granularity now rejects non-positive and inexact expert widths;
+  torch routing rejects invalid top-k counts at its shared execution boundary.
+
+- **Frontier eager Torch routing (2026-10-11).** Added eager Torch modules for validated frozen-table hash routing,
+  persistent Quantile Balancing, and explicit-scale aux-free bias state.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
+- **P0.3 witness provenance fix (2026-10-14).** Term rows resolve the op that produced their tensor, so existing
+  positivity claims are applied to the correct primitive.
+
+- **Imposed residual scales, pre-norm part of P0.1 (2026-10-13).** Imposed scales constrain the maximal forward input
+  scale; alternatives compose without expanding unrelated additive paths, and solver certificates retain the imposed
+  constraints. A subdominant initialized alternative remains free, while a dominating mismatch rejects.
+
+- **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
+  solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
+  undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
+  rules.
+
+- **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
+  TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
+
+- **P0.10.3 runtime position layout (2026-10-13).** Convolution, spatial pools, constant-bound position slicing,
+  position concatenation, flattening and block pooling transform runtime extent expressions, including through
+  subsequent reshapes; encoded integer inputs retain that lineage through their GraphModel inputs. Runtime-derived
+  slice bounds and unsupported runtime position splits reject.
+
+- **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
+  scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
+  damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
+
+- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
+
+- **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
+
+- **P0.10.1 BatchNorm modes (2026-10-13).** BatchNorm1d/2d/3d (also on a transposed token layout) trace and check
+  exactly when torch normalises with batch statistics (training mode, or no running statistics); eval mode with
+  running statistics rejects whatever `check`. The CNN / ResNet corpus traces drop `check=False`.
+
+- **P0.10.3 Conv2d padding (2026-10-13).** Reflect, replicate and circular padding trace and execute exactly;
+  fixed spatial padding changes constants but not channel fan exponents, and user-module conformance varies both fans.
+
+- **P0.10.8 Muon width assumptions, partial (2026-10-13).** `Orthogonal` now reports an executable fixed-depth
+  polar-like validity condition and evaluated-input capture; matrix regressions cover spectral and weighted-sample cases.
 
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
@@ -18,8 +75,9 @@
   transpose-aware operation with `eps >= 0` maps `sigma u vᵀ` to `q^[k](sigma/(sigma+eps)) u vᵀ` for unit `u`, `v`,
   and is nonzero for positive `sigma`; the remaining witness construction is tracked in `todo.md`.
 
-- **Test runtime (2026-10-13).** Split behaviour dumps and rulecheck topics for loadfile distribution, replaced
-  whole-corpus serialization with isolated read-set copies, and vectorized Adam-position samples; remaining work: P0.12.
+- **Test runtime (2026-10-13).** Split behaviour dumps, rulecheck topics, frontend, step-constant, and sampled-walk
+  tests for loadfile distribution; replaced whole-corpus serialization with isolated read-set copies, and vectorized
+  Adam-position samples; remaining work: P0.12.
 
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
@@ -183,8 +241,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   into their owning primitives.
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
-- **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
-  migration was too large for this machine and remains recorded.
+- **P0.9 L2 (2026-10-07).** Initially gated broad imports behind a shared subset; the 2026-10-13 import-memory work
+  subsequently replaced that subset with focused per-module imports.
 - **P0.9 T8 (2026-10-07).** Reformatted the frozen execution rules with one parameter rule per line, with parsed JSON unchanged.
 
 - **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust
@@ -219,6 +277,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.6 search-certificate hardening (2026-10-09).** Search leaves are bound to the root's exact pin indices and
   values (including infeasible leaves), generated checks use kernel reduction, and every generated search theorem is
   included in the axiom scan. The standalone search-checker soundness theorem remains open in `todo.md`.
+
+- **P0.10.5 package check (2026-10-13).** `tools/package_check.py` builds both artifacts from HEAD twice (wheel
+  byte-identical, sdist content-identical), checks they ship exactly the tracked package and that wheel metadata embeds
+  the sdist README, and installs each into fresh venvs. Torch installs run the README workflow; base installs run its
+  marked torch-free derivation. Focused archive, reproducibility and provenance tests cover the release gates.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14.
@@ -464,8 +527,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
-    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
-    is non-lazy; the derivation dump is byte-identical.
+    `unmet()` says so) and a pinned SP init is non-lazy; the derivation dump is byte-identical.
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from
@@ -557,7 +619,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;
-  the probe avoids a use-by-use covariance matrix. Coherence laws remain declared graph inputs (todo P0.7.3).
+  the probe avoids a use-by-use covariance matrix. Explicit zero-coherence states contribute zero before state
+  averaging. The optimizer-response probe reports the exact row-aggregated squared uncentered cosine of actual
+  updates. Coherence laws remain declared graph inputs (todo P0.7.3).
 
 - **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
   parameter gradients with GraphModel, using entry-local relative bounds and one global magnitude scale. Mapped gains
@@ -612,4 +676,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
-- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.

@@ -1,6 +1,9 @@
 /- The part of `Proofs/RuleCheck/LinkContract.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -1,4 +1,8 @@
 /- The part of `Proofs/RuleCheck/Link4.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Link3Basic
 
 set_option linter.unusedSimpArgs false

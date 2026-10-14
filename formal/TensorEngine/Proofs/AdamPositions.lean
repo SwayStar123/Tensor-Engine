@@ -5,6 +5,10 @@
    (Stein's identity for linear functionals of standard Gaussians), `Model` (sums of independent terms, the sign update's
    second moment), `General` (a general bounded step, the infinite-width statement), `Structure` (P_eff: Cauchy-Schwarz,
    independent and equally correlated positions, the size certificate), `Witness` (the product space). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.AdamPositions
 
 open MeasureTheory ProbabilityTheory

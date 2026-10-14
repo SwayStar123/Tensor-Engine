@@ -1,6 +1,9 @@
 /- The operator-norm event of Gaussian init matrices: on it every init matrix W0 = sd Z (Z standard Gaussian) has
    |W0 v|^2 <= 64 sd^2 (m + n) |v|^2 for all v (`Mlp2Hop`), and its complement has probability at most
    (9 e^-8)^(m+n) per matrix (the rectangular operator-norm theorem `Comp3.gaussian_rect_opNorm`). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.TrainedRules.Mlp2ThmBasic
 

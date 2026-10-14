@@ -57,7 +57,7 @@ def ResidualNormalizedClaims (A : Finset String) (r : String → ℝ) (qx qb qz 
       ∀ c, Nonneg (D c) ∧ Nonneg (chq qx c) ∧ Nonneg (chq qb c)) ∧
     (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ Kf) ∧
     (∀ c (N : ℝ), 1 ≤ N → chq qv c N ≤ Kv * (chq qx c N + kk N * qa N * D c N * chq qb c N +
-      muQ qmu c N * D c N * (qx.1 N + qb.1 N))) ∧
+      kk N * muQ qmu c N * D c N * (qx.1 N + qb.1 N))) ∧
     (Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2 ∧ Nonneg qz.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qz.2.1 N = 0 ∧ qz.2.2.1 N = 0) ∧
     ∀ N : ℝ, 1 ≤ N → qz.2.2.2 N ≤ K * (qv.2.1 N + qv.2.2.1 N + qv.2.2.2 N)

@@ -5,6 +5,8 @@
    (the norm output) in place of act x_l. With z_l := act (nz ε γ (netX .. l)):
      u after the step = u − η_u δ_0,       (block l after the step) y = (block l) y − η_W c δ_(l+1) ⟨z_l, y⟩_n (up to 1/√n),
      v after the step = v − η_v ℓ'(f) x_L. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.Net
 
 open Finset

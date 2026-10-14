@@ -4,6 +4,9 @@
    mean-square entries at most γ (ΣΣ g² ≤ m n γ), the gradient's own scale; then the step and the grown part have
    Frobenius norm at most (steps)² ηm √(m n γ) and act with the worst-case gain n² and entry scale ~ ηm² γ.
    The "independent" gain n (CLT) needs more (independent mean-zero rows: `updateAction_independent`, not a bound). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Entries
 
 set_option linter.unusedSimpArgs false

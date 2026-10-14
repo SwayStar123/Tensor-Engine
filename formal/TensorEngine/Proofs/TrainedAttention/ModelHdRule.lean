@@ -1,5 +1,4 @@
 /- The part of `Proofs/TrainedAttention/ModelHd.lean` with the results about the rule model's records and helpers. -/
-import Mathlib
 import TensorEngine.Rules.Examples
 
 set_option linter.unusedSimpArgs false
@@ -9,8 +8,6 @@ set_option maxHeartbeats 8000000
 namespace TensorEngine.Rules
 
 open Exp
-
-variable {A : Finset String} {r : String → ℝ}
 
 /-! ### the shared prefix: embed, ln, W_q, W_k, W_v -/
 

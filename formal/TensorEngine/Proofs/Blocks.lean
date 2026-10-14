@@ -7,6 +7,7 @@
    square instructions per block instruction, assembled by summing over the input channels), `PL`
    (pseudo-Lipschitz transport), `Meas` (measurability), `Law` (the dense weights are a marginal of the embedded
    iid family), `Block` (the resampling law, the master theorem and the moments). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Blocks
 import TensorEngine.Proofs.Blocks.MoeTrainAE
 

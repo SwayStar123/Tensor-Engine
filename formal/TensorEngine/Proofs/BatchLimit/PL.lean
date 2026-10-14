@@ -1,5 +1,6 @@
 /- Joint pseudo-Lipschitz regularity of the batch program's moments (`JointPL (c.tPsi)`), and the equations of the
    row functions. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Defs
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs

@@ -1,12 +1,14 @@
 /- The part of `Proofs/TrainedAttention/Quant2.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic
 import TensorEngine.Proofs.TrainedAttention.Local2
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 
-open Finset MeasureTheory
+open Finset
 
 namespace TensorEngine.Rules.TrainedAttn
 

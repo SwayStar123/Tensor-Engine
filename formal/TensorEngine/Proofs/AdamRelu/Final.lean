@@ -7,6 +7,9 @@
    this is a hypothesis of `relu_adam_limit` here (discharged for every 0 ≤ β₁ < 1 in `Momentum.lean`,
    `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
    (`relu_adam_limit`, `relu_adam_limit_beta0`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.Exist
 import TensorEngine.Proofs.AdamRelu.LimitRelu
 import TensorEngine.Proofs.AdamRelu.NullRelu

@@ -7,6 +7,7 @@
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
    conditional relu theorem), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
 import TensorEngine.Proofs.BatchLimit.Relu

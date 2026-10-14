@@ -6,6 +6,7 @@
    with QG(u, w) = Uf(P_(b,a)(u, w)) w_c, where P_(a,b)(u, w)_s = (1/B) Σ_(b') u_(a(s,b')) w_(b(s,b')) is the
    batch-mean gradient history of an entry of W and Uf_t(p) = Σ_(s<t) adS(p_0, ..., p_s) is the accumulated Adam update
    (`AdamMlp.Uf`, bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.InProb.Outer

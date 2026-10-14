@@ -3,6 +3,13 @@
    (claims.RMS_NORM_OUTPUT), ReLU of a Gaussian (claims.ACT_RELU_FORWARD), a learned gain (claims.GAIN_FORWARD), a
    sum of orthogonal parts (claims.ADD_FORWARD), a product of independent factors (claims.MUL_FORWARD), and the
    residual stack (claims.RESIDUAL_FORWARD). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Linarith.NNRealPreprocessor
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Proofs.RuleCheck.Forward2

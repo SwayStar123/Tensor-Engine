@@ -1,5 +1,7 @@
 /- General NETSOR⊤ with an abstract input map: the definitions of the exact resampling (copy of
    `General/Defs.lean`, part I, with the row-wise input replaced by an input map X). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.Defs
 import TensorEngine.Proofs.Programs.General.X.Base
 

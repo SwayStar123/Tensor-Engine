@@ -8,6 +8,10 @@
    What remains as hypotheses are the claim's own hypotheses (independence, orthogonality, bounded scores, ...), the
    integrability of the inputs' mean squares, and the scales of the parameters and sizes. Each theorem produces an
    `FwdHyp` constructor, so it plugs into the graph theorems directly. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.BridgeRule

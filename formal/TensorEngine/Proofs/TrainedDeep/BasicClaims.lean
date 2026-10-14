@@ -1,4 +1,7 @@
 /- The part of `Proofs/TrainedDeep/Basic.lean` with the results that use proven claims. -/
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.RuleCheck.LinkNormClaims
 import TensorEngine.Proofs.RuleCheck.NormLip
 import TensorEngine.Proofs.TrainedDeep.Basic

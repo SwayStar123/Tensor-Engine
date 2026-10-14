@@ -3,6 +3,7 @@
    `Alg` (the generic algorithm, Float by `rfl`, loops as folds), `Series` (Maclaurin branch), `Moments` + `Erfc`
    (Laplace's representation), `Chain` + `Numeric` (continued-fraction truncation bound), `Total` (assembly),
    `GeluBridge` (GELU and its backward). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ErfBridge
 
 open MeasureTheory ProbabilityTheory

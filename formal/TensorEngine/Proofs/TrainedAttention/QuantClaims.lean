@@ -5,7 +5,7 @@ import TensorEngine.Proofs.TrainedAttention.Quant
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 
-open Finset MeasureTheory
+open Finset
 
 namespace TensorEngine.Rules.TrainedAttn
 

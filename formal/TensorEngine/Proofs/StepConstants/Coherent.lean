@@ -6,6 +6,10 @@
    u_qi = Sum_j x_qj s(G_ij), and the change of a logit through the Jacobian entries J_i is Sum_i J_i u_qi. This file
    proves its second moment exactly (the sum over coordinates is a sum of independent terms) and the covariance identity
    that gives its mean over Gaussian Jacobians. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamPositions.General
 
 open MeasureTheory ProbabilityTheory

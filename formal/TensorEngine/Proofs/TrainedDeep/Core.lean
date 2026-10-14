@@ -3,6 +3,10 @@
    stream. Both alphas share this: alpha = 1 supplies S from the pointwise coherent Gronwall bound, alpha = 1/2 from the
    expected one under the depth-sum hypothesis. `valsOf own` is the evaluator's output with the blocks' own (shared,
    local) change scale `own` (`PreNorm.vals = valsOf one`, `PreNorm.valsHalf = valsOf (depth (-1/2))`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.ModelBasic

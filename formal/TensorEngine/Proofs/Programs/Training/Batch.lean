@@ -10,6 +10,10 @@
        - `batchSGD_limit_jump`: φ' bounded, measurable, Lipschitz on each side of 0 (relu' with any value at 0),
          under `NoAtom`: the limit pre-activations of the training inputs have no atom at 0 at every step;
          `noAtom_zero`: at step 0 they have none (a nonzero linear functional of a Gaussian row). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Limit
 import TensorEngine.Proofs.Programs.Training.RowProg
 

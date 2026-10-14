@@ -22,6 +22,10 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Schedules"
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Constructions.BorelSpace.Metric",
+                                 "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ------------------------------------------------------------------------------------------------ sde.py
 

@@ -1,5 +1,7 @@
 /- The part of `Proofs/TrainedAttention/GaussBase.lean` with the results that evaluate the rule model, from proven
    claims. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.TrainedAttention.FinalModel
 import TensorEngine.Proofs.TrainedAttention.GaussBase
 

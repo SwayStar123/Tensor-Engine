@@ -2,6 +2,9 @@
    nonlinearities (`netsorGenM_master_frozen`) applied to the program of `Defs.lean`, so with no nondegeneracy or rank
    hypothesis: averages of degree-1 pseudo-Lipschitz functions of the G-vars and every moment (the outputs f_t, the norm's
    radial moments μ_t, τ_t, the gradient moments υ_t, D_t) converge in probability. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.PL
 import TensorEngine.Proofs.NormLimit.Stab
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit

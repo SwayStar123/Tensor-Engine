@@ -4,6 +4,14 @@
    * `map_rows_eq`: hence two matrices A, B with A Aᵀ = B Bᵀ push the iid N(0, 1) vectors to the same law.
    * `gram_chol`: the Gram matrix of any vectors is L Lᵀ with L the Cholesky / Gram-Schmidt coefficients `cholRec`
      (no nondegeneracy needed: a zero pivot kills its column). -/
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.LinearAlgebra.Matrix.BilinearForm
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.MeasureTheory.Measure.LevyConvergence
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import TensorEngine.Proofs.Programs.GS
 

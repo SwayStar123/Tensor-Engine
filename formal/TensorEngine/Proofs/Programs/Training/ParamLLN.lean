@@ -8,6 +8,9 @@
      needed, only the local Lipschitz bound in θ.
    * `lln_affine`: the instance Ψ(θ, r) = (a(r) − θ b(r)) φ(e(r) − θ g(r)) with φ Lipschitz and a, b, e, g
      measurable of linear growth (no continuity of a, b, e, g needed: g may contain relu'). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

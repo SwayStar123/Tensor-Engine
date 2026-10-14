@@ -9,6 +9,10 @@
    * `attend_second_moment`: claims.ATTEND_MEAN_PLUS_NOISE with RANDOM probability weights independent of the values
      (the claim fixes the weights): E z² ≤ ρ⁺ + σ² E Σ_k P_k² when the values have second moment σ² and pairwise
      second-moment cross products at most ρ (mean plus uncorrelated noise: ρ = m²). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

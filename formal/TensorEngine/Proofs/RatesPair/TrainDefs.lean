@@ -1,6 +1,9 @@
 /- The explicit constants of the one-step training rate (`Train.lean`): the linear growth constant of the four row
    functions of the μP step, the Gaussian moment E (1 + ‖r‖)⁴ of one row, and the constant of
    `RatesPair.outAfter_rate`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Training.Limit
 
 open MeasureTheory ProbabilityTheory Finset

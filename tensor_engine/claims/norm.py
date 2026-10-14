@@ -11,8 +11,8 @@ from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim, claim_exports
 
 AREA = "Norm"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
-# executable ops over ℝ (formal/TensorEngine/OpsReal/Norm.lean)
+# Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`) and the shared
+# bridge to ℝ (`OpsReal.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
 
 RMS_NORM_OUTPUT = Claim(

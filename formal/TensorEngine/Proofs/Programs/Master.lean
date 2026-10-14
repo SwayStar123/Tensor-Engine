@@ -6,6 +6,9 @@
    probability (`Lmat_cvp`; nondegenerate pivots are needed for the divisions), and a law of large numbers
    with a random parameter (`lln_mv`) gives (1/n) Σ_i ψ(G i) → E ψ(L* ξ). Exact resampling (part I) transfers
    this to the executed program (`netsor_master_reuse`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.Netsor
 import TensorEngine.Proofs.Programs.Plumbing
 

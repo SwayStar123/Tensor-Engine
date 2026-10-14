@@ -41,7 +41,7 @@
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
+     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
      depth (opt), normalized,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
@@ -51,8 +51,8 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
-     the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
+     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
+     the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
@@ -136,8 +136,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
   let ur := str f "ur" "-"
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
-  let urp := str f "urp" "-"
-  let positionsRank := if urp == "-" then [] else urp.splitOn "|"
+  let uru := str f "uru" "-"
+  let usesRank := if uru == "-" then [] else uru.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
   let dt := str f "dt" "-"
@@ -151,7 +151,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent, depthTied, copyCommon }
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -159,7 +159,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
   if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
   return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
-           positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
+           positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",

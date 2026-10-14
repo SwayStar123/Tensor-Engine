@@ -3,6 +3,10 @@
    `linear_init_coherent_identity_holds` (area Linear) at every N, for a family of probability spaces, weights and
    inputs that meet the claims' own hypotheses. So a wrong restatement could not slip in here: the statement is about
    the real second moment of `Ops.linear` (the executable op GraphModel runs). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Proofs.RuleCheck.Sizes

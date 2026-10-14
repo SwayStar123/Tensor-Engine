@@ -6,6 +6,7 @@
    rank ≥ κ) and `Dep κ F` (F depends on the moments of tags of rank < κ only); `DepS` for scalars. Block t has base
    B = 16 (t + 1); its families sit at B + 1 (sc), B + 2 (aa), B + 3 (fo), B + 4 (fm), B + 5 (yy), B + 6 (bo),
    B + 7 (dp). The forms of block t are bounded by B + 8. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Forms
 
 open Finset

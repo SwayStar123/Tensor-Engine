@@ -35,17 +35,17 @@ def positionsOf (op : OpInfo) : Exp := op.actionPositions.getD (op.positions.get
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
 
 /-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
-    cap; the sentinel `POSITIONS_RANK`: this use's declared positions). A parameter is in one of the two lists
+    cap; the sentinel `USES_RANK`: this use's hard outer-product count). A parameter is in one of the two lists
     (a Python dict has one entry per name; the test serialises it so). -/
 def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   let name ← need op.paramName "op.param"
-  if a.positionsRank.contains name then return some (op.positions.getD Exp.one)
+  if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
 def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op) (← rankOf op a)
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
   let mut out := []
   if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
   if let some grown := p.bind (·.grown) then

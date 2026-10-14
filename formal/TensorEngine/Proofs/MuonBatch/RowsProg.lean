@@ -1,5 +1,7 @@
 /- The batch Muon program's G-vars and moments in terms of the row functions (`Rows.lean`): the forward and
    transposed uses of W, the output, ⟨x_r, x_p⟩ and ⟨δ_r, δ_p⟩ moments. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Rows
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 

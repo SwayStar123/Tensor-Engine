@@ -10,6 +10,7 @@
    kGdx_S, local kW0dx_L + kGdx_L + kW0dx_S, prop kW0dx_P + kGdx_P; it drops ΔWdx_L, ΔWdx_P and Gx); every other op's
    change in channel c is the op executed at its inputs moved by their channel-c changes minus the op at the base point
    (the norms' gains move by their step in the shared channel only). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Det
 
 set_option linter.unusedSimpArgs false

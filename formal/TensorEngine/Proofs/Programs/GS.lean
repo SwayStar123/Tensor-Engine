@@ -3,6 +3,8 @@
      res t = x t − Σ_{s<t, mat s = mat t} ⟨x t, dir s⟩ dir s,   nrm t = ‖res t‖_n,   dir t = res t / nrm t.
    Facts: the directions of one matrix are orthonormal (or zero), res t = nrm t · dir t, the coefficients are
    the Cholesky coefficients of the Gram matrix (`gs_chol`), and each depends only on x 0, ..., x t. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Chol
 
 open MeasureTheory

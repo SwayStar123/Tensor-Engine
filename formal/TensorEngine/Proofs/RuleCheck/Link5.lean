@@ -3,6 +3,7 @@
    the change quantities `CQ Ω n X D = (E ms X, E ms D_shared, E ms D_local, E ms D_prop)`; an op's change in channel c
    is the change of the executed op when its inputs move by their channel-c changes (and, in the shared channel only,
    its parameter by its step). The claim gives the per-channel bound for every draw; it is integrated. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.RuleCheck.Link5Claims
 import TensorEngine.Proofs.RuleCheck.Link5Rule

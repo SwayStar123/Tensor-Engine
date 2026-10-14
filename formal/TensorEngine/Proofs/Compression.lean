@@ -5,6 +5,13 @@
    slot's exp(b); c = 0 is the plain block softmax): positivity and the range bounds, and the derivative of a
    softmax-weighted sum in one logit (`wsum_hasDerivAt`). The convex combination's second moment is
    `weighted_mean_plus_noise_uncorr` (Proofs/Sums.lean) with a constant mean. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.Generated.Compression
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic

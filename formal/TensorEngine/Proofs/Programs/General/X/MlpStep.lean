@@ -22,6 +22,10 @@
    μP SGD with learning rate η n on every weight (U, W/√n, v/n): U' ξ̄ = h̄1 − η ρ δh1, (W'/√n) x = (W/√n) x
    − η ⟨act(h1), x⟩_n δh2, v' = v − η ℓ'(f) act(h2). That the program is this executed SGD step (gradients as
    derivatives of the executed forward pass) is proved in `MlpNet.lean` (`net_step_eq_program`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.General.X.MStein
 import TensorEngine.Proofs.Programs.General.X.MlpDefs

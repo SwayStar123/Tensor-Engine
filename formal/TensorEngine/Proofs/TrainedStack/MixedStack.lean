@@ -7,6 +7,7 @@
    Gronwall inequality with the coherent depth sum (`substack_ss_bound`), uniformly in the depth when the multiplier
    satisfies k² L² = O(1) (alpha = 1) and the constants are O(1). That the attention sublayer satisfies `hX` with O(1)
    constants is NOT proved here. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Bounds
 import TensorEngine.Proofs.TrainedDeep.StreamBasic
 import TensorEngine.Proofs.TrainedStack.SubStack

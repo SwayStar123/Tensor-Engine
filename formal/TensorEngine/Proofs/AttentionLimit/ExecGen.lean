@@ -3,6 +3,9 @@
    `WellOrdered`: the coefficients of tag a read only the moments and the G-vars of tags of smaller rank, so the
    truncated rows and moment vectors the program's nonlinearities see (stage idx a) can be replaced by the full
    array (`gvar_use`, `mom_eq`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.LinProg
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 

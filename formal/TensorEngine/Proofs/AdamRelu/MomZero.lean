@@ -16,6 +16,11 @@
    * V = 0: all earlier entries vanish, so M_β = 0 and every summand is p_k a/(√(δ_k a²) + ε), strictly increasing
      for k = r and nondecreasing for k > r: at most one zero.
    Used with the argument a an affine function α + L x of one Gaussian coordinate x (L ≠ 0). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.Analytic.Order
 import Mathlib.Analysis.SpecialFunctions.Complex.Analytic
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv

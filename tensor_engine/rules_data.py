@@ -7,17 +7,18 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, POSITIONS_RANK, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
 from .exponents import Envelope, Mono
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
-from .sde import TrainingScale
+from .sde import CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 4
-COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta")
+SCHEMA_VERSION = 6
+COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
+                "one_minus_beta1", "one_minus_beta2")
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
 
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
-    if value is None:
+    if value is None or isinstance(value, Undetermined):
         return set()
     terms = value.terms if isinstance(value, Envelope) else (value,)
     return {axis for term in terms for axis, _ in term.powers}
@@ -155,7 +156,7 @@ def _ablations(derivation: Derivation):
                 if parameter in selected:
                     yield f"assumption:update_ranks:{parameter}:remove", replace(
                         assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter))
-                for cap in (Mono(), POSITIONS_RANK):
+                for cap in (Mono(), USES_RANK):
                     if selected.get(parameter) != cap:
                         yield f"assumption:update_ranks:{parameter}:{cap}", replace(
                             assumptions, update_ranks=_set_entry(value, parameter, cap))
@@ -239,7 +240,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
 
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
-                 training: TrainingScale | None = None,
+                 training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
                  include_provenance: bool = False) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
@@ -265,6 +266,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             if value is None:
                 status = "zero_init" if coefficient == "init_std" else "not_applicable"
                 entries[coefficient] = {"status": status, "depends_on": list(provenance[name][coefficient])}
+            elif isinstance(value, Undetermined):
+                entries[coefficient] = {"status": "undetermined", "reason": value.reason,
+                                        "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
@@ -273,6 +277,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "shape": rule.shape,
             "plain_step": rule.plain_step,
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
+            "diagnostics": {
+                "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
+                "biased_drift": rule.biased_drift,
+                "augmented_state": rule.augmented_state,
+            },
             "entries": entries,
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
@@ -305,14 +314,34 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
-            elif status == "not_applicable" and coefficient in ("lr", "eps", "weight_decay", "one_minus_beta"):
+            elif status == "not_applicable" and coefficient in ("lr", "eps", "weight_decay",
+                                                                  "one_minus_beta1", "one_minus_beta2"):
                 values[coefficient] = None
+            elif status == "undetermined" and coefficient in ("lr", "eps", "weight_decay"):
+                reason = entry["reason"]
+                if not isinstance(reason, str) or not reason:
+                    raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
+                values[coefficient] = Undetermined(reason)
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
+        diagnostics = parameter["diagnostics"]
+        corrector = diagnostics["corrector_status"]
+        for field in ("biased_drift", "augmented_state"):
+            if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
+                raise ValueError(f"{name}.{field}: expected a string or null")
+        if corrector is not None:
+            try:
+                corrector = CorrectorStatus(corrector)
+            except ValueError:
+                raise ValueError(f"{name}.corrector_status: unknown value {corrector!r}") from None
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
-                            values["eps"], values["weight_decay"], values["one_minus_beta"], assumes=assumes,
+                            values["eps"], values["weight_decay"], values["one_minus_beta1"],
+                            values["one_minus_beta2"], assumes=assumes,
+                            corrector_status=corrector,
+                            biased_drift=diagnostics["biased_drift"],
+                            augmented_state=diagnostics["augmented_state"],
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}

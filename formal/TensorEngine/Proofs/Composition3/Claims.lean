@@ -2,7 +2,15 @@
    `deep_mlp_init` (from `DeepMlp.lean`), `residual_mlp_stream` (from `MlpStream.lean`, plus the α ≥ 1/2 bound and
    the α < 1/2 divergence) and `residual_attention_stream` (from `AttnStreamInit.lean`). `Proofs/Composition.lean`
    states `<claim>_identity_holds` with these. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.NormNum
 import TensorEngine.Generated.Composition
 import TensorEngine.Proofs.Composition3.AttnStreamInit
 import TensorEngine.Proofs.Composition3.DeepMlp

@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Bridge.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.ConcatBasic
 
 set_option linter.unusedSimpArgs false

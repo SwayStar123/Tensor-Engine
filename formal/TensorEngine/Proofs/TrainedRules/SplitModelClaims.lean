@@ -1,4 +1,8 @@
 /- The part of `Proofs/TrainedRules/Split.lean` with the results that evaluate the rule model, from proven claims. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Link7Rule
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Proofs.TrainedRules.Gain

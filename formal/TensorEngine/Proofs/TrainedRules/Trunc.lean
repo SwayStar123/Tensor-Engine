@@ -3,6 +3,7 @@
    M: every tensor and every channel's change agrees with M's (`mlp2Trunc_agree`); off E the changes vanish
    (`mlp2Trunc_vanish`). So E[ms] of the truncated network's change is E[1_E ms] of M's own change, which is
    P(E) times the conditional expectation given E. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Mlp2
 
 set_option linter.unusedSimpArgs false

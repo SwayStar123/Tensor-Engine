@@ -9,6 +9,10 @@
    bound `adam_step_bound`, Lion's ±1), not a sign of a Gaussian. NOT derived: that the hypotheses hold for a
    network trained by backpropagation (the independence across positions and the weak correlation are assumptions of
    the sign structure, as in the engine's "sign" reading). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.UpdateActions.Entries
 

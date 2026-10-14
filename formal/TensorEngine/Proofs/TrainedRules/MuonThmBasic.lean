@@ -1,5 +1,6 @@
 /- The part of `Proofs/TrainedRules/MuonThm.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.LinkMlp2Basic
 import TensorEngine.Proofs.TrainedRules.MuonMlpBasic
 import TensorEngine.Rules.ExamplesMore

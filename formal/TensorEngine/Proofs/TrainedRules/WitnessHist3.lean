@@ -3,6 +3,7 @@
    backprop gradient of ℓ(f) = Σ_i z3_i (WitnessHist1), with the engine's learning-rate scales
    η = c (W_in), c / N (W_h1, W_out) and ANY Adam hyperparameters satisfying the executed update's side conditions
    (0 ≤ β₁, β₁² < β₂ < 1, ε ≥ 0), any c. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessHist1
 import TensorEngine.Proofs.TrainedRules.WitnessNet6
 

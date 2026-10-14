@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic

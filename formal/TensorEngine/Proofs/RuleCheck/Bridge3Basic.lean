@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Bridge3.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Backward3
 import TensorEngine.Proofs.RuleCheck.BridgeBasic

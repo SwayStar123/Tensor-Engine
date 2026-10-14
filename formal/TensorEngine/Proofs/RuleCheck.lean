@@ -37,6 +37,7 @@
      a bound from monotonicity in a finite set, no bound in terms of the graph alone); `LowerConcat.lean`,
      `ConcreteCatNorm.lean`: lower bounds carried through concatenations; `Violated.lean`: runs past a violated
      requirement (sound where no violation is upstream; not in general downstream). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.ClassifierFixtures

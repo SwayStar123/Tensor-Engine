@@ -7,6 +7,8 @@
    h2 = `Ops.linear (1/√n) W act(h1)`, f = `Ops.linear (1/n) [v] act(h2)`, δh2 = ℓ'(f) v act'(h2),
    δx1 = `Ops.linearT (1/√n) W δh2`, ∂ℓ/∂v_i = ℓ'(f) act(h2_i)/n, ∂ℓ/∂W_ij = δh2_i act(h1_j)/(n√n),
    ∂ℓ/∂U_ik = δx1_i act'(h1_i) x_k/n (`Net`-section theorems below: these are the derivatives of ℓ ∘ f). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Defs
 import TensorEngine.Proofs.Programs.Muon.Defs
 

@@ -1,6 +1,8 @@
 /- The natural trained theorems: Gaussian init, any network whose layers' steps are Adam's (resp. Muon's) executed
    directions of arbitrary gradients. The only hypotheses left are the base point's forward claims, the sizes and
    scales, integrability, and the shape of the trajectories: no gradient independence, no assumed actions. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.AdamMlpModelClaims
 import TensorEngine.Proofs.TrainedRules.Headline
 import TensorEngine.Proofs.TrainedRules.MuonThm

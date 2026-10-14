@@ -5,6 +5,11 @@
    at a fixed t, where the uniform `adamBound` grows like (1 - β)^(-1/2) (it uses the ℓ¹ sum Σ (β₁/√β₂)^k where the
    Cauchy-Schwarz estimate has the ℓ² sum Σ (β₁²/β₂)^k). Both are upper bounds; `actions_of_adam_cs` instantiates the
    actions with any bound `cB` on the steps 1 ≤ s ≤ t, in particular Σ_s S_s. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Adam
 
 set_option linter.unusedSimpArgs false

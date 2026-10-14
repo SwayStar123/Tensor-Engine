@@ -4,6 +4,9 @@
    operator-norm bound (`pnHop_of_gauss`), and the complement of E has probability at most the union bound: one tail
    (9 e^-8)^(fan-in + fan-out) per matrix, 2L + 2 of them. The bounded quantities are the trained network's own changes
    truncated to E (`EQT`); no truncated network is needed. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Hyp
 import TensorEngine.Proofs.TrainedRules.Natural
 

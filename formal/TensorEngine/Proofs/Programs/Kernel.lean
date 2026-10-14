@@ -4,6 +4,9 @@
    Gram matrix (`limStage_eq_cholRec`); the Cholesky identity Σ_t L_at L_bt = Γ_ab (`cholRec_inner_*`), whose
    diagonal case needs the radicand to be ≥ 0, which holds because it is the limit in probability of the
    squared norms of the finite-n Gram-Schmidt residuals (`limGram_radicand_nonneg`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.MasterThm
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

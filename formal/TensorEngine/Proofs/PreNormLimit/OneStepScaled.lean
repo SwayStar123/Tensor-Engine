@@ -9,6 +9,8 @@
    operator-norm event nrm (x_(l+1) - x_l) <= 8|c| A |gamma| (the norm bounds the branch input), so
    nrm x_l >= nrm u - 8 |c| A |gamma| l >= nrm u - 8 S A |gamma| for |c| L <= S: a stated condition of the embedding's scale
    against the branch multiplier (`oneStep_uniform_scaled`, `oneStep_alpha1_scaled`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.OneStep
 
 open Finset

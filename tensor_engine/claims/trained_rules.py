@@ -18,10 +18,14 @@ from __future__ import annotations
 from .core import F, PROBABILITY, Claim  # noqa: F401
 
 AREA = "TrainedRules"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.General.X.MMom",
-                                 "TensorEngine.Proofs.RuleCheck.Concrete", "TensorEngine.Proofs.TrainedRules.SplitBasic",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.HasLaw",
+                                 "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Programs.General.X.MMom",
+                                 "TensorEngine.Proofs.RuleCheck.Concrete",
+                                 "TensorEngine.Proofs.TrainedRules.SplitBasic",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist4",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist5", "TensorEngine.Rules.Gains")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
     "Rules.Trained.nodeHyp_linear_split", "Rules.Trained.EQ_linRV_split_le", "Rules.Trained.upper_split_gain",

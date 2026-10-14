@@ -1,5 +1,7 @@
 /- The part of `Proofs/RuleCheck/LinkNorm.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

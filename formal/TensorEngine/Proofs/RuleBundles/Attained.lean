@@ -1,5 +1,6 @@
 /- Sharpness of the coherent bounds (round 4): the Cauchy–Schwarz bound of `attend_ms_le` is attained by uniform weights
    on identical values, and the coherent depth sum `ms_sum_le` by identical blocks. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Attend
 
 set_option linter.unusedSimpArgs false

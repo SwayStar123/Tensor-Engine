@@ -3,6 +3,7 @@
    shape of the model's per-op claim (`LinearInitClaims`, `NormClaims`, `ContractClaims`, `SoftmaxClaims`,
    `AttendClaims`, `ReshapeClaims`, `AddClaims` of Proofs/RuleCheck/ConcreteAttn.lean). Deterministic: no
    independence, no probability; the init matrices enter only through their operator norms (`OpB`). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Net
 
 set_option linter.unusedSimpArgs false

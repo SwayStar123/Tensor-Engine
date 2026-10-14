@@ -3,6 +3,9 @@
    with a uniform entry bound): the `actions` field with the update gain Gq = n² (the engine's "aligned" gain
    fan_in), for every input and change however they depend on the weights. Also: when the engine's "sign" gains
    are at least the worst case (bounded positions). -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Actions
 
 set_option linter.unusedSimpArgs false

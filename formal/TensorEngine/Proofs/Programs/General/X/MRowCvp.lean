@@ -2,6 +2,9 @@
    converge in probability to the limit parameters (`thetaHatGM_cvp`, under `NonDegenerateG`); the master theorem
    for NETSOR⊤+ (`netsorGenM_master`) and the convergence of the moments of the executed program
    (`netsorGenM_moments`). (Copy of `General/RowCvp.lean` with the moment slot.) -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
 import TensorEngine.Proofs.Programs.General.X.MRowLoc

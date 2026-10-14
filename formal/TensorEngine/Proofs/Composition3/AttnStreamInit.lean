@@ -1,6 +1,20 @@
 /- Round 3, composition: the pre-norm attention stream at init (the theorem; the deterministic and measurability
    lemmas are in `AttnStream.lean`). -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.Push
+import Mathlib.Tactic.Measurability
 import TensorEngine.Proofs.Composition3.AttnStream
 import TensorEngine.Proofs.Composition3.Layer
 

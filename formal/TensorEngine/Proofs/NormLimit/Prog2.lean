@@ -1,4 +1,6 @@
 /- The program's moments as averages of row functions of its own rows and moments (continuation of `Prog.lean`). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Prog
 
 open MeasureTheory ProbabilityTheory Finset

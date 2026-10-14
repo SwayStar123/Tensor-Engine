@@ -17,7 +17,9 @@ from .core import Claim, claim_exports
 
 AREA = "Limits"
 # definitions the statements are about (the MLP at init, its weight law, the kernel recursion)
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.OpsReal", "TensorEngine.Proofs.Limits.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.FiniteMeasurePi", "TensorEngine.OpsReal",
+                                 "TensorEngine.Proofs.Limits.Defs")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 MLP_LAYER_CONCENTRATION = Claim(
     name="mlp_layer_concentration",

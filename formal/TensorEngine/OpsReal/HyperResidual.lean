@@ -1,4 +1,5 @@
 /- The executable hyper-residual op over ℝ. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Ops.HyperResidual
 import TensorEngine.OpsReal
 

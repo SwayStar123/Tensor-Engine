@@ -3,6 +3,7 @@
    G-vars of the transposed uses of the previous step (resp. of the first-layer columns at step 0) when the Gram matrix
    of the training inputs is nonsingular and act' ≠ 0, so one can move the h1 of one column without moving the h1 of
    the earlier columns. -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.MuonBatch.PivotGen
 import TensorEngine.Proofs.MuonBatch.RowsProg
 

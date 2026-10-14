@@ -2,6 +2,10 @@
    from `tensor_engine/claims/calculus.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Calculus.lean` checks they use no
    `sorry`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Calculus
 import TensorEngine.Proofs.AttnCalc.NewtonSchulz
 import TensorEngine.Proofs.AttnCalc.Rotated

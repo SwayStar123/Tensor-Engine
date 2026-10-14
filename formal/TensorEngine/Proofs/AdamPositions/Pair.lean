@@ -4,7 +4,18 @@
    inputs at one input coordinate). For a, b ∈ ℝ^R write ⟨a, Z⟩ = Σ_l a_l Z_l (`lin`). With G = ⟨a, Z⟩ the summed
    gradient entry (a = Aᵀ g: the K positions' backward signals g_k through the mixing A of the inputs
    x_k = ⟨A_k, Z⟩) and X = ⟨b, Z⟩ the test input: E[X s(G)] = (⟨a, b⟩ / |a|²) E[G s(G)] for every bounded measurable s. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.FieldSimp
 import TensorEngine.Proofs.AdamPositions.Defs
 import TensorEngine.Proofs.UpdatesBasic
 

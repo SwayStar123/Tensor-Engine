@@ -1,4 +1,5 @@
 /- The part of `Proofs/TrainedAttention/Final.lean` with the results that use proven claims. -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.TrainedAttention.Final
 import TensorEngine.Proofs.TrainedAttention.Quant2
 

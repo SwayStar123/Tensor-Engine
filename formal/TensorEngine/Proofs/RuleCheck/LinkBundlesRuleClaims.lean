@@ -1,5 +1,8 @@
 /- The part of `Proofs/RuleCheck/LinkBundles.lean` with the results about the rule model's records and helpers, from
    proven claims. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnRule
 import TensorEngine.Proofs.RuleCheck.Link5Rule
 import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic

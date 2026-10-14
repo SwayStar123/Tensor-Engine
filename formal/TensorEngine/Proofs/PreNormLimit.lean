@@ -1,5 +1,6 @@
 /- Proofs of the generated claim statements of area PreNormLimit (`TensorEngine/Generated/PreNormLimit.lean`, generated
    from `tensor_engine/claims/prenorm_limit.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/PreNormLimit/`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.PreNormLimit
 import TensorEngine.Proofs.PreNormLimit.Grad
 import TensorEngine.Proofs.PreNormLimit.GradTail

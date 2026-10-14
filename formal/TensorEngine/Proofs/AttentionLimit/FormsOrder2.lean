@@ -1,5 +1,6 @@
 /- The bounds of the attention forms (support below a rank, dependence on moments of smaller rank): induction over the
    blocks (`locBd`), then `attn_wellOrdered`. -/
+import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionLimit.ExecGen
 import TensorEngine.Proofs.AttentionLimit.FormsOrder
 

@@ -7,7 +7,19 @@
    * in expectation: |E cos θ_T - (1 - ½ Σ_ij e_i e_j E⟨n_i, n_j⟩)| ≤ E₂ (2 √(Σ_ij e_i e_j E⟨n_i, n_j⟩) + E₂) / 2.
    With e_k = e and E⟨n_i, n_j⟩ = β^|i-j| the main term is 1 - e² S(T)/2, S(T) = Σ_ij β^|i-j| (`momentum_walk_variance`),
    and |exp(-u) - (1 - u)| ≤ u²/2 (u ≥ 0) compares it with torch_optim's exp(-Θ²/2), Θ² = e² S(T). -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Abel
+import Mathlib.Tactic.Measurability
 
 open MeasureTheory ProbabilityTheory Real
 

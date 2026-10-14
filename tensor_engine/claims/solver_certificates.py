@@ -28,6 +28,7 @@ class LexSolve:
     pinned: dict[Var, Fraction]
     solution: dict[Var, Fraction]
     desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
+    requested: tuple = ()   # requirements actually passed to this final solver call
     loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
 
@@ -43,7 +44,7 @@ def capture(run) -> list[LexSolve]:
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
         if state["final"]:
             calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
-                                  tuple(desiderata), enforced=bool(desiderata)))
+                                  tuple(desiderata), requested=tuple(desiderata), enforced=bool(desiderata)))
         return solution
 
     def recording_solve(*args, couplings=False, **kwargs):
@@ -66,7 +67,9 @@ def capture(run) -> list[LexSolve]:
     final = state["derivation"].desiderata
     loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
     for call in seen.values():
-        call.desiderata = final        # the requirements the solve's feasible set must also satisfy
+        # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
+        # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
         call.loss = loss
     return list(seen.values())
 
@@ -141,7 +144,8 @@ def _levels(call: LexSolve) -> list[Fraction]:
     held to their levels. The solver enforces all requested desiderata together or retains the order solution.
     All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
     desideratum alone."""
-    order = sorted(range(len(call.desiderata)), key=lambda k: DESIDERATA.index(call.desiderata[k].family))
+    families = ("imposed_scale", *DESIDERATA)
+    order = sorted(range(len(call.desiderata)), key=lambda k: families.index(call.desiderata[k].family))
     levels = [Fraction(0)] * len(call.desiderata)
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
     for step, k in enumerate(order):

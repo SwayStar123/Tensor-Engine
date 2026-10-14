@@ -10,6 +10,7 @@
    maximum over the reals; `Solver.<Name>.unique`: per solve, which objectives are at their maximum alone
    (order independent), which compete (a certified witness; some unbounded alone, a certified ray), and the
    reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Solver
 import TensorEngine.Proofs.Solver.AttentionScaledAdam
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam

@@ -2,6 +2,10 @@
    E ‖empG_l − P_l‖²_F ≤ C_l(n)/n for the empirical Gram data of the K inputs of layer l + 1
    (`gram_mse`), each step being `layer_entry` with the entry functions φ(y_a) φ(y_b) of the Lipschitz φ
    (unbounded allowed), conditionally on the previous layers. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Rates.MLP
 import TensorEngine.Proofs.RatesPair.Layer
 

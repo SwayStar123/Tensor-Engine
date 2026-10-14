@@ -6,6 +6,9 @@
    (`close_fwd_event`, `close_bwd_event`) once the row coordinates they read are: the executed outer average is
    close to the same average over the ideal rows (`close_outer`), which is close to its limit (`Outer.outer_lln`
    with the ideal-row LLN as its hypothesis), which IS the ideal event (consistency). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Exec
 import TensorEngine.Proofs.AdamBatch.IdealProg
 

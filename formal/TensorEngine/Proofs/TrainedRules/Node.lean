@@ -4,6 +4,9 @@
    |W0 v|^2 <= 64 sd^2 (m + n) |v|^2 for all v) and the channel changes vanishing off E; the propagation gain is then
    the spectral n + n^2/m instead of n. The forward fields (`hind`: the base point's input independent of the init
    rows) are unchanged: they describe the layer at its initial point. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.TrainedRules.Theta
 

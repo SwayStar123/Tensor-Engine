@@ -3,6 +3,7 @@
 
    * `gvars_msClose'`: `gvars_msClose` without the `OpNormBound M` hypothesis.
    * `gvars_msApprox64`: `gvars_msApprox` with C = 8 (inputs within θ k ⇒ G-var within 64 θ k). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb
 

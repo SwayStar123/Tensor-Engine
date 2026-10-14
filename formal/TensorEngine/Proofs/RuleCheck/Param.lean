@@ -101,30 +101,41 @@ theorem param_activation_norm_sound (op : OpInfo) (hk : op.kind = "norm") (pn : 
         (nonneg_mul h0.1 nn) h0.2) K (fun N hN => by simpa [countFactor, htr] using hid N hN)
         (nonneg_mul (nonneg_mul h0.1 nn) h0.2)) (by simp; ring)
 
-/-- A lerp weight or a normalised residual's step: its gradient Σ_c dy_c (b_c - a_c) (claims.GAIN_PARAM_GRADIENT with
-    x = max(a, b): ms(b - a) ≤ 2 (ms a + ms b)). -/
+/-- A lerp weight or a normalised residual's step: its gradient is the residual factor times Σ_c dy_c (b_c - a_c)
+    (the factor is one for lerp; claims.GAIN_PARAM_GRADIENT with x = max(a, b): ms(b - a) ≤ 2 (ms a + ms b)). -/
 theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "lerp" ∨ op.kind = "residual") (pn : String) (hp : op.paramName = some pn) (a : Assumptions)
     (x y : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp) (s' : Effects)
-    (h : (paramActivation op (x :: y :: xr) a f).run s = .ok (m, s')) (q qg qa qb n : ℝ → ℝ)
-    (hg : Upper A r qg g) (ha : Upper A r qa x) (hb : Upper A r qb y)
+    (h : (paramActivation op (x :: y :: xr) a f).run s = .ok (m, s')) (q qg qa qb qf n : ℝ → ℝ)
+    (hg : Upper A r qg g) (ha : Upper A r qa x) (hb : Upper A r qb y) (hf : Upper A r qf f)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut))
-    (h0 : Nonneg qg ∧ Nonneg qa ∧ Nonneg qb) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * countFactor a n N * (qa N + qb N))) : Upper A r q (g.add m) := by
+    (h0 : Nonneg qg ∧ Nonneg qa ∧ Nonneg qb ∧ Nonneg qf) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * countFactor a n N * (qa N + qb N) *
+      if op.kind = "residual" then qf N else 1)) : Upper A r q (g.add m) := by
   have nn : Nonneg n := count_nonneg hn
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
   have hab : Upper A r (fun N => qa N + qb N) (x.max y) := upper_max2 hr ha hb (fun N _ => le_refl _)
-  have nab : Nonneg (fun N => qa N + qb N) := fun N hN => add_nonneg (h0.2.1 N hN) (h0.2.2 N hN)
+  have nab : Nonneg (fun N => qa N + qb N) := fun N hN => add_nonneg (h0.2.1 N hN) (h0.2.2.1 N hN)
   by_cases htr : a.gradientScale = "training" <;>
   rcases hk with hk | hk <;>
   simp [paramActivation, hk, hp, htr, nth, need, pick, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT] at h <;>
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   all_goals first
+    | exact upper_of_val_eq (upper_of_single (upper_mul
+        (upper_mul (upper_mul hg (upper_count hn) h0.1 nn2) hab (nonneg_mul h0.1 nn2) nab) hf
+          (nonneg_mul (nonneg_mul h0.1 nn2) nab) h0.2.2.2) K
+        (fun N hN => by simpa [countFactor, htr, hk, mul_assoc] using hid N hN)
+        (nonneg_mul (nonneg_mul (nonneg_mul h0.1 nn2) nab) h0.2.2.2)) (by simp; ring)
+    | exact upper_of_val_eq (upper_of_single (upper_mul
+        (upper_mul (upper_mul hg (upper_count_half hn) h0.1 nn) hab (nonneg_mul h0.1 nn) nab) hf
+          (nonneg_mul (nonneg_mul h0.1 nn) nab) h0.2.2.2) K
+        (fun N hN => by simpa [countFactor, htr, hk, mul_assoc] using hid N hN)
+        (nonneg_mul (nonneg_mul (nonneg_mul h0.1 nn) nab) h0.2.2.2)) (by simp; ring)
     | exact upper_of_val_eq (upper_of_single (upper_mul (upper_mul hg (upper_count hn) h0.1 nn2) hab
-        (nonneg_mul h0.1 nn2) nab) K (fun N hN => by simpa [countFactor, htr] using hid N hN)
+        (nonneg_mul h0.1 nn2) nab) K (fun N hN => by simpa [countFactor, htr, hk] using hid N hN)
         (nonneg_mul (nonneg_mul h0.1 nn2) nab)) (by simp; ring)
     | exact upper_of_val_eq (upper_of_single (upper_mul (upper_mul hg (upper_count_half hn) h0.1 nn) hab
-        (nonneg_mul h0.1 nn) nab) K (fun N hN => by simpa [countFactor, htr] using hid N hN)
+        (nonneg_mul h0.1 nn) nab) K (fun N hN => by simpa [countFactor, htr, hk] using hid N hN)
         (nonneg_mul (nonneg_mul h0.1 nn) nab)) (by simp; ring)
 
 end TensorEngine.Rules

@@ -1,6 +1,10 @@
 /- The GELU parts of area Elementwise's claims (`act_gelu_exact`, and the gelu conjuncts of `act_bounded_forward`,
    `act_backward_adjoint`, `act_backward`, `act_lipschitz`, `act_gaussian_moments`), as standalone theorems that
    `Proofs/Elementwise.lean` assembles. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Gelu.Gaussian
 
 open MeasureTheory ProbabilityTheory

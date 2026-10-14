@@ -1,6 +1,7 @@
 /- Uniform integrability by domination (round 4): if every row of A is bounded by C (1 + ‖row of H‖) and the q-th powers
    of H are empirically uniformly integrable, so are those of A (`tailUI_of_dom`); and the first G-vars of a program
    that read only constants do not depend on the input map beyond its first instructions (`gvarsT_congr_X`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Stability.Inputs
 import TensorEngine.Proofs.StableDegree.Clip
 

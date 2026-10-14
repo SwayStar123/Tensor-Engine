@@ -2,6 +2,7 @@
    (parameters, row), uniformly for parameters near any θ₀ (`locPL_stGM`); the moments enter the inputs through the
    parameters, so the nonlinearities must be jointly pseudo-Lipschitz in (moments, row) (`JointPL`). (Copy of
    `General/RowLoc.lean` for parameter arrays with a moment slot.) -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.RowLoc
 import TensorEngine.Proofs.Programs.General.X.MMom
 

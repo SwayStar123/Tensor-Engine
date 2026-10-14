@@ -42,7 +42,8 @@ class ShortConv(Primitive):
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
         a parameter of dims (*x.dims, kernel)."""
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
-        return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel)
+        uses = graph._parameter_uses(x, x.dims, name=name)
+        return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -169,6 +170,8 @@ class ShortConv(Primitive):
         kernel = builder.dim(*(s[-1] for s in shapes))
         builder.record_param(w.param, builder.params[0][w.param])
         y = builder.g.shortconv(x.tensor, kernel, w.param, zero_init=builder.is_zero(w.param))
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        y.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(y, list(x.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------

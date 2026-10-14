@@ -6,6 +6,7 @@
    G-var / event coordinates of sample b only (`hh_diag_congr`, `x1_diag_congr`), and one step of its dynamics is the
    batch-1 one (`hh_diag_shift`: moving the coordinate of the transposed use of sample b at step t moves hh_(t+1)(σ b)
    through the newest gradient entry). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Congr
 
 open MeasureTheory Finset

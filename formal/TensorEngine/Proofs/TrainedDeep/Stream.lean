@@ -2,6 +2,8 @@
    constants for all L blocks), the base-point stream stays bounded with the coherent depth sum (Cauchy–Schwarz) and the
    stream's change obeys the discrete Gronwall inequality a_j ≤ A0 + 4 k² L G Σ_{l<j} a_l (coherent depth sums of every
    channel, no orthogonality), so a_j ≤ A0 (1 + 4 k² L G)^j: bounded uniformly in L when k² L² is (alpha = 1). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Bounds
 import TensorEngine.Proofs.TrainedDeep.StreamBasic
 

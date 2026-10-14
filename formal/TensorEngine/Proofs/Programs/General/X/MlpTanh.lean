@@ -2,6 +2,11 @@
    ℓ(f) = log(1 + e^(−f)) (ℓ'(f) = −(1 + e^f)⁻¹), or the squared loss ℓ(f) = (f − y)²/2 with y ≠ 0. Every hypothesis of
    `mlp_step_limit` and of the gradient theorems is discharged (`tanh_logistic_hyps`), and the EXECUTED network's
    output after one μP SGD step converges in probability to its limit (`tanh_logistic_out_after_limit`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.Programs.General.X.MlpNet
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 

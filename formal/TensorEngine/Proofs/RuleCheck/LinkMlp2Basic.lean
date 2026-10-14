@@ -1,5 +1,6 @@
 /- The part of `Proofs/RuleCheck/LinkMlp2.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Rules.ExamplesBasic

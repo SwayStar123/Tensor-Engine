@@ -2,6 +2,10 @@
    from `tensor_engine/claims/depthmix.py`): a learned softmax mixture over depth sources (Block Attention
    Residuals). One `<claim>_identity_holds` and `<claim>_scaling_holds` per claim. The mean of pairwise uncorrelated
    sources uses `integral_sq_sum` from `Proofs/Sums.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.DepthMix
 import TensorEngine.Proofs.SumsBasic
 

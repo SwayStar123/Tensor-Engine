@@ -6,6 +6,8 @@
    value minus η Σ_(r<t,p') x_p'c gH_rp' (scaled backward signal at the embedding output); every weight matrix is its
    initial value minus η Σ_(r<t,p') g ⊗ in / √n with the scaled backward signal g and the input of event (r, p')
    (`gZ^k_h` with the inputs H_rp' for W_k^h; `gy` with the inputs A^h_rp' for W_O^h). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Exec1
 import TensorEngine.Proofs.AttentionHeads.Net
 

@@ -43,6 +43,10 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset", "Mathlib.Analysis.Calculus.Deriv.Basic",
+                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
 _STEP = "α t i * S t i j - e * β t * k t i * ∑ l, k t l * (α t l * S t l j) + β t * k t i * v t j"

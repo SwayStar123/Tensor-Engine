@@ -11,6 +11,8 @@
    a Gronwall recursion whose solution over L blocks is bounded uniformly in L iff |c| L and |c|² |η_W| L are
    (c = c0/L and η_W = η0 L: the engine's SGD rule for α = 1). For α < 1 this worst-case (spectral) argument grows
    as exp(8 c0 A L^(1−α)); the engine's claim for α ∈ [1/2, 1) rests on incoherence, not covered here. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.ResidualLimit.Net
 

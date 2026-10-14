@@ -10,7 +10,17 @@
    tokens), WV ⟂ ζ, WO ⟂ the value output, and the per-token recursion is exact:
      E ms(x_{l+1} t) = E ms(x_l t) + a² ko² sO² d kv² sV² E |ζ_t|²,
    with |ζ_t|² ≤ n γ² for every scores (weights nonnegative, summing to one). -/
-import Mathlib
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.NormNum
 import TensorEngine.Proofs.Composition.Lemmas
 
 open MeasureTheory ProbabilityTheory

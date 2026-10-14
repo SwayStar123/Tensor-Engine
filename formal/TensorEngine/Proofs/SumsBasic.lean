@@ -1,5 +1,8 @@
 /- The part of `Proofs/Sums.lean` with the lemmas that use neither the proven claims nor the rule model. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 
 open MeasureTheory ProbabilityTheory
 

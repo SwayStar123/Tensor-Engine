@@ -8,6 +8,7 @@
    the limit row map, which is measurable and polynomially bounded by `NonSmooth.pb_stG`; no atom hypothesis),
    so they have a finite second moment, and the limit of an outer average of the Adam form (`Outer.outerLim`) is
    Lipschitz in the outer row (`Fform_pl_relu`). The construction is by recursion over the events as before. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Ideal0
 import TensorEngine.Proofs.AdamRelu.IdealLLN
 

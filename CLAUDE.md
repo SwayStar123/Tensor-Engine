@@ -32,7 +32,7 @@ under one shared adaptive schedule, not a best constant-rate vector; marginal tr
 5. Optimizer calculus: how the update scales with the gradient (SGD linear; Adam / sign / Lion / Muon scale-invariant)
    sets the lr exponents, the abc-symmetry that applies, and where ε sits (ε tracks the quantity it is added to).
 6. Weight decay keeps decay the size of the update; on a fixed-radius sphere the radius replaces it.
-7. Batch / duration: SDE factors on top (lr, wd ∝ √(B/D); 1−β ∝ B/D; ε ∝ B^−½), per parameter data exposure (MoE
+7. Batch / duration: SDE factors on top; beta1/beta2 clocks follow each group's declared slow/hybrid/fixed memory class, per parameter data exposure (MoE
    experts see B·a/N). Complete(d)P's ε ∝ √(D/B) is a recorded disagreement (`tests/references.py`).
 
 Geometry is three independent choices (`geometry.py`): stream (pre-norm or nGPT's normalised stream), weight manifold /

@@ -40,10 +40,11 @@ class Grouped(Linear):
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
-                positions: Mono | None = None) -> Tensor:
+                positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
         """A stack of independent matrices of shape (group, *out, *in), one per member of ``group``. Batched if x's
         leading dim is ``group`` (y[g] = W[g] x[g], x dims (group, *in)), else broadcast (y[g] = W[g] x, x dims
-        (*in)). Output dims (group, *out). ``positions``: P_eff of the weight gradient (default: the graph's)."""
+        (*in)). Output dims (group, *out). ``positions``: P_eff of the weight gradient; ``uses``: its hard use count
+        (both default to the graph's)."""
         out = as_dims(out)
         batched = bool(x.dims) and x.dims[0] == group
         in_dims = x.dims[1:] if batched else x.dims
@@ -52,16 +53,18 @@ class Grouped(Linear):
         p = graph._param(name, out, in_dims, zero_init=zero_init, group_dims=(group,))
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
-                         positions=graph.positions if positions is None else positions)
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name))
 
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
-                     zero_init: bool = False, positions: Mono | None = None) -> Tensor:
+                     zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
         """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
         p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
-                         positions=graph.positions if positions is None else positions)
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name))
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):
@@ -128,7 +131,8 @@ class Grouped(Linear):
         lead = (group, inp) if batched else (inp,)
         if feats != lead:
             raise FrontendError(f"{node.name}: grouped_linear's input must have feature axes {lead}, not {feats}")
-        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name))
+        uses = builder.parameter_uses(node.name, feature_axis=(-2, -1))
+        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=uses)
         axes = x.axes[:-1] + [Axis("feat", out)] if batched else x.axes[:-1] + [Axis("feat", group), Axis("feat", out)]
         return Value(y, axes)
 

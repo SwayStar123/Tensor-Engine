@@ -2,6 +2,11 @@
    from `tensor_engine/claims/elementwise.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Elementwise.lean` checks they use no
    `sorry`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Gelu.Elementwise

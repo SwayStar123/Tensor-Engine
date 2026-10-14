@@ -1,5 +1,6 @@
 /- The causal softmax row over ℝ: its derivative along any differentiable curve of scores (the Jacobian-vector product
    `Ops.causalSoftmaxBackRow`, which is symmetric), and that it is Lipschitz in the scores (constant 2, sup norm). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.Limits.Defs
 

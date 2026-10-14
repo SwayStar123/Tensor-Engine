@@ -1,5 +1,8 @@
 /- The part of `Proofs/RuleCheck/LinkBundles.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepBasic
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.Link7

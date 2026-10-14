@@ -1,4 +1,8 @@
 /- The epsilon-dominant linearisation of Adam's first step in the positions model. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.StepConstants.Wishart
 
 open MeasureTheory ProbabilityTheory

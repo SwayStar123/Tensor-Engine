@@ -6,6 +6,7 @@
    nine families of Gram entries the chain reads (the other entries of the table never occur: the forms of these moments
    only involve the tags below); they are proved from the row map in `Gram.lean`. This file derives, tag by tag in the
    order of the program, the limit moments of the first two blocks and the step-2 score. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Limit
 import TensorEngine.Proofs.AttentionLimit.RowEval
 import TensorEngine.Proofs.AttentionLimit.Step2

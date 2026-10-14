@@ -1,5 +1,8 @@
 /- The part of `Proofs/TrainedAttention/Natural.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Quant
 import TensorEngine.Proofs.TrainedRules.Gauss
 import TensorEngine.Proofs.UpdateActions.Adam

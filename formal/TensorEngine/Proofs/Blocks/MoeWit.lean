@@ -4,6 +4,10 @@
    reads gate(r) act(u) of the expert's own limit logit and hidden pre-activation, whose standard deviations are
    √(1/ds) (`bell_router`). Result `moe_expert_witness`: the block average of the output energy y_0² converges in
    probability to a STRICTLY POSITIVE limit whenever the gate and the activation are not identically zero. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeTopK
 
 open MeasureTheory ProbabilityTheory Filter Topology

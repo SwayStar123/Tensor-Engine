@@ -1,6 +1,6 @@
 /- The part of `Proofs/RuleCheck/Forward3.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
-import Mathlib
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Rules.Claim
 
 set_option linter.unusedSimpArgs false

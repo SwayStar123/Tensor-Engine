@@ -8,6 +8,9 @@
    action is derived from claims.LINEAR_INIT_FORWARD when the change is independent of W0's rows (independent
    propagation, P = fan_in: `propAction_of_claim`); the update and grown actions are hypotheses here (the update
    structure's claim). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.Link3Basic
 
 set_option linter.unusedSimpArgs false

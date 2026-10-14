@@ -12,6 +12,9 @@
    Result (`block_master_pw`): for a piecewise test expression f of the K block rows whose kinks have no atom under the
    limit law, (1/m) Σ_j f(block j) → E f(blockZ) in probability, under rank stability of the embedded program (which
    holds with no hypothesis when no matrix is used twice before the horizon: `SingleUse.lean`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.Programs.NonSmooth.Thm
 

@@ -7,6 +7,7 @@
    is T executed SGD steps), `Init` (the sign-flip symmetry), `Limit` (the limits), `OneHot` (one-hot inputs), `FrozenEval` / `Dp0` /
    `FirstStep` (exact symmetry arguments on the frozen program: the first-step gradient at the attention logits and the
    first-step scores vanish in the limit). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionHeads
 import TensorEngine.Proofs.AttentionHeads.FirstStep
 import TensorEngine.Proofs.AttentionHeads.Grad

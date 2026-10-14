@@ -5,6 +5,9 @@
    zero (`zeroInit`: the independence is then trivial) they give every other conjunct (they do not mention W0), and
    `iPA` is supplied here from the operator-norm event instead (`msInt_init_of_event`). So the actions of the
    trained layer come with no independence at all. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.Node
 import TensorEngine.Proofs.TrainedRules.OpNorm
 import TensorEngine.Proofs.UpdateActions.Actions

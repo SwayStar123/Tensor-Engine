@@ -28,9 +28,10 @@ material"):
   proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
   `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
   `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
-  area's `Proofs/<Area>.lean` also imports every module holding a theorem its axiom check prints. A module that no
-  longer reaches Mathlib through a project import imports `Mathlib` itself: narrower Mathlib imports change the order
-  instances load in, and with it the instance terms inside statements (it changed 12 `AdamBatch` statements);
+  area's `Proofs/<Area>.lean` also imports every module holding a theorem its axiom check prints. Mathlib imports
+  are focused (no umbrellas); a module keeps its own, and when a dropped project import took away a Mathlib module
+  defining a constant its declarations use, imports it directly, so no closure grows and statements keep their
+  instances (losing one changed 12 `AdamBatch` statements);
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
   other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
@@ -975,7 +976,7 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
-  - `Assumptions.positionsRank`;
+  - `Assumptions.usesRank`;
   - `lowerOK` excludes pretrained weights;
   - the branch-level coverage gate (`tests/branch_coverage.py`).
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared

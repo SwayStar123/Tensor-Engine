@@ -1,6 +1,7 @@
 /- Non-vacuity witness, part 6: every hypothesis of `mlp2_relu_adam_trained_natural` holds for the witness network, so the
    theorem has instances on a growing ray (Θ(N) hidden widths, independent Gaussian init at the engine's scales,
    trivial training history: every step is zero). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Trunc
 import TensorEngine.Proofs.TrainedRules.WitnessNet2
 

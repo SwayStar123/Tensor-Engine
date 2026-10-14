@@ -4,6 +4,10 @@
    over N(0, S) written as √S Z (`gaussK`, Z standard Gaussian in ℝ^K, √S = `CFC.sqrt`; for a positive semi-definite
    S the law does not depend on the factor, `RatesPair.gaussK_eq_factor`). No proofs here: they are in
    `Proofs/RatesPair/*.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Rates.PairDefs
 

@@ -12,6 +12,9 @@
    `linprog_limit`: if every coefficient is pseudo-Lipschitz in the moments (`PlT`), the program is mean-square
    stable and `netsorGenM_master_frozen` applies: every degree-1 average and every moment converges in probability
    (no rank, pivot or nondegeneracy hypothesis). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

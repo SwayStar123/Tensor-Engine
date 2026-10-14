@@ -1,6 +1,12 @@
 /- Gaussian entries give the moment fields of the forward claim: an init matrix W0 = sd Z with Z of independent
    standard Gaussian entries has L² entries, orthogonal entries within a row and second moment sd². -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.ElementwiseBasic
 
 set_option linter.unusedSimpArgs false

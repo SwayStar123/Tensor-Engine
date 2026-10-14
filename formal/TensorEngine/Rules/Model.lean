@@ -50,9 +50,14 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "gain" then
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
                                                      ("noise", one)]) a
-  if op.kind == "lerp" || op.kind == "residual" then
+  if op.kind == "lerp" then
     let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  if op.kind == "residual" then
+    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
+    let activation ← pick (← GAIN_PARAM_GRADIENT.exponent
+      [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+    return factor.add activation
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"

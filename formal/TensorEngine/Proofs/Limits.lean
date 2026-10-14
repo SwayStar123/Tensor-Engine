@@ -9,6 +9,8 @@
    layers through the product structure of the weight law; the induction over depth), `Limits/Netsor.lean`
    (pseudo-Lipschitz test functions; one instruction of a program in which every matrix is used once;
    the induction over instructions). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Limits
 import TensorEngine.Proofs.Limits.Netsor
 

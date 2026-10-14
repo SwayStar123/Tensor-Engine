@@ -1,5 +1,6 @@
 /- Index arithmetic of the normalised MLP program's layout (`Defs.lean`) and the facts about which G-vars and moments the
    row functions read (congruence lemmas), used to identify the program's G-vars and moments with the executed network. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Defs
 
 open MeasureTheory ProbabilityTheory Finset

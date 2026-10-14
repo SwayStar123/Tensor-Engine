@@ -3,6 +3,10 @@
    claim has an exponent reading) per claim. The probability is in `Proofs/Dropout/*.lean`: the centred mask and
    the factorisation of `E[g(masks) h(data)]` through independence (`Basic`), the product of two independent
    masks and the fresh-pair identities (`Pair`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Dropout
 import TensorEngine.Proofs.Dropout.Pair
 

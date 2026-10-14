@@ -42,10 +42,11 @@ theorem upperSum_flatMap_pair {α : Type} (l : List α) (f g : α → Exp) {q q1
   rw [sum_map_flatMap_pair, List.map_append, List.sum_append, List.map_map, List.map_map]
 
 /-- The own-update terms of a normalised residual's delta: the step's update times the stream and the branch. -/
-def ownTerms (mu : Option Exp) (ods : List Exp) (x y : Exp) : List (Option Exp) :=
+def ownTerms (k : Exp) (mu : Option Exp) (ods : List Exp) (x y : Exp) : List (Option Exp) :=
   match mu with
   | none => []
-  | some m => ods.flatMap fun gain => [sumOpt [some m, some gain, some x], sumOpt [some m, some gain, some y]]
+  | some m => ods.flatMap fun gain =>
+    [sumOpt [some k, some m, some gain, some x], sumOpt [some k, some m, some gain, some y]]
 
 theorem keep_map_sumOpt_none (c : Exp) (l : List Exp) :
     keep (l.map (fun gain => sumOpt [some c, some gain, none])) = [] := by
@@ -59,8 +60,9 @@ theorem keep_map_sumOpt_some (c b : Exp) (l : List Exp) :
   | nil => rfl
   | cons a l ih => simp only [List.map_cons] at ih ⊢; rw [← ih]; rfl
 
-theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
-    keep (ownTerms (some m) l x y) = l.flatMap fun gain => [(m.add gain).add x, (m.add gain).add y] := by
+theorem keep_ownTerms (k m x y : Exp) (l : List Exp) :
+    keep (ownTerms k (some m) l x y) =
+      l.flatMap fun gain => [((k.add m).add gain).add x, ((k.add m).add gain).add y] := by
   induction l with
   | nil => rfl
   | cons a l ih =>

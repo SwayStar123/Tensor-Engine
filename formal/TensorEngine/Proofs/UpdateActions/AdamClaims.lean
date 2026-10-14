@@ -1,4 +1,9 @@
 /- The part of `Proofs/UpdateActions/Adam.lean` with the results that use proven claims. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Calculus
 import TensorEngine.Proofs.UpdateActions.Adam
 

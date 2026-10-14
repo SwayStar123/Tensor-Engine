@@ -5,6 +5,9 @@
    Gaussian operator-norm event and the base point's lower-bound event (`low`). What remains hypotheses: the structural
    facts (sizes positive, multipliers, ε ≥ 0, gains' base bounds, the query row), the base point's forward claims
    (`fS`, `fZ`, `fU`), integrability, and the lower bounds of the two norms' inputs on E. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.NaturalBasic
 import TensorEngine.Proofs.UpdateActions.AdamClaims
 

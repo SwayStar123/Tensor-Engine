@@ -1,5 +1,6 @@
 /- The trained 2-hidden-layer ReLU MLP + Adam: the engine's exponents bound every tensor's quantity and each channel's
    change on the operator-norm event, without gradient independence (`rule_model_mlp2_trained`). -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.ConcreteModel
 import TensorEngine.Proofs.RuleCheck.LinkNode
 import TensorEngine.Proofs.TrainedRules.Mlp2ThmBasic

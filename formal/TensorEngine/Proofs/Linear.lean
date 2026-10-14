@@ -2,6 +2,12 @@
    from `tensor_engine/claims/linear.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Linear.lean` checks they use no
    `sorry`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Linear
 import TensorEngine.Proofs.AttnCalc2.Grown
 import TensorEngine.Proofs.Common

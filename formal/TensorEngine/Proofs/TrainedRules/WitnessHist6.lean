@@ -2,6 +2,9 @@
    matrices' steps depend on the readout's init, as for Adam (WitnessHist5), at the same two single-entry draws.
    The nonzero step follows from the general executed rank-one formula: at the single-entry draw every gradient matrix
    is a positive multiple of e_0 e_0^T, whose direction has positive (0, 0) entry. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.TrainedRules.WitnessHist4
 import TensorEngine.Proofs.TrainedRules.WitnessHist5

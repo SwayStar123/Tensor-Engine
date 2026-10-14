@@ -1,5 +1,7 @@
 /- The trained 2-hidden-layer ReLU MLP + Adam with Gaussian init: the engine's exponents bound the network's own
    changes on the operator-norm event (probability 1 - O((9 e^-8)^width)), for any training history. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Gauss
 import TensorEngine.Proofs.TrainedRules.Mlp2Thm
 import TensorEngine.Proofs.TrainedRules.Trunc

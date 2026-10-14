@@ -3,6 +3,8 @@
    The model reads the norm input's forward scale as exact; here that is: the input's mean square is at least xlow
    for every draw and its expectation at most Cx xlow (it concentrates within a constant factor), with xlow having the
    input's scale from below. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic

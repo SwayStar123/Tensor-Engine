@@ -8,6 +8,8 @@
    bz B+10, zz B+11. The bounds (Bd support dependence) of the forms of block t:
      Hf: (B, B); Z: (B+2, B+3); A: (B+2, B+4); Y: (B+6, B+5); v: (B, B); gy: (B, B+7);
      gA: (B+9, B+8); gZ: (B+9, B+10); gH: (B+11, B+12). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionHeads.Forms
 import TensorEngine.Proofs.AttentionLimit.ExecGen
 

@@ -14,6 +14,9 @@
    * change per channel: the three terms dP·V, P·dV, dP·dV, each bounded for EVERY draw by Cauchy–Schwarz
      (`attend_ms_le`: ms ≤ T² ms(a) avgMs(b), the engine's aligned gain G = T²), then the expectation of the product of
      the two random mean squares by `ProdBound` (independence, or one of them concentrated). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Attend
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 

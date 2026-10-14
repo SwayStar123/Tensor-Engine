@@ -12,6 +12,7 @@ import torch
 
 from .graph import Graph, Param
 from .parameterize import Rule
+from .sde import Undetermined
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 
@@ -20,6 +21,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
                  engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = (),
                  base_weight_decay: float | None = None,
+                 base_betas: tuple[float, float] = (0.9, 0.99),
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like
@@ -35,9 +37,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: also give each group a
     ``weight_decay``, the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere): decay as torch.optim.AdamW and `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
+    ``base_betas`` are rendered by scaling each complement, ``1 - beta``, by its rule.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
+    if len(base_betas) != 2:
+        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
@@ -49,7 +54,21 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rules[name]
         if rule.lr is None:
             continue        # a frozen engine parameter: no lr
+        for coefficient in ("lr", "eps", "weight_decay"):
+            value = getattr(rule, coefficient)
+            if isinstance(value, Undetermined):
+                raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
+        beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
+        if any(factor is None for factor in beta_factors):
+            raise ValueError(f"{name}: trainable parameter has no beta clock rule")
+        betas = tuple(1 - (1 - beta) * factor.value(ratios)
+                      for beta, factor in zip(base_betas, beta_factors))
+        invalid = [(index, beta) for index, beta in enumerate(betas, 1) if beta < 0 or beta >= 1]
+        if invalid:
+            index, beta = invalid[0]
+            raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+        group["betas"] = betas
         if base_eps is not None and rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
         if base_weight_decay is not None:

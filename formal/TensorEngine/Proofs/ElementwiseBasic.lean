@@ -1,4 +1,11 @@
 /- The part of `Proofs/Elementwise.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
+import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.Elementwise
 
 open MeasureTheory ProbabilityTheory

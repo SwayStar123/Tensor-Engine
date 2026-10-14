@@ -1,4 +1,7 @@
 /- The part of `Proofs/TrainedRules/Node.lean` with the results that evaluate the rule model, from proven claims. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.Link7Rule
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Proofs.TrainedRules.Gain

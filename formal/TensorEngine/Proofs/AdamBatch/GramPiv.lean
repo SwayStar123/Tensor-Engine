@@ -12,6 +12,7 @@
    Σ_j λ_j x_(a0,j) (Σ_b' y_b' x_(b',j)) = 0 for every a0, with λ_j the (positive) derivative of Adam's update in its
    newest entry (`adS_newest_deriv`), y_b = act'(H_b) ≠ 0 and y_b' = −β_b' act'(H_b') for b' < b. Summing against y gives
    Σ_j λ_j (Σ_b' y_b' x_(b',j))² = 0, so Σ_b' y_b' x_b' = 0 and y = 0 (`dual_zero`, K nonsingular): contradiction. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Diag
 import TensorEngine.Proofs.AdamBatch.GramDefs
 import TensorEngine.Proofs.AdamBatch.SpanDeriv

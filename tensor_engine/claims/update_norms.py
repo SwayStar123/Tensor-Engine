@@ -22,6 +22,7 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "UpdateNorms"
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
 
 # the row / column l2 normalisations of the balanced update, on (m x n) matrices (Lean: x / 0 = 0, so a zero row or
 # column stays zero)

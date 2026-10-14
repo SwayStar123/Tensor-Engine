@@ -1,5 +1,6 @@
 /- The part of `Proofs/TrainedAttention/Final.lean` with the results that evaluate the rule model, from proven
    claims. -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.TrainedAttention.Claims6
 import TensorEngine.Proofs.TrainedAttention.FinalClaims
 import TensorEngine.Proofs.TrainedAttention.FinalModel

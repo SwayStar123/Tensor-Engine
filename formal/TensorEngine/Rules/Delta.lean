@@ -101,10 +101,12 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let branchChange ← nth dxs 1 "dxs[1]"
     let how := opDepthCoherencePolicy op a ctx.channel
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how Exp.one
-    let k ← residualFactor op p (← ctxFactor ctx)
+    let factor ← ctxFactor ctx
+    let k ← residualFactor op p factor
     let own := match mu with
       | none => []
-      | some m => overDepth.flatMap fun gain => xs.map fun x' => sumOpt [some m, some gain, some x']
+      | some m => overDepth.flatMap fun gain => xs.map fun x' =>
+        sumOpt [some factor, some m, some gain, some x']
     return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
   if kind == "dropout" then
     let r ← ctxFactor ctx

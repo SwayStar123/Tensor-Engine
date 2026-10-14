@@ -9,7 +9,10 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Sums"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset",
+                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SUM_OF_MEAN_PLUS_NOISE = Claim(
     name="sum_of_mean_plus_noise",

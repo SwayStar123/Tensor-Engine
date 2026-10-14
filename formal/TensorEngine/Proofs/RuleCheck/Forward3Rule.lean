@@ -1,4 +1,5 @@
 /- The part of `Proofs/RuleCheck/Forward3.lean` with the results about the rule model's records and helpers. -/
+import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.ScaleRule
 
 set_option linter.unusedSimpArgs false

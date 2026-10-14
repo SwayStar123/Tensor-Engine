@@ -2,6 +2,7 @@
    init weights or on training) with a gain gW (init matrix, operator norm), sW (Adam's step, bounded entries), tW
    (the grown part); from them, every tensor and channel change of a block is bounded by constants times the mean
    square of the stream change it reads, and the stream's change by a discrete Gronwall inequality. No independence. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedDeep.BoundsBasic
 

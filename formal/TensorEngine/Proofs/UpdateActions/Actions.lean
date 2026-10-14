@@ -2,6 +2,9 @@
    and on the grown part, for every draw (so with no independence between the step and the layer's input or changes:
    the step may depend on them in any way). `ActionsField` is that field as a Prop; `actions_of_opBound` produces it from
    `OpBound` of ΔW and of G and the model's scales. The optimizers' lemmas (Adam / sign, Muon, SGD) supply the bounds. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Link4Basic
 import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.UpdateActions.Core

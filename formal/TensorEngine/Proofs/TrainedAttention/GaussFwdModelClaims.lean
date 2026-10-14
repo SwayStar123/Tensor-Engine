@@ -1,5 +1,10 @@
 /- The part of `Proofs/TrainedAttention/GaussFwd.lean` with the results that evaluate the rule model, from proven
    claims. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussBaseModelClaims
 import TensorEngine.Proofs.TrainedAttention.GaussFwdClaims
 

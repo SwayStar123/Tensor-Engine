@@ -7,6 +7,9 @@
    * μP (m = 1/n, lrU = lrV = η n): h̄' − h̄ = −η χ (⟨ξ,ξ̄⟩/d) v ⊙ φ'(h) (Θ(1) per coordinate) and
      f' = (1/n) Σ_i stepMap(χ, row i) (`outAfter_mup`); NTK (m = 1/√n, lr = η): the same change times n^(-1/2)
      (`featureChange_ntk`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Training.Defs
 

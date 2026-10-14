@@ -3,6 +3,10 @@
    the layer inputs (ms a, ⟨a, a'⟩, ms a') to its limit; each step is `entry_bound` (φ bounded and Lipschitz, the
    limit covariance non-degenerate). Consequences for the pre-activations: the cross term ⟨h, h'⟩_n
    (`pair_cross_mse`) and Lipschitz test functions of the pair (`pair_test_mse`), with their L¹ forms. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Rates.L1
 import TensorEngine.Proofs.Rates.PairLayer
 

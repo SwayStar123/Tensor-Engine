@@ -3,6 +3,8 @@
    sphere), and ≤ 2 (ms N(x+d) + ms N(x)) ≤ 4 (saturated). Elementary (Cauchy–Schwarz and the triangle inequality for
    √(ms + ε)); no claim of another area states it, so it is proved here. These are the two readings the model's norm
    delta takes (`delta`, kind norm: relative unless above the saturated bound). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Norm
 
 set_option linter.unusedSimpArgs false

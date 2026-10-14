@@ -1,5 +1,6 @@
 /- The part of `Proofs/TrainedDeep/Bounds.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Net
 import TensorEngine.Proofs.TrainedRules.OpNorm
 

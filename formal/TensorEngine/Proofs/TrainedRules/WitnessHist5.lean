@@ -8,6 +8,9 @@
    with a one in their (0,0) entry and zeros elsewhere (scaled by the init scales), so the check is explicit.
    Hence the steps are neither zero nor functions of the earlier layers' init alone. (Only the (0, 0) entries are
    checked: this shows non-triviality, not the size of the step; the size is the theorem's content.) -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.WitnessHist3
 
 set_option linter.unusedSimpArgs false

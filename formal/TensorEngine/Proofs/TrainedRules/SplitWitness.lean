@@ -3,7 +3,15 @@
    depends on Z, and is not independent of it) and an independent part e (independent Gaussian entries), both nonzero
    (E b_j^2 = k^2 p, E e_j^2 = 1). All on one product space of independent standard Gaussians
    (`WitnessSpace.lean`): the entries of Z and of e are distinct coordinates. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Finset.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false

@@ -8,6 +8,9 @@
    * `relu_avg_limit`, `relu_net_avg_limit`: every degree-1 pseudo-Lipschitz average of the trained quantities
      (h1_t, relu(h1_t), h2_t, v_t, δh2_t: the network's own `netH1`, `netH2`, `netDelta2`, ...) converges to its
      expectation over the limit rows. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.CloseRelu
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

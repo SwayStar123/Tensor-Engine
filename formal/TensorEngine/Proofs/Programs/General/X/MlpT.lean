@@ -2,6 +2,10 @@
    nondegenerate (every needed pivot by the later-use pivot lemma `pivot_ne_of_dep`: the forward use of W at step t
    depends on the Gaussian coordinate of the transposed use at step t − 1, the transposed use at step t on that of
    the forward use at step t), so the NETSOR⊤+ master theorem and moment convergence apply (`mlpT_limit`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MPivot
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTanh

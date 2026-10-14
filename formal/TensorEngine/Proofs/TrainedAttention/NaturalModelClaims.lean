@@ -1,5 +1,8 @@
 /- The part of `Proofs/TrainedAttention/Natural.lean` with the results that evaluate the rule model, from proven
    claims. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.FinalModelClaims
 import TensorEngine.Proofs.TrainedAttention.Natural
 

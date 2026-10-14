@@ -1,5 +1,6 @@
 /- The part of `Proofs/TrainedAttention/Final.lean` with the results that evaluate the rule model (`forwardPrim`,
    `delta`, `backward`). -/
+import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.TrainedAttention.Claims5
 import TensorEngine.Proofs.TrainedAttention.Final
 

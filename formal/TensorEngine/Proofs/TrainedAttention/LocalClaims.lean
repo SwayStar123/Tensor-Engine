@@ -1,4 +1,5 @@
 /- The part of `Proofs/TrainedAttention/Local.lean` with the results that use proven claims. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Net
 import TensorEngine.Proofs.TrainedAttention.NormDet
 

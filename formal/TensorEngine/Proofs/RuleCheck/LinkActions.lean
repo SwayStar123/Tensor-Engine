@@ -8,6 +8,10 @@
      the rank m) with the entry scale s²/n (Σ Q² = m), the model's flat reading.
    The sign-like (Adam) action has no claim of this form (claims.SIGN_UPDATE_COHERENCE is about a Gaussian model of
    the step), so for Adam it stays a hypothesis. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.RuleCheck.Link7
 import TensorEngine.Proofs.Updates

@@ -3,6 +3,86 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Hard use counts cap Muon rank
+
+Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the
+axes over which a parameter is broadcast; parameter dimensions match input dimensions from the right, consuming
+repeated occurrences.
+
+## 2026-10-13 — Expert granularity moves routed-expert initialization
+
+Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,
+where g is expert granularity; RoPE changes no exponent. The corrected replicas' derived rows were regenerated, while
+preregistered rows remain unchanged.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
+## 2026-10-13 — Imposed scales respect additive forward maxima
+
+An imposed op scale constrains the maximum over its marked input's forward alternatives. A negative initialization
+exponent on one additive branch is valid when another branch remains at exponent zero; an alternative that raises the
+maximum conflicts. Normalised-residual learned-step initialization remains unresolved (P0.1).
+
+## 2026-10-13 — Fixed-dominant damping needs distinct response data
+
+The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its
+own stationary mean-response and integrated-covariance exponents must satisfy the same two matching equations; absent
+or incompatible data are undetermined, including through public parameterization.
+
+## 2026-10-13 — Fixed-filter transfer requires two response scalings
+
+Centring certifies only zero stationary bias; it does not determine a fixed filter's response or noise scaling. Given
+user-stated stationary mean-response exponent `r`, integrated-covariance exponent `c` and `h = batch / tokens`, a
+scalar learning-rate rule exists only when `2r - c = h`, and then has exponent `h - r`. Missing or incompatible data
+are undetermined. This matching is conditional on the unverified external analysis in `adam_clock_rule.md`.
+
+## 2026-10-12 — Optimizer response, not covariance, controls normalised updates
+
+The general coherence object applies the parameter's actual, history-dependent optimizer transform after summing all
+uses, retains the input intercept, and averages over explicit conditional states. Covariance overlap gives the same
+reading only for conditionally Gaussian coordinates (up to `2/pi` for a sign step at zero epsilon). Nonlinear
+RMS-normalised inputs can have coherent covariance but incoherent sign action, correcting the finding below.
+
+## 2026-10-12 — Conditional squared coherence, not unconditional covariance, controls first-step Adam
+
+Conditioning on the input Gram matrix and head-local state leaves a spherical input orientation under HL. The exact
+rotation second moment contains the average conditional overlap `E[χ²/ω]`; it cannot be replaced by the square of
+an unconditional overlap. A centred residual can therefore have zero unconditional covariance while retaining a
+positive coherent `n²` term. Effective-use probes now average `γ²/(S_qq w)` before inversion.
+
+HL limits this conclusion to downstream computations that read the inputs only through isotropic Gaussian
+projections and their Gram matrix. The external attention write-up also incorrectly claimed residual small-ball
+verification without restricting the target: choosing the target equal to the prediction makes either stated
+residual identically zero. The value theorem and all seven attention coefficients therefore remain open pending an
+explicit nondegenerate target/residual hypothesis and the score/upstream branch bounds.
+
+## 2026-10-12 — Composite transforms require one memory clock
+
+Every stateful component advanced with a composite transform's shared betas must declare the same memory class.
+Grafting therefore rejects mismatched norm and direction clocks, and actual-RMS normalisation rejects a stateful inner
+transform unless that inner transform is fixed too; reporting only one component would silently misstate execution.
+
+## 2026-10-12 — Optimizer memory is transform configuration
+
+The beta clocks and their response assumptions are properties of the executed optimizer recurrence. The transform is
+therefore their sole configuration source: training scales cannot override memory, and parameterization and execution
+read the same configured transform. Adam supports slow, hybrid and fixed recurrences; SGD supports slow and fixed;
+post-filter normalisers are fixed only.
+
+## 2026-10-12 — Batch / duration transfer depends on transform memory and response
+
+External follow-up, implemented but not empirically verified (`docs/research/adam_clock_rule.md`): optimizer memory is
+slow, hybrid or fixed per parameter group, with separate beta1/beta2 clocks, and slow-memory lr/decay follow the
+transform's declared output homogeneity. Adam's slow and post-filter normalisers' fixed defaults are unchanged.
+Fixed-memory factors require the transform's own centred stationary response, integrated covariance and nonzero
+susceptibility; sign response can vanish. Lion direct-gradient, rotating-frame and sphere-retraction terms remain
+undetermined where no such response is stated.
+
 ## 2026-10-13 — The public bisection reproduces both engine depth-rule arms
 
 `python -m experiments.prenorm_depth_alpha --external-bisection --n 64 --seeds 8` runs the shipped `GraphModel` /

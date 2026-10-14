@@ -4,6 +4,9 @@
    * `kernel_pos`: the Gaussian-process kernel recursion `Limits.kernel` (q_{l+1} = σ² E φ(√q_l Z)²) stays positive
      at every depth for any continuous, polynomially bounded φ that is not identically zero (σ ≠ 0, q_0 > 0): the
      integrand φ² is positive on a nonempty open set, which N(0, q) charges (q > 0). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Limits.Gaussian
 

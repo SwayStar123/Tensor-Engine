@@ -1,6 +1,9 @@
 /- Delta per-op hypotheses discharged from the proven claims, continued: a learned gain (claims.GAIN_DELTA), the
    softmax row (claims.SOFTMAX_DERIVATIVE, the change to first order), a product of independent factors
    (claims.MUL_DELTA + MUL_FORWARD). Semantics as in Link5.lean. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule

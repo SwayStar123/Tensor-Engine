@@ -2,6 +2,10 @@
    T_n(t) = Σ_{k<n} (−1)^k t^(2k+1) / (k! (2k+1)) (`taylorSt_real`), and (2/√π) T_n alternates around the true
    erf t (`erf_taylor_bounds`, from the Φ series brackets `ActLower.integral_bounds`: erf t = 2Φ(√2 t) − 1 =
    (2/√π) ∫_0^t e^{−s²} ds), so the loop's error is at most the next term: |erfPos t − erf t| ≤ 1e-40 for 0 ≤ t < 1. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ErfBridge.Loops
 import TensorEngine.Proofs.Gelu.CdfSeries
 

@@ -4,6 +4,10 @@
    matrix has input block size dh). Every block row (the stream vectors of the unused embeddings, q_p, k_p, v_p, u = W_O^T r) is then
    EXACTLY iid N(0, 1) across the m heads and the coordinates at every width, so the master theorem's limit is a
    Gaussian expectation over one head and the training moments' limits can be evaluated. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.Train
 

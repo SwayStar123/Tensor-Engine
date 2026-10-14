@@ -9,7 +9,8 @@
    δh2_b = ℓ_b'(f_b) v act'(h2_b) (scaled by n) and δx1_b = `Ops.linearT (1/√n) W δh2_b`. The batch-mean gradients
    (`gradV`, `gradW`, `gradU`) are the averages of these over b < B (`Grad.lean`: they are the coordinate
    derivatives of L through the executed ops). -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Ops
 
 open Finset

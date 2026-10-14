@@ -4,6 +4,9 @@
    * `netsor_master_reuse`: (1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) → E ψ(limStage k ξ), ξ ~ N(0, I_k), for the
      executed program (transfer through the exact resampling law of part I);
    * `nonDegenerate_of_used_once`: the hypothesis is vacuous when no matrix is used twice. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.Programs.ResampleLaw
 

@@ -10,9 +10,9 @@ are not checked; generated modules are reported, to be fixed in their source.
 
     python tools/lean_imports.py [--write] [--uses FILE]   # needs the built formal/ tree
 
-`--write` sets the project imports of the hand-written modules to the needed ones, and adds `import Mathlib` where
-Mathlib was reached only through a dropped import (narrower Mathlib imports change the order instances load in, and
-so the instance terms inside statements)."""
+`--write` sets the project imports of the hand-written modules to the needed ones. Their own external (Mathlib)
+imports stay; an external module that a dropped project import brought in is imported directly when the module's
+declarations use a constant it defines (so statements keep their instances). The external closure never grows."""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
 IMPORT = re.compile(r"^import\s+(\S+)\s*$", re.M)
+# Dependencies' headers may use the module system: in a `module` file only `public` imports reach its importers.
+EXTERNAL_IMPORT = re.compile(r"^(public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(\S+)\s*$", re.M)
 # Constants Lean realizes on demand (possibly in another module) for a declaration: they stand for it.
 REALIZED = re.compile(r"\.(eq_\d+|eq_def|eq_unfold|induct|induct_unfolding|mutual_induct|fun_cases|splitter|_sunfold|"
                       r"congr_simp|else_eq|_f|_unsafe_rec)$")
@@ -53,15 +55,17 @@ def run_lean(out: Path) -> None:
 
 
 class Uses:
-    """Project constants: module, source lines and the constants they use, with derived constants folded in."""
+    """Project constants: module, source lines, the project constants and external modules they use, with derived
+    constants folded in."""
 
     def __init__(self, path: Path):
-        self.module, self.lines, self.raw = {}, {}, {}
+        self.module, self.lines, self.raw, self.external = {}, {}, {}, {}
         for line in path.read_text(encoding="utf-8").splitlines():
-            name, module, l0, l1, used = line.split("\t")
+            name, module, l0, l1, used, external = line.split("\t")
             self.module[name] = module
             self.lines[name] = (int(l0), int(l1))
             self.raw[name] = used.split()
+            self.external[name] = external.split()
         self._owner: dict[str, str] = {}
         self._uses: dict[str, set[str]] = {}
 
@@ -147,6 +151,39 @@ def needed(uses: Uses, paths: dict[str, Path], closure) -> dict[str, set[str]]:
     return out
 
 
+class External:
+    """The dependencies' modules (Mathlib, ...) and the imports through which their declarations reach importers, read
+    from their sources under `.lake/packages`."""
+
+    def __init__(self):
+        self.files = {".".join(p.relative_to(pkg).with_suffix("").parts): p
+                      for pkg in (FORMAL / ".lake" / "packages").iterdir() for p in pkg.rglob("*.lean")
+                      if ".lake" not in p.relative_to(pkg).parts}
+        self._imports: dict[str, list[str]] = {}
+
+    def imports(self, m: str) -> list[str]:
+        if m not in self._imports:
+            p = self.files.get(m)
+            text = p.read_text(encoding="utf-8") if p else ""
+            module = re.search(r"^module\s*$", text, re.M) is not None
+            self._imports[m] = [x for public, x in EXTERNAL_IMPORT.findall(text) if public or not module]
+        return self._imports[m]
+
+    def closure(self, mods) -> set[str]:
+        seen, todo = set(), list(mods)
+        while todo:
+            m = todo.pop()
+            if m not in seen:
+                seen.add(m)
+                todo += self.imports(m)
+        return seen
+
+    def reduce(self, mods: set[str]) -> list[str]:
+        """The modules of `mods` no other module of `mods` imports (transitively): importing them reaches `mods`."""
+        below = set().union(*(self.closure(self.imports(m)) for m in mods)) if mods else set()
+        return sorted(mods - below)
+
+
 def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[str]]]:
     """Modules whose project imports are not the needed modules, transitively reduced: (extra, absent) imports.
     `write` sets them to the needed ones."""
@@ -161,8 +198,11 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         return memo[m]
 
     need = needed(uses, paths, closure)
-    umbrella = {m for m, p in paths.items() if re.search(r"^import Mathlib\s*$", p.read_text(encoding="utf-8"), re.M)}
     roots = {x for m, imps in graph.items() if m.startswith("TensorEngine.Axioms.") for x in imps}
+    external = External()
+    used_external = defaultdict(set)
+    for c, mods in uses.external.items():
+        used_external[uses.home(c)] |= {x for x in mods if x in external.files}
     wrong = {}
     for m, p in sorted(paths.items()):
         text = p.read_text(encoding="utf-8")
@@ -174,13 +214,16 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         wrong[m] = (sorted(set(graph[m]) - set(keep)), sorted(set(keep) - set(graph[m])))
         if write and "GENERATED" not in "".join(text.splitlines()[:2]):
             lines = text.splitlines()
-            first = next(i for i, line in enumerate(lines) if line.startswith("import "))
-            lines = [line for line in lines if not (line.startswith("import ") and line.split()[1] in paths)]
-            new = [f"import {x}" for x in keep]
-            if closure(m) & umbrella and not set().union(*(closure(x) for x in keep)) & umbrella \
-                    and "import Mathlib" not in lines:
-                new.insert(0, "import Mathlib")
-            lines[first:first] = new
+            at = [i for i, line in enumerate(lines) if line.startswith("import ")]
+            if at != list(range(at[0], at[-1] + 1)):
+                raise ValueError(f"{p}: the import lines are not one block")
+            own = [line.split()[1] for line in lines if line.startswith("import ") and line.split()[1] not in paths]
+            reached = lambda mods: external.closure(own + [x for y in mods for z in closure(y)
+                                                           for x in IMPORT.findall(paths[z].read_text(encoding="utf-8"))
+                                                           if x not in paths])
+            lost = external.reduce(used_external[m] & reached(graph[m]) - reached(keep))
+            block = [f"import {x}" for x in own + lost + keep]
+            lines[at[0]:at[-1] + 1] = block
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
 

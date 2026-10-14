@@ -1,6 +1,9 @@
 /- Stability of programs (round 3): averages (1/n) Σ_i f(G_i) of a pseudo-Lipschitz test function transfer
    between two width-indexed random arrays whose columns are close in mean square (`avg_transfer`,
    `avg_limit_transfer`). Statement list: `Stability/Perturb.lean`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Stability.Basic
 

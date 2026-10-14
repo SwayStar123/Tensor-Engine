@@ -10,6 +10,7 @@
    The per-op theorems read sizes through `n_exact`-style real counts `N^v`; a Θ count enters a claim's hypothesis
    (a bound ms ≤ g² / n, a lower bound c n qx ≤ ...) and is converted by the bound that points the right way
    (`SizeTheta.lower_le`, `SizeTheta.le_upper`), the constants absorbed into the claim's constant. -/
+import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 import TensorEngine.Proofs.RuleCheck.Scale
 
 set_option linter.unusedSimpArgs false

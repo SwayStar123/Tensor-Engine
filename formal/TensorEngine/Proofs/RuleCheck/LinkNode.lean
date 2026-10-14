@@ -4,6 +4,9 @@
    init rows are independent of its input and of the input's changes: that holds at init, and for the changes under
    the gradient-independence assumption (Yang's GIA), NOT for a network actually trained by backpropagation (the
    step of an earlier layer depends on this layer's init weights through the backward pass). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.Link3
 import TensorEngine.Proofs.RuleCheck.Link4
 import TensorEngine.Proofs.RuleCheck.Link5

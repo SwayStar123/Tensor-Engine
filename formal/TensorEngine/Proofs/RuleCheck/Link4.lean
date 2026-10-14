@@ -3,6 +3,10 @@
    query row of scores), the causal softmax row under spread (bounded-score) attention, attention over
    mean-plus-noise values, and a two-part concatenation. The claims' own hypotheses remain hypotheses (stated in each
    docstring). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.RuleCheck.Link4Rule

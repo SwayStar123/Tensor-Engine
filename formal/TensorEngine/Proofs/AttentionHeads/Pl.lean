@@ -2,6 +2,8 @@
    (`attn_regular`): the forms are built from basis forms by sums and products with moments, the loss derivative
    (Lipschitz) of an output moment, the (constant) Gram scalars of the inputs, and softmax weights of score moments
    (2-Lipschitz). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionHeads.Forms
 import TensorEngine.Proofs.AttentionLimit.Softmax
 

@@ -1,6 +1,9 @@
 /- The deep transformer's residual sums with the engine's depth readings (round 4): `ResidualReal` for the dump's
    `Deep.ods` (shared and local: coherent L², prop: orthogonal L) from a base bundle with NO depth-sum hypothesis for the
    coherent channels, and the single orthogonality hypothesis of the propagated change. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Real
 
 set_option linter.unusedSimpArgs false

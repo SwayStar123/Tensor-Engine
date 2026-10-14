@@ -4,6 +4,8 @@
    0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`) and so do the pivot conditions of `pivot_bI_star` (tanh injective,
    tanh' > 0 and not constant, ℓ' < 0), so the executed outputs and trained averages after T μP Adam steps converge
    with no remaining hypothesis (`tanh_adam_out_limit`, `tanh_adam_avg_limit`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Adam.Pivots
 import TensorEngine.Proofs.Programs.Adam.Rank

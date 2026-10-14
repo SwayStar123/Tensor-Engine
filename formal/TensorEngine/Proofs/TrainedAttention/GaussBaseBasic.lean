@@ -1,5 +1,7 @@
 /- The part of `Proofs/TrainedAttention/GaussBase.lean` with the lemmas that use neither the proven claims nor the
    rule model. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.TrainedAttention.GaussMeas
 import TensorEngine.Proofs.TrainedAttention.NaturalBasic
 import TensorEngine.Proofs.TrainedRules.Natural

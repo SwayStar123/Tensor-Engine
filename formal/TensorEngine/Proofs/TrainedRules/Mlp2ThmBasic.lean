@@ -1,5 +1,6 @@
 /- The part of `Proofs/TrainedRules/Mlp2Thm.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Mlp2
 import TensorEngine.Proofs.TrainedRules.Node
 import TensorEngine.Proofs.TrainedRules.OpNorm

@@ -4,6 +4,10 @@
    sequences, and the base point's forward claim at the readout (its rows independent of the final norm's output at the
    base point: true at initialisation). Nothing is assumed about how any change depends on the init weights.
    From them: each layer's gains at every draw on E, and their bounds along the ray. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Ray
 import TensorEngine.Proofs.TrainedRules.OpNorm
 import TensorEngine.Proofs.UpdateActions.AdamClaims

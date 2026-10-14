@@ -4,6 +4,10 @@
    any input and change). What remains hypotheses are the forward claims at the base point, the sizes and scales, the
    integrability, and the shape of the trajectory (the step and grown part are Adam's executed directions of arbitrary
    gradient sequences with learning-rate bounds of the model's scales). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.LinkMlp2Basic
 import TensorEngine.Proofs.TrainedRules.Node
 import TensorEngine.Proofs.UpdateActions.Adam

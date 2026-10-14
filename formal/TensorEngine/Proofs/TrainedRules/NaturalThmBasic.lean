@@ -1,5 +1,7 @@
 /- The part of `Proofs/TrainedRules/NaturalThm.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.Natural
 
 set_option linter.unusedSimpArgs false

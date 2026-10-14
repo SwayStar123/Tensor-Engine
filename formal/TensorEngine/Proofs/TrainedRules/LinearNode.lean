@@ -5,6 +5,9 @@
    The forward value at the base point is as in `LinLayer.Claims` (claims.LINEAR_INIT_FORWARD: the base point's input
    independent of the layer's init rows: true at initialisation, not for a grown bias that was trained through the
    layer's own init weights). Sizes are Θ-bounds (`ThetaSize`), not exact powers. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.RuleCheck.Link7

@@ -4,6 +4,9 @@
    Gaussian charges open sets, `muStar_pos`). The program with the truncated scale s_δ(m) = 1/sqrt(max(m, δ)), δ = μ*/2
    (Lipschitz) agrees with the executed eps = 0 network on the event {μ_0 ≥ δ}, whose probability tends to 1
    (`cvp_of_good`), so the executed forward and backward quantities have the limits of the truncated program. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.InitScale
 import TensorEngine.Proofs.NormLimit.Scale
 

@@ -29,9 +29,12 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedAttention"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedAttention.Finding",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
+                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.HasLaw",
+                                 "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.TrainedAttention.Finding",
                                  "TensorEngine.Proofs.TrainedAttention.GaussProb",
                                  "TensorEngine.Proofs.TrainedAttention.ModelHdBasic")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedAttn.attnHd_trained_core", "Rules.TrainedAttn.attn_plain_trained_core",
     "Rules.TrainedAttn.head_energy_concentration", "Rules.TrainedAttn.headSq_concentration",
