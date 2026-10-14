@@ -121,11 +121,11 @@ class Sinkhorn(Primitive):
         mean over the source j, what `hyper_residual` and `mix` report): the whole map factors through the column sums
         s_k / (s_k + eps), so a source-constant cotangent passes only with the factor eps (zero for eps = 0;
         claims.SINKHORN_EXECUTED) and the centered part passes fully. Other copy axes: the whole gradient."""
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         axis, scale = op.attrs["rows"].name, op.attrs["eps_scale"]
         if op.attrs["cols"].name == axis and axis in sym.out_axes:
             part = sym.centered[axis]
-            terms = ([] if part is None else self.backward(op, xs, part, p, factor, a)) + (
+            terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + (
                 [] if scale is None else [grads[0] + scale])
             grads[0] = mono_max(terms) if terms else None
         return grads, [dict.fromkeys(sym.axes[0], grads[0])]

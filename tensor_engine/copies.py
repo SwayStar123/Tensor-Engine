@@ -136,8 +136,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
             dev[op.output] = mono_max(values) if values else None
         if dev == previous:
             return dev
-    raise DerivationError(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                          f"{MAX_STREAM_ITERATIONS} sweeps; last state: {dev}")
+    ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
+                      f"{MAX_STREAM_ITERATIONS} sweeps; last state: {dev}")
+    return dev
 
 
 # ----- gradients ----------------------------------------------------------------------------------------------------
@@ -201,7 +202,7 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
     out = [{} for _ in op.inputs]
     for axis in sym.out_axes:
         part = sym.centered.get(axis)
-        passed = None if part is None else primitive.backward(op, xs, part, p, factor, a)
+        passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
         dev = sym.out_dev.get(axis)
         rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
         if (primitive.affine and rho is None and op.param is not None and op.param.zero_init
@@ -220,12 +221,12 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
 
 def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
     """Centered VJPs for a bilinear map: ``d(J_i(other) g) = J_i(other) dg + J_i(dother) g``."""
-    grads = primitive.backward(op, xs, g, p, factor, a)
+    grads = rules.backward(op, xs, g, p, factor, a)
     out = [{}, {}]
     for i, other in ((0, 1), (1, 0)):
         for axis in sym.axes[i]:
             part = sym.centered.get(axis)
-            terms = [] if part is None else [primitive.backward(op, xs, part, p, factor, a)[i]]
+            terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
             dev = sym.devs[other].get(axis)
             if dev is not None:
                 terms.append(grads[i] + dev - xs[other])

@@ -144,7 +144,7 @@ class Mix(Primitive):
         s sum_k w_ik g_k deviates as the weights do (no producer fixes the sums over the targets) and passes the
         gradient's centered part."""
         from .. import copies
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
@@ -163,7 +163,7 @@ class Mix(Primitive):
             dev = sym.devs[0].get(axis)
             part = sym.centered.get(axis) if axis in targets else None
             terms = ([] if dev is None else [grads[1] + dev - xs[0]]) + (
-                [] if part is None else [self.backward(op, xs, part, p, factor, a)[1]])
+                [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
 

@@ -1666,8 +1666,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
         if found == deviations:
             return ctx, fwd, change, streams
         deviations = found
-    raise DerivationError(f"copy deviations did not reach a fixed point within {MAX_STREAM_ITERATIONS} rounds; "
-                          f"last state: {deviations}")
+    ctx.issues.append(f"copy deviations did not reach a fixed point within {MAX_STREAM_ITERATIONS} rounds; "
+                      f"last state: {deviations}")
+    return ctx, fwd, change, streams
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],

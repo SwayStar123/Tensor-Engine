@@ -35,11 +35,11 @@ class Residual(Primitive):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
         if _normalized(op):
             return super().copy_backward(op, xs, g, p, factor, a, sym)
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{} for _ in op.inputs]
         for axis in sym.out_axes:
             part = sym.centered.get(axis)
-            passed = None if part is None else self.backward(op, xs, part, p, factor, a)
+            passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
             for i in range(len(op.inputs)):
                 if axis in sym.axes[i]:
                     centered[i][axis] = None if passed is None else passed[i]

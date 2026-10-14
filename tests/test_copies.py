@@ -147,7 +147,7 @@ def test_copy_onset_uses_the_named_parameter_transform():
     assert adam.deficit["W_pre1"] == (Mono.of(width="-1/4"),)
     assert linear.undetermined_after is None
 
-def test_copy_deviation_nonconvergence_is_an_error(monkeypatch):
+def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
     sweep_changes = solve._sweep_changes
 
     def converged_changes(*args):
@@ -159,8 +159,8 @@ def test_copy_deviation_nonconvergence_is_an_error(monkeypatch):
 
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_sweep_changes", converged_changes)
-    with pytest.raises(DerivationError, match="copy deviations along n.*fixed point"):
-        derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    assert any("copy deviations along n" in issue and "fixed point" in issue for issue in d.issues)
 
 
 def test_trained_copy_deviation_nonconvergence_is_an_error(monkeypatch):

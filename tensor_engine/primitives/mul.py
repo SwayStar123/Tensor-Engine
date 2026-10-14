@@ -34,7 +34,7 @@ class Mul(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}, {}]
         for i, other in ((0, 1), (1, 0)):
             for axis in sym.axes[i]:

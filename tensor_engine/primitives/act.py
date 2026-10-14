@@ -59,13 +59,13 @@ class Act(Primitive):
         """First-order centering of ``phi'(x) g``: ``phi'(x) dg + phi''(x) dx g``."""
         from ..exponents import mono_max
 
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]
         for axis in sym.axes[0]:
             terms = []
             part = sym.centered.get(axis)
             if part is not None:
-                terms.extend(self.backward(op, xs, part, p, factor, a))
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             activation = ACTIVATIONS[op.attrs["fn"]]
             if dev is not None and not activation.preserves_values:

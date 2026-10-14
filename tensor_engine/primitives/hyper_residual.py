@@ -186,7 +186,7 @@ class HyperResidual(Primitive):
         part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
         on the branch."""
         from .. import copies
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         axis = op.inputs[0].dims[0].name
         if axis not in sym.out_axes:

@@ -304,8 +304,8 @@ class Primitive:
         `backward`, and
         for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
-        from .. import copies
-        grads = self.backward(op, xs, g, p, factor, a)
+        from .. import copies, rules
+        grads = rules.backward(op, xs, g, p, factor, a)
         if not self.affine:
             return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)

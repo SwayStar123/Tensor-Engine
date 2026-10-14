@@ -1664,11 +1664,11 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
     assert _attribute_corpus() is _attribute_corpus()
     assert collected()[0] is queries
-    assumptions = [args[-2] for args, _ in calls]
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -2026,7 +2026,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
-    assert dict(args[-2].update_ranks)[args[2].param.name] != USES_RANK
+    assert dict(args[9].update_ranks)[args[2].param.name] != USES_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
         _assert_attribute_encoding({key: witnesses[key]})
 

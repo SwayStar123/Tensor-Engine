@@ -56,11 +56,11 @@ class Softmax(Primitive):
         """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
         from ..exponents import mono_max
 
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]
         for axis in sym.axes[0]:
             part = sym.centered.get(axis)
-            terms = [] if part is None else self.backward(op, xs, part, p, factor, a)
+            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
             dev = sym.devs[0].get(axis)
             if dev is not None:
                 terms.append(grads[0] + dev - xs[0])

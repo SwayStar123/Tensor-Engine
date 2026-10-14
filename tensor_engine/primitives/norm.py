@@ -96,13 +96,13 @@ class Norm(Primitive):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
         from ..exponents import mono_max
 
-        grads = self.backward(op, xs, g, p, factor, a)
+        grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]
         for axis in sym.axes[0]:
             terms = []
             part = sym.centered.get(axis)
             if part is not None:
-                terms.extend(self.backward(op, xs, part, p, factor, a))
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
             dev = sym.devs[0].get(axis)
             if dev is not None:
                 # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
