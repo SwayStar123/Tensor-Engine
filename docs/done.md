@@ -1,4 +1,11 @@
 # Done
+- **Frontier execution and replicas (2026-10-11).** Added frozen-table hash routing, persistent Quantile Balancing,
+  explicit-scale aux-free bias state, expert granularity, and partial RoPE at token/block positions. Discrete routing
+  validates tables and token IDs; derived propagation rows now trace the corrected replicas.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.

@@ -142,6 +142,13 @@ def test_rope_rotates_the_last_dim_for_any_number_of_feature_dims(features):
     assert torch.allclose(y, torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1))
 
 
+def test_rope_rejects_an_odd_rotary_dimension():
+    from tensor_engine import torch_ops
+
+    with pytest.raises(ValueError, match=r"rope: rotary feature dimension must be even, got 3"):
+        torch_ops.rope(torch.randn(2, 4, 3), lead=0)
+
+
 def test_tied_uses_get_their_own_unit_scale_base_gain():
     """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
     (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
