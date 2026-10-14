@@ -1,4 +1,8 @@
 # Done
+- **P0.10.10 CompleteP table transcription (2026-10-14).** Checked every source-anchored α = 1 and α = ½ AdamW
+  cell, including both LayerNorm parameters, on a centered-LayerNorm, random-bias, ReLU-squared fixture with fixed
+  head dimension, logits divided by model width, and a recorded ALiBi table. Exact constant sizes are unverified.
+
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
 

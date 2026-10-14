@@ -3,6 +3,29 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — CompleteP fixture now records centered norms, random biases, and ALiBi
+
+The CompleteP reference fixture now uses centered LayerNorm with independently trained gain and bias, initializes
+hidden and norm biases at unit scale, and records ALiBi as a fixed-table score offset. The previously reported
+query/key exponent differences persist. Literal head dimension 64 and FFN ratio 4 are below the exponent IR's
+resolution and remain unverified by this fixture.
+
+## 2026-10-14 — CompleteP literal score scaling changes the query/key rules
+
+CompleteP's literal attention score factor $1/N$, with fixed head dimension, changes the engine's query/key rules from
+the shared hidden-weight row in Table 1. At $\alpha=1/2$, the engine derives query/key LR
+$\min(L^{-1/2},N^{-1})$, epsilon $L^{-1/2}N^{-2}$, decay $\max(L^{1/2},N)$, and query/key-bias LR
+$\min(L^{-1/2}N,1)$. At $\alpha=1$, query/key epsilon is $L^{-1}N^{-2}$. These exact symbolic differences are
+conditional on the fixture, which cannot yet represent ALiBi's width-varying head table.
+
+## 2026-10-14 — CompleteP and engine differ on α = ½ hidden decay
+
+CompleteP prescribes hidden AdamW lr proportional to L^-½ n^-1 but decay λ proportional to n, so lr·λ is
+proportional to L^-½. The engine prescribes weight decay proportional to L^½ n and therefore keeps lr·wd
+depth-independent. This is a differing decay desideratum, not an engine bug or a reason to special-case the engine:
+CompleteP explicitly chooses no depth correction to λ, whereas the engine's update-radius rule keeps the decay step
+commensurate with the learned step. At α = 1 the factors agree.
+
 ## 2026-10-13 — Expert granularity moves routed-expert initialization
 
 Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,
