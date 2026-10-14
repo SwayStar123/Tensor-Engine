@@ -28,6 +28,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from .prenorm_scaffolding import BETAS, D, EPS0, EPS_NORM, ETA
 
 T, HD, HFIX, D0 = 6, 8, 4, 4    # positions, head_dim (growing heads), head count (fixed heads), input features
+WD0 = 0.1                       # weight decay base constant (lr * wd = ETA * WD0 per step for every group)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -53,7 +54,8 @@ def _derived(scale_heads, qk_norm):
 def test_engine_rules_are_the_theorems_scales(qk_norm):
     """`PTAdam`'s alpha = 1 scales are the engine's derivation for `deep_transformer(scale_heads=False)` under Adam: multipliers
     1, the embedding's init and lr width^0, every block matrix's init width^-1/2 and lr width^-1, every gain's lr width^0,
-    the score factor width^-1 (`hκ`: κ n = O(1)) and the residual factor depth^-1."""
+    every group's lr times weight decay width^0 (`AWLay`: 0 <= η λ <= 2 with O(1) base constants), the score factor
+    width^-1 (`hκ`: κ n = O(1)) and the residual factor depth^-1."""
     rules, factors = _derived(False, qk_norm)
     exps = lambda m: (m.get("width"), m.get("depth"))                                               # noqa: E731
     mats = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
@@ -66,6 +68,8 @@ def test_engine_rules_are_the_theorems_scales(qk_norm):
         assert exps(rules[k].init_std) == (-0.5, 0) and exps(rules[k].lr) == (-1, 0), k
     for k in gains:
         assert exps(rules[k].lr) == (0, 0), k
+    for k in mats + gains + ("embed",):
+        assert tuple(a + b for a, b in zip(exps(rules[k].lr), exps(rules[k].weight_decay))) == (0, 0), k
     assert exps(factors["scores"]) == (-1, 0)
     assert exps(factors["res_attn"]) == exps(factors["res_mlp"]) == (0, -1)
 
@@ -77,8 +81,9 @@ def _norm(x, dim=-1, eps=EPS_NORM):
 class _Transformer:
     """x -> embed -> [ln_attn, W_q W_k W_v, (QK-norm), causal softmax(κ q.k), W_o ; ln_mlp, W_up, gelu, W_down] x L
     (multiplier 1/L) -> ln_f -> unembed, with the engine's alpha = 1 rules for `deep_transformer`: fixed heads (HFIX heads of
-    D = n/HFIX, the score factor n^-1) or growing heads (n/HD heads of D = HD, the factor 1); the factor's O(1) base constant
-    gives κ = 1/D in both."""
+    D = n/HFIX, the score factor n^-1) or growing heads (n/HD heads of D = HD, the factor 1); the factor's O(1) base constant,
+    which the engine leaves undetermined (the theorem needs only κ n = O(1)), gives κ = 1/D in both. Trained by the engine's
+    Adam with its weight decay."""
 
     def __init__(self, n, L, seed, scale_heads, qk_norm):
         gen = torch.Generator().manual_seed(seed)
@@ -88,7 +93,8 @@ class _Transformer:
         rules, factors = _derived(scale_heads, qk_norm)
         val = lambda m: 1.0 if m is None else m.value({"width": float(n), "depth": float(L)})     # noqa: E731
         self.kappa = val(factors["scores"]) * (1 / HD if scale_heads else HFIX)
-        self.hp = {k: (val(r.init_std), ETA * val(r.lr), EPS0 * val(r.eps)) for k, r in rules.items()}
+        self.hp = {k: (val(r.init_std), ETA * val(r.lr), EPS0 * val(r.eps), WD0 * val(r.weight_decay))
+                   for k, r in rules.items()}
         rnd = lambda *s: torch.randn(*s, generator=gen, dtype=D)                                   # noqa: E731
         sd = {k: v[0] for k, v in self.hp.items()}
         self.W0 = {"embed": sd["embed"] * rnd(n, D0), "unembed": sd["unembed"] * rnd(1, n), "ln_f": torch.ones(n, dtype=D)}
@@ -132,8 +138,8 @@ class _Transformer:
 
     def train(self, steps):
         group = lambda k: k.split(".")[0]                                                              # noqa: E731
-        groups = [{"params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2], "direction": "adam"}
-                  for k in self.p]
+        groups = [{"params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2],
+                   "weight_decay": self.hp[group(k)][3], "direction": "adam"} for k in self.p]
         opt = EngineOptimizer(groups, betas=BETAS)
         for _ in range(steps):
             opt.zero_grad()
@@ -142,7 +148,8 @@ class _Transformer:
 
 
 def _detach(p):
-    return {k: v.detach() for k, v in p.items()}
+    """A copy (the optimizer updates the parameters in place)."""
+    return {k: v.detach().clone() for k, v in p.items()}
 
 
 def _mxs(x):
@@ -177,7 +184,7 @@ def _measure(n, L, scale_heads, qk_norm, seeds=3, steps=5):
     return float(np.mean(disp)), float(np.mean(base)), float(np.mean(lip0)), float(np.mean(lip1))
 
 
-CONFIGS = ((32, 2), (128, 2), (64, 4), (64, 8))
+CONFIGS = ((32, 2), (128, 2), (512, 2), (64, 4), (64, 8), (64, 16))
 # (scale_heads, qk_norm): the theorem covers fixed heads, plain or QK-norm; the engine's default (growing heads) is measured.
 SETTINGS = ((False, True), (False, False), (True, True))
 
@@ -191,19 +198,21 @@ def test_attention_sublayer_executed_lipschitz_ratio_is_order_one(scale_heads, q
     for c, (_, _, lip0, lip1) in vals.items():
         assert 0 < lip0 < 3 and 0 < lip1 < 3, (c, lip0, lip1)
     base = vals[(64, 4)]
-    for c in ((32, 2), (128, 2), (64, 8)):
+    for c in ((32, 2), (128, 2), (512, 2), (64, 8), (64, 16)):
         assert vals[c][2] < 4 * base[2] and vals[c][3] < 4 * base[3], (c, vals[c], base)
 
 
 @pytest.mark.parametrize("scale_heads,qk_norm", SETTINGS)
 def test_transformer_stream_displacement_is_order_one(scale_heads, qk_norm):
-    """The theorem's conclusion on the executed network: after 5 Adam steps the trained stream's largest displacement from the
-    init stream over all 2L sublayers, and the init stream, stay within a constant factor over width 32 -> 128 and depth
-    2 -> 8 (alpha = 1, the engine's rules; mean of 3 seeds)."""
-    vals = [_measure(*c, scale_heads, qk_norm) for c in CONFIGS]
-    disp, base = [v[0] for v in vals], [v[1] for v in vals]
+    """The theorem's conclusion on the executed network: after 5 AdamW steps the trained stream's largest displacement from
+    the init stream over all 2L sublayers, and the init stream, stay within a constant factor over width 32 -> 512 and depth
+    2 -> 16 (alpha = 1, the engine's rules; mean of 3 seeds), and the displacement does not grow from width 128 to 512
+    (a power law n^0.4 would multiply it by 1.7)."""
+    vals = {c: _measure(*c, scale_heads, qk_norm) for c in CONFIGS}
+    disp, base = [v[0] for v in vals.values()], [v[1] for v in vals.values()]
     assert min(disp) > 1e-3 and max(disp) < 6 * min(disp), disp
     assert max(base) < 6 * min(base), base
+    assert vals[(512, 2)][0] < 1.3 * vals[(128, 2)][0], (vals[(128, 2)], vals[(512, 2)])
 
 
 # ----- the attention sublayer's four bounds (Lean: `attention_ops_global`, `attention_sublayer_bounds`) ---------------------
@@ -358,8 +367,9 @@ def test_attention_prop_needs_the_prefix_norm():
 # ----- the score feature maps (Lean: `attention_score_features`) -------------------------------------------------------
 
 def test_attention_local_channel_reads_the_qk_gain_step():
-    """A QK-norm gain-only step (every matrix and the norm gain fixed) moves the output through the local channel only; its
-    bound is U1's feature-step term (μ² of `attention_score_features`), so a U1 without μ (0 here) fails."""
+    """A QK-norm gain-only step (every matrix and the norm gain fixed) moves the output through the local channel only; with
+    δq = δk = δg = 0 the bound U1 is its feature-step term alone (μ² of `attention_score_features`), which must be
+    positive."""
     gen = torch.Generator().manual_seed(8)
     n, H, Tn, eps, qk = 16, 2, 7, 0.1, 0.05
     rnd = lambda *s: torch.randn(*s, generator=gen, dtype=D)                                       # noqa: E731

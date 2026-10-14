@@ -166,11 +166,6 @@ noncomputable def Λ : ℝ := K.KU c n H * (K.G ^ 2 / c.eps)
 
 theorem ν_sq : ν c n ^ 2 = c.κ ^ 2 * (n : ℝ) ^ 2 := by simp only [ν, mul_pow, sq_abs]
 
-/-- The constants read a configuration only through κ (and ε for Λ). -/
-theorem U1_congr {c' : AttnCfg} (h : c'.κ = c.κ) : K.U1 c' n H = K.U1 c n H := by simp only [U1, KU, ν, h]
-theorem Λ_congr {c' : AttnCfg} (h : c'.κ = c.κ) (he : c'.eps = c.eps) : K.Λ c' n H = K.Λ c n H := by
-  simp only [Λ, KU, ν, h, he]
-
 theorem KU_nonneg : 0 ≤ K.KU c n H := by unfold KU; positivity
 theorem F_nonneg : 0 ≤ K.F H := by unfold F; positivity
 theorem U0_nonneg : 0 ≤ K.U0 H := by unfold U0; positivity
@@ -476,10 +471,6 @@ theorem attn_hybO (X : Fin T → Fin n → ℝ) :
     attn c e (hybO θ θ') X = fun i => linear c.ko θ'.o (attnZ c e θ (attnIn c θ.g X) i) := rfl
 theorem attn_hybV (X : Fin T → Fin n → ℝ) :
     attn c e (hybV θ θ') X = fun i => linear c.ko θ'.o (attnZ c e (hybV θ θ') (attnIn c θ.g X) i) := rfl
-theorem attn_hybQ (X : Fin T → Fin n → ℝ) :
-    attn c e (hybQ θ θ') X = fun i => linear c.ko θ'.o (attnZ c e (hybQ θ θ') (attnIn c θ.g X) i) := rfl
-theorem attn_hybK (X : Fin T → Fin n → ℝ) :
-    attn c e (hybK θ θ') X = fun i => linear c.ko θ'.o (attnZ c e θ' (attnIn c θ.g X) i) := rfl
 theorem attnS_hybV (U : Fin T → Fin n → ℝ) : attnS c e (hybV θ θ') U = attnS c e θ U := rfl
 theorem attnS_hybQ (U : Fin T → Fin n → ℝ) :
     attnS c e (hybQ θ θ') U = fun h i j =>

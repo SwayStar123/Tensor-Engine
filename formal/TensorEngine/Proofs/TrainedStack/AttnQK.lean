@@ -37,9 +37,6 @@ theorem ms_le_of_heads (e : Fin n ≃ Fin H × Fin D) (u v : Fin n → ℝ) (C :
     exact Finset.sum_le_sum fun h _ => (by simpa [slice] using hh h)
   exact le_of_mul_le_mul_left hs hnR
 
-theorem rmsnormGain_zero (eps : ℝ) (γ : Fin D → ℝ) : rmsnormGain eps γ (fun _ => 0) = fun _ => 0 := by
-  funext o; simp [rmsnormGain, rmsnorm]
-
 /-- **QK-norm's feature constant**: ε > 0 and |γ| ≤ Γ give ρ = Γ/√ε. -/
 theorem featG_qkNorm (e : Fin n ≃ Fin H × Fin D) {eps : ℝ} (heps : 0 < eps) {γ : Fin D → ℝ} {Γ : ℝ}
     (hγ : ∀ o, |γ o| ≤ Γ) : FeatG n (qkNorm e eps γ) (Γ / Real.sqrt eps) := by

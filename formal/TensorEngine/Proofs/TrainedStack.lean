@@ -82,8 +82,8 @@ theorem prenorm_transformer_trained_alpha_one_identity_holds : prenorm_transform
   fun _ _ hr _ _ _ _ _ _ _ _ _ _ Ht _ hg hz Cx => Rules.TrainedDeep.tf_trained_one_natural hr Ht hg hz Cx
 
 theorem prenorm_transformer_trained_nonvacuous_identity_holds : prenorm_transformer_trained_nonvacuous_identity :=
-  fun H hH _ _ _ hb1 hb hb2 hε _ ht c _ hqk _ _ hφ Cx =>
-    Rules.TrainedDeep.TfWitness.tf_witness H c hH hb1 hb hb2 hε ht hqk hφ Cx
+  fun H hH _ _ _ hb1 hb hb2 hε _ ht c w _ hqk _ _ hφ Cx =>
+    Rules.TrainedDeep.TfWitness.tf_witness H c w hH hb1 hb hb2 hε ht hqk hφ Cx
 
 theorem substack_nonvacuous_identity_holds : substack_nonvacuous_identity :=
   fun T n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub T n L hL heps c x0 s0

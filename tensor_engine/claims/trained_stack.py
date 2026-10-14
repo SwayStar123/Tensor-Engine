@@ -58,7 +58,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.witness_one_gain", "Rules.TrainedDeep.Witness.witness_half_gain",
     "Rules.TrainedDeep.Witness.witness_one_muon_gain", "Rules.TrainedDeep.Witness.witness_half_muon_gain",
     "Rules.TrainedDeep.gronwall_ball", "Rules.TrainedDeep.substack_ss_bound", "Rules.TrainedDeep.substack_xs_bound",
-    "Rules.TrainedDeep.substack_ss_uniform", "Rules.TrainedDeep.SubOK.mono", "Rules.TrainedDeep.normSub_ok",
+    "Rules.TrainedDeep.substack_ss_uniform", "Rules.TrainedDeep.normSub_ok",
     "Rules.TrainedDeep.substack_normSub",
     "Rules.TrainedDeep.ms_rmsnorm_lip", "Rules.TrainedDeep.ms_rmsnormGain_lip", "Rules.TrainedDeep.ms_rmsnormGain_gain",
     "Rules.TrainedDeep.mad_le_half_osc", "Rules.TrainedDeep.csr_l1_osc", "Rules.TrainedDeep.csr_l1_sup",
@@ -74,9 +74,11 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.actOK_relu", "Rules.TrainedDeep.actOK_gelu", "Rules.TrainedDeep.subx_eq_stream",
     "Rules.TrainedDeep.sub_exact", "Rules.TrainedDeep.SubBound.ok", "Rules.TrainedDeep.pair_stream",
     "Rules.TrainedDeep.opG_gains", "Rules.TrainedDeep.gain1_bounds", "Rules.TrainedDeep.attnEnv_ags",
-    "Rules.TrainedDeep.lay_gains", "Rules.TrainedDeep.ub_hidden", "Rules.TrainedDeep.ags_of_adam",
+    "Rules.TrainedDeep.ub_hidden", "Rules.TrainedDeep.awSeq_decomp", "Rules.TrainedDeep.aw_bounds",
+    "Rules.TrainedDeep.ms_lin_aw", "Rules.TrainedDeep.lay_gains_aw", "Rules.TrainedDeep.awVec_entries",
+    "Rules.TrainedDeep.awLay_gains", "Rules.TrainedDeep.ub_aw", "Rules.TrainedDeep.ub_awVec", "Rules.TrainedDeep.ags_of_adamw",
     "Rules.TrainedDeep.PNTf.fwd_init", "Rules.TrainedDeep.PNTf.fwd_trained", "Rules.TrainedDeep.mlpEnv_mgs",
-    "Rules.TrainedDeep.mgs_of_adam", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
+    "Rules.TrainedDeep.mgs_of_adamw", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
     "Rules.TrainedDeep.measure_ptEvent_compl", "Rules.TrainedDeep.tf_trained_one_natural",
     "Rules.TrainedDeep.TfWitness.net_adam", "Rules.TrainedDeep.TfWitness.zs_law",
 )
@@ -521,28 +523,33 @@ _TF = (
     "HYPOTHESES (`PTAdam`, alpha = 1): sizes d0 Θ(1), n and m Θ(N^width), L Θ(N^depth); the engine's scales for "
     "`deep_transformer(scale_heads=False)` (multipliers O(1); init sd² O(1) for the embedding, O(N^-width) for every block "
     "matrix; κ² n² O(1), the engine's score factor n^-1; k² O(N^-2 depth), the residual factor L^-1); QK-norm's eps > 0; "
-    "every matrix and gain vector stepped by ADAM's executed direction for t >= 1 steps of ANY gradient sequences (no "
-    "decoupled weight decay) with learning rates O(1) for the embedding and every gain, O(N^-width) for every block matrix. "
+    "every matrix and gain vector stepped by ADAMW as `torch_optim.EngineOptimizer` executes it (decay by 1 - η λ, then "
+    "Adam's direction; λ = 0 is Adam) for t >= 1 steps of ANY gradient sequences and schedules with |η| <= m and "
+    "0 <= η λ <= 2: m O(1) for the embedding and every gain, O(N^-width) for every block matrix (the engine's decay "
+    "n for the block matrices and 1 for the rest keeps η λ O(1)). "
     "GAUSSIAN INIT (`PTIsGauss`, `PTLaw`): every init matrix is sd times a matrix of independent standard Gaussians; the "
     "operator-norm event E (`PTEvent`) is the intersection of the 6L + 1 per-matrix events. ")
 
 PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_transformer_trained_alpha_one",
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
-             "MLP) at alpha = 1 under Adam: the engine's exponents (score factor n^-1, residual L^-1, block init n^-1/2 and lr "
-             "n^-1, gains' lr 1) keep the trained network's residual stream within O(1) of its init stream, uniformly in width, "
-             "depth and sequence length (the stability half of the maximal-update rule; a lower bound is not claimed)"),
-    statement=("alpha = 1, TRAINED by Adam, Gaussian init, the EXECUTED trained network. " + _TF + "Statement: for every input "
+             "MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual "
+             "L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream "
+             "within O(1) of its init stream, uniformly in width, depth and sequence length (the stability half of the "
+             "maximal-update rule; a lower bound is not claimed)"),
+    statement=("alpha = 1, TRAINED by AdamW, Gaussian init, the EXECUTED trained network. " + _TF + "Statement: for every input "
                "bound Cx there are constants S and Xs such that at every width N >= 1, every draw of E, every sequence length T "
                "and all T tokens with mean square at most Cx, at every one of the 2L(N) sublayers the trained stream's "
                "displacement from the init stream has largest token mean square at most S and the init stream at most Xs; and "
                "E fails with probability at most (9 e^-8)^(d0 + n) + L (4 (9 e^-8)^(2n) + 2 (9 e^-8)^(n + m)). S and Xs do not "
-               "depend on N, L, T, the draw or the tokens; they grow with the number of steps t and the base constants. "
+               "depend on N, L, T, the draw or the tokens; they depend on t, H, Cx and the base constants, and they are NOT "
+               "numerically useful: S is exponential in the stack's Lipschitz constants (the 64 sd² operator-norm "
+               "constants, 1/eps of every norm), so the theorem gives the uniformity, not a size. "
                "Proof: the attention and MLP sublayers' global bounds (`attention_sublayer_bounds`, `mlp_sublayer_bounds`) with "
                "the envelopes built from the layers' gains on E (init operator norm, Adam's bounded entries), the pair stack's "
                "Gronwall bound (`substack_stream_bound`), exactness. NOT covered: a growing head count (the default "
-               "`deep_transformer`), alpha = 1/2, Muon or other optimizers for the attention and MLP matrices, decoupled weight "
-               "decay, RoPE, the readout and the loss; t fixed as width and depth grow."),
+               "`deep_transformer`), alpha = 1/2, Muon or other optimizers for the attention and MLP matrices, RoPE, the readout "
+               "and the loss; t fixed as width and depth grow."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -564,27 +571,29 @@ PRENORM_TRANSFORMER_TRAINED_NONVACUOUS = Claim(
     used_by=("the satisfiability of `prenorm_transformer_trained_alpha_one`'s hypotheses on a ray where width and depth grow, "
              "for Adam on any gradients"),
     statement=("For every fixed head count H >= 1, plain or QK-norm attention (eps > 0), every activation of `ActOK` (relu, "
-               "gelu), Adam's betas and eps, t >= 1 steps, learning-rate constant c and EVERY gradient family (`TfWitness.Grad`: "
+               "gelu), Adam's betas and eps, t >= 1 steps, learning-rate and decay constants c, w with 0 <= c w <= 2 and EVERY "
+               "gradient family (`TfWitness.Grad`: "
                "the gradient sequence of every entry of every layer and gain vector, any dependence on the draw, so the "
                "real training gradients included), the witness transformer (`TfWitness.net`: width n = m = H (ceil(N) + 1), "
                "L = ceil(N) + 1 blocks, one input feature, independent standard Gaussian init at the engine's scales, score "
-               "multiplier 1/n, branch multiplier N^-1, eps 1, t Adam steps on the gradients with learning rate c N^-1 for "
-               "every block matrix and c for the embedding and every gain) satisfies every hypothesis, so the theorem's "
-               "conclusion holds for it; on the frozen gradient 1 with c != 0 its steps are nonzero at every width."),
+               "multiplier 1/n, branch multiplier N^-1, eps 1, t AdamW steps on the gradients with learning rate c N^-1 and decay "
+               "w N for every block matrix, c and w for the embedding and every gain) satisfies every hypothesis, so the "
+               "theorem's conclusion holds for it; without decay on the frozen gradient 1 with c != 0 its steps are nonzero "
+               "at every width."),
     terms=(),
     lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t →
-  ∀ (c : ℝ) (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ), Rules.TrainedDeep.ActOK φ Lφ →
+  ∀ (c w : ℝ) (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ), Rules.TrainedDeep.ActOK φ Lφ →
   ∀ Cx : ℝ,
   (c ≠ 0 → ∀ N : ℝ, 0 < N → ∀ (ω : {_TW}.Om H N) (i j : Fin ({_TW}.nW H N)) (o : Fin ({_TW}.Dh N)),
-    (({_TW}.net H b1 b2 ε t c qk φ ({_TW}.frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
-    (({_TW}.net H b1 b2 ε t c qk φ ({_TW}.frozen H)).gq 0).Δ N ω o ≠ 0) ∧
-  ∀ g : {_TW}.Grad H,
+    (({_TW}.net H b1 b2 ε t c 0 qk φ ({_TW}.frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
+    (({_TW}.net H b1 b2 ε t c 0 qk φ ({_TW}.frozen H)).gq 0).Δ N ω o ≠ 0) ∧
+  ∀ g : {_TW}.Grad H, 0 ≤ c * w → c * w ≤ 2 →
   (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N,
     ∀ (T : ℕ) (X : Fin T → Fin (Rules.TrainedDeep.Witness.d0 N) → ℝ),
     (∀ i, Rules.TrainedDeep.ms (Rules.TrainedDeep.Witness.d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N,
-      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (fun i a => ({_TW}.net H b1 b2 ε t c qk φ g).fwd true N ω X j i a
-        - ({_TW}.net H b1 b2 ε t c qk φ g).fwd false N ω X j i a) ≤ S ∧
-      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (({_TW}.net H b1 b2 ε t c qk φ g).fwd false N ω X j) ≤ Xs) ∧
+      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (fun i a => ({_TW}.net H b1 b2 ε t c w qk φ g).fwd true N ω X j i a
+        - ({_TW}.net H b1 b2 ε t c w qk φ g).fwd false N ω X j i a) ≤ S ∧
+      Rules.TrainedDeep.mxs T ({_TW}.nW H N) (({_TW}.net H b1 b2 ε t c w qk φ g).fwd false N ω X j) ≤ Xs) ∧
   ∀ N : ℝ, volume (Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N)ᶜ ≤
     Rules.TrainedDeep.gtail (Rules.TrainedDeep.Witness.d0 N) ({_TW}.nW H N)
       + (Rules.TrainedDeep.Witness.Lb N : ENNReal) * (4 * Rules.TrainedDeep.gtail ({_TW}.nW H N) ({_TW}.nW H N)

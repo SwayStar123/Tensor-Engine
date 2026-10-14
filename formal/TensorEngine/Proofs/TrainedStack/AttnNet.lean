@@ -3,9 +3,9 @@
    gain vectors over the head dimension), the score multiplier κ(N) and a layout of H fixed heads. Each sublayer goes
    from the init (every gain 1) to init + grown part + step. From the layers' gains on the operator-norm event (`AGs`)
    every attention sublayer at a width is within ONE set of envelopes built from bounds of the gains (`attnEnv_ags`);
-   Adam's executed histories with the engine's scales give the gains with the blocks' exponents (`ags_of_adam`). -/
+   AdamW's executed histories with the engine's scales give the gains (`ags_of_adamw`). -/
 import TensorEngine.Proofs.TrainedStack.AttnQK
-import TensorEngine.Proofs.TrainedStack.Gain
+import TensorEngine.Proofs.TrainedStack.AdamW
 
 set_option linter.unusedSectionVars false
 
@@ -209,27 +209,9 @@ theorem attnEnv_ags {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (�
       δfq := Ma.featS_feat hqk N bq.2
       δfk := Ma.featS_feat hqk N bk.2 }
 
-/-! ### the gains from Adam's histories -/
+/-! ### the gains from AdamW's histories -/
 
 variable [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-
-/-- One layer trained by Adam, at a draw where its init matrix has its operator-norm bound: the gains gOp (init),
-    gEnt of the step's entry bound and of the grown part's (`gains_of`, `adamStep_entries`). -/
-theorem lay_gains {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} {b1 b2 ε : ℝ} {t : ℕ} {η : ℕ → ℝ → ℝ}
-    (ha : AdamStep L b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
-    (mm : ℝ → ℝ) (hη : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ mm N) {N : ℝ} (ω : Ω N) (hm : 0 < m' N)
-    (hn : 0 < nn N) (hop : Trained.OpBound (m' N) (nn N) (64 * L.sd N ^ 2) (L.W0' N ω)) :
-    Gains (L.kf N) (L.W0' N ω) (L.G N ω) (L.ΔW N ω) (gOp L N)
-      (gEnt L (fun N => mm N * Actions.adamBound b1 b2) N) (gEnt L (fun N => t * mm N * Actions.adamBound b1 b2) N) :=
-  have h := adamStep_entries ha hb1 hb hb2 hε ht mm hη N ω
-  gains_of hm hn (L.kf N) (L.sd N) _ _ _ _ _ hop h.1 h.2
-
-theorem Gains.mono {m nn : ℕ} {k : ℝ} {W0 G ΔW : Fin m → Fin nn → ℝ} {g s t g' s' t' : ℝ} (h : Gains k W0 G ΔW g s t)
-    (hg : g ≤ g') (hs : s ≤ s') (ht : t ≤ t') : Gains k W0 G ΔW g' s' t' :=
-  ⟨fun v => (h.g0 v).trans (mul_le_mul_of_nonneg_right hg (ms_nonneg _ _)),
-    fun v => (h.gs v).trans (mul_le_mul_of_nonneg_right hs (ms_nonneg _ _)),
-    fun v => (h.gt v).trans (mul_le_mul_of_nonneg_right ht (ms_nonneg _ _)), h.n0.trans hg, h.ns.trans hs,
-    h.nt.trans ht⟩
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -242,9 +224,9 @@ def PAHop (Ma : PNAttn Ω n H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Pr
     Trained.OpBound (n N) (n N) (64 * (Ma.Wo l).sd N ^ 2) ((Ma.Wo l).W0' N ω)
 
 /-- The attention layers' hypotheses along the ray: the width n Θ(N^width), the engine's scales (multipliers O(1), init
-    sd² O(N^-width), κ² n² O(1): the score multiplier 1/D at a fixed head count), QK-norm's ε > 0, and Adam's executed
-    steps of every matrix and gain vector (any gradient sequences) with learning rates |η| ≤ m: m² O(N^(2 val mu)) for
-    the matrices, O(N^uG) for the gain vectors. -/
+    sd² O(N^-width), κ² n² O(1): the score multiplier 1/D at a fixed head count), QK-norm's ε > 0, and AdamW's executed
+    steps of every matrix and gain vector (`AWLay`, `AWVec`: any gradient sequences, learning-rate and decay schedules)
+    with learning rates |η| ≤ m: m² O(N^(2 val mu)) for the matrices, O(N^uG) for the gain vectors. -/
 structure PAAdam (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ) (mu : Exp) (uG : ℝ) : Prop where
   pos : ∀ N, 0 < n N
   hn : SizeTheta A r n (PreNorm.width 1)
@@ -262,153 +244,74 @@ structure PAAdam (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ)
   so : Upper A r (fun N => (Ma.Wo 0).sd N ^ 2) (PreNorm.width (-1/2))
   hκ : Upper A r (fun N => (Ma.κ N * n N) ^ 2) one
   hqk : ∀ ε, Ma.qk = some ε → 0 < ε
-  adam : ∃ (b1 b2 ε : ℝ) (t : ℕ) (ηq ηk ηv ηo ηn ηgq ηgk : ℕ → ℝ → ℝ) (mq mk mv mo mn mgq mgk : ℝ → ℝ),
-    0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
-    (∀ s, 1 ≤ s → s ≤ t → ∀ N, |ηq s N| ≤ mq N ∧ |ηk s N| ≤ mk N ∧ |ηv s N| ≤ mv N ∧ |ηo s N| ≤ mo N ∧
-      |ηn s N| ≤ mn N ∧ |ηgq s N| ≤ mgq N ∧ |ηgk s N| ≤ mgk N) ∧
-    (∀ l, AdamStep (Ma.Wq l) b1 b2 ε t ηq ∧ AdamStep (Ma.Wk l) b1 b2 ε t ηk ∧ AdamStep (Ma.Wv l) b1 b2 ε t ηv ∧
-      AdamStep (Ma.Wo l) b1 b2 ε t ηo) ∧
-    (∀ l, AdamVec (Ma.gn l) b1 b2 ε t ηn ∧ AdamVec (Ma.gq l) b1 b2 ε t ηgq ∧ AdamVec (Ma.gk l) b1 b2 ε t ηgk) ∧
-    Upper A r (fun N => mq N ^ 2) mu ∧ Upper A r (fun N => mk N ^ 2) mu ∧ Upper A r (fun N => mv N ^ 2) mu ∧
-    Upper A r (fun N => mo N ^ 2) mu ∧ UB (fun N => mn N ^ 2) uG ∧ UB (fun N => mgq N ^ 2) uG ∧
-    UB (fun N => mgk N ^ 2) uG
+  adam : ∃ (b1 b2 ε : ℝ) (t : ℕ) (mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
+    (∀ l, AWLay (Ma.Wq l) b1 b2 ε t mW ∧ AWLay (Ma.Wk l) b1 b2 ε t mW ∧ AWLay (Ma.Wv l) b1 b2 ε t mW ∧
+      AWLay (Ma.Wo l) b1 b2 ε t mW) ∧
+    (∀ l, AWVec (Ma.gn l) b1 b2 ε t mG ∧ AWVec (Ma.gq l) b1 b2 ε t mG ∧ AWVec (Ma.gk l) b1 b2 ε t mG) ∧
+    Upper A r (fun N => mW N ^ 2) mu ∧ UB (fun N => mG N ^ 2) uG
 
-/-- A hidden layer (fan-in and fan-out Θ(N^width)) of the engine's scales trained by Adam: gOp = O(1), the step's and
-    grown part's gEnt O(N^(2 val mu + 2 val width)). -/
-theorem ub_hidden {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} (hm : SizeTheta A r m' (PreNorm.width 1))
-    (hn : SizeTheta A r nn (PreNorm.width 1)) (hk : Upper A r (fun N => L.kf N ^ 2) one)
-    (hs : Upper A r (fun N => L.sd N ^ 2) (PreNorm.width (-1/2))) {mu : Exp} {mm : ℝ → ℝ}
-    (hmm : Upper A r (fun N => mm N ^ 2) mu) (t β : ℝ) :
-    UB (gOp L) 0 ∧ UB (gEnt L fun N => mm N * β) (2 * val A r mu + 2 * val A r (PreNorm.width 1)) ∧
-      UB (gEnt L fun N => t * mm N * β) (2 * val A r mu + 2 * val A r (PreNorm.width 1)) := by
-  have v1 : val A r (PreNorm.width (-1/2)) = -1/2 * val A r (PreNorm.width 1) := by rw [val_width]; push_cast; ring
-  have hk' := ub_of_upper hk
-  rw [val_one] at hk'
-  have hs' := ub_of_upper hs
-  rw [v1] at hs'
-  have hf := ub_fan hn hm (w := val A r (PreNorm.width 1)) le_rfl (by linarith)
-  have hn2 := (ub_size hn).pow_two (size_nonneg nn)
-  have hm' := ub_of_upper hmm
-  refine ⟨(ub_gOp L hk' hs' hf).mono (by linarith), (ub_gEnt L _ hk' (ub_sq_mul β hm') hn2).mono (by linarith),
-    (ub_gEnt L _ hk' (ub_sq_mul2 t β hm') hn2).mono (by linarith)⟩
-
-/-- **The attention layers' gains from Adam's histories**: on the operator-norm event, with the engine's scales the
-    matrices' init gains are O(1) and the steps' and grown parts' O(N^(2 val mu + 2 val width)) (0 at the hidden learning
-    rate width^-1), the gain vectors' changes O(N^uG) squared. -/
-theorem ags_of_adam {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu : Exp} {uG : ℝ}
+/-- **The attention layers' gains from AdamW's histories**: on the operator-norm event, with the engine's scales the
+    matrices' init gains are O(1), the steps' and grown parts' O(N^max(0, 2 val mu + 2 val width)) (O(1) at the hidden
+    learning rate width^-1; the decay keeps a multiple of the init matrix), the gain vectors' changes O(N^max(0, uG))
+    squared. -/
+theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu : Exp} {uG : ℝ}
     (Ha : PAAdam Ma A r mu uG) (hop : PAHop Ma Lb E) :
-    ∃ gW sW tW bG : ℝ → ℝ, AGs Ma Lb E (2 * val A r mu + 2 * val A r (PreNorm.width 1)) uG gW sW tW bG := by
-  obtain ⟨b1, b2, ε, t, ηq, ηk, ηv, ηo, ηn, ηgq, ηgk, mq, mk, mv, mo, mn, mgq, mgk, hb1, hb, hb2, hε, ht, hη, aW, aG,
-    uq, uk, uv, uo, un, ugq, ugk⟩ := Ha.adam
-  set β := Actions.adamBound b1 b2 with hβ
+    ∃ gW sW tW bG : ℝ → ℝ,
+      AGs Ma Lb E (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) (max 0 uG) gW sW tW bG := by
+  obtain ⟨b1, b2, ε, t, mW, mG, hb1, hb, hb2, hε, ht, aW, aG, uW, uG'⟩ := Ha.adam
+  set β := Actions.adamBound b1 b2
   have hB : 0 ≤ β := Actions.adamBound_nonneg hb1 hb hb2
-  have htR : (1 : ℝ) ≤ t := by exact_mod_cast ht
-  have m0 : ∀ N, 0 ≤ mn N ∧ 0 ≤ mgq N ∧ 0 ≤ mgk N := fun N => by
-    obtain ⟨-, -, -, -, h5, h6, h7⟩ := hη t ht le_rfl N
-    exact ⟨(abs_nonneg _).trans h5, (abs_nonneg _).trans h6, (abs_nonneg _).trans h7⟩
-  set gW : ℝ → ℝ := fun N => gOp (Ma.Wq 0) N + gOp (Ma.Wk 0) N + gOp (Ma.Wv 0) N + gOp (Ma.Wo 0) N
-  set sW : ℝ → ℝ := fun N => gEnt (Ma.Wq 0) (fun N => mq N * β) N + gEnt (Ma.Wk 0) (fun N => mk N * β) N
-    + gEnt (Ma.Wv 0) (fun N => mv N * β) N + gEnt (Ma.Wo 0) (fun N => mo N * β) N
-  set tW : ℝ → ℝ := fun N => gEnt (Ma.Wq 0) (fun N => t * mq N * β) N + gEnt (Ma.Wk 0) (fun N => t * mk N * β) N
-    + gEnt (Ma.Wv 0) (fun N => t * mv N * β) N + gEnt (Ma.Wo 0) (fun N => t * mo N * β) N
-  set bG : ℝ → ℝ := fun N => (t + 1) * β * (mn N + mgq N + mgk N)
-  have pg := fun L N => gOp_nonneg (Ω := Ω) (m' := n) (nn := n) L N
-  have pe := fun L B N => gEnt_nonneg (Ω := Ω) (m' := n) (nn := n) L B N
-  -- one matrix of block l, transported to block 0's multiplier and init scale
-  have lay : ∀ (Wx : ℕ → LinLayer Ω n n) (ηx : ℕ → ℕ → ℝ → ℝ) (mx : ℝ → ℝ),
-      (∀ l, AdamStep (Wx l) b1 b2 ε t (ηx l)) → (∀ s, 1 ≤ s → s ≤ t → ∀ N l, |ηx l s N| ≤ mx N) →
-      (∀ l, (Wx l).kf = (Wx 0).kf ∧ (Wx l).sd = (Wx 0).sd) →
-      ∀ N, ∀ ω : Ω N, ∀ l, Trained.OpBound (n N) (n N) (64 * (Wx l).sd N ^ 2) ((Wx l).W0' N ω) →
-        Gains ((Wx l).kf N) ((Wx l).W0' N ω) ((Wx l).G N ω) ((Wx l).ΔW N ω) (gOp (Wx 0) N)
-          (gEnt (Wx 0) (fun N => mx N * β) N) (gEnt (Wx 0) (fun N => t * mx N * β) N) := by
-    intro Wx ηx mx ha hηx hblk N ω l hop
-    have h := lay_gains (ha l) hb1 hb hb2 hε ht mx (fun s h1 h2 N => hηx s h1 h2 N l) ω (Ha.pos N) (Ha.pos N) hop
-    rwa [gOp_congr (Wx l) (Wx 0) (hblk l).1 (hblk l).2, gEnt_congr (Wx l) (Wx 0) _ (hblk l).1,
-      gEnt_congr (Wx l) (Wx 0) _ (hblk l).1] at h
-  have ent : ∀ {m : ℝ → ℕ} (g : GainVec Ω m) (ηx : ℕ → ℝ → ℝ) (mx : ℝ → ℝ), AdamVec g b1 b2 ε t ηx →
-      (∀ s, 1 ≤ s → s ≤ t → ∀ N, |ηx s N| ≤ mx N) → ∀ N ω a, |g.G N ω a| + |g.Δ N ω a| ≤ (t + 1) * β * mx N := by
-    intro m g ηx mx ha hηx N ω a
-    have h := adamVec_entries ha hb1 hb hb2 hε ht mx hηx N ω
-    have := h.1 a
-    have := h.2 a
-    nlinarith
-  refine ⟨gW, sW, tW, bG, ?_⟩
-  refine
-    { q := fun N ω hω l hl => ?_
-      k := fun N ω hω l hl => ?_
-      v := fun N ω hω l hl => ?_
-      o := fun N ω hω l hl => ?_
-      gn := fun N ω _ l _ a => ?_
-      gq := fun N ω _ l _ a => ?_
-      gk := fun N ω _ l _ a => ?_
-      nn := fun N => ⟨?_, ?_, ?_, ?_⟩
-      ug := ?_
-      us := ?_
-      ut := ?_
-      ub := ?_ }
-  · refine (lay Ma.Wq (fun _ => ηq) mq (fun l => (aW l).1) (fun s h1 h2 N _ => (hη s h1 h2 N).1)
-      (fun l => (Ha.blk l).1) N ω l (hop N ω hω l hl).1).mono ?_ ?_ ?_ <;>
-      simp only [gW, sW, tW] <;> linarith [pg (Ma.Wk 0) N, pg (Ma.Wv 0) N, pg (Ma.Wo 0) N,
-        pe (Ma.Wk 0) (fun N => mk N * β) N, pe (Ma.Wv 0) (fun N => mv N * β) N, pe (Ma.Wo 0) (fun N => mo N * β) N,
-        pe (Ma.Wk 0) (fun N => t * mk N * β) N, pe (Ma.Wv 0) (fun N => t * mv N * β) N,
-        pe (Ma.Wo 0) (fun N => t * mo N * β) N]
-  · refine (lay Ma.Wk (fun _ => ηk) mk (fun l => (aW l).2.1) (fun s h1 h2 N _ => (hη s h1 h2 N).2.1)
-      (fun l => (Ha.blk l).2.1) N ω l (hop N ω hω l hl).2.1).mono ?_ ?_ ?_ <;>
-      simp only [gW, sW, tW] <;> linarith [pg (Ma.Wq 0) N, pg (Ma.Wv 0) N, pg (Ma.Wo 0) N,
-        pe (Ma.Wq 0) (fun N => mq N * β) N, pe (Ma.Wv 0) (fun N => mv N * β) N, pe (Ma.Wo 0) (fun N => mo N * β) N,
-        pe (Ma.Wq 0) (fun N => t * mq N * β) N, pe (Ma.Wv 0) (fun N => t * mv N * β) N,
-        pe (Ma.Wo 0) (fun N => t * mo N * β) N]
-  · refine (lay Ma.Wv (fun _ => ηv) mv (fun l => (aW l).2.2.1) (fun s h1 h2 N _ => (hη s h1 h2 N).2.2.1)
-      (fun l => (Ha.blk l).2.2.1) N ω l (hop N ω hω l hl).2.2.1).mono ?_ ?_ ?_ <;>
-      simp only [gW, sW, tW] <;> linarith [pg (Ma.Wq 0) N, pg (Ma.Wk 0) N, pg (Ma.Wo 0) N,
-        pe (Ma.Wq 0) (fun N => mq N * β) N, pe (Ma.Wk 0) (fun N => mk N * β) N, pe (Ma.Wo 0) (fun N => mo N * β) N,
-        pe (Ma.Wq 0) (fun N => t * mq N * β) N, pe (Ma.Wk 0) (fun N => t * mk N * β) N,
-        pe (Ma.Wo 0) (fun N => t * mo N * β) N]
-  · refine (lay Ma.Wo (fun _ => ηo) mo (fun l => (aW l).2.2.2) (fun s h1 h2 N _ => (hη s h1 h2 N).2.2.2.1)
-      (fun l => (Ha.blk l).2.2.2) N ω l (hop N ω hω l hl).2.2.2).mono ?_ ?_ ?_ <;>
-      simp only [gW, sW, tW] <;> linarith [pg (Ma.Wq 0) N, pg (Ma.Wk 0) N, pg (Ma.Wv 0) N,
-        pe (Ma.Wq 0) (fun N => mq N * β) N, pe (Ma.Wk 0) (fun N => mk N * β) N, pe (Ma.Wv 0) (fun N => mv N * β) N,
-        pe (Ma.Wq 0) (fun N => t * mq N * β) N, pe (Ma.Wk 0) (fun N => t * mk N * β) N,
-        pe (Ma.Wv 0) (fun N => t * mv N * β) N]
-  · have := ent (Ma.gn l) ηn mn (aG l).1 (fun s h1 h2 N => (hη s h1 h2 N).2.2.2.2.1) N ω a
-    obtain ⟨_, h2, h3⟩ := m0 N
-    have := mul_nonneg (mul_nonneg (by linarith : (0 : ℝ) ≤ t + 1) hB) (add_nonneg h2 h3)
-    simp only [bG]; nlinarith
-  · have := ent (Ma.gq l) ηgq mgq (aG l).2.1 (fun s h1 h2 N => (hη s h1 h2 N).2.2.2.2.2.1) N ω a
-    obtain ⟨h1, _, h3⟩ := m0 N
-    have := mul_nonneg (mul_nonneg (by linarith : (0 : ℝ) ≤ t + 1) hB) (add_nonneg h1 h3)
-    simp only [bG]; nlinarith
-  · have := ent (Ma.gk l) ηgk mgk (aG l).2.2 (fun s h1 h2 N => (hη s h1 h2 N).2.2.2.2.2.2) N ω a
-    obtain ⟨h1, h2, _⟩ := m0 N
-    have := mul_nonneg (mul_nonneg (by linarith : (0 : ℝ) ≤ t + 1) hB) (add_nonneg h1 h2)
-    simp only [bG]; nlinarith
-  · simp only [gW]; linarith [pg (Ma.Wq 0) N, pg (Ma.Wk 0) N, pg (Ma.Wv 0) N, pg (Ma.Wo 0) N]
-  · simp only [sW]; linarith [pe (Ma.Wq 0) (fun N => mq N * β) N, pe (Ma.Wk 0) (fun N => mk N * β) N,
-      pe (Ma.Wv 0) (fun N => mv N * β) N, pe (Ma.Wo 0) (fun N => mo N * β) N]
-  · simp only [tW]; linarith [pe (Ma.Wq 0) (fun N => t * mq N * β) N, pe (Ma.Wk 0) (fun N => t * mk N * β) N,
-      pe (Ma.Wv 0) (fun N => t * mv N * β) N, pe (Ma.Wo 0) (fun N => t * mo N * β) N]
-  · obtain ⟨h1, h2, h3⟩ := m0 N
-    simp only [bG]; have := add_nonneg (add_nonneg h1 h2) h3; positivity
-  · have a := ub_hidden Ha.hn Ha.hn Ha.kq Ha.sq uq t β
-    have b := ub_hidden Ha.hn Ha.hn Ha.kk Ha.sk uk t β
-    have c := ub_hidden Ha.hn Ha.hn Ha.kv Ha.sv uv t β
-    have d := ub_hidden Ha.hn Ha.hn Ha.ko Ha.so uo t β
-    exact ((a.1.add b.1).add c.1).add d.1
-  · have a := ub_hidden Ha.hn Ha.hn Ha.kq Ha.sq uq t β
-    have b := ub_hidden Ha.hn Ha.hn Ha.kk Ha.sk uk t β
-    have c := ub_hidden Ha.hn Ha.hn Ha.kv Ha.sv uv t β
-    have d := ub_hidden Ha.hn Ha.hn Ha.ko Ha.so uo t β
-    exact ((a.2.1.add b.2.1).add c.2.1).add d.2.1
-  · have a := ub_hidden Ha.hn Ha.hn Ha.kq Ha.sq uq t β
-    have b := ub_hidden Ha.hn Ha.hn Ha.kk Ha.sk uk t β
-    have c := ub_hidden Ha.hn Ha.hn Ha.kv Ha.sv uv t β
-    have d := ub_hidden Ha.hn Ha.hn Ha.ko Ha.so uo t β
-    exact ((a.2.2.add b.2.2).add c.2.2).add d.2.2
-  · -- bG² ≤ 3 ((t + 1) β)² (mn² + mgq² + mgk²)
-    have h := ((un.add ugq).add ugk).const_mul (3 * ((t + 1) * β) ^ 2) (by positivity)
-    refine h.of_le fun N _ => ?_
-    simp only [bG]
-    nlinarith [sq_nonneg (mn N - mgq N), sq_nonneg (mgq N - mgk N), sq_nonneg (mn N - mgk N),
-      sq_nonneg ((t + 1) * β)]
+  set Ws : List (ℕ → LinLayer Ω n n) := [Ma.Wq, Ma.Wk, Ma.Wv, Ma.Wo]
+  set gW : ℝ → ℝ := fun N => (Ws.map fun W => gOp (W 0) N).sum
+  set sW : ℝ → ℝ := fun N => (Ws.map fun W => awS (W 0) β t mW N).sum
+  set tW : ℝ → ℝ := fun N => (Ws.map fun W => awT (W 0) β t mW N).sum
+  -- one matrix kind: its gains, at most the sums
+  have kind : ∀ W ∈ Ws, (∀ l, AWLay (W l) b1 b2 ε t mW) → (∀ l, (W l).kf = (W 0).kf ∧ (W l).sd = (W 0).sd) →
+      ∀ N, ∀ ω : Ω N, ∀ l, Trained.OpBound (n N) (n N) (64 * (W l).sd N ^ 2) ((W l).W0' N ω) →
+        Gains ((W l).kf N) ((W l).W0' N ω) ((W l).G N ω) ((W l).ΔW N ω) (gW N) (sW N) (tW N) := by
+    intro W hW ha hblk N ω l hop1
+    have le : ∀ f : (ℕ → LinLayer Ω n n) → ℝ, (∀ W', 0 ≤ f W') → f W ≤ (Ws.map f).sum := fun f hf =>
+      List.single_le_sum (fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact hf W')
+        _ (List.mem_map_of_mem hW)
+    exact (awLay_gains (ha l) hb1 hb hb2 hε ht (hblk l) ω (Ha.pos N) (Ha.pos N) hop1).mono
+      (le (fun W' => gOp (W' 0) N) fun W' => gOp_nonneg _ N) (le (fun W' => awS (W' 0) β t mW N) fun W' => awS_nonneg _ β t mW N)
+      (le (fun W' => awT (W' 0) β t mW N) fun W' => awT_nonneg _ β t mW N)
+  have ub : ∀ W ∈ Ws, Upper A r (fun N => (W 0).kf N ^ 2) one → Upper A r (fun N => (W 0).sd N ^ 2) (PreNorm.width (-1/2)) →
+      UB (gOp (W 0)) 0 ∧ UB (awS (W 0) β t mW) (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) ∧
+        UB (awT (W 0) β t mW) (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) := fun W _ hk hs =>
+    have h := ub_hidden Ha.hn Ha.hn hk hs uW
+    have u := ub_aw (t := t) (h 1 β).1 fun c => (h c β).2.2
+    ⟨(h 1 β).1, u.1, u.2⟩
+  have uq := ub Ma.Wq (by simp [Ws]) Ha.kq Ha.sq
+  have uk := ub Ma.Wk (by simp [Ws]) Ha.kk Ha.sk
+  have uv := ub Ma.Wv (by simp [Ws]) Ha.kv Ha.sv
+  have uo := ub Ma.Wo (by simp [Ws]) Ha.ko Ha.so
+  have bnd : ∀ {k : ℝ → ℕ} (g : ℕ → GainVec Ω k), (∀ l, AWVec (g l) b1 b2 ε t mG) →
+      ∀ N (ω : Ω N) l a, |(g l).G N ω a| + |(g l).Δ N ω a| ≤ 4 + 3 * t * mG N * β := by
+    intro k g sel N ω l a
+    obtain ⟨η, wd, hη, hs⟩ := sel l
+    exact awVec_entries hs hb1 hb hb2 hε ht mG hη N ω a
+  have hmG : ∀ N, 0 ≤ mG N := fun N => by
+    obtain ⟨η, wd, hη, -⟩ := (aG 0).1
+    exact (abs_nonneg _).trans (hη t ht le_rfl N).1
+  refine ⟨gW, sW, tW, fun N => 4 + 3 * t * mG N * β,
+    { q := fun N ω hω l hl => kind Ma.Wq (by simp [Ws]) (fun l => (aW l).1) (fun l => (Ha.blk l).1) N ω l (hop N ω hω l hl).1
+      k := fun N ω hω l hl => kind Ma.Wk (by simp [Ws]) (fun l => (aW l).2.1) (fun l => (Ha.blk l).2.1) N ω l
+        (hop N ω hω l hl).2.1
+      v := fun N ω hω l hl => kind Ma.Wv (by simp [Ws]) (fun l => (aW l).2.2.1) (fun l => (Ha.blk l).2.2.1) N ω l
+        (hop N ω hω l hl).2.2.1
+      o := fun N ω hω l hl => kind Ma.Wo (by simp [Ws]) (fun l => (aW l).2.2.2) (fun l => (Ha.blk l).2.2.2) N ω l
+        (hop N ω hω l hl).2.2.2
+      gn := fun N ω _ l _ a => bnd Ma.gn (fun l => (aG l).1) N ω l a
+      gq := fun N ω _ l _ a => bnd Ma.gq (fun l => (aG l).2.1) N ω l a
+      gk := fun N ω _ l _ a => bnd Ma.gk (fun l => (aG l).2.2) N ω l a
+      nn := fun N => ⟨?_, ?_, ?_, by have := hmG N; positivity⟩
+      ug := ((uq.1.add uk.1).add uv.1 |>.add uo.1).of_le fun N _ => le_of_eq (by simp [gW, Ws]; ring)
+      us := ((uq.2.1.add uk.2.1).add uv.2.1 |>.add uo.2.1).of_le fun N _ => le_of_eq (by simp [sW, Ws]; ring)
+      ut := ((uq.2.2.add uk.2.2).add uv.2.2 |>.add uo.2.2).of_le fun N _ => le_of_eq (by simp [tW, Ws]; ring)
+      ub := ub_awVec uG' t β }⟩
+  · exact List.sum_nonneg fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact gOp_nonneg _ N
+  · exact List.sum_nonneg fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact awS_nonneg _ β t mW N
+  · exact List.sum_nonneg fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact awT_nonneg _ β t mW N
 
 end TensorEngine.Rules.TrainedDeep

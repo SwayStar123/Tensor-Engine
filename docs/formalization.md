@@ -1003,13 +1003,14 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     norm the largest token mean square) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ);
   - the transformer: `attention_ops_global` (RMSNorm 1/√ε-Lipschitz, causal softmax ½-oscillation ℓ1), `attention_score_features` (identity
     and QK-norm), `attention_sublayer_bounds` (the shipped-op sublayer's four bounds, global, fixed head count, Λ in the prefix norm, exact
-    telescope), `mlp_sublayer_bounds` (relu, gelu), `prenorm_transformer_trained_alpha_one` (the EXECUTED network: Gaussian init, Adam, the
+    telescope), `mlp_sublayer_bounds` (relu, gelu), `prenorm_transformer_trained_alpha_one` (the EXECUTED network: Gaussian init, AdamW, the
     engine's α = 1 scales for `deep_transformer(scale_heads=False)`; the trained stream within O(1) of the init stream, uniformly in width,
-    depth and length; envelopes from the operator-norm event and Adam's bounded entries), `prenorm_transformer_trained_nonvacuous`.
+    depth and length, with constants exponential in the Lipschitz constants; envelopes from the operator-norm event, the decay
+    product and Adam's bounded entries), `prenorm_transformer_trained_nonvacuous` (any gradients).
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
-  with growing heads or at α = ½, the transformer under Muon or weight decay, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
+  with growing heads or at α = ½, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
   Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
   for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1).

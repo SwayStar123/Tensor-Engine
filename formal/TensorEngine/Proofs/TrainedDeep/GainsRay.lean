@@ -65,6 +65,25 @@ theorem gEnt_congr {m' nn : ℝ → ℕ} (L L' : LinLayer Ω m' nn) (B : ℝ →
     gEnt L B = gEnt L' B := by
   funext N; unfold gEnt; rw [hk]
 
+/-- A hidden layer (fan-in and fan-out Θ(N^width)) of the engine's scales trained by Adam: gOp = O(1), the step's and
+    grown part's gEnt O(N^(2 val mu + 2 val width)). -/
+theorem ub_hidden {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} (hm : SizeTheta A r m' (PreNorm.width 1))
+    (hn : SizeTheta A r nn (PreNorm.width 1)) (hk : Upper A r (fun N => L.kf N ^ 2) one)
+    (hs : Upper A r (fun N => L.sd N ^ 2) (PreNorm.width (-1/2))) {mu : Exp} {mm : ℝ → ℝ}
+    (hmm : Upper A r (fun N => mm N ^ 2) mu) (t β : ℝ) :
+    UB (gOp L) 0 ∧ UB (gEnt L fun N => mm N * β) (2 * val A r mu + 2 * val A r (PreNorm.width 1)) ∧
+      UB (gEnt L fun N => t * mm N * β) (2 * val A r mu + 2 * val A r (PreNorm.width 1)) := by
+  have v1 : val A r (PreNorm.width (-1/2)) = -1/2 * val A r (PreNorm.width 1) := by rw [val_width]; push_cast; ring
+  have hk' := ub_of_upper hk
+  rw [val_one] at hk'
+  have hs' := ub_of_upper hs
+  rw [v1] at hs'
+  have hf := ub_fan hn hm (w := val A r (PreNorm.width 1)) le_rfl (by linarith)
+  have hn2 := (ub_size hn).pow_two (size_nonneg nn)
+  have hm' := ub_of_upper hmm
+  refine ⟨(ub_gOp L hk' hs' hf).mono (by linarith), (ub_gEnt L _ hk' (ub_sq_mul β hm') hn2).mono (by linarith),
+    (ub_gEnt L _ hk' (ub_sq_mul2 t β hm') hn2).mono (by linarith)⟩
+
 /-- **The gains of every layer from the base hypotheses.** -/
 theorem gs_of_base (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu kexp : Exp}
     (H : PNBase M Lb E A r mu kexp) :
@@ -121,29 +140,11 @@ theorem gs_of_base (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
       (ub_gEnt M.We (fun N => mE N * β) hk (ub_sq_mul β hmE') hd2).mono (by norm_num),
       (ub_gEnt M.We (fun N => t * mE N * β) hk (ub_sq_mul2 t β hmE') hd2).mono (by norm_num)⟩
   · -- the blocks' first layer
-    have hk := ub_of_upper H.kA
-    rw [v0] at hk
-    have hs := ub_of_upper H.sA
-    rw [v1] at hs
-    have hf := ub_fan H.hn H.hm (w := val A r (PreNorm.width 1)) le_rfl (by linarith)
-    have hn2 := (ub_size H.hn).pow_two (size_nonneg n)
-    have hm' := ub_of_upper hmA
-    refine ⟨(ub_gOp (M.Wa 0) hk hs hf).mono (by linarith),
-      (ub_gEnt (M.Wa 0) (fun N => mA N * β) hk (ub_sq_mul β hm') hn2).mono (by linarith),
-      (ub_gEnt (M.Wa 0) (fun N => t * mA N * β) hk (ub_sq_mul2 t β hm') hn2).mono
-        (by linarith)⟩
+    have h := ub_hidden H.hm H.hn H.kA H.sA hmA t β
+    exact ⟨h.1.mono (by linarith), h.2.1.mono (by linarith), h.2.2.mono (by linarith)⟩
   · -- the blocks' second layer
-    have hk := ub_of_upper H.kB
-    rw [v0] at hk
-    have hs := ub_of_upper H.sB
-    rw [v1] at hs
-    have hf := ub_fan H.hm H.hn (w := val A r (PreNorm.width 1)) le_rfl (by linarith)
-    have hm2 := (ub_size H.hm).pow_two (size_nonneg m)
-    have hm' := ub_of_upper hmB
-    refine ⟨(ub_gOp (M.Wb 0) hk hs hf).mono (by linarith),
-      (ub_gEnt (M.Wb 0) (fun N => mB N * β) hk (ub_sq_mul β hm') hm2).mono (by linarith),
-      (ub_gEnt (M.Wb 0) (fun N => t * mB N * β) hk (ub_sq_mul2 t β hm') hm2).mono
-        (by linarith)⟩
+    have h := ub_hidden H.hn H.hm H.kB H.sB hmB t β
+    exact ⟨h.1.mono (by linarith), h.2.1.mono (by linarith), h.2.2.mono (by linarith)⟩
   · -- the readout
     have hk := ub_of_upper H.kO
     rw [v0] at hk

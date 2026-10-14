@@ -277,8 +277,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½ (propagated coherence at every partial depth and position, or an
-          input-normalised Gram bound λ_max(B) ≤ B0; external one-step measurement κ ≤ 2.04, not proved); Muon and
-          decoupled weight decay for the transformer's matrices; RoPE;
+          input-normalised Gram bound λ_max(B) ≤ B0; external one-step measurement κ ≤ 2.04, not proved); Muon for the
+          transformer's matrices; RoPE;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;

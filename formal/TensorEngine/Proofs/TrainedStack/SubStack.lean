@@ -156,12 +156,6 @@ def SubOK (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U
     mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1) ≤ U1 ∧
     mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) ≤ Λ * mxs T n (subs S k x0 s0 l)
 
-theorem SubOK.mono {S : ℕ → Sub T n} {k : ℝ} {x0 s0 : Fin T → Fin n → ℝ} {F U0 U1 Λ F' U0' U1' Λ' : ℝ} {l : ℕ}
-    (h : SubOK S k x0 s0 F U0 U1 Λ l) (hF : F ≤ F') (h0 : U0 ≤ U0') (h1 : U1 ≤ U1') (hΛ : Λ ≤ Λ') :
-    SubOK S k x0 s0 F' U0' U1' Λ' l :=
-  ⟨h.1.trans hF, h.2.1.trans h0, h.2.2.1.trans h1,
-    h.2.2.2.trans (mul_le_mul_of_nonneg_right hΛ (mxs_nonneg _))⟩
-
 /-- The channel-c depth sum of constant-bounded channels: mxs(Σ_{l<j} db_l,c) ≤ L² U when j ≤ L and every mxs db_l,c ≤ U. -/
 theorem mxs_subsum_le (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) {U : ℝ} {j L : ℕ} (hj : j ≤ L) (hU : 0 ≤ U)
     (c : Fin 3) (h : ∀ l < j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) c) ≤ U) :

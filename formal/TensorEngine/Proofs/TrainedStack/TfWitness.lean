@@ -2,10 +2,11 @@
    of `TrainedDeep.Witness1` (axes width and depth, rate 1), for ANY fixed head count H ≥ 1: width n = m = H (ceil(N) + 1)
    (H heads of D = ceil(N) + 1 coordinates), L = ceil(N) + 1 blocks, one input feature; independent standard Gaussian
    init matrices at the engine's scales (W_e = Z, every block matrix N^(-1/2) Z), multipliers 1, score multiplier 1/n,
-   branch multiplier N^-1, norm ε 1, plain or QK-norm attention, any activation of `ActOK`; and t Adam steps on ANY
+   branch multiplier N^-1, norm ε 1, plain or QK-norm attention, any activation of `ActOK`; and t AdamW steps on ANY
    gradient family (every entry's own sequence, any dependence on the draw: the real training gradients included) on
-   every matrix (learning rate c N^-1, the embedding c) and every gain vector (learning rate c). Every hypothesis holds,
-   so the theorem's conclusion is instantiated; on the frozen gradient 1 the steps are nonzero. -/
+   every matrix (learning rate c N^-1 and decay w N, the embedding c and w) and every gain vector (c and w), for
+   0 ≤ c w ≤ 2. Every hypothesis holds, so the theorem's conclusion is instantiated; without decay on the frozen
+   gradient 1 the steps are nonzero. -/
 import TensorEngine.Proofs.TrainedStack.TfGauss
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 
@@ -97,46 +98,58 @@ abbrev Grad : Type := Fin 11 → ℕ → ∀ N, Om H N → ℕ → ℕ → ℕ �
 /-- The frozen gradient 1 of every entry. -/
 def frozen : Grad H := fun _ _ _ _ _ _ _ => 1
 
-variable (b1 b2 ε : ℝ) (t : ℕ) (c : ℝ)
+variable (b1 b2 ε : ℝ) (t : ℕ) (c w : ℝ)
 
-/-- A layer: multiplier 1, init sd Z, the grown part and step of t Adam steps with learning rate c N^a on the gradients
-    g of its entries. -/
+/-- AdamW's history of one entry from x0 with learning rate c N^a and decay rate w N^(-a) (the engine's pairing: their
+    product c w is O(1)). -/
+noncomputable def hist (a : ℝ) (N : ℝ) (gr : ℕ → ℝ) (x0 : ℝ) : ℕ → ℝ :=
+  awSeq b1 b2 ε (fun _ => c * N ^ a) (fun _ => w * (N ^ a)⁻¹) gr x0
+
+/-- A layer: multiplier 1, init sd Z, the grown part and step of t AdamW steps on the gradients g of its entries. -/
 noncomputable def lay {m' nn : ℝ → ℕ} (sd : ℝ → ℝ) (Z : ∀ N, Fin (m' N) → Fin (nn N) → Om H N → ℝ) (a : ℝ)
     (g : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ) : LinLayer (Om H) m' nn :=
   { kf := fun _ => 1, sd := sd, W0 := fun N i j ω => sd N * Z N i j ω,
-    G := fun N ω i j => -∑ s ∈ Finset.Ico 1 t, c * N ^ a * Actions.adamDir b1 b2 ε (g N ω i.1 j.1) s,
-    ΔW := fun N ω i j => -(c * N ^ a) * Actions.adamDir b1 b2 ε (g N ω i.1 j.1) t }
+    G := fun N ω i j => hist b1 b2 ε c w a N (g N ω i.1 j.1) (sd N * Z N i j ω) (t - 1) - sd N * Z N i j ω,
+    ΔW := fun N ω i j => hist b1 b2 ε c w a N (g N ω i.1 j.1) (sd N * Z N i j ω) t
+      - hist b1 b2 ε c w a N (g N ω i.1 j.1) (sd N * Z N i j ω) (t - 1) }
 
-/-- A gain vector after t Adam steps with learning rate c on the gradients g of its entries. -/
+/-- A gain vector (1 at init) after t AdamW steps on the gradients g of its entries. -/
 noncomputable def gvec {m' : ℝ → ℕ} (g : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ) : GainVec (Om H) m' :=
-  { G := fun N ω j => -∑ s ∈ Finset.Ico 1 t, c * N ^ (0 : ℝ) * Actions.adamDir b1 b2 ε (g N ω j.1 0) s,
-    Δ := fun N ω j => -(c * N ^ (0 : ℝ)) * Actions.adamDir b1 b2 ε (g N ω j.1 0) t }
+  { G := fun N ω j => hist b1 b2 ε c w 0 N (g N ω j.1 0) 1 (t - 1) - 1,
+    Δ := fun N ω j => hist b1 b2 ε c w 0 N (g N ω j.1 0) 1 t - hist b1 b2 ε c w 0 N (g N ω j.1 0) 1 (t - 1) }
 
-/-- **The witness transformer** trained by Adam on the gradient family g: plain (qk = none) or QK-norm attention,
-    activation φ; every block matrix with learning rate c N^-1, the embedding and every gain with c. -/
+/-- **The witness transformer** trained by AdamW on the gradient family g: plain (qk = none) or QK-norm attention,
+    activation φ; every block matrix with learning rate c N^-1 and decay w N, the embedding and every gain c and w. -/
 noncomputable def net (qk : Option ℝ) (φ : ℝ → ℝ) (g : Grad H) : PNTf (Om H) d0 (nW H) (nW H) H Dh :=
-  { Wq := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 0 l) (-1) (g 0 l),
-    Wk := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 1 l) (-1) (g 1 l),
-    Wv := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 2 l) (-1) (g 2 l),
-    Wo := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 3 l) (-1) (g 3 l),
-    gn := fun l => gvec H b1 b2 ε t c (g 7 l), gq := fun l => gvec H b1 b2 ε t c (g 8 l),
-    gk := fun l => gvec H b1 b2 ε t c (g 9 l),
+  { Wq := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 0 l) (-1) (g 0 l),
+    Wk := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 1 l) (-1) (g 1 l),
+    Wv := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 2 l) (-1) (g 2 l),
+    Wo := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 3 l) (-1) (g 3 l),
+    gn := fun l => gvec H b1 b2 ε t c w (g 7 l), gq := fun l => gvec H b1 b2 ε t c w (g 8 l),
+    gk := fun l => gvec H b1 b2 ε t c w (g 9 l),
     qk := qk, κ := fun N => 1 / (nW H N : ℝ), e := fun _ => finProdFinEquiv.symm,
-    We := lay H b1 b2 ε t c (fun _ => 1) (Ze H) 0 (g 6 0),
-    Wu := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 4 l) (-1) (g 4 l),
-    Wd := fun l => lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 5 l) (-1) (g 5 l),
-    gm := fun l => gvec H b1 b2 ε t c (g 10 l),
+    We := lay H b1 b2 ε t c w (fun _ => 1) (Ze H) 0 (g 6 0),
+    Wu := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 4 l) (-1) (g 4 l),
+    Wd := fun l => lay H b1 b2 ε t c w (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H 5 l) (-1) (g 5 l),
+    gm := fun l => gvec H b1 b2 ε t c w (g 10 l),
     φ := φ, kres := fun N => N ^ (-1 : ℝ), eps := 1 }
 
-theorem net_gauss (qk : Option ℝ) (φ : ℝ → ℝ) (g : Grad H) : PTIsGauss (net H b1 b2 ε t c qk φ g) Lb (zs H) :=
+theorem net_gauss (qk : Option ℝ) (φ : ℝ → ℝ) (g : Grad H) : PTIsGauss (net H b1 b2 ε t c w qk φ g) Lb (zs H) :=
   ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ => rfl⟩
 
 variable {b1 b2 ε t}
 
-/-- **Every hypothesis of the transformer theorem holds** at alpha = 1. -/
+/-- The learning rate c N^a times the decay rate w N^(-a) is c w or 0. -/
+theorem lr_wd (a N : ℝ) : c * N ^ a * (w * (N ^ a)⁻¹) = c * w ∨ c * N ^ a * (w * (N ^ a)⁻¹) = 0 := by
+  rcases eq_or_ne (N ^ a) 0 with h | h
+  · right; simp [h]
+  · left; field_simp
+
+/-- **Every hypothesis of the transformer theorem holds** at alpha = 1, for 0 ≤ c w ≤ 2. -/
 theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
-    {qk : Option ℝ} (hqk : ∀ e, qk = some e → 0 < e) {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ActOK φ Lφ) (g : Grad H) :
-    PTAdam (net H b1 b2 ε t c qk φ g) Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0 := by
+    (hcw : 0 ≤ c * w ∧ c * w ≤ 2) {qk : Option ℝ} (hqk : ∀ e, qk = some e → 0 < e) {φ : ℝ → ℝ} {Lφ : ℝ}
+    (hφ : ActOK φ Lφ) (g : Grad H) :
+    PTAdam (net H b1 b2 ε t c w qk φ g) Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0 := by
   have hsd : Upper A r (fun N => ((fun N : ℝ => N ^ (-(1 / 2 : ℝ))) N) ^ 2) (PreNorm.width (-1/2)) :=
     upper_rpow_sq (-(1 / 2)) _ (by rw [Witness.val_width]; push_cast; ring)
   have hW : Upper A r (fun N => (fun N : ℝ => |c * N ^ (-1 : ℝ)|) N ^ 2) (PreNorm.width (-1)) :=
@@ -146,27 +159,26 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
   have hG : UB (fun N => (fun N : ℝ => |c * N ^ (0 : ℝ)|) N ^ 2) 0 := by simpa using ub_abs_rpow_sq c 0
   have hn := theta_nW H hH
   have hnpos : ∀ N, 0 < nW H N := fun N => Nat.mul_pos hH (Nat.succ_pos _)
-  have hκ : Upper A r (fun N => ((net H b1 b2 ε t c qk φ g).κ N * nW H N) ^ 2) Exp.one := by
+  have hκ : Upper A r (fun N => ((net H b1 b2 ε t c w qk φ g).κ N * nW H N) ^ 2) Exp.one := by
     refine ⟨1, fun N _ => ?_⟩
     have : (0 : ℝ) < nW H N := by exact_mod_cast hnpos N
     show (1 / (nW H N : ℝ) * nW H N) ^ 2 ≤ 1 * N ^ (2 * val A r Exp.one)
     rw [one_div, inv_mul_cancel₀ this.ne', val_one]
     simp
-  -- every layer's history is Adam on its gradients
-  set ηW : ℕ → ℝ → ℝ := fun _ N => c * N ^ (-1 : ℝ)
-  set ηG : ℕ → ℝ → ℝ := fun _ N => c * N ^ (0 : ℝ)
+  -- every layer's history is AdamW on its gradients
+  have sched : ∀ a : ℝ, ∀ s, 1 ≤ s → s ≤ t → ∀ N : ℝ, |(fun (_ : ℕ) (N : ℝ) => c * N ^ a) s N| ≤ |c * N ^ a| ∧
+      0 ≤ c * N ^ a * (w * (N ^ a)⁻¹) ∧ c * N ^ a * (w * (N ^ a)⁻¹) ≤ 2 := fun a s _ _ N => by
+    refine ⟨le_rfl, ?_⟩
+    rcases lr_wd c w a N with h | h <;> rw [h] <;> constructor <;> linarith [hcw.1, hcw.2]
   have st : ∀ {m' nn : ℝ → ℕ} (sd : ℝ → ℝ) (Z : ∀ N, Fin (m' N) → Fin (nn N) → Om H N → ℝ) (a : ℝ)
       (gg : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ),
-      AdamStep (lay H b1 b2 ε t c sd Z a gg) b1 b2 ε t (fun _ N => c * N ^ a) :=
-    fun sd Z a gg => ⟨fun N ω i j => gg N ω i.1 j.1, fun N ω i j => rfl, fun N ω i j => rfl⟩
-  have stB : ∀ (k : Fin 6) (k' : Fin 11) l,
-      AdamStep (lay H b1 b2 ε t c (fun N => N ^ (-(1 / 2 : ℝ))) (Zb H k l) (-1) (g k' l)) b1 b2 ε t ηW :=
-    fun k k' l => st _ _ _ _
-  have stE : AdamStep (net H b1 b2 ε t c qk φ g).We b1 b2 ε t ηG := st _ _ _ _
-  have gv : ∀ {m' : ℝ → ℕ} (gg : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ), AdamVec (gvec H b1 b2 ε t c (m' := m') gg) b1 b2 ε t ηG :=
-    fun gg => ⟨fun N ω j => gg N ω j.1 0, fun N ω j => rfl, fun N ω j => rfl⟩
-  have bW : ∀ s N, |ηW s N| ≤ |c * N ^ (-1 : ℝ)| := fun s N => le_rfl
-  have bG : ∀ s N, |ηG s N| ≤ |c * N ^ (0 : ℝ)| := fun s N => le_rfl
+      AWLay (lay H b1 b2 ε t c w sd Z a gg) b1 b2 ε t fun N => |c * N ^ a| :=
+    fun sd Z a gg => ⟨fun _ N => c * N ^ a, fun _ N => w * (N ^ a)⁻¹, sched a,
+      fun N ω i j => gg N ω i.1 j.1, fun N ω i j => ⟨rfl, rfl⟩⟩
+  have gv : ∀ {m' : ℝ → ℕ} (gg : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ),
+      AWVec (gvec H b1 b2 ε t c w (m' := m') gg) b1 b2 ε t fun N => |c * N ^ (0 : ℝ)| :=
+    fun gg => ⟨fun _ N => c * N ^ (0 : ℝ), fun _ N => w * (N ^ (0 : ℝ))⁻¹, sched 0,
+      fun N ω j => gg N ω j.1 0, fun N ω j => ⟨rfl, rfl⟩⟩
   exact
     { attn :=
         { pos := hnpos, hn := hn, blk := fun l => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
@@ -174,43 +186,51 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
           sq := hsd, sk := hsd, sv := hsd, so := hsd
           hκ := hκ
           hqk := hqk
-          adam := ⟨b1, b2, ε, t, ηW, ηW, ηW, ηW, ηG, ηG, ηG, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|,
-            fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|,
-            fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, hε, ht,
-            fun s _ _ N => ⟨bW s N, bW s N, bW s N, bW s N, bG s N, bG s N, bG s N⟩,
-            fun l => ⟨stB 0 0 l, stB 1 1 l, stB 2 2 l, stB 3 3 l⟩, fun l => ⟨gv _, gv _, gv _⟩, hW, hW, hW, hW, hG, hG, hG⟩ }
+          adam := ⟨b1, b2, ε, t, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, hε, ht,
+            fun l => ⟨st _ _ _ _, st _ _ _ _, st _ _ _ _, st _ _ _ _⟩, fun l => ⟨gv _, gv _, gv _⟩, hW, hG⟩ }
       mlp :=
         { pos := fun N => ⟨by simp [d0], hnpos N, hnpos N⟩, hd0 := theta_d0, hn := hn, hm := hn
           blk := fun l => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
           kE := upper_const_sq 1, ku := upper_const_sq 1, kd := upper_const_sq 1
           sE := upper_const_sq 1, su := hsd, sd := hsd
-          adam := ⟨b1, b2, ε, t, ηG, ηW, ηW, ηG, fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|,
-            fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, hε, ht,
-            fun s _ _ N => ⟨bG s N, bW s N, bW s N, bG s N⟩, stE, fun l => ⟨stB 4 4 l, stB 5 5 l⟩, fun l => gv _, hE, hW,
-            hW, hG⟩ }
+          adam := ⟨b1, b2, ε, t, fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|,
+            hb1, hb, hb2, hε, ht, st _ _ _ _, fun l => ⟨st _ _ _ _, st _ _ _ _⟩, fun l => gv _, hE, hW, hG⟩ }
       pos := fun N => Nat.succ_pos _
       hL := theta_L
       kres := upper_kres_one
       heps := one_pos
       act := ⟨Lφ, hφ⟩ }
 
-/-- **`tf_trained_one_natural` has instances for EVERY gradient family**, for every fixed head count H ≥ 1, plain or
-    QK-norm attention and any activation of `ActOK` (relu, gelu); on the frozen gradient 1 every step is nonzero. -/
+/-- Without decay, on the frozen gradient 1, a layer's step is Adam's: −c N^a adamDir_t. -/
+theorem step_frozen (ht : 1 ≤ t) (a N x0 : ℝ) :
+    hist b1 b2 ε c 0 a N (fun _ => 1) x0 t - hist b1 b2 ε c 0 a N (fun _ => 1) x0 (t - 1)
+      = Witness.gstep b1 b2 ε t c a N := by
+  obtain ⟨t', rfl⟩ : ∃ t', t = t' + 1 := ⟨t - 1, by omega⟩
+  simp only [hist, awSeq, Nat.add_sub_cancel, zero_mul, mul_zero, sub_zero, one_mul, Witness.gstep, Witness.hd]
+  ring
+
+/-- **`tf_trained_one_natural` has instances for EVERY gradient family and decay 0 ≤ c w ≤ 2**, for every fixed head
+    count H ≥ 1, plain or QK-norm attention and any activation of `ActOK` (relu, gelu); without decay on the frozen
+    gradient 1 every step is nonzero. -/
 theorem tf_witness (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
     {qk : Option ℝ} (hqk : ∀ e, qk = some e → 0 < e) {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ActOK φ Lφ) (Cx : ℝ) :
     (c ≠ 0 → ∀ N : ℝ, 0 < N → ∀ (ω : Om H N) (i j : Fin (nW H N)) (o : Fin (Dh N)),
-      ((net H b1 b2 ε t c qk φ (frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
-      ((net H b1 b2 ε t c qk φ (frozen H)).gq 0).Δ N ω o ≠ 0) ∧
-    ∀ g : Grad H,
+      ((net H b1 b2 ε t c 0 qk φ (frozen H)).Wq 0).ΔW N ω i j ≠ 0 ∧
+      ((net H b1 b2 ε t c 0 qk φ (frozen H)).gq 0).Δ N ω o ≠ 0) ∧
+    ∀ g : Grad H, 0 ≤ c * w → c * w ≤ 2 →
     (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ PTEvent Lb (zs H) N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
       (∀ i, ms (d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Lb N,
-        mxs T (nW H N) (fun i a => (net H b1 b2 ε t c qk φ g).fwd true N ω X j i a
-          - (net H b1 b2 ε t c qk φ g).fwd false N ω X j i a) ≤ S ∧
-        mxs T (nW H N) ((net H b1 b2 ε t c qk φ g).fwd false N ω X j) ≤ Xs) ∧
+        mxs T (nW H N) (fun i a => (net H b1 b2 ε t c w qk φ g).fwd true N ω X j i a
+          - (net H b1 b2 ε t c w qk φ g).fwd false N ω X j i a) ≤ S ∧
+        mxs T (nW H N) ((net H b1 b2 ε t c w qk φ g).fwd false N ω X j) ≤ Xs) ∧
     ∀ N : ℝ, volume (PTEvent Lb (zs H) N)ᶜ ≤ gtail (d0 N) (nW H N)
       + (Lb N : ENNReal) * (4 * gtail (nW H N) (nW H N) + 2 * gtail (nW H N) (nW H N)) :=
-  ⟨fun hc _ hN _ _ _ _ => ⟨(gain_nonzero hb1 hb hb2 hε ht hc (-1) hN).1, (gain_nonzero hb1 hb hb2 hε ht hc 0 hN).1⟩,
-    fun g => tf_trained_one_natural r_nonneg (net_adam H c hH hb1 hb hb2 hε ht hqk hφ g) (net_gauss H b1 b2 ε t c qk φ g)
-      (zs_law H) Cx⟩
+  ⟨fun hc _ hN _ _ _ _ => ⟨by
+      show hist b1 b2 ε c 0 (-1) _ (fun _ => 1) _ t - hist b1 b2 ε c 0 (-1) _ (fun _ => 1) _ (t - 1) ≠ 0
+      rw [step_frozen c ht]; exact (gain_nonzero hb1 hb hb2 hε ht hc (-1) hN).1, by
+      show hist b1 b2 ε c 0 0 _ (fun _ => 1) 1 t - hist b1 b2 ε c 0 0 _ (fun _ => 1) 1 (t - 1) ≠ 0
+      rw [step_frozen c ht]; exact (gain_nonzero hb1 hb hb2 hε ht hc 0 hN).1⟩,
+    fun g h0 h2 => tf_trained_one_natural r_nonneg (net_adam H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g)
+      (net_gauss H b1 b2 ε t c w qk φ g) (zs_law H) Cx⟩
 
 end TensorEngine.Rules.TrainedDeep.TfWitness

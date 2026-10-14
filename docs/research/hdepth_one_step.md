@@ -205,9 +205,8 @@ Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condense
   every partial depth and position, or the weaker input-normalised Gram bound λ_max(B) ≤ B0 (a designed example has
   κ = Θ(L) but λ_max ≤ 1/8); the one-step Gaussian-attention coherence is not proved (measured ≤ 2.04).
 - **Formalised** (fixed heads, α = 1; `attention_*`, `mlp_sublayer_bounds`, `prenorm_transformer_trained_alpha_one`): the
-  op inequalities, the telescope and the four bounds, plain or QK-norm; constants vs the source (uniform head bounds,
-  κ = 1/D, plain attention): F equal, U0 and Λ at most 2x, U1 at most 12x. The envelopes are linked to Gaussian init and
-  Adam's bounded entries (§5's Adam half; Muon's is not).
+  op inequalities, the telescope and the four bounds, plain or QK-norm; F and Λ are attained up to factors 1 and 2
+  (tested). The envelopes are linked to Gaussian init and AdamW (§5's Adam half; Muon's is not).
 - **Growing head count at fixed head size is different:** at Gaussian init the propagated Lipschitz constant grows at
   least like log n (one of n heads has an extreme value difference), with or without QK-norm; normalising values per
   head as well gives constants uniform in n, H, d, T and L.
