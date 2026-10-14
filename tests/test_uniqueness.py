@@ -20,7 +20,7 @@ from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tools.solver_certificates import CERTIFIED, analyses, certificates, uniqueness
+from tools.solver_certificates import CERTIFIED, analyses, certificates, derivations, uniqueness
 
 F = Fraction
 
@@ -175,14 +175,14 @@ def test_the_gauge_orbit_stays_in_S_with_the_slack_of_every_exact_row(name):
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam", "AttentionScaledAdam",
                                   "PrenormTanhHalfSgd"])
 def test_maximising_the_pivots_first_returns_the_engine_point(name):
-    """Lean's `pivots_first`, run through `solve._solve_axis`: any order that lists the pivots first, in the engine's
-    relative order, and then the other objectives in any order, gives x* on every objective (the pivots are maximised,
-    not fixed)."""
+    """For the solve's actual feasible set, maximising its analysed pivots first and the remaining objectives in any
+    order gives the engine point (the pivots are maximised, not fixed)."""
     rng = random.Random(1)
     checked = 0
-    for call, a in zip(certificates(name)[2], analyses(name)):
-        plain = [(d.alternatives[0], d.why) for d in call.desiderata if len(d.alternatives) == 1]
-        choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
+    for call in certificates(name)[2]:
+        a = uq.analyse(dataclasses.replace(call, desiderata=call.requested))
+        plain = [(d.alternatives[0], d.why) for d in call.requested if len(d.alternatives) == 1]
+        choices = tuple(d for d in call.requested if len(d.alternatives) > 1)
         pivots = [call.variables[p] for p in a.certificate.pivots]
         others = [v for v in call.order if v not in pivots and v not in call.pinned]
         for _ in range(4):
@@ -191,6 +191,23 @@ def test_maximising_the_pivots_first_returns_the_engine_point(name):
             assert all(got[v] == call.solution[v] for v in call.order if v not in call.pinned), (name, order[:3])
             checked += 1
     assert checked
+
+
+def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
+    calls = sc.capture(derivations()["PrenormTanhHalfSgd"][1])
+    call = next(call for call in calls if call.axis == "depth")
+    sigma = Var("sigma", "W")
+    order = [Var("mu", "U"), Var("sigma", "v"), Var("sigma", "U"),
+             Var("mu", "v"), Var("mu", "W"), sigma]
+    plain = [(item.alternatives[0], item.why) for item in call.requested if len(item.alternatives) == 1]
+    constrained = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned)
+    assert constrained[sigma] == 0
+    imposed = [item.alternatives[0] for item in call.requested if item.family == "imposed_scale"]
+    at_solution = [term.const.get("depth") + sum(c * constrained[v] for v, c in term.coeffs) for term in imposed]
+    at_shifted = [term.const.get("depth") + sum(c * (Fraction(-1, 2) if v == sigma else constrained[v])
+                                                  for v, c in term.coeffs) for term in imposed]
+    assert at_solution == [0, 0]
+    assert at_shifted == [Fraction(-1, 2), Fraction(1, 2)]
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "AttentionScaledAdam"])
