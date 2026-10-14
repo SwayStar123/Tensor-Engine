@@ -1742,18 +1742,20 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes)
+        return Value(self.g.attend(probs, v, output_name), axes), probs
 
     def multihead_attention(self, n, mod):
-        """Packed self-attention as projections, shared attention primitives, and an output projection."""
-        if len(n.args) < 3 or not (n.args[0] is n.args[1] is n.args[2]):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention currently requires self attention")
+        """Packed attention as projections, shared attention primitives, and an output projection."""
+        if len(n.args) < 3:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires query, key, and value inputs")
 
         def option(name, index, default):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
-        if option("need_weights", 4, True):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires need_weights=False")
+        need_weights = bool(option("need_weights", 4, True))
+        average_weights = bool(option("average_attn_weights", 6, True))
+        if need_weights and average_weights:
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
@@ -1770,33 +1772,45 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.in_proj_weight is None or mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
+        if mod.in_proj_weight is None:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate kdim/vdim projections are unsupported")
+        if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
-        x = self.val(n.args[0])
+        inputs = [self.val(node) for node in n.args[:3]]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
-        if [axis.role for axis in x.axes] != expected:
-            raise FrontendError(f"{n.name}: MultiheadAttention input layout does not match batch_first")
+        if any([axis.role for axis in value.axes] != expected for value in inputs):
+            raise FrontendError(f"{n.name}: MultiheadAttention input layouts do not match batch_first")
         if not mod.batch_first:
-            x = Value(self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_batch_first", order=(1, 0, 2)),
-                      [x.axes[1], x.axes[0], *x.axes[2:]])
+            inputs = [Value(self.g.reshape(value.tensor, self.feat_dims(value.axes),
+                                           f"{n.name}_{label}_batch_first", order=(1, 0, 2)),
+                            [value.axes[1], value.axes[0], *value.axes[2:]])
+                      for value, label in zip(inputs, "qkv")]
+        x, key, value = inputs
         model_dim = x.axes[-1].dim
+        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
+            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
-        y = self.param_linear(x.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
-                              n.name + "_in_proj")
-        if mod.in_proj_bias is not None:
-            y = self.param_bias(y, f"{n.target}.in_proj_bias", mod.in_proj_bias)
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, label in enumerate("qkv"):
+        for i, (source, label) in enumerate(zip(inputs, "qkv")):
+            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+                                  f"{n.name}_{label}_in_proj")
+            if mod.in_proj_bias is not None:
+                bias_name = f"{n.target}.in_proj_bias"
+                self.record_param(bias_name, mod.in_proj_bias)
+                if not self.dropped(bias_name):
+                    y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
+                                    param_name=bias_name)
             part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
-        attended = self.attention(n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)],
-                                  scales, causal=causal, dropout=[m[n.target].dropout for m in self.modules],
-                                  training=[m[n.target].training for m in self.modules], prefix=n.name,
-                                  output_name=n.name + "_attended", attention_layout=True)
+        attended, probs = self.attention(
+            n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
+            causal=causal, dropout=[m[n.target].dropout for m in self.modules],
+            training=[m[n.target].training for m in self.modules], prefix=n.name,
+            output_name=n.name + "_attended", attention_layout=True)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj")
@@ -1807,7 +1821,13 @@ class _Builder:
         if not mod.batch_first:
             result = Value(self.g.reshape(out, self.feat_dims(axes), n.name + "_sequence_first", order=(1, 0, 2)),
                            [axes[1], axes[0], *axes[2:]], physical_axes=["pos", "batch", "feat"])
-        return (result, None)
+        weights = None
+        if need_weights:
+            weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
+            weights = Value(weights_tensor,
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            physical_axes=["batch", "feat", "pos", "pos"])
+        return (result, weights)
 
     def param_linear(self, x: Tensor, out: Dim, name: str, weight: torch.Tensor, node: str,
                      transpose_storage: bool = False, use_module: str | None = None,
@@ -2523,10 +2543,12 @@ class _Builder:
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
-        return self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
-                              q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                              causal=bool(arg("is_causal", 5, False)), dropout=rates,
-                              training=[True] * len(rates), prefix=n.name, output_name=n.name, attention_layout=False)
+        attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
+                                     q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
+                                     causal=bool(arg("is_causal", 5, False)), dropout=rates,
+                                     training=[True] * len(rates), prefix=n.name, output_name=n.name,
+                                     attention_layout=False)
+        return attended
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products

@@ -17,10 +17,16 @@ class Bias(Primitive):
     builders = ("bias",)
 
     @staticmethod
-    def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
+    def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
+             param_name: str | None = None) -> Tensor:
         """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims. Zero-init by
         default, as in practice (and as `GraphModel` executes it)."""
-        p = graph._param(name, graph._suffix(x, dims), zero_init=zero_init)
+        p = graph.params.get(param_name) if param_name else None
+        expected = graph._suffix(x, dims)
+        if p is not None and p.out_dims != expected:
+            raise ValueError(f"bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected {expected}")
+        if p is None:
+            p = graph._param(param_name or name, expected, zero_init=zero_init)
         return graph._op(Bias.kind, (x,), x.dims, name, param=p)
 
     # ----- theory --------------------------------------------------------------------------------------------------

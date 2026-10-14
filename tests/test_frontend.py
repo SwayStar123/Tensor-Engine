@@ -1,4 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+import copy
 import math
 from dataclasses import replace
 
@@ -453,6 +454,91 @@ def test_multihead_attention_need_weights_false(batch_first):
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, (8, 16), {"x": layout})
     assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_cross_attention_returns_per_head_weights(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+
+        def forward(self, query, source):
+            output, weights = self.attn(query, source, source, need_weights=True, average_attn_weights=False)
+            return output, weights
+
+    def example(model, query_length=3, source_length=5):
+        width = model.attn.embed_dim
+        if batch_first:
+            return torch.randn(2, query_length, width), torch.randn(2, source_length, width)
+        return torch.randn(query_length, 2, width), torch.randn(source_length, 2, width)
+
+    layouts = {"query": "BTF", "source": "BTF"} if batch_first else {"query": "TBF", "source": "TBF"}
+    traced = trace(Attention, example, (8, 16), layouts)
+    for width in (8, 16):
+        model = Attention(width)
+        for query_length, source_length in ((3, 5), (4, 7)):
+            inputs = example(model, query_length, source_length)
+            gm = _symbolic_trace(model, inputs)
+            recorder = _Recorder(gm)
+            recorder.run(*inputs)
+            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+
+            check_model = copy.deepcopy(model).double()
+            engine, _ = _build_check_graph(traced, check_model, traced.ratios(width), gm)
+            expected_inputs = tuple(value.double().requires_grad_() for value in inputs)
+            actual_inputs = tuple(value.detach().clone().requires_grad_() for value in expected_inputs)
+            expected = check_model(*expected_inputs)
+            losses, values = engine(None, inputs=dict(zip(("query", "source"), actual_inputs)),
+                                    record=True, retain_grad=True)
+            actual = tuple(losses[traced.graph.loss_inputs.index(tensor)] if tensor in traced.graph.loss_inputs
+                           else values[tensor.name][-1] for tensor in traced.graph.return_inputs)
+            assert expected[1].shape == actual[1].shape == (2, 2, query_length, source_length)
+            for expected_value, actual_value in zip(expected, actual):
+                torch.testing.assert_close(actual_value, expected_value)
+            for output_index in range(2):
+                projections = tuple(torch.randn_like(value) if index == output_index else torch.zeros_like(value)
+                                    for index, value in enumerate(expected))
+                expected_gradients = torch.autograd.grad(
+                    sum((value * projection).sum() for value, projection in zip(expected, projections)),
+                    expected_inputs, retain_graph=True)
+                actual_gradients = torch.autograd.grad(
+                    sum((value * projection).sum() for value, projection in zip(actual, projections)),
+                    actual_inputs, retain_graph=True)
+                for expected_gradient, actual_gradient in zip(expected_gradients, actual_gradients):
+                    torch.testing.assert_close(actual_gradient, expected_gradient,
+                                               msg=lambda message: f"returned tensor {output_index}: {message}")
+
+
+def test_multihead_attention_rejects_averaged_returned_weights_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=True)
+
+    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
+              (8, 16), {"x": "BTF"})
+
+
+def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, kdim=width // 2, vdim=width // 2, batch_first=True)
+
+        def forward(self, query, source):
+            return self.attn(query, source, source, need_weights=False)[0]
+
+    def example(model):
+        return (torch.randn(2, 3, model.attn.embed_dim),
+                torch.randn(2, 5, model.attn.kdim))
+
+    with pytest.raises(FrontendError, match="separate kdim/vdim projections are unsupported"):
+        trace(Attention, example, (8, 16), {"query": "BTF", "source": "BTF"}, check=False)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
