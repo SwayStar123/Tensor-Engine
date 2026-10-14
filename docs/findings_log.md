@@ -21,9 +21,10 @@ The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent
 
 Engine change: `Primitive.eps_moment` (norms, the normalised residual, depth reads' keys) and a new
 `Derivation.assumed` note every op whose fixed eps outgrows the init scale of the quantity it is added to, naming the
-axes. On K3 that is 10 ops. Elsewhere it is the attention-output norm along seq (derivation golden `attn_norm_unit`:
-an added `assumed` line), Block AttnRes's norms along depth (their reads are L^-1/2 at init) and the compression
-block's latent norms. The rules are unchanged: they hold under the stated `norm eps dominance`, now checked per op.
+axes. On K3 that is 10 ops along width, and the 4 MoE norms along granularity (the routed output starts at
+granularity^-3/2 under the expert-granularity rule). Elsewhere it is the attention-output norm along seq (derivation
+golden `attn_norm_unit`: an added `assumed` line), Block AttnRes's norms along depth (their reads are L^-1/2 at init)
+and the compression block's latent norms. The rules are unchanged: they hold under the stated `norm eps dominance`, now checked per op.
 The notes are not `issues`, whose consumers treat any entry as a failure (`rules_data` provenance, `uniqueness`).
 
 ## 2026-10-14 — Frontier TP runs saturate the fill; replica table stale
@@ -105,6 +106,7 @@ Open:
 - Checked only Adam at base lr 0.02 with the engine's ε (ε-dominated here: updates ~7% of a sign step), for four steps.
 - Frontier replica runs saturate the fill (findings 2026-10-14 'Frontier TP runs saturate the fill; replica table
   stale').
+
 ## 2026-10-13 — Expert granularity moves routed-expert initialization
 
 Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,

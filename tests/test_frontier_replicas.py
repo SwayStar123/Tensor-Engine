@@ -87,13 +87,16 @@ def test_replica_derives_without_issues(model, optimizer):
 
 
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():
-    """K3's head-wise RMS norms read the delta rule's n^-1/2 output, `kv_norm` a low-rank latent, and the L2 normalises
-    n^-1/2 features over a fixed head dim: exactly these get the note (findings 2026-10-14 'K3's step-0 TP rows are a
-    fixed norm eps; ...')."""
+    """Along width: K3's head-wise RMS norms read the delta rule's n^-1/2 output, `kv_norm` a low-rank latent, and the
+    L2 normalises n^-1/2 features over a fixed head dim. Along granularity: the MoE norms read the routed output
+    (granularity^-3/2 at init). Exactly these get the note (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm
+    eps; ...')."""
     d, _ = rules("kimi_k3_residual", "adam")
-    assert d.issues == [] and sorted(i.split()[0] for i in d.assumed) == [
-        "blocks.0.layers.3.mixer.kv_norm.weight", *(f"normalize{s}" for s in ("", "_1", "_2", "_3", "_4", "_5")),
-        "rms_norm", "rms_norm_1", "rms_norm_2"]
+    notes = {i.split()[0]: i.split(" along ")[1].split()[0] for i in d.assumed}
+    assert d.issues == [] and notes == {
+        "blocks.0.layers.3.mixer.kv_norm.weight": "width", "rms_norm": "width", "rms_norm_1": "width",
+        "rms_norm_2": "width", **{f"normalize{s}": "width" for s in ("", "_1", "_2", "_3", "_4", "_5")},
+        **{f"blocks.0.layers.{k}.moe.norm.weight": "granularity" for k in range(4)}}
 
 
 def test_expert_eps_carries_the_exposure():
