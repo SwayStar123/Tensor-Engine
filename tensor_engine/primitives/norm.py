@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from .. import rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
@@ -94,6 +95,12 @@ class Norm(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
+
+    def capture_law(self, op, laws, scales):
+        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
+        if op.attrs.get("norm_kind", "rms") == "layer" and laws[0] is Law.MEAN:
+            return Law.UNKNOWN
+        return laws[0]
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)

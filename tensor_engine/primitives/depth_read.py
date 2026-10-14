@@ -32,6 +32,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..capture import join
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -103,6 +104,9 @@ class DepthRead(Primitive):
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
+
+    def capture_law(self, op, laws, scales):
+        return join(*laws)                   # a mixture of the stack's sources
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

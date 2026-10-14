@@ -577,7 +577,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
-       Open: derive and expose structural capture, persistence across updates and transported depth-coherence obligations.
+       `Derivation.capture` (`capture.py`) derives or states own-input, population, persistence and depth obligations
+       per parameter. Open: (a) rule B's joint mean-gradient witness and the depth cone are stated, not derived (a
+       measured witness needs the input-backward covariance); (b) the step constants' `Orthogonal.action_ratio`
+       credits a shared input component in full, which a position-null use (unrotated keys) cannot capture; (c) the
+       certificates are not in `Rule` / `export_rules`; (d) laws through `delta_rule`, `sinkhorn`, `keymask`
+       and routing scores are undetermined; (e) validate a rank-capped regime (tokens per step below the width) and the
+       raw-parameter / stacked uses; (f) joins ignore scales (a small mean-carrying summand makes a sum MEAN, which
+       only rule B's stated mean share guards); (g) resolve whether fixed fan-out capture is Θ(1) or slowly decaying
+       (~n^-0.15 at n <= 512, findings 2026-10-14) and why the head's witness is weak.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28

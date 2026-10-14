@@ -3,6 +3,35 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Muon input capture: certificates, a refined key null, and fixed fan-out on the mean route
+
+Checked the sixth and seventh external follow-ups (docs/research/adam_clock_rule.md); `capture.py` derives or states
+per-parameter capture obligations. Three results refine or contradict the theory as stated.
+
+- **The key null needs agreeing per-position factors.** An unrotated softmax's key projection has a gradient summing to
+  zero over positions (derived from the loss's position invariance, checked by autograd), so it misses directions
+  constant across them. Behind RMSNorm the shared mean is constant only if per-token RMS factors agree. When the
+  fluctuation's scale varies by Θ(1) per token, fresh κ_K is 0.13, 0.072 and 0.059 at n = 64, 256 and 1024, not
+  ~1/n (`experiments/capture_claims.py`).
+- **Equal fan exponents do not give U^T U ~ I.** Muon with fan-out a fixed fraction of fan-in, for example a per-head
+  gate of d/16 outputs, spans only that fraction of the input space. Its capture rests on the input energy's share in
+  the row space, now stated as "row-space share". Fixed fan-out (fan-out/fan-in -> 0) captures only through a shared
+  input mean (rule B) or a frame.
+- **On the shipped path the mean route carries fixed fan-out.** Setup: three frontier replicas, three seeds, five
+  steps, 512 tokens per step, widths 64-256 (Kimi K3 also 128-512), single-matrix `nn.Linear` Muon weights
+  (`experiments/muon_capture.py`).
+  - Row-space-share parameters (n = 94 / 24 / 24): fresh κ_in has median 0.76-0.82, with median width slope
+    0.00-0.04.
+  - Fixed-fan-out parameters (`wkv`, `f_down`, indexers, routers): κ_in is 0.1-0.54, 10-30x the diffuse share
+    min(fan_out)/fan_in. Their median slopes are -0.11 to -0.24, against -1 for that share.
+  - These results reject rule C for them. A residual decay of about n^-0.15 over two to three octaves is not resolved
+    as Θ(1).
+  - Own-batch and fresh κ differ by under 8%, and κ does not degrade from step 1 to step 5.
+  - Kimi's head (fan-out 256 fixed) falls as n^-0.40 over 128-512, near the diffuse share's -0.5. Its rule-B witness
+    is weak there.
+- **Not covered.** A rank-capped regime (tokens per step below the width) was not run. Raw-parameter and stacked
+  uses were not measured.
+
 ## 2026-10-14 — Hard use counts cap Muon rank
 
 Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the

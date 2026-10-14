@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Muon input capture: certificates, a refined key null, and fixed fan-out on the mean route](findings_log.md#2026-10-14--muon-input-capture-certificates-a-refined-key-null-and-fixed-fan-out-on-the-mean-route)
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
 - [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)

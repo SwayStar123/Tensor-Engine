@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
+from ..capture import join
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, visible_keys
+from .base import SHIFTS, Primitive, passes, visible_keys
 
 
 class Concat(Primitive):
@@ -35,6 +36,13 @@ class Concat(Primitive):
                 raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
             return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
         return graph._op(Concat.kind, tuple(xs), dims, name)
+
+    def invariance(self, op, out, copies):
+        # along features a shift of one part, the same at every position, is one of the output; along positions not
+        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
+
+    def capture_law(self, op, laws, scales):
+        return join(*laws)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rules
+from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
@@ -24,6 +25,9 @@ class Bias(Primitive):
         p = graph._param(name, varying, zero_init=zero_init)
         return graph._op(Bias.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, varying, name=name))
+
+    def capture_law(self, op, laws, scales):
+        return shifted(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size

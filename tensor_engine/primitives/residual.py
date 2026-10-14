@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..capture import join
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -56,6 +57,9 @@ class Residual(Primitive):
         # the renormalisation divides by sqrt(ms + eps)
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
+
+    def capture_law(self, op, laws, scales):
+        return join(*laws)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

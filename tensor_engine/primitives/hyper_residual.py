@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
+from ..capture import join
 from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
                       HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
@@ -132,6 +133,9 @@ class HyperResidual(Primitive):
         if n in copies[0]:
             operands[1] = ALL
         return operands
+
+    def capture_law(self, op, laws, scales):
+        return join(laws[0], laws[3])        # streams and the branch; mixing and write are weights
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

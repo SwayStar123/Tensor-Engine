@@ -1,4 +1,10 @@
 # Done
+- **P0.10.8 Muon input-capture certificates (2026-10-14).** `Derivation.capture` covers each Muon parameter with own-input,
+  population, persistence and depth obligations. Each is derived, conditional, obstructed (with the +z/2 lr
+  correction) or undetermined. They come from per-primitive input-law rules and the loss's position invariances.
+  The external sixth and seventh follow-ups were checked, and shipped-path κ_in was measured on three frontier
+  replicas.
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.
