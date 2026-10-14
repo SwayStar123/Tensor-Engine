@@ -1,4 +1,13 @@
 # Done
+- **Frontier validation fix (2026-10-14).** Replica granularity now rejects non-positive and inexact expert widths;
+  torch routing rejects invalid top-k counts at its shared execution boundary.
+
+- **Frontier executor support (2026-10-11).** Added validated frozen-table hash routing, persistent Quantile
+  Balancing, and explicit-scale aux-free bias state. Wiring hash routing into the frontier replicas remains open.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.

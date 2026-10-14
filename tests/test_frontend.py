@@ -11,6 +11,7 @@ from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
+from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
@@ -3207,6 +3208,19 @@ def test_rotary_negation_preserves_outputs_and_gradients(form):
 
     traced = trace(Rotary, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     assert any(op.kind == "scale" and op.attrs.get("base_factor", 0) < 0 for op in traced.graph.ops)
+
+
+def test_rope_marker_rejects_an_odd_rotary_dimension_during_trace():
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            return rotary(self.proj(x))
+
+    with pytest.raises(ValueError, match=r"rope: rotary feature dimension must be even, got 3"):
+        trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (3, 5), {"x": "BTF"})
 
 
 def test_feature_slice_resolves_fx_bounds_in_each_build():
