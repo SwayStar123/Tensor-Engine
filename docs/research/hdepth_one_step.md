@@ -250,6 +250,24 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   κ_P = O(1) is stronger than stability needs: a zero-O-init example has κ_P = Θ(L) with λ_max(B) = O(1/L).
 - Float64 (n = 256, T = 4, nonzero Gaussian init): κ_P ≤ 1.49 and L·λ_max(B) ≤ 1.53 up to L = 128, with and without
   QK-norm.
+- **Checked here (2026-10-14)** (Lean claims in `tensor_engine/claims/trained_stack.py`; numbers in findings
+  2026-10-14):
+  - The recursion needs only the prefix bound k² mxs(Σ_{j<J} P_j) ≤ (K/L) Σ_{j<J} mxs s_j on the executed prop channel
+    P; with O(1) own-change depth sums it bounds the AdamW-trained transformer (`prenorm_transformer_alpha_half_trained`,
+    network hypotheses witnessed). Finite-range measurements through depth 128 are consistent with both bounds;
+    neither is established depth-uniform.
+  - The certificate λ_max(B) ≤ K/L fails at fixed T n once L > K T n / tr B (rank, `alpha_half_certificate_depth`).
+    Per-block and cumulative cross bounds (`alpha_half_prefix_from_cross`, which with the proved Lipschitz bounds gives
+    the prefix bound) are consistent with the width-first drift picture but also grow at fixed width: their first terms
+    fluctuate like √(aL)/J. The measurements do not establish a depth-uniform condition.
+  - When the history ignores each block's W_o / W_down, the init maps' cross terms vanish in expectation at each token
+    (`prenorm_transformer_alpha_half_sym_prefix`; not P, not pathwise). Sketch for gradient histories, not formalised:
+    by Gaussian conditioning on W_o^j's adaptive probes (its outputs W z and backward inputs Wᵀ g along training;
+    `gaussian_conditioning_two_sided` covers fixed probes), E⟨S_j, k W a_j⟩ = E⟨S_j, k M_j a_j⟩ with M_j = W P_Z +
+    P_G W P_Z^⊥, so only that drift correlates blocks. It says nothing once the probes span the width.
+  - The external E_j bound fails under the engine's α = ½ decay (lr·wd depth-independent): decaying W_o, W_v alone adds
+    exactly (P_o P_v − 1) Q_j, the decay of W_q, W_k and the norm gains is O(1) and not a multiple of Q_j, and the
+    measured per-block remainder grows like L while P's prefix ratio stays flat.
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 
