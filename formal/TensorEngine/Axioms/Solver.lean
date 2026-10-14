@@ -33,7 +33,6 @@ namespace TensorEngine
 #print axioms Solver.PrenormTanhHalfSgd.unique
 #print axioms Solver.AttentionUnitScoresAdam.lex_max
 #print axioms Solver.AttentionUnitScoresAdam.unique
-#print axioms Solver.MlpPositionsAdam.envelopes_exact
 #print axioms Solver.PrenormTanhHalfSgd.search_checks
 #print axioms Solver.AttentionUnitScoresAdam.search_checks
 

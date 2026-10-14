@@ -60,7 +60,7 @@ def derivation() -> str:
                 out.append(f"  {name} {t}: {v}")
         out.append(f"  issues={d.issues}")
         out.append(f"  factors={dict(d.factors)}")
-        out.append(f"  coupled={d.coupled}")
+        out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")
         return "\n".join(out)
 
     buf = []

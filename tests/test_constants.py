@@ -2,7 +2,6 @@
 from tensor_engine.primitives.attend import attend_out
 
 import math
-
 import numpy as np
 import pytest
 import torch
@@ -144,6 +143,120 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
         assert constants.act_rms("sin", r) == pytest.approx(math.sqrt((1 - math.exp(-2 * r * r)) / 2), rel=1e-13)
 
 
+def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
+    """A nested adaptive QUADPACK calculation checks the 2-D panel rule by a different quadrature algorithm."""
+    from scipy.integrate import quad
+    r, rho = 10.0, 0.37
+    conditional = math.sqrt(1 - rho ** 2)
+    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+
+    def outer(z):
+        inner = quad(lambda q: math.tanh(r * (rho * z + conditional * q)) * density(q), -10, 10,
+                     epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+        return math.tanh(r * z) * inner * density(z)
+
+    cross = quad(outer, -10, 10, points=[0], epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+    second = quad(lambda z: math.tanh(r * z) ** 2 * density(z), -10, 10, points=[0],
+                  epsabs=2e-13, epsrel=2e-13, limit=300)[0]
+    assert constants.act_corr("tanh", r, rho) == pytest.approx(cross / second, rel=2e-13)
+
+
+@pytest.mark.parametrize("derivative", [False, True])
+@pytest.mark.parametrize("rho", [-0.99, 0.99])
+def test_act_corr_map_matches_independent_reference_at_large_scale_near_endpoints(derivative, rho):
+    """The coefficient-path map uses the scalar rule for values and the same quadrature for derivatives."""
+    from scipy.integrate import quad
+
+    r = 10.0
+    conditional = math.sqrt(1 - rho ** 2)
+    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+    g = (lambda x: 1 - math.tanh(x) ** 2) if derivative else math.tanh
+
+    def outer(z):
+        point = -rho * z / conditional
+        inner = quad(
+            lambda q: g(r * (rho * z + conditional * q)) * density(q),
+            -10,
+            10,
+            points=[point] if -10 < point < 10 else None,
+            epsabs=2e-11,
+            epsrel=2e-11,
+            limit=300,
+        )[0]
+        return g(r * z) * inner * density(z)
+
+    cross = quad(outer, -10, 10, points=[0], epsabs=2e-11, epsrel=2e-11, limit=300)[0]
+    second = quad(lambda z: g(r * z) ** 2 * density(z), -10, 10, points=[0],
+                  epsabs=2e-12, epsrel=2e-12, limit=300)[0]
+    actual = constants.act_corr_map("tanh", r, derivative=derivative)(rho)
+    assert actual == pytest.approx(cross / second, rel=2e-9, abs=2e-12)
+
+
+def test_act_corr_map_preserves_correlation_array_shape_and_exact_input_rms():
+    rho = np.array([[-0.99, 0.0], [0.99, 1.0]])
+    actual = constants.act_corr_map("tanh", 10.0004)(rho)
+    expected = np.array([[constants.act_corr("tanh", 10.0004, value) for value in row] for row in rho])
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("r", [100.0, 1000.0])
+@pytest.mark.parametrize("rho", [-0.999999, -0.99, -0.5, 0.0, 0.5, 0.99, 0.999999])
+def test_large_scale_relu_correlation_matches_arc_cosine_kernel(r, rho):
+    angle = math.acos(-rho)
+    expected = (math.sin(angle) - angle * math.cos(angle)) / math.pi
+    actual = constants.act_corr("relu", r, rho)
+    assert actual > 0
+    assert actual == pytest.approx(expected, rel=1e-7, abs=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("r", "negative_endpoint", "interior", "positive_endpoint"),
+    [
+        (1.0, 0.9936451660342445, 0.8284767954995664, 0.9936451660342445),
+        (10.0, 0.6368825670614375, 0.13692548672518448, 0.6368825670614375),
+        (100.0, 0.08449408963143777, 0.013818473502359927, 0.08449408963143777),
+        (1000.0, 0.008483731280530244, 0.0013819753052014606, 0.008483731280530244),
+    ],
+)
+def test_tanh_derivative_correlation_matches_independent_scaled_reference(
+    r, negative_endpoint, interior, positive_endpoint
+):
+    """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates."""
+    mapped = constants.act_corr_map("tanh", r, derivative=True)
+    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    expected = [negative_endpoint, interior, positive_endpoint]
+    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+
+
+@pytest.mark.parametrize(
+    ("r", "negative_endpoint", "interior", "positive_endpoint"),
+    [
+        (1.0, -0.9882595644006307, 0.4725513993752428, 0.9882595644006307),
+        (10.0, -0.9552877542898127, 0.3588634431669640, 0.9552877542898127),
+        (100.0, -0.9168416794615132, 0.3359837593832942, 0.9168416794615132),
+        (1000.0, -0.9106160644278767, 0.3335992045791827, 0.9106160644278767),
+    ],
+)
+def test_tanh_value_correlation_matches_independent_scaled_reference(
+    r, negative_endpoint, interior, positive_endpoint
+):
+    """References use nested SciPy integration in activation coordinates."""
+    mapped = constants.act_corr_map("tanh", r)
+    actual = [mapped(rho) for rho in (-0.99, 0.5, 0.99)]
+    expected = [negative_endpoint, interior, positive_endpoint]
+    np.testing.assert_allclose(actual, expected, rtol=2e-8, atol=2e-12)
+
+
+@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
+@pytest.mark.parametrize("r", [0.3, 10.0, 100.0])
+def test_act_corr_at_zero_correlation_is_the_one_dimensional_rule(fn, r):
+    f = constants.ACTIVATIONS[fn]
+    breaks = tuple(x / r for x in constants.REGISTRY[fn].breakpoints)
+    mean = constants.gaussian_mean(lambda z: f(r * z), feature=1 / r, breaks=breaks)
+    expected = mean ** 2 / constants.act_rms(fn, r) ** 2
+    assert constants.act_corr(fn, r, 0.0) == pytest.approx(expected, abs=2e-15)
+
+
 def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
     """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
     reference = _mpmath_act_rms("tanh", 10.0)
@@ -240,3 +353,25 @@ def test_unit_scaling_constants_make_every_tensor_unit():
     for name in ("W_q", "gate", "act", "attn", "W_o", "W_down"):
         for t in rec[name]:
             assert abs(t.pow(2).mean().sqrt().item() - 1) < 0.12, name
+
+
+def test_act_corr_large_nonzero_correlation_has_bounded_working_state(monkeypatch):
+    """Large input scale uses adaptive scalar evaluations, not an RMS-sized Cartesian array."""
+    original = constants.ACTIVATIONS["tanh"]
+    calls = 0
+    largest = 0
+
+    def observed(x):
+        nonlocal calls, largest
+        values = np.asarray(x)
+        calls += values.size
+        largest = max(largest, values.size)
+        return original(x)
+
+    monkeypatch.setitem(constants.ACTIVATIONS, "tanh", observed)
+    rho = 0.37
+    actual = constants.act_corr("tanh", 1000.0, rho)
+    limiting_value = 2 / math.pi * math.asin(rho)
+    assert actual == pytest.approx(limiting_value, abs=3e-4)
+    assert largest <= constants.GL_ORDER * 4096
+    assert calls < 1_200_000

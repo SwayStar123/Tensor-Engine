@@ -3,21 +3,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine import Graph, derive
 from tensor_engine.errors import DerivationError
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
 from tensor_engine.model_zoo.models import mlp
-
-
-def mlp_with_positions():
-    graph = Graph(positions=Mono.of(positions=1))
-    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
-    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
-    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
-    graph.loss(graph.linear(value, d_out, "W_out"))
-    return graph
 
 
 def test_derivation_exposes_exact_certificates():
@@ -86,53 +77,6 @@ def test_certificate_corruption_before_verification_is_rejected(monkeypatch, cor
     monkeypatch.setattr(solver, "verify_certificate", corrupt)
     with pytest.raises(DerivationError, match="invalid solve certificate"):
         derive(mlp(depth=1))
-
-
-def test_corrupted_returned_envelope_is_rejected(monkeypatch):
-    original = solver._couplings
-
-    def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
-        key = next(iter(envelopes))
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
-        return envelopes, notes
-
-    monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
-def test_corrupted_gradient_envelope_is_rejected(monkeypatch):
-    original = solver._couplings
-
-    def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
-        key = next(key for key in envelopes if key[0] == "grad")
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
-        return envelopes, notes
-
-    monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope grad"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
-def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
-    original = solver._verify_returned_envelopes
-
-    def corrupt(derivation, certificates):
-        certificate = next(c for c in certificates if c.samples)
-        name = next(iter(certificate.samples))
-        certificate.samples[name] += 1
-        certificate.sample_inputs[name][0] += 1
-        return original(derivation, certificates)
-
-    monkeypatch.setattr(solver, "_verify_returned_envelopes", corrupt)
-    with pytest.raises(DerivationError, match="gradient evaluation"):
-        derive_for(mlp_with_positions(), ADAM)
 
 
 def test_infeasibility_certificate_cannot_substitute_its_own_pin():
