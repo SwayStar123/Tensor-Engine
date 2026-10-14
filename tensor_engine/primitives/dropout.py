@@ -22,6 +22,7 @@ import math
 from .. import rules
 from ..assumptions import Stated
 from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
+from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
@@ -63,6 +64,9 @@ class Dropout(Primitive):
             raise ValueError(f"dropout rate {p} is not in [0, 1)")
         return graph._op(Dropout.kind, (x,), x.dims, name or f"dropout({x.name})", factor=ratio, p=p, per=per,
                          free_axes=free_axes)
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
     # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
     def forward(self, op, xs, p, ctx):

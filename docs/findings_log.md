@@ -3,6 +3,71 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Shared depth parameters do not inherit per-layer Muon descent
+
+A Muon update for a parameter shared across depth is formed from the sum of the layers' gradients. Descent for that
+sum does not imply descent for each layer contribution, which may cancel. The depth capture obligation is therefore
+undetermined for structurally depth-tied parameters; the existing conditional common-cone certificate applies only
+to independent block parameters.
+
+## 2026-10-14 — Muon capture: rule A proved for the executed quintic, rule B fails on mHC mixing, a delta-rule read is diffuse
+
+Follows up the entry below. Claims in `claims/capture.py`, proofs in `Proofs/Capture.lean`; data from
+`experiments/muon_capture.py` on each replica's representative block, three seeds.
+
+- **Proved for the executed `Ops.orthogonalise`** (every eps ≥ 0, every step count): U^T U ≥ (17/25)² g^T g /
+  (‖g‖_F + eps)², so rule A holds with 289/625 in place of the source's 4/9; and ⟨g, U⟩ ≥ (17/25) ‖g‖_F² /
+  (‖g‖_F + eps). The executed causal softmax is invariant under row-constant shifts.
+- **Proved abstractly** (not tied to an executed op): the momentum ledger's μ²/(1 − μ) bound, uniform in the step
+  count; the key null's gradient algebra from the textbook softmax VJP; weighted Kantorovich. That first-update
+  tangents form a well-conditioned cone stays a stated assumption.
+- **Rank-capped (Kimi K3, 64 tokens per step, widths 128-512, derived rank).** Own-input κ_in is Θ(1) for the 57
+  weights whose own obligation rests on rule A: median 0.80, median slope 0.00 at steps 1 and 2. Fresh κ_in on the
+  mean route has median 0.51 and slope -0.13 (-0.52 to +0.20), against -1 for the diffuse share. The KDA output
+  projection's input, a gated delta-rule read with an undetermined law, is near-diffuse: own 0.75, fresh slope
+  -0.79 to -0.90. The key-null weight `wk_b` has fixed fan-in and stays flat at 0.85.
+- **Full rank (DeepSeek-V4, V4.1; widths 64-256, steps 1 and 5).** Row-space-share weights are Θ(1): κ_in
+  0.56-0.88, slopes -0.18 to +0.11 (21 per replica). Fixed fan-out weights, conditional on rule B's mean-gradient
+  witness, split. The attention kv / gate projections hold (0.49-0.82, slopes -0.17 to +0.05). The in-block mHC mixing
+  projections (`hc.fn`, fan-out 24) do not: κ_in 0.03-0.18, slopes -0.14 to -0.53. That is neither Θ(1) nor the
+  diffuse -1: rule B's witness does not hold there at these widths. The final `collapse.fn`, on the same kind of input, stays flat at
+  0.17-0.33. Routers are undetermined (unordered fans); measured 0.19-0.29.
+- **Full rank (Kimi K3, widths 64-256).** Row-space-share weights: median 0.82, median slope +0.02 (62 weights).
+  Fixed fan-out weights on rule B: median 0.37, median slope -0.18, down to -0.35 (`wq_b`); routers 0.11-0.13,
+  undetermined. Θ(1) with a slow drift and a slow decay cannot be told apart at these widths.
+- **Measurement caveat.** A first stacked run mapped later blocks' anonymous FX inputs to the first block's, making
+  every affected κ_in ~1/n; inputs are now matched by structural position on one representative block. The entry
+  below used module hooks and is unaffected.
+
+## 2026-10-14 — Muon input capture: certificates, a refined key null, and fixed fan-out on the mean route
+
+Checked the sixth and seventh external follow-ups (docs/research/adam_clock_rule.md); `capture.py` derives or states
+per-parameter capture obligations. Three results refine or contradict the theory as stated.
+
+- **The key null needs agreeing per-position factors.** An unrotated softmax's key projection has a gradient summing to
+  zero over positions (derived from the loss's position invariance, checked by autograd), so it misses directions
+  constant across them. Behind RMSNorm the shared mean is constant only if per-token RMS factors agree. When the
+  fluctuation's scale varies by Θ(1) per token, fresh κ_K is 0.13, 0.072 and 0.059 at n = 64, 256 and 1024, not
+  ~1/n (`experiments/capture_claims.py`).
+- **Equal fan exponents do not give U^T U ~ I.** Muon with fan-out a fixed fraction of fan-in, for example a per-head
+  gate of d/16 outputs, spans only that fraction of the input space. Its capture rests on the input energy's share in
+  the row space, now stated as "row-space share". Fixed fan-out (fan-out/fan-in -> 0) captures only through a shared
+  input mean (rule B) or a frame.
+- **On the shipped path the mean route carries fixed fan-out.** Setup: three frontier replicas, three seeds, five
+  steps, 512 tokens per step, widths 64-256 (Kimi K3 also 128-512), single-matrix `nn.Linear` Muon weights
+  (`experiments/muon_capture.py`).
+  - Row-space-share parameters (n = 94 / 24 / 24): fresh κ_in has median 0.76-0.82, with median width slope
+    0.00-0.04.
+  - Fixed-fan-out parameters (`wkv`, `f_down`, indexers, routers): κ_in is 0.1-0.54, 10-30x the diffuse share
+    min(fan_out)/fan_in. Their median slopes are -0.11 to -0.24, against -1 for that share.
+  - These results reject rule C for them. A residual decay of about n^-0.15 over two to three octaves is not resolved
+    as Θ(1).
+  - Own-batch and fresh κ differ by under 8%, and κ does not degrade from step 1 to step 5.
+  - Kimi's head (fan-out 256 fixed) falls as n^-0.40 over 128-512, near the diffuse share's -0.5. Its rule-B witness
+    is weak there.
+- **Not covered.** A rank-capped regime (tokens per step below the width) was not run. Raw-parameter and stacked
+  uses were not measured.
+
 ## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
 
 The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
