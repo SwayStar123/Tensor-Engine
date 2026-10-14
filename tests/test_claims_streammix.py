@@ -1,5 +1,5 @@
-"""Area StreamMix: the claims in tensor_engine/claims/streammix.py (weighted sums, Sinkhorn, doubly-stochastic mixing,
-the multi-stream residual's depth reading).
+"""Area StreamMix: the claims in tensor_engine/claims/streammix.py (weighted sums, the executed Sinkhorn, stream
+mixing, the multi-stream residual's depth reading).
 
 (a) the claims' exponent readings;
 (b) the identities, numerically (exact deterministic checks, finite differences, Monte Carlo with fixed seeds);
@@ -18,9 +18,10 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
-                                            DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
-                                            HYPER_STREAM_FORWARD, SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE,
-                                            WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
+                                            COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
+                                            HYPER_STREAM_DEVIATION, SINKHORN_ENTRIES, SINKHORN_EXECUTED,
+                                            SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
+                                            WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim
@@ -37,10 +38,15 @@ def _with_terms(claim, terms):
 
 class _Ctx:
     channel = rules.Channel.SHARED
+    deviation_axis = None
 
     def __init__(self, assumptions=Assumptions()):
         self.assumptions = assumptions
         self.required = []
+        self.devs = {}
+
+    def deviation(self, t, axis):
+        return [self.devs[t]] if t in self.devs else None
 
     def factor(self, op):
         return FACTOR
@@ -53,7 +59,7 @@ class _Ctx:
 
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
-    assert len({c.name for c in CLAIMS}) == len(CLAIMS) == 12
+    assert len({c.name for c in CLAIMS}) == len(CLAIMS) == 11
 
 
 def test_weighted_sum_readings():
@@ -67,12 +73,13 @@ def test_weighted_sum_readings():
 
 def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
-    assert HYPER_STREAM_FORWARD.exponent(stream=s, factor=k, depth=d, write=c, branch=b) == [s, k + d / 2 + c + b]
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
-    assert HYPER_STREAM_DEVIATION.terms[1] == HYPER_STREAM_FORWARD.terms[1]     # the writes' share, the same
+    assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
+    assert SINKHORN_EXECUTED.exponent(eps=k) == [k]
+    assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
-    assert DOUBLY_STOCHASTIC_CONTRACTION.exponent(x=X) == [X]
+    assert COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=X) == [X]
 
 
 # ----- (b) identities ------------------------------------------------------------------------------------------------
@@ -152,46 +159,94 @@ def test_sinkhorn_step_derivative():
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 
 
-def _doubly_stochastic(batch, n, seed):
+EPS = (0.0, 1e-6, 0.05)
+
+
+def _executed(batch, n, seed, eps, iters=5, spread=2.0):
+    """Shipped Sinkhorn outputs and their logits' range kappa."""
     torch.manual_seed(seed)
-    return sinkhorn(torch.randn(batch, n, n, dtype=DT) * 2, iters=200, eps=0.0)
+    logits = torch.rand(batch, n, n, dtype=DT) * spread
+    kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()
+    return sinkhorn(logits, iters=iters, eps=eps), kappa
 
 
-def test_doubly_stochastic_contraction_product_mean():
-    P, Q = _doubly_stochastic(50, 5, 5), _doubly_stochastic(50, 5, 6)
-    X = torch.randn(50, 5, 7, dtype=DT)
-    assert ((P @ X).pow(2).sum((-1, -2)) <= X.pow(2).sum((-1, -2)) + 1e-9).all()
-    assert ((P.transpose(-1, -2) @ X).pow(2).sum((-1, -2)) <= X.pow(2).sum((-1, -2)) + 1e-9).all()
+@pytest.mark.parametrize("eps", EPS)
+@pytest.mark.parametrize("iters", (1, 2, 20))
+def test_sinkhorn_executed_floor_and_defects(eps, iters):
+    """The last column step's y is read back from the shipped output (y_ik = M_ik (s_k + eps), s_k = eps c_k / (1 - c_k));
+    its row sums give the floor, and the column defects are at least eps / (n (1 + n eps) + eps)."""
+    n = 4
+    M, kappa = _executed(30, n, 11, eps, iters)
+    cols = M.sum(-2)
+    assert (M > 0).all() and (cols <= 1 + 1e-12).all()
+    assert (1 - cols >= eps / (n * (1 + n * eps) + eps) - 1e-12).all()
+    if eps == 0:
+        assert torch.allclose(cols, torch.ones_like(cols))
+        rho_ratio = torch.ones(30, dtype=DT)
+    else:
+        y = M * (eps * cols / (1 - cols) + eps)[:, None, :]
+        rows = y.sum(-1)
+        assert iters == 1 or (rows < 1).all()
+        rho_ratio = rows.amin(-1) / rows.amax(-1)
+    floor = cols[:, None, :] * (rho_ratio / (n * kappa ** 2))[:, None, None]
+    assert (M >= floor - 1e-12).all()
+
+
+@pytest.mark.parametrize("eps", EPS)
+def test_column_substochastic_transport(eps):
+    P, _ = _executed(40, 5, 12, eps)
+    Q, _ = _executed(40, 5, 13, eps)
+    torch.manual_seed(14)
+    v, g = torch.randn(40, 5, 7, dtype=DT), torch.randn(40, 5, 7, dtype=DT)
+    bound = v.abs().amax(-2, keepdim=True)
+    assert ((P.transpose(-1, -2) @ v).abs() <= bound + 1e-12).all()                 # max over streams, forward
+    assert ((P @ g).abs().sum(-2) <= g.abs().sum(-2) + 1e-12).all()                 # sum over streams, backward
     R = P @ Q
-    assert (R >= 0).all() and torch.allclose(R.sum(-1), torch.ones(50, 5, dtype=DT), atol=1e-8)
-    assert torch.allclose(R.sum(-2), torch.ones(50, 5, dtype=DT), atol=1e-8)
-    copies = torch.randn(50, 1, 7, dtype=DT).expand(50, 5, 7)
-    assert torch.allclose(P @ copies, copies, atol=1e-8)
-    assert torch.allclose((P @ X).sum(-2), X.sum(-2), atol=1e-8)
+    a, b = P.sum(-2).amax(-1), Q.sum(-2).amax(-1)
+    assert (R >= 0).all() and (R.sum(-2) <= (a * b)[:, None] + 1e-12).all()
+    x = torch.randn(40, 1, 7, dtype=DT)
+    assert torch.allclose(P.transpose(-1, -2) @ x.expand(40, 5, 7), P.sum(-2)[..., None] * x)
 
 
-def test_hyper_stream_forward_and_deviation_monte_carlo():
-    """X_L = P_0 X_0 + sum_l P_l V_l with independent mean-zero writes: E||X_L||^2 <= ||X_0||^2 + sum E||V_l||^2, and
-    >= (||sum_j X_0j||^2 + sum E||sum_j V_lj||^2)/n; for copies the deviation from the mean <= sum E||V_l||^2."""
-    g = torch.Generator().manual_seed(7)
-    M, L, n, d = 20_000, 4, 4, 3
-    P0, P = _doubly_stochastic(1, n, 8)[0], _doubly_stochastic(L, n, 9)
-    X0 = torch.randn(n, d, dtype=DT, generator=g)
-    c = torch.rand(L, n, 1, dtype=DT, generator=g) + 0.5             # positive write vectors
-    V = c * torch.randn(M, L, 1, d, dtype=DT, generator=g)           # V_l = c_l (x) b_l, b_l independent per block
-    Z = P0 @ X0 + torch.einsum("lij,mljr->mir", P, V)
-    second = Z.pow(2).sum((-1, -2)).mean().item()
-    writes = V.pow(2).sum((-1, -2)).mean(0).sum().item()
-    upper = X0.pow(2).sum().item() + writes
-    lower = (X0.sum(0).pow(2).sum().item() + V.sum(-2).pow(2).sum(-1).mean(0).sum().item()) / n
-    assert lower * 0.97 <= second <= upper * 1.03
-    copies = X0[:1].expand(n, d)
-    Zc = P0 @ copies + torch.einsum("lij,mljr->mir", P, V)
-    deviation = (Zc - Zc.mean(-2, keepdim=True)).pow(2).sum((-1, -2)).mean().item()
-    assert deviation <= writes * 1.03
-    # a change with rows summing to 0 annihilates copies
-    D = _doubly_stochastic(1, n, 10)[0] - P0
-    assert torch.allclose(D @ copies, torch.zeros(n, d, dtype=DT), atol=1e-8)
+@pytest.mark.parametrize("eps", EPS)
+def test_hyper_stream_deviation_one_step(eps):
+    M, _ = _executed(50, 4, 15, eps)
+    torch.manual_seed(16)
+    v, m = torch.randn(50, 4, 6, dtype=DT), torch.randn(50, 1, 6, dtype=DT)
+    delta = M.amin((-1, -2))[:, None, None]
+    cols = M.sum(-2)
+    lo, hi = (1 - cols.amax(-1))[:, None, None], (1 - cols.amin(-1))[:, None, None]
+    R = (v - m).abs().amax((-1, -2), keepdim=True)
+    rate = 1 - 4 * delta - lo
+    centre = delta * v.sum(-2, keepdim=True) + rate * m
+    assert ((M.transpose(-1, -2) @ v - centre).abs() <= rate * R + (hi - lo) * m.abs() + 1e-12).all()
+
+
+def test_hyper_stream_deviation_over_depth_forcing_and_leak():
+    """Copies through L executed blocks without writes: exact column sums keep them copies; eps > 0 forces a deviation
+    that stays within the geometric bound sup((eta_hi - eta_lo) |m|) / (n delta + eta_lo) at every depth, grows
+    linearly with small eps, and leaks the mean by at least (1 - eta_lo)^L."""
+    n, d, L = 4, 6, 256
+    torch.manual_seed(17)
+    x = torch.randn(1, d, dtype=DT)
+    floors = {}
+    for eps in (*EPS, 1e-3):
+        M, _ = _executed(L, n, 18, eps)
+        state, deviations, gaps, forcing = x.expand(n, d), [], [], []
+        for layer in range(L):
+            cols = M[layer].sum(-2)
+            mean = state.mean(-2, keepdim=True)
+            gaps.append(n * M[layer].min() + 1 - cols.max())
+            forcing.append((cols.max() - cols.min()) * mean.abs().max())
+            state = M[layer].T @ state
+            deviations.append((state - state.mean(-2, keepdim=True)).abs().max())
+        bound = max(forcing) / min(gaps)
+        assert all(dev <= bound + 1e-12 for dev in deviations)
+        floors[eps] = max(deviations)
+        eta_lo = 1 - max(M[layer].sum(-2).max() for layer in range(L))
+        assert state.mean(-2).abs().max() <= (1 - eta_lo) ** L * x.abs().max() + 1e-12
+    assert floors[0.0] < 1e-14                      # roundoff only
+    assert floors[1e-6] > 0 and 0.5 < floors[1e-3] / floors[1e-6] / 1e3 < 2
 
 
 def test_hyper_depth_bound_arithmetic():
@@ -237,7 +292,7 @@ def test_mix_backward_drives_rule(monkeypatch):
 def test_sinkhorn_drives_rule(monkeypatch):
     g = Graph()
     n = g.dim("n", width=1)
-    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B").producer
+    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=0).producer
     patch_claim(monkeypatch, rules, "SINKHORN_ENTRIES", _with_terms(SINKHORN_ENTRIES, ((("size", F(-2)),),)))
     patch_claim(monkeypatch, rules, "SINKHORN_STEP_DERIVATIVE", _with_terms(
         SINKHORN_STEP_DERIVATIVE, ((("v", F(1)), ("size", F(-3))),)))
@@ -246,45 +301,58 @@ def test_sinkhorn_drives_rule(monkeypatch):
     assert rules.delta(op, [Mono()], [X], None, ctx) == [X - N * 3]
     assert rules.backward(op, [Mono()], G, None, None, Assumptions()) == [G - N * 3]
 
+    positive = g.sinkhorn(g.input("z_positive", (n, n), encoding="dense"), n, n, "B_positive").producer
+    patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(SINKHORN_EXECUTED, ((("eps", F(-9)),),)))
+    with pytest.raises(ValueError, match=r"sinkhorn B_positive: forward scale is undetermined for positive eps"):
+        rules.forward(positive, [Mono()], None, ctx)
+
 
 def test_hyper_residual_drives_rule(monkeypatch):
-    g = conformance_graph()
-    op = _op(g, "hyper_residual")
-    depth = op.attrs["depth"]
     stream, mixing, write, branch = Mono(), Mono(), Mono(), X
-    patch_claim(monkeypatch, rules, "HYPER_STREAM_FORWARD", _with_terms(
-        HYPER_STREAM_FORWARD, ((("stream", F(2)),), HYPER_STREAM_FORWARD.terms[1])))
+    xs = [stream, mixing, write, branch]
+    exact, executed = (_op(conformance_graph(eps=eps), "hyper_residual") for eps in (0.0, 1e-6))
+    depth, eps = executed.attrs["depth"], executed.attrs["defect"]
+    assert exact.attrs["defect"] is None and eps == Mono()
     patch_claim(monkeypatch, rules, "HYPER_DEPTH_BOUND", _with_terms(
         HYPER_DEPTH_BOUND, ((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)),
                              ("stream", F(-1))),)))
     ctx = _Ctx()
-    assert rules.forward(op, [G, mixing, write, branch], None, ctx) == [G * 2]
+    with pytest.raises(ValueError, match=r"column sums fall short.*undetermined"):
+        rules.forward(executed, [G, mixing, write, branch], None, ctx)
+    assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
     assert ctx.required == [FACTOR + depth + branch - G]
-    patch_claim(monkeypatch, rules, "DOUBLY_STOCHASTIC_CONTRACTION", _with_terms(
-        DOUBLY_STOCHASTIC_CONTRACTION, ((("x", F(3)),),)))
-    assert rules.backward(op, [stream, mixing, write, branch], G, None, FACTOR, Assumptions())[0] == G * 3
-    terms = rules.delta(op, [stream, mixing, write, branch], [X, None, None, None], None, ctx)
-    assert terms == [X * 3]
-    # the mixing's change acts on the streams' deviation (copies: the writes only), read from
-    # claims.HYPER_STREAM_DEVIATION; summed coherently over depth in the shared channel (n fixed: no gain over it)
-    dm = Mono.of(width=-1)
-    before = rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx)
-    assert before == [dm + FACTOR + depth / 2 + write + branch + depth]
+    patch_claim(monkeypatch, rules, "COLUMN_SUBSTOCHASTIC_TRANSPORT", _with_terms(
+        COLUMN_SUBSTOCHASTIC_TRANSPORT, ((("x", F(2)),),)))
+    assert rules.backward(executed, xs, G, None, FACTOR, Assumptions())[0] == G * 2
+    assert rules.delta(executed, xs, [X, None, None, None], None, ctx) == [X * 2]
+    # a mixing change acts on the trained stream's deviation (`copies`, ctx.deviation: FIXED_SUM_ANNIHILATION) and,
+    # for eps > 0, on the mean through its column sums (HYPER_STREAM_DEVIATION), summed coherently over depth
+    dm, dev = Mono.of(width=-1), Mono.of(depth=-1)
+    ctx.devs = {op.inputs[0]: dev for op in (exact, executed)}
+    assert rules.delta(exact, xs, [None, dm, None, None], None, ctx) == [dm + dev + depth]
+    patch_claim(monkeypatch, rules, "FIXED_SUM_ANNIHILATION", _with_terms(
+        FIXED_SUM_ANNIHILATION, ((("change", F(1)), ("deviation", F(2))),)))
     patch_claim(monkeypatch, rules, "HYPER_STREAM_DEVIATION", _with_terms(
-        HYPER_STREAM_DEVIATION, (HYPER_STREAM_DEVIATION.terms[0], ((("branch", F(1)),)))))
-    assert rules.delta(op, [stream, mixing, write, branch], [None, dm, None, None], None, ctx) == [dm + branch + depth]
+        HYPER_STREAM_DEVIATION, ((("eps", F(3)), ("change", F(1)), ("mean", F(1))),)))
+    assert rules.delta(exact, xs, [None, dm, None, None], None, ctx) == [dm + dev * 2 + depth]
+    # the deviation along the streams: one block's write and the mixing's deviation on the deviation and the mean
+    ctx.channel, ctx.deviation_axis = rules.Channel.DEVIATION, executed.inputs[0].dims[0].name
+    dc = Mono.of(width=F(-1, 2))
+    with pytest.raises(ValueError, match=r"entry floor.*deviation.*undetermined"):
+        rules.delta(executed, xs, [None, None, dc, None], None, ctx)
+    assert rules.delta(exact, xs, [X, dm, None, None], None, ctx) == [X * 2, dm + X * 2]
 
 
 def test_rules_read_these_claims():
     from tensor_engine.primitives import PRIMITIVES
     used = set(PRIMITIVES["mix"].claims) | set(PRIMITIVES["sinkhorn"].claims) | set(PRIMITIVES["hyper_residual"].claims)
-    assert used == {c.name.upper() for c in CLAIMS} - {"DOUBLY_STOCHASTIC_PRODUCT", "DOUBLY_STOCHASTIC_MEAN"}
+    assert used == {c.name.upper() for c in CLAIMS}
 
 
 def test_attains_entries_name_known_claims():
     from tensor_engine.claims import CLAIMS as ALL
     for (kind, direction, source, term, role), value in ATTAINS_ENTRIES.items():
-        assert source in ALL and 0 <= term < len(ALL[source].terms)
+        assert source == "passthrough" or source in ALL and 0 <= term < len(ALL[source].terms)
         how, _, detail = value.partition(":")
         assert how in ("exact", "lower", "upper_only")
 
@@ -297,7 +365,9 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    assert "Ops." not in claim.lean_identity
+    # only the executed-map claim reads an executed op, the Lean `Ops.sinkhorn` checked against `torch_ops.sinkhorn`
+    assert ("Ops." in claim.lean_identity) == (claim is SINKHORN_EXECUTED)
+    assert "Ops." not in claim.lean_identity.replace("Ops.sinkhorn", "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):

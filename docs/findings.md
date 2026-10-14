@@ -9,6 +9,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined](findings_log.md#2026-10-14--fixed-sinkhorn-epsilon-leaves-growing-depth-mhc-undetermined)
+- [The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak](findings_log.md#2026-10-14--the-executed-eps-final-sinkhorn-geometric-copy-memory-eps-forcing-and-a-leak)
+
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
@@ -33,6 +36,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
+- [Centered copy flow, Sinkhorn bounds, and transformed onset](findings_log.md#2026-10-12--centered-copy-flow-sinkhorn-bounds-and-transformed-onset)
+
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 
 - [Optimizer response, not covariance, controls normalised updates](findings_log.md#2026-10-12--optimizer-response-not-covariance-controls-normalised-updates)
@@ -318,8 +323,13 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC copy flow:** exact-column-sum Sinkhorn contracts copy deviations under bounded logits. For executed positive
+  epsilon, only positivity and the column defect are proved; forward scale, deviation, geometric memory, and
+  growing-depth transfer are undetermined (findings 2026-10-14). Its unnormalised rows leave no copy-aware backward
+  tightening.
 
 **Likely, not established** (single seed and/or pre-fix):
+- mHC's positive-epsilon mixing-gate depth rule is undetermined (findings 2026-10-14).
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
   no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
   for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
@@ -340,9 +350,6 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
-  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
-  bound is attained for a near-identity mixing is untested (inconclusive run).
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
@@ -355,7 +362,6 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
-
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.
 

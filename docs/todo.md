@@ -149,11 +149,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
        evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
        slices) and unsupported statistics (`batch_positions`) on the executed path;
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
        hold at every step. Parked 2026-10-14 after two rounds (branch `parked-tpfull-2026-10-14`): name-based suppression of
@@ -458,14 +453,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
-    - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
-      0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
-      blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
-      the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
-      `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation and bound for the whole
-      executed map (`torch_ops.sinkhorn`, ending on an ε-regularised column step); the external bound (eleventh
-      follow-up, unverified) needs an exact final column step;
+    - the copy deviation is in the IR (`copies`) and the executed ε-final Sinkhorn is represented soundly (findings
+      2026-10-14). Open:
+      - prove a quantitative entry floor for `Ops.sinkhorn` under bounded logits, uniform in declared axes, before
+        restoring positive-epsilon geometric memory;
+      - represent an actually runtime-scaled Sinkhorn epsilon before deriving width or depth exponents; numeric epsilon
+        is fixed and makes growing-depth transfer undetermined;
+      - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
+        derive their own rules where the copies' symmetry tightens them;
+      - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
+        init-scale closure); unify `onset._copies` with `copies.flows`;
+      - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
+        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+      - centering of a tensor that carries a copy axis twice ((n, n) weights) is defined only as source-centered, by the
+        rules that produce it (`hyper_residual`, `mix`) and the one that reads it (`sinkhorn`): define it in `copies`;
+      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
+        `sinkhorn`'s eps-scaled annihilation, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
+        rule model; `sinkhorn` is not marked equivariant, so its output deviates fully in the copy analysis;
+      - a width-constant eps (the default reading) moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD lr
+        shift) through a 1e-6 term that crosses over near n ~ 1e12: report where an eps term sets an exponent;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

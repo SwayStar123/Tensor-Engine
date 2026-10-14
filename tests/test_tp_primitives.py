@@ -160,7 +160,7 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
     from tensor_engine.tp.program import LimitModel
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    graph = conformance_graph(random_biases=True)
+    graph = conformance_graph(random_biases=True, eps=0.0)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
@@ -168,8 +168,8 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
     from tensor_engine.onset import first_block_null
-    null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
-    assert null == {"S_pre", "W_pre", "S_res", "W_res"}
+    null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
+    assert null == {"S_pre", "W_pre", "S_res", "W_res"}     # column sums (eps = 0), the mixing gates
     assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second

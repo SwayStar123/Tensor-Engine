@@ -406,7 +406,7 @@ def built_parts(d) -> list[BuiltPart]:
         return []
     ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
-    grad = solve._backward(graph, acts, scales, ctx)
+    grad, _ = solve._backward(graph, acts, scales, ctx)
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -422,7 +422,7 @@ def built_parts(d) -> list[BuiltPart]:
                 init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
                 (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
                 seeds.setdefault(v.inputs[0], []).append(gx)
-        through = solve._backward(graph, acts, scales, ctx, seeds)
+        through, _ = solve._backward(graph, acts, scales, ctx, seeds)
         scaled = {}
         for name, s in scales.items():
             built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
