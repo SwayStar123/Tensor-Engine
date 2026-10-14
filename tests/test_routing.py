@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import copy
+import io
 import math
 from fractions import Fraction
 
@@ -25,10 +27,23 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import MOE_BASE, moe_block, route
+from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tests import references as ref
 
 F_ = Fraction
+
+
+class RoutingModule(nn.Module):
+    def __init__(self, configuration, k, token_ids=None):
+        super().__init__()
+        self.configuration = configuration
+        self.k = k
+        self.token_ids = token_ids
+
+    def forward(self, scores, values):
+        return route(scores, values, self.k, normalize=False, configuration=self.configuration,
+                     token_ids=self.token_ids, update_state=self.training)
 
 
 # ----- IR --------------------------------------------------------------------------------------------------------
@@ -303,6 +318,192 @@ def test_route_matches_a_loop_and_selects_by_the_biased_scores():
     assert torch.allclose(raw, (s.gather(-1, top)[..., None] * v.gather(1, top[..., None].expand(4, 2, 3))).sum(1))
 
 
+def test_hash_routing_uses_a_frozen_balanced_token_table():
+    table = torch.tensor([[0, 1], [2, 3], [0, 2], [1, 3]])
+    config = HashRouting(table)
+    token_ids = torch.tensor([[0, 1], [2, 3]])
+    scores = torch.arange(1, 17, dtype=torch.float32).reshape(2, 2, 4)
+    values = torch.eye(4).expand(2, 2, 4, 4)
+    out = route(scores, values, 2, normalize=False, configuration=config, token_ids=token_ids)
+    for index in torch.cartesian_prod(torch.arange(2), torch.arange(2)):
+        i, j = index.tolist()
+        selected = table[token_ids[i, j]]
+        want = (scores[i, j, selected, None] * values[i, j, selected]).sum(0)
+        assert torch.equal(out[i, j], want)
+
+    reordered = torch.full_like(scores, 10)
+    reordered.scatter_(-1, config.selection(scores, 2, token_ids), 1)
+    rerouted = route(reordered, values, 2, normalize=False, configuration=config, token_ids=token_ids)
+    selected_coordinates = rerouted.ne(0).nonzero()[:, -1].reshape(2, 2, 2)
+    assert torch.equal(selected_coordinates.sort(-1).values, table[token_ids].sort(-1).values)
+
+
+def test_hash_routing_rejects_nonuniform_structural_exposure():
+    with pytest.raises(ValueError, match="exposure k/N"):
+        HashRouting([[0], [0], [1]])
+
+
+def test_hash_routing_rejects_an_empty_token_table():
+    with pytest.raises(ValueError, match=r"shape \(tokens, k\)"):
+        HashRouting(torch.empty(0, 2, dtype=torch.long))
+
+
+def test_aux_free_bias_is_nonmutating_by_default_and_updates_explicitly_during_training():
+    config = AuxFreeBias(3, step=0.25)
+    scores = torch.tensor([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0]], requires_grad=True)
+    values = torch.eye(3).expand(2, 3, 3)
+    first = route(scores, values, 1, normalize=False, configuration=config)
+    second = route(scores, values, 1, normalize=False, configuration=config)
+    assert torch.equal(first, second)
+    assert torch.equal(config.bias, torch.zeros(3))
+
+    out = route(scores, values, 1, normalize=False, configuration=config, update_state=True)
+    out.sum().backward()
+    assert torch.equal(config.bias, torch.tensor([-0.25, 0.25, 0.25]))
+    assert config.bias.requires_grad is False
+    assert scores.grad is not None
+    with pytest.raises(ValueError, match="not derivable"):
+        AuxFreeBias(3, step=None)
+
+
+@pytest.mark.parametrize("experts", [True, 1.5, 0])
+def test_routing_state_rejects_non_integer_expert_counts(experts):
+    with pytest.raises(ValueError, match="aux-free routing"):
+        AuxFreeBias(experts, step=0.25)
+    with pytest.raises(ValueError, match="quantile balancing"):
+        QuantileBalancing(experts)
+
+
+@pytest.mark.parametrize("configuration", [None, AuxFreeBias(3, step=0.25)], ids=["ordinary", "aux-free"])
+@pytest.mark.parametrize("k", [0, 4])
+def test_route_rejects_invalid_k_before_routing_configuration(configuration, k):
+    scores = torch.ones(2, 3)
+    values = torch.ones(2, 3, 1)
+    with pytest.raises(ValueError, match=r"positive integer.*3 experts"):
+        route(scores, values, k, configuration=configuration)
+
+
+def test_quantile_balancing_executes_the_exact_scale_free_update():
+    scores = torch.tensor([[0.9, 0.5, 0.2], [0.8, 0.4, 0.1], [0.7, 0.6, 0.3]])
+    values = torch.randn(3, 3, 2)
+    config = QuantileBalancing(3)
+    route(scores, values, 1, configuration=config, update_state=True)
+    cutoff = scores.topk(2, dim=-1).values[:, -1]
+    want = -torch.quantile(scores - cutoff[:, None], 2 / 3, dim=0)
+    want -= want.mean()
+    assert torch.allclose(config.bias, want)
+
+
+@pytest.mark.parametrize("configuration, k, token_ids", [
+    (HashRouting([[0, 1], [2, 3], [0, 2], [1, 3]]), 2, torch.arange(4)),
+    (AuxFreeBias(4, step=0.25), 1, None),
+    (QuantileBalancing(4), 1, None),
+])
+def test_routing_configuration_round_trips_as_a_torch_module(configuration, k, token_ids):
+    router = RoutingModule(configuration, k, token_ids).eval()
+    scores = torch.arange(1, 17, dtype=torch.float32).reshape(4, 4)
+    values = torch.eye(4).expand(4, 4, 4)
+    expected = router(scores, values)
+    serialized = io.BytesIO()
+    torch.save(router, serialized)
+    serialized.seek(0)
+    restored = torch.load(serialized, weights_only=False)
+    assert type(restored.configuration) is type(configuration)
+    assert torch.equal(restored(scores, values), expected)
+
+
+@pytest.mark.parametrize("configuration_type, kwargs", [(AuxFreeBias, {"step": 0.25}), (QuantileBalancing, {})])
+def test_routing_module_registers_and_round_trips_balancing_state(configuration_type, kwargs):
+    class Router(torch.nn.Module):
+        def __init__(self, configuration):
+            super().__init__()
+            self.configuration = configuration
+
+        def forward(self, scores, values):
+            return route(scores, values, 1, configuration=self.configuration, update_state=self.training)
+
+    router = Router(configuration_type(3, **kwargs))
+    router.configuration.bias.copy_(torch.tensor([2.0, -1.0, 0.5]))
+    buffers = dict(router.named_buffers())
+    assert list(buffers) == ["configuration.bias"]
+    assert buffers["configuration.bias"] is router.configuration.bias
+    state = {name: value.clone() for name, value in router.state_dict().items()}
+    restored = Router(configuration_type(3, **kwargs))
+    restored.load_state_dict(state)
+    assert torch.equal(restored.configuration.bias, router.configuration.bias)
+    restored.to(device="cpu", dtype=torch.float64)
+    assert restored.configuration.bias.device.type == "cpu"
+    assert restored.configuration.bias.dtype == torch.float64
+
+
+def test_routing_module_registers_and_round_trips_hash_table():
+    class Router(torch.nn.Module):
+        def __init__(self, table):
+            super().__init__()
+            self.configuration = HashRouting(table)
+
+    table = torch.tensor([[0, 1], [2, 3], [0, 2], [1, 3]])
+    router = Router(table)
+    buffers = dict(router.named_buffers())
+    assert list(buffers) == ["configuration.table"]
+    assert buffers["configuration.table"] is router.configuration.table
+    state = {name: value.clone() for name, value in router.state_dict().items()}
+    restored = Router(torch.tensor([[0, 1], [0, 1], [0, 1], [0, 1]]))
+    restored.load_state_dict(state)
+    assert torch.equal(restored.configuration.table, table)
+    assert restored.configuration.experts == 4
+    restored.to(device="cpu", dtype=torch.float64)
+    assert restored.configuration.table.device.type == "cpu"
+    assert restored.configuration.table.dtype == torch.long
+
+
+def test_routing_module_updates_balance_only_in_training_mode():
+    class Router(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.configuration = AuxFreeBias(3, step=0.25)
+
+        def forward(self, scores, values):
+            return route(scores, values, 1, configuration=self.configuration, update_state=self.training)
+
+    router = Router()
+    scores = torch.tensor([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0]])
+    values = torch.eye(3).expand(2, 3, 3)
+    router.eval()
+    assert torch.equal(router(scores, values), router(scores, values))
+    assert torch.equal(router.configuration.bias, torch.zeros(3))
+    router.train()
+    router(scores, values)
+    assert torch.equal(router.configuration.bias, torch.tensor([-0.25, 0.25, 0.25]))
+
+
+@pytest.mark.parametrize("configuration, token_ids", [
+    (HashRouting([[0], [1], [2], [3]]), torch.arange(2)),
+    (AuxFreeBias(4, step=0.25), None),
+    (QuantileBalancing(4), None),
+], ids=["hash", "aux-free", "quantile"])
+def test_frontend_rejects_routing_configurations_it_cannot_lower(configuration, token_ids):
+    from tensor_engine.frontend import FrontendError, trace
+
+    def build(width):
+        module = RoutingModule(copy.deepcopy(configuration), 1, token_ids)
+        module.width = width
+        return module.eval()
+
+    def example(module):
+        scores = torch.arange(1, 9, dtype=torch.float32).reshape(2, 4)
+        values = torch.arange(8 * module.width, dtype=torch.float32).reshape(2, 4, module.width)
+        return scores, values
+
+    with pytest.raises(FrontendError, match=rf"route.*{type(configuration).__name__} cannot be lowered exactly"):
+        trace(build, example, (2, 4), {"scores": "BF", "values": "BFF"})
+
+
+def test_route_rejects_state_update_without_configuration():
+    with pytest.raises(ValueError, match="requires a routing configuration"):
+        route(torch.ones(1, 2), torch.ones(1, 2, 1), 1, update_state=True)
+
+
 def test_values_gradient_carries_the_exposure():
     """The values' gradient is c w_e g on the k selected members and 0 elsewhere: its RMS over the members is
     (k / N)^(1/2) of a dense member's (claims.ROUTE_BACKWARD_VALUES), exactly k of N entries per position."""
@@ -478,3 +679,16 @@ class _Ctx:
 
     def emit(self, *args):
         pass
+
+
+@pytest.mark.parametrize("table", [[[0.9], [1.1]], [[True], [False]]])
+def test_hash_routing_rejects_non_integer_tables(table):
+    with pytest.raises(ValueError, match="integer expert indices"):
+        HashRouting(table)
+
+
+@pytest.mark.parametrize("token_ids", [torch.tensor([[0.9, 1.1]]), torch.tensor([[True, False]])])
+def test_hash_routing_rejects_non_integer_token_ids(token_ids):
+    config = HashRouting([[0], [1]])
+    with pytest.raises(ValueError, match="token_ids must be integer"):
+        config.selection(torch.zeros(1, 2, 2), 1, token_ids)

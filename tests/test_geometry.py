@@ -82,4 +82,5 @@ def test_every_preset_trains_and_keeps_its_spheres(preset):
             p = g["params"][0]
             m = p.detach().view(p.shape[:g["out_ndim"]].numel(), -1)
             assert torch.allclose(EngineOptimizer._norms(m, g["per"], g["side"]), radii[g["name"]], rtol=1e-4)
-    assert (preset in ("mup", "unit")) == (not radii)
+    expects_spheres = any(geometry.optimizer.manifold_for(r.param, r.geometry) is not None for r in d.params.values())
+    assert bool(radii) == expects_spheres

@@ -305,7 +305,7 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
 def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False) -> Graph:
     """A pre-norm residual relu-MLP stack: a dense input -> W_e -> stream -> [RMS norm ln -> W_a -> relu -> W_b] added
     to the stream with the multiplier ``branch_scale`` over L = depth blocks (None: derived, alpha = 1; e.g.
-    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2, derive it with ``init_independent_of=("depth",)``) -> RMS norm ln_f
+    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2) -> RMS norm ln_f
     -> W_out (fixed output). No biases; the norms have no gain unless ``gain`` / ``final_gain``. Used by the TrainedDeep
     rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean, tests/test_claims_trained_deep.py)."""
     from tensor_engine import Mono

@@ -105,6 +105,24 @@ Open:
 - Checked only Adam at base lr 0.02 with the engine's ε (ε-dominated here: updates ~7% of a sign step), for four steps.
 - Frontier replica runs saturate the fill (findings 2026-10-14 'Frontier TP runs saturate the fill; replica table
   stale').
+## 2026-10-13 — Expert granularity moves routed-expert initialization
+
+Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,
+where g is expert granularity; RoPE changes no exponent. The corrected replicas' derived rows were regenerated, while
+preregistered rows remain unchanged.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
+## 2026-10-13 — Imposed scales respect additive forward maxima
+
+An imposed op scale constrains the maximum over its marked input's forward alternatives. A negative initialization
+exponent on one additive branch is valid when another branch remains at exponent zero; an alternative that raises the
+maximum conflicts. Normalised-residual learned-step initialization remains unresolved (P0.1).
 
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
