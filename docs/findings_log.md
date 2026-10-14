@@ -3,6 +3,40 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — α = ½ depth-coherence measurements are finite-range evidence
+
+Correction to the entry below: three-seed measurements through depth 128 do not establish a depth-uniform prefix or
+own-channel bound, nor that cross conditions are width-first. They are finite-range empirical evidence only: no slope,
+uncertainty, calibrated acceptance criterion, or held-out depths were preregistered. The Lean displacement theorem
+remains conditional on both bounds, and `TfWitness.netHalf` does not witness either antecedent or positive stream
+displacement. P0.7.4 therefore remains open.
+
+## 2026-10-14 — α = ½ depth coherence: the prefix bound holds, the cross conditions are width-first
+
+The tenth follow-up of `docs/research/hdepth_one_step.md` asks for ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², Q_j the init block on
+the Adam-moved stream. Not proved for gradient histories, no counterexample. Shipped `deep_transformer` path
+(`experiments/attention_coherence.py`; float64, imposed α = ½, Adam, one batch of 8 × 32 tokens, lr 0.003, 1 and 3
+steps, three seeds; L ≤ 128 at width 64, ≤ 64 at 128; the engine's decay at lr·wd = 0.1, 3 steps, width 64, L ≤ 64).
+L_all counts all attention and MLP writes, L_attn the attention writes:
+
+- **Depth-uniform:** the hypotheses of Lean's `prenorm_transformer_alpha_half_trained`, the prefix ratio of the
+  executed prop channel P in Lean's norm (1.2–2.9 without decay, 0.14–0.34 with it) and the own-change depth sums in
+  Lean's shared + local channels (0.11–1.4 without decay, 1.2–1.6 with it); also Q's prefix ratio (1.1–2.9) and, over
+  attention writes, L_attn ‖Σ Q_j‖²/Σ D_j² at full depth (0.8–1.6 against 0.7–1.4 with random block signs: cross terms
+  O(1), not growing). Replacing every block's map by block 0's grows like L (1.6 → 46–67).
+- **Growing at fixed width:** L_attn λ_max(B) (1.8–2.4 → 5.3–5.8 from L = 4 to 128 at width 64), the per-block cross
+  coefficient (0.5–1.2 → 5.4–6.3) and the cumulative one of Lean's `prefix_of_cross` (1.4–2.1 → 6.1–6.8, its maximum at
+  J = 2–6 in all but one run; 3.1–4.0 at width 128 against 4.4–6.1 at width 64, L = 64). These are finite-width
+  fluctuations (≈ √(aL)/J), so such conditions are width-first; λ_max(B) ≤ K/L also fails by rank at fixed T n (Lean
+  `alpha_half_certificate_depth`).
+- **Decay:** the per-block remainder after Q grows like L (L_all² R 8–11 → 208–248; 1.0–1.7 → 30–33 after subtracting
+  the exact W_o / W_v decay multiple P²Q) while P's prefix ratio stays flat: the external O(1/L) remainder bound fails
+  under the engine's decay, and the remainder adds incoherently.
+
+Lean: under AdamW the displacement follows from P's prefix bound and the own sums (network hypotheses witnessed at
+α = ½); both are unproved for gradient histories. The init maps' cross terms vanish in expectation when the history
+ignores each block's last init matrix (`prenorm_transformer_alpha_half_sym_prefix`).
+
 ## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
 
 The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
