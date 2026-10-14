@@ -146,7 +146,7 @@ def _step(maps):
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[])
+        return SimpleNamespace(assumptions=a, issues=[], settled=True)
     return step, calls
 
 

@@ -30,7 +30,6 @@ their geometry (`param_geometry`: fans' growth, input norm): the hypersphere opt
 from __future__ import annotations
 
 import dataclasses
-import itertools
 import math
 from dataclasses import dataclass
 from enum import StrEnum
@@ -130,26 +129,10 @@ class Optimizer:
         so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
-
-        When the ratio and the lr are both envelopes (e.g. a positions-dependent Adam lr), the claim is applied branch
-        by branch under the ASSUMPTION that their branches are aligned (the same regime wins in both: lr - ratio is one
-        offset on every branch); otherwise `DerivationError`.
         """
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
         ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
-        if isinstance(ratio, Envelope) and isinstance(lr, Envelope):
-            # ASSUMPTION (aligned branches): ratio and lr are two views of the same piecewise update scale, whose
-            # branches correspond by position (the same regime wins in both). That holds only when lr differs from the
-            # ratio by one offset on every branch; the claim is then applied branch by branch. Otherwise the pairing
-            # would be a guess (expanding the envelopes independently mixes regimes that cannot coincide): refuse.
-            offsets = {b - a for a, b in zip(ratio.terms, lr.terms)}
-            if ratio.kind != lr.kind or len(ratio.terms) != len(lr.terms) or len(offsets) != 1:
-                raise DerivationError(f"weight-decay envelopes with unaligned branches: ratio={ratio}, lr={lr}")
-            return Envelope(ratio.kind, tuple(
-                WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=a, lr=b)[0]
-                for a, b in zip(ratio.terms, lr.terms)
-            ))
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
@@ -678,14 +661,9 @@ class Orthogonal(Transform):
         return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
 
     def entry(self, g, fi, fo):
-        # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out); R on an axis of its own (unordered with the
-        # fans): the min of the two power laws, an Envelope
-        full, cap = fi.min(fo), self.cap
-        if cap is None or full.le(cap):
-            return _spectral_entry(ONE, full, fi, fo)
-        if cap.le(full):
-            return _spectral_entry(ONE, cap, fi, fo)
-        return Envelope("min", (_spectral_entry(ONE, cap, fi, fo), _spectral_entry(ONE, full, fi, fo)))
+        # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)
+        rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
+        return _spectral_entry(ONE, rank, fi, fo)
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
@@ -749,20 +727,6 @@ class Orthogonal(Transform):
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
-
-
-def _difference(a, b):
-    """a - b for exponents that may be envelopes (min / max of power laws). Two envelopes subtract to a power law
-    when their pieces pair up with one common difference: e.g. Muon's stored update and its entries both scale with
-    the rank min(R, n), which cancels in the lr. Otherwise the difference is not one envelope: not supported."""
-    if not (isinstance(a, Envelope) and isinstance(b, Envelope)):
-        return a - b
-    if a.kind == b.kind and len(a.terms) == len(b.terms):
-        for perm in itertools.permutations(b.terms):
-            diffs = {x - y for x, y in zip(a.terms, perm)}
-            if len(diffs) == 1:
-                return diffs.pop()
-    raise NotImplementedError(f"the difference {a} - ({b}) is not a single envelope")
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
@@ -1327,7 +1291,14 @@ class Chain(Optimizer):
         the update the rules ask for; a normalised step does not depend on it."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
-        return _difference(r.mu - alpha, transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None)))
+        stored = self._stored(r, alpha, r.grad_peak if degree else None)
+        entry = transform.entry(*stored)
+        if transform.spectral and isinstance(entry, Envelope):
+            # The LP's monomial update scale is fixed by the rank-one branch.  A spectral rank-r step's
+            # entry and RMS action carry opposite r/2 factors, so eliminate that branch before rendering.
+            _, fan_in, fan_out = stored
+            return (r.mu - alpha) + (fan_in + fan_out) / 2
+        return (r.mu - alpha) - entry
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))

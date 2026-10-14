@@ -393,8 +393,8 @@ def test_the_residual_multipliers_are_determined_on_depth():
 
 def test_the_tied_embeddings_gauge_runs_through_the_frozen_norm_inputs():
     """Tied embedding and head: the embedding's scale against the residual multipliers and the head's multiplier is a
-    symmetry of the derivation, but the norms after the stream hold its scale at x*'s (rows built from the previous
-    solve, `Frozen`): exact on every other row."""
+    symmetry of the derivation, but the norms after the stream and the residuals' depth bounds (both divide by the
+    stream's scale) hold its scale at x*'s (rows built from the previous solve, `Frozen`): exact on every other row."""
     a = [a for a in analyses("DeepTiedAdam") if a.call.axis == "width"][0]
     (g,) = [g for g in a.gauge if str(g.pivot) == "sigma[embed]"]
     assert {str(v): c for v, c in g.direction.items()} == {
@@ -402,7 +402,7 @@ def test_the_tied_embeddings_gauge_runs_through_the_frozen_norm_inputs():
     norms = {"q_norm", "k_norm", "ln_attn", "ln_mlp", "ln_f"}
     owners = {re.search(r"\[(\w+)\]$", why).group(1) if why.startswith("term of D") else why.split()[0]
               for why in (a.lp.whys[r] for r in a.lp.frozen)}
-    assert a.lp.frozen and owners == norms
+    assert a.lp.frozen and owners == norms | {"branches"}
 
 
 # ----- small synthetic LPs -----------------------------------------------------------------------------

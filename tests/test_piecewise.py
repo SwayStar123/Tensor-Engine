@@ -1,0 +1,364 @@
+"""Tests for piecewise-monomial exponent algebra and its solver integration."""
+from __future__ import annotations
+
+import itertools
+import random
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
+from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
+from tensor_engine.errors import DerivationError, ScaleTooComplex
+from tensor_engine.graph import along_scale
+from tensor_engine.model_zoo.models import dropout_stack, slow_stream
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.rules import ParamScales
+from tensor_engine.solve import _LPContext, evaluate
+from tensor_engine.assumptions import Assumptions, Propagation
+
+N, L = Mono.of(width=1), Mono.of(depth=1)
+AXES = ("width", "depth", "batch", "tokens")
+
+
+# ----- the algebra ---------------------------------------------------------------------------------------------------
+
+def _tree(rng, depth):
+    """A random expression over monomials: (symbolic scale, its exponent as a function of the ray)."""
+    if depth == 0 or rng.random() < 0.25:
+        m = Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in rng.sample(AXES, 2)})
+        return m, m.at
+    op = rng.choice(("add", "sub", "max", "min", "scale"))
+    a, fa = _tree(rng, depth - 1)
+    if op == "scale":
+        k = Fraction(rng.choice((-2, -1, 1, 3)), rng.choice((1, 2)))
+        return a * k, lambda w: k * fa(w)
+    b, fb = _tree(rng, depth - 1)
+    if op == "add":
+        return a + b, lambda w: fa(w) + fb(w)
+    if op == "sub":
+        return a - b, lambda w: fa(w) - fb(w)
+    if op == "max":
+        return a.max(b), lambda w: max(fa(w), fb(w))
+    return a.min(b), lambda w: min(fa(w), fb(w))
+
+
+def _rays(rng, count=40):
+    rays = [{a: Fraction(int(a == b)) for a in AXES} for b in AXES]
+    rays += [{a: Fraction(rng.randint(0, 6)) for a in AXES} for _ in range(count)]
+    return [w for w in rays if any(w.values())]
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_piecewise_operations_match_sampled_rays(seed):
+    rng = random.Random(seed)
+    (x, fx), (y, fy) = _tree(rng, 4), _tree(rng, 4)
+    rays = _rays(rng)
+    assert all(x.at(w) == fx(w) and y.at(w) == fy(w) for w in rays)
+    ray = witness(x, y)
+    if ray is None:
+        assert x.le(y) and all(fx(w) <= fy(w) for w in rays)
+    else:
+        assert not x.le(y) and fx(ray) > fy(ray)
+
+
+def test_a_scale_that_is_one_power_law_on_every_ray_is_a_mono():
+    assert mono_max([N, N * 2]) == N * 2 and isinstance(mono_max([N, N * 2]), Mono)
+    scores = mono_max([-N, -L])
+    assert isinstance(scores, Envelope) and scores - scores == ONE
+    assert mono_min([mono_max([N, L]), N + L]) == mono_max([N, L])      # max(n, L) <= n L on every ray
+    assert mono_max([mono_min([N, L]), L]) == L
+
+
+def test_piecewise_operations_match_kink_boundaries_and_adjacent_interiors():
+    """Exact comparison witnesses include the boundary and both interiors of a rational cone split."""
+    rays = ({"width": Fraction(1), "depth": Fraction(1)},
+            {"width": Fraction(2), "depth": Fraction(1)},
+            {"width": Fraction(1), "depth": Fraction(2)})
+    operations = (N + L, N - L, N * Fraction(2), N.max(L), N.min(L))
+    expected = ((Fraction(2), Fraction(3), Fraction(3)), (Fraction(0), Fraction(1), Fraction(-1)),
+                (Fraction(2), Fraction(4), Fraction(2)), (Fraction(1), Fraction(2), Fraction(2)),
+                (Fraction(1), Fraction(1), Fraction(1)))
+    assert tuple(tuple(expr.at(ray) for ray in rays) for expr in operations) == expected
+    equivalent = (N + L, N + -L, N * 2, mono_max([N, L]), mono_min([N, L]))
+    assert all(witness(left, right) is None and witness(right, left) is None
+               for left, right in zip(operations, equivalent))
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_equal_scales_hash_alike_and_the_form_does_not_depend_on_order(seed):
+    rng = random.Random(seed)
+    (x, _), (y, _) = _tree(rng, 3), _tree(rng, 3)
+    assert str(x.max(y)) == str(y.max(x)) and str(x.min(y)) == str(y.min(x)) and str(x + y) == str(y + x)
+    z = (x + y) - y
+    assert z == x and hash(z) == hash(x)
+
+
+def test_monomials_that_are_never_the_scale_are_dropped():
+    """max(min(n, n^2 / L), min(n, L), min(B, D)) is max(n, min(B, D)): it does not depend on depth."""
+    B, D = Mono.of(batch=1), Mono.of(tokens=1)
+    x = mono_max([mono_min([N, N * 2 - L]), mono_min([N, L]), mono_min([B, D])])
+    assert x.groups == mono_max([N, mono_min([B, D])]).groups and "depth" not in x.axes
+
+
+def test_a_componentwise_max_is_exact_only_on_the_axes():
+    """width^-1 + depth^-1 is Theta(1) on each axis alone but vanishes where both grow; the componentwise max of the
+    monomial engine read it as Theta(1) everywhere."""
+    scores = mono_max([-N, -L])
+    assert scores.get("width") == scores.get("depth") == 0
+    assert scores.at({"width": Fraction(1), "depth": Fraction(1)}) == -1
+    assert not ONE.le(scores) and witness(ONE, scores) == {"depth": Fraction(1, 2), "width": Fraction(1, 2)}
+
+
+# ----- the counterexamples -------------------------------------------------------------------------------------------
+
+def _routing() -> Graph:
+    g = Graph()
+    experts, d = g.dim("experts"), g.dim("fixed")
+    x = g.input("x", experts)
+    scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
+    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed"))
+    return g
+
+
+def test_normalised_routing_changes_by_the_smaller_ratio():
+    """weights s_e / sum s: their change is the bias step over the scores, width^-1 depth^-1 / (width^-1 + depth^-1)
+    = min(width^-1, depth^-1)."""
+    d = evaluate(_routing(), {"b": ParamScales(None, -N - L)})
+    assert d.forward["b"] == mono_max([-N, -L])
+    assert d.delta["routed"] == mono_min([-N, -L])
+    assert d.issues == []
+
+
+def _norm(gain: bool) -> Graph:
+    g = Graph()
+    x = g.input("x", g.dim("fixed"))
+    g.loss(g.norm(g.bias(g.scale(x, -N, "small"), "b", zero_init=False), "norm", gain=gain))
+    return g
+
+
+def test_a_norm_passes_on_the_relative_change_on_every_ray():
+    """Input width^-1 (a bias of init width^-1 added), the bias moving by depth^-1: the relative change depth^-1 /
+    width^-1, saturated at a full rotation: min(1, width / depth), which vanishes where depth outgrows width."""
+    d = evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)})
+    change = d.delta["norm"]
+    assert change == mono_min([ONE, N - L])
+    assert witness(ONE, change) == {"depth": Fraction(1)}
+
+
+def test_a_trained_gain_keeps_the_norm_change_theta_1():
+    """The known term (the gain's own Theta(1) update) is kept beside the ray-dependent relative change."""
+    d = evaluate(_norm(gain=True), {"b": ParamScales(-N, -L), "norm": ParamScales(ONE, ONE)})
+    assert d.delta["norm"] == ONE
+
+
+# ----- the LP's negative dependencies ----------------------------------------------------------------------------------
+
+def test_a_forward_scale_read_negatively_takes_the_previous_solve():
+    ctx = _LPContext(Assumptions(), {"scores": -N})
+    score, change = Affine.var(Var("F", "scores")), Affine.var(Var("Dshared", "scores"))
+    assert ctx.sound(change - score) == change + N
+    assert ctx.used_known
+    assert ctx.sound(change + score) == change + score       # read positively: the upper bound is sound
+    with pytest.raises(DerivationError, match="negatively"):
+        ctx.sound(score - change)
+
+
+def test_a_saturation_in_the_lp_takes_x_only_where_it_is_the_min():
+    gain, change = Affine.var(Var("sigma", "g")), Affine.var(Var("Dshared", "x"))
+    x = Affine.var(Var("F", "x"))
+    at_unit = _LPContext(Assumptions(), {"x": ONE})
+    assert at_unit.saturate(gain + change - x, gain) == gain + change - x
+    vanishing = _LPContext(Assumptions(), {"x": -N})
+    assert vanishing.saturate(gain + change - x, gain) == gain
+
+
+def _routed_block(score_scale: Mono) -> Graph:
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts"), g.dim("topk")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")
+    y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hid"), experts, d, "W_down")
+    h = g.add(h, g.route(s, y, experts, topk, "routed"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
+    """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
+    The router's input is small at init but moves by Theta(1) per step: not linearised in training."""
+    d = derive_for(_routed_block(-N), ADAM)
+    assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
+    assert d.delta["routed"] == ONE
+    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE and d.degenerate() == {}
+    assert d.issues == []
+
+
+# ----- degenerate reads ----------------------------------------------------------------------------------------------
+
+def _act_on(fn: str, scale: Mono | None, interior: bool = False) -> Graph:
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.add(g.scale(x, -N, "w"), g.scale(x, -L, "l"), "small") if interior else g.scale(x, scale, "small")
+    g.loss(g.linear(g.act(small, fn, "act"), fixed, "W_out"))
+    return g
+
+
+def _degenerate(d) -> list[str]:
+    return [issue for issue in d.issues if issue.startswith("degenerate:")]
+
+
+def test_a_linearised_gelu_is_reported():
+    """A fixed width^-1 scale before a GELU (unfused, so no weight can absorb it): the GELU is read in its linear
+    regime on every width ray."""
+    d = derive_for(_act_on("gelu", -N), ADAM)
+    assert _degenerate(d) == ["degenerate: small vanishes in training along width (init scale or change n^-1), but the "
+                              "op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
+
+
+def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
+    """width^-1 + depth^-1 is Theta(1) on each axis alone: the per-axis check passed it."""
+    g = _act_on("gelu", None, interior=True)
+    scales = {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)}
+    assert _degenerate(evaluate(g, scales)) == [
+        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(L^-1, n^-1)), "
+        "but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
+
+
+@pytest.mark.parametrize("fn, scale", [("gelu", None), ("gelu", ONE), ("relu", -N)])
+def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
+    """A derived (free) multiplier or a fixed Theta(1) scale keeps the GELU's input Theta(1); a ReLU has no input scale
+    of its own (relu(c x) = c relu(x)), so a vanishing input does not linearise it."""
+    d = derive_for(_act_on(fn, scale), ADAM)
+    assert _degenerate(d) == [] and d.degenerate() == {}
+
+
+# ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------
+
+def _mlp_with_positions() -> Graph:
+    graph = Graph(positions=Mono.of(positions=1))
+    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
+    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
+    graph.loss(graph.linear(value, d_out, "W_out"))
+    return graph
+
+
+def _along(d, rates):
+    """``d``'s evaluation redone on the graph in which the axes grow together at ``rates`` as one axis."""
+    g = d.graph.along(rates)
+    scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
+              for name, s in d.scales.items()}
+    factors = {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}
+    return solve._evaluated(g, scales, solve._along_assumptions(d.assumptions, rates, d.graph, g), factors)
+
+
+def _projected(d) -> dict:
+    out = {f"{kind}[{t}]": v for kind in ("forward", "delta", "grad") for t, v in getattr(d, kind).items()}
+    out.update({f"grad[{name}]": r.grad for name, r in d.params.items()})
+    return out
+
+
+def _derived(make, optimizer):
+    return lambda: derive_for(make(), optimizer)
+
+
+@pytest.mark.parametrize("make", [
+    _derived(_mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
+    lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
+    lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
+    lambda: evaluate(_act_on("gelu", None, interior=True), {"W_in": ParamScales(ONE, ONE),
+                                                          "W_out": ParamScales(-N, -N)}),
+    pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
+], ids=["positions", "routing", "norm", "gelu", "moe_muon"])
+def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
+    """Regression coverage on rates 0, 1, and 2; this is not a certificate for the whole nonnegative cone."""
+    d = make()
+    scales = _projected(d)
+    axes = sorted({a for v in scales.values() if v is not None for a in v.axes})
+    assert any(isinstance(v, Envelope) for v in scales.values())
+    rays = [dict(zip(axes, map(Fraction, w))) for w in itertools.product((0, 1, 2), repeat=len(axes)) if any(w)]
+    for rates in rays:
+        along = _projected(_along(d, rates))
+        assert along.keys() == scales.keys()
+        wrong = {k: (v.at(rates), along[k]) for k, v in scales.items()
+                 if (v is None) != (along[k] is None) or v is not None and along[k] != Mono.of(t=v.at(rates))}
+        assert not wrong, (rates, wrong)
+
+
+def test_derive_recovers_the_joint_rule_when_coupled_axes_are_solved():
+    d = derive_for(_mlp_with_positions(), ADAM)
+    assert d.params["W_h"].mu == mono_min([Mono.of(width="-1/2"), Mono.of(positions="1/2", width=-1)])
+
+
+def test_noise_rows_built_from_the_previous_solve_are_frozen():
+    """A norm's noise term divides by its input's scale, read from the previous solve: its rows are `Frozen`."""
+    g = dropout_stack(1)
+    d = derive_for(g, ADAM)
+    known_reads = []
+    real = solve._noise_terms
+
+    def spy(op, xs, dxs, frozen, ctx, channel):
+        ctx.used_known = False
+        out = real(op, xs, dxs, frozen, ctx, channel)
+        if ctx.used_known:
+            known_reads.append(f"term of N{channel}[{op.output.name}]")
+        return out
+
+    solve._noise_terms = spy
+    try:
+        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+                                {n for n, p in g.params.items() if p.zero_init}, {})
+    finally:
+        solve._noise_terms = real
+    built = [why for _, why in rows if why in known_reads]
+    assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
+
+
+def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
+    """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
+    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
+    the evaluation stops at its sweep cap, says so, and does not derive propagation shares from it."""
+    g, scales = slow_stream(-5)
+    d = evaluate(g, scales)
+    assert not d.settled
+    assert any(i.startswith("residual stream changes did not reach a fixed point") for i in d.issues)
+    assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
+    assert d.assumptions.propagation == Propagation()
+
+
+def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
+    """The median of k axes as a max of pairwise mins grows with k; past `MAX_MONOMIALS` it is refused."""
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(9)]
+    with pytest.raises(ScaleTooComplex):
+        mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def test_redundant_expansion_is_reduced_before_the_size_bound():
+    dominant = Mono.of(width=-1)
+    expanded = mono_min([dominant, *(Mono.of(width=i) for i in range(40))])
+    assert expanded == dominant
+    assert mono_max([Mono.of(width=i) for i in range(40)]) == Mono.of(width=39)
+
+
+def test_globally_redundant_expansion_is_reduced_before_the_size_bound():
+    x, y = Mono.of(x=1), Mono.of(y=1)
+    interpolations = [x * Fraction(k, 34) + y * Fraction(34 - k, 34) for k in range(35)]
+    assert mono_max(interpolations) == mono_max([x, y])
+
+
+def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
+    """The norm divides by its input's scale; when a claim on that input's path is only an upper bound (made unattained
+    here), the derivation states that it reads the divisor as attained."""
+    from dataclasses import replace
+    from tensor_engine import claims
+    from tests.patching import patch_everywhere
+    graph = _norm(gain=True)
+    assert not any(s.name == "attained divisors" for s in derive_for(graph, ADAM).stated)
+    patch_everywhere(monkeypatch, "GAIN_FORWARD", claims.GAIN_FORWARD,
+                     replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
+    (stated,) = [s for s in derive_for(_norm(gain=True), ADAM).stated if s.name == "attained divisors"]
+    assert "the forward scales of b," in stated.statement
