@@ -50,17 +50,26 @@ def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
 def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
-    assert d.reads == ("scores", "W_up") and {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
+    assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"), ("norm", "res_attn"),
+                         ("act", "W_up"), ("norm", "res_mlp")]
+    assert {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
     assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
                for f in DESIDERATA)
 
 
+def _reads(d) -> list[tuple[str, str]]:
+    return [(r.kind, r.tensor) for r in d.reads]
+
+
 def test_reads_are_found_from_the_rules_not_from_names():
-    """A tensor an op's rule requires to be O(1) is read through a saturating function: the pre-activation of a bounded
-    activation (not a relu's), the scores of a softmax."""
-    assert derive_for(mlp(act="relu"), ADAM).reads == ()
-    assert derive_for(mlp(act="tanh"), ADAM).reads == ("b_in", "b_h1")
-    assert derive_for(attention_block("scaled"), ADAM).reads == ("scores",)
+    """An input an op's rule reads against an O(1) scale of its own (`rules._regime`): the pre-activation of a bounded
+    activation (not a relu's) and the scores of a softmax, which saturate above it, and a norm's input, scale-free
+    above its eps."""
+    assert _reads(derive_for(mlp(act="relu"), ADAM)) == []
+    assert _reads(derive_for(mlp(act="tanh"), ADAM)) == [("act", "b_in"), ("act", "b_h1")]
+    d = derive_for(attention_block("scaled"), ADAM)
+    assert [(r.kind, r.op, r.tensor, r.saturates) for r in d.reads] == [
+        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
 
 
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():

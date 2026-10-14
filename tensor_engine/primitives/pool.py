@@ -81,7 +81,7 @@ class Pool(Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         x, z = xs
-        rules._bounded(ctx, op, z, "logits")
+        rules._regime(ctx, op, z, "logits")
         if p is not None:
             rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "positional bias")
         size = _size(op)

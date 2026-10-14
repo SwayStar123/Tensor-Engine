@@ -62,7 +62,7 @@ import highspy
 import numpy as np
 
 from . import primitives, rules
-from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
+from .desiderata import MAX_CASES, Desideratum, DesiderataReport, Read, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
 from .assumptions import (DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
@@ -157,9 +157,9 @@ class Derivation(DesiderataReport):
     # the rules it returns, coupled envelopes included): what `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
-    # the names of the tensors read through a saturating op, which `degenerate` checks, and (built on first use,
-    # `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
-    reads: tuple[str, ...] | None = None
+    # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
+    # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
+    reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
@@ -241,10 +241,10 @@ class _LPContext(_Channels):
         self.known = known   # exact forward scales from the previous solve, by tensor name
         self.exact: dict[str, Affine] = {}     # forward scales read as exact affine expressions (`sound`)
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
-        # for the op being built: id of each input's scale object -> its tensor, and the tensors its rule requires
-        # to be O(1) (it passes the input's own scale object to `require_le`: a saturating op, `rules._bounded`)
+        # for the op being built: id of each input's scale object -> its tensor, and the inputs its rule reads against
+        # an O(1) scale of its own (`rules._regime`), with what and whether it saturates
         self.operands: dict[int, Tensor] = {}
-        self.reads: list[Tensor] = []
+        self.reads: list[tuple[Tensor, str, bool]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
@@ -255,9 +255,11 @@ class _LPContext(_Channels):
             expr = Affine(expr)
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
+    def regime(self, op: Op, x, what: str, saturates: bool) -> None:
+        if id(x) in self.operands:          # (not the rule's re-reads at exact or earlier scales, `_build`)
+            self.reads.append((self.operands[id(x)], what, saturates))
+
     def require_le(self, expr, bound: Mono, why: str) -> None:
-        if bound == ONE and id(expr) in self.operands:
-            self.reads.append(self.operands[id(expr)])
         used, frozen, self.used_known = self.used_known, self.frozen, False
         expr = self.sound(expr)
         self.frozen = frozen or self.used_known
@@ -379,7 +381,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
-    reads: list[str] = []
+    reads: list[Read] = []
     exempt: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
@@ -439,10 +441,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not any(c.unattained for c in used)
         if not attained:
             exempt.append(out.name)
-        for t in dict.fromkeys(ctx.reads if attained else ()):
+        for t, what, saturates in dict.fromkeys(ctx.reads if attained else ()):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            reads.append(t.name)
+            reads.append(Read(out.name, op.kind, t.name, what, saturates))
             scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
             if with_desiderata and "nondegenerate" in a.desiderata and scale:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
@@ -1518,6 +1520,9 @@ class _EvalContext(_Channels):
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
+
+    def regime(self, op: Op, x: Mono, what: str, saturates: bool) -> None:
+        return None         # checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)
 
     def issue(self, message: str) -> None:
         if message not in self.issues:

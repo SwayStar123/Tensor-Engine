@@ -488,6 +488,9 @@ class _Context:
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
 
+    def regime(self, *args):
+        pass
+
     def issue(self, message):
         pass
 

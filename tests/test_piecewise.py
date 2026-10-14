@@ -1,5 +1,5 @@
 """Piecewise-monomial scales (`exponents.Envelope`): sums, ratios and saturations whose dominant term depends on the
-scaling ray, the LP's reading of negative dependencies (`solve._LPContext.sound`) and the degenerate-read report.
+scaling ray and the LP's reading of negative dependencies (`solve._LPContext.sound`).
 
 * the algebra: every operation is exact on every ray (checked against a direct evaluation of the expression tree on
   random rays), comparisons are exact (a `witness` ray where they fail), and a scale that is one monomial on every ray
@@ -8,10 +8,9 @@ scaling ray, the LP's reading of negative dependencies (`solve._LPContext.sound`
   update width^-1 depth^-1 changes by min(width^-1, depth^-1), and a norm over an input of scale width^-1 whose bias
   (init width^-1) moves by depth^-1 changes by min(1, width / depth); a trained norm gain keeps a Theta(1) change;
 * the LP: a forward scale read negatively takes the previous solve's exact scale (never the free upper bound), and a
-  change read negatively is an error;
-* degenerate reads: an op with a Theta(1) input scale of its own (`rules._bounded`) reading a tensor whose trained
-  scale vanishes on some ray is reported in `Derivation.issues`, also when it vanishes only inside the cone; Theta(1)
-  inputs, inputs that grow to Theta(1) in training and scale-free ops are not.
+  change read negatively is an error.
+
+Degenerate reads (a vanishing input read against an op's own O(1) scale) are `tests/test_regimes.py`.
 """
 from __future__ import annotations
 
@@ -30,6 +29,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, Propagation
+from tests.test_regimes import _act_on
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -193,46 +193,6 @@ def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     assert d.delta["routed"] == ONE
     assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE and d.degenerate() == {}
     assert d.issues == []
-
-
-# ----- degenerate reads ----------------------------------------------------------------------------------------------
-
-def _act_on(fn: str, scale: Mono | None, interior: bool = False) -> Graph:
-    g = Graph()
-    fixed, width = g.dim("fixed"), g.dim("width", width=1)
-    x = g.linear(g.input("x", fixed), width, "W_in")
-    small = g.add(g.scale(x, -N, "w"), g.scale(x, -L, "l"), "small") if interior else g.scale(x, scale, "small")
-    g.loss(g.linear(g.act(small, fn, "act"), fixed, "W_out"))
-    return g
-
-
-def _degenerate(d) -> list[str]:
-    return [issue for issue in d.issues if issue.startswith("degenerate:")]
-
-
-def test_a_linearised_gelu_is_reported():
-    """A fixed width^-1 scale before a GELU (unfused, so no weight can absorb it): the GELU is read in its linear
-    regime on every width ray."""
-    d = derive_for(_act_on("gelu", -N), ADAM)
-    assert _degenerate(d) == ["degenerate: small vanishes in training along width (init scale or change n^-1), but the "
-                              "op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
-
-
-def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
-    """width^-1 + depth^-1 is Theta(1) on each axis alone: the per-axis check passed it."""
-    g = _act_on("gelu", None, interior=True)
-    scales = {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)}
-    assert _degenerate(evaluate(g, scales)) == [
-        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(L^-1, n^-1)), "
-        "but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
-
-
-@pytest.mark.parametrize("fn, scale", [("gelu", None), ("gelu", ONE), ("relu", -N)])
-def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
-    """A derived (free) multiplier or a fixed Theta(1) scale keeps the GELU's input Theta(1); a ReLU has no input scale
-    of its own (relu(c x) = c relu(x)), so a vanishing input does not linearise it."""
-    d = derive_for(_act_on(fn, scale), ADAM)
-    assert _degenerate(d) == [] and d.degenerate() == {}
 
 
 # ----- every scale is its projection on every ray ------------------------------------------------------------------

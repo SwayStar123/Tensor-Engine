@@ -138,7 +138,7 @@ class DeltaRule(Primitive):
         key_size, _, memory = _sizes(op)
         b = x.get("beta", ONE)
         if "decay" in x:
-            rules._bounded(ctx, op, x["decay"], "decay")
+            rules._regime(ctx, op, x["decay"], "decay")
             if not memory.le(ONE):
                 gate = op.inputs[op.attrs["slots"].index("decay")]
                 gap = _has_contraction_gap(gate)

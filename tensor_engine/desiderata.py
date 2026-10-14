@@ -1,12 +1,12 @@
 """The desiderata the solver imposes beyond stability, and the case split that enforces them.
 
 Stability is "scale <= 1" (upper bounds), which leaves rescaling gauges and the residual multiplier against the blocks'
-learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (a tensor an op reads
-through a saturating function has trained scale Theta(1)) and non-lazy tensors (no computed tensor's own change is below its
+learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (an input an op reads
+against an O(1) scale of its own, `rules._regime`, has trained scale Theta(1)) and non-lazy tensors (no computed tensor's own change is below its
 init scale). A lower bound on a max of terms is a disjunction over the terms (`Desideratum`), so the feasible set is a
 union of polyhedra; `enforce` takes the lexicographic maximum over it by case split, and `solve._solve` keeps the result only
 where the exact check (`violates`) passes. `DesiderataReport` is what a `solve.Derivation` reports about them
-(`degenerate`, `unmet`, `undetermined`, `gauge`, `uniqueness`)."""
+(`regimes`, `degenerate`, `unmet`, `undetermined`, `gauge`, `uniqueness`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,6 +14,16 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, ray_label, witness
 from .errors import CaseSplitLimitError
+
+
+@dataclass(frozen=True)
+class Read:
+    """An op reading an input against an O(1) scale of its own (`rules._regime`)."""
+    op: str                     # the op's output
+    kind: str                   # the op's kind
+    tensor: str                 # the input
+    what: str                   # its role in the rule ("input", "logits", ...)
+    saturates: bool             # above that scale the op saturates (else it is scale-free there, as a norm)
 
 
 @dataclass(frozen=True)
@@ -58,23 +68,25 @@ class DesiderataReport:
         upstream-most scale of each is set at its largest allowed value."""
         return self.uniqueness().gauge()
 
-    def degenerate(self) -> dict[str, Mono]:
-        """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose trained scale
-        (`trained`: init scale or change per step, whichever is larger) vanishes on some scaling ray: the
-        nonlinearity is linearised in training there. Entries: the trained scale. Empty for a derived
-        parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
+    def regimes(self) -> dict[Read, dict[str, Fraction] | None]:
+        """Every input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation, a softmax,
+        a norm, ...), with a scaling ray on which its trained scale (`trained`: init scale or change per step, whichever
+        is larger) vanishes, an axis where one does; None: Theta(1) or larger on every ray. A ray means the op is
+        linear there in training. Reads of ops whose rules rest on an unattained claim are left out (`exempt`)."""
         self._structure()
-        return {t: self.trained(t) for t in self.reads if not ONE.le(self.trained(t))}
+        return {r: _vanishing_ray(self.trained(r.tensor)) for r in self.reads}
+
+    def degenerate(self) -> dict[str, Mono]:
+        """The inputs `regimes` finds vanishing on some ray, with their trained scale. Empty for a derived
+        parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        return {r.tensor: self.trained(r.tensor) for r, ray in self.regimes().items() if ray is not None}
 
     def degenerate_issues(self) -> list[str]:
-        """`degenerate`, each read with a ray on which its trained scale vanishes."""
-        issues = []
-        for t, scale in self.degenerate().items():
-            axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
-            where = f"along {axis}" if axis is not None else f"on the ray {ray_label(witness(ONE, scale))}"
-            issues.append(f"degenerate: {t} vanishes in training {where} (init scale or change {scale}), but the op "
-                          "reading it has a Theta(1) input scale of its own: it stays in its linear regime")
-        return issues
+        """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} in its linear regime on the ray "
+                f"{ray_label(ray)}: its trained scale (init scale or change) {self.trained(r.tensor)} vanishes there, "
+                "below the op's own O(1) scale"
+                for r, ray in self.regimes().items() if ray is not None]
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
@@ -169,7 +181,15 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     return best[1]
 
 
-def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> bool:
+def _vanishing_ray(scale) -> dict[str, Fraction] | None:
+    """A ray on which ``scale`` vanishes (an axis where one does), or None."""
+    if ONE.le(scale):
+        return None
+    axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
+    return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
+
+
+def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> bool:
     """Whether the evaluated derivation ``d`` violates an enabled desideratum (`Assumptions.desiderata`) along
     ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
     from .solve import _in_stream
@@ -178,7 +198,7 @@ def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dic
         return m.at(weights)
 
     if "nondegenerate" in a.desiderata and any(
-            at(d.forward[t]) < 0 and (d.delta[t] is None or at(d.delta[t]) < 0) for t in reads):
+            at(d.forward[r.tensor]) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor]) < 0) for r in reads):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

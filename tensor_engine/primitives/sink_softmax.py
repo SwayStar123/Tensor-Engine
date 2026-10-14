@@ -56,7 +56,7 @@ class SinkSoftmax(Primitive):
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
+        rules._regime(ctx, op, xs[0], "input")
         rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 

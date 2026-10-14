@@ -43,6 +43,9 @@ class _Ctx:
     def require_le(self, *args):
         pass
 
+    def regime(self, *args):
+        pass
+
 
 def _mix_graph(shared: bool):
     """A mix over a growing n whose weights are a coordinatewise function of the values (a slice: sharing their

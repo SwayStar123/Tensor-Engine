@@ -48,6 +48,9 @@ class _Ctx:
     def require_le(self, expr, bound, why):
         self.required.append(expr)
 
+    def regime(self, *args):
+        pass
+
 
 # ----- (a) readings ------------------------------------------------------------------------------------------------
 

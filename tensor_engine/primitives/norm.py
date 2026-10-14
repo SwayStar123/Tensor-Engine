@@ -59,6 +59,7 @@ class Norm(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
+        rules._regime(ctx, op, xs[0], "input", saturates=False)     # x / sqrt(ms + eps): linear once ms << eps
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):

@@ -87,6 +87,8 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
+    def regime(self, op: Op, x: Any, what: str, saturates: bool) -> None: ...   # see `_regime`
+
     def issue(self, message: str) -> None: ...
 
     def saturate(self, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
@@ -248,6 +250,15 @@ def _broadcast(op: Op) -> Mono:
 
 def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
+
+
+def _regime(ctx: Context, op: Op, x, what: str, saturates: bool = True) -> None:
+    """The op reads its input ``x`` (an input's scale) against an O(1) scale of its own (an activation's knee, a
+    softmax's temperature, a norm's eps): below it the op is linear, a degenerate read (`Derivation.regimes`); above it
+    a saturating op saturates (``saturates``: an upper bound), a scale-free one (a norm) does not."""
+    ctx.regime(op, x, what, saturates)
+    if saturates:
+        _bounded(ctx, op, x, what)
 
 
 def _sum(*parts):

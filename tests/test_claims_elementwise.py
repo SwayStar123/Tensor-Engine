@@ -65,6 +65,9 @@ class _Ctx:
     def require_le(self, expr, bound, why):
         self.required.append((expr, bound))
 
+    def regime(self, *args):
+        pass
+
     def emit(self, *args):
         pass
 
