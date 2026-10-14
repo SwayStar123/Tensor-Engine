@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
+
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
 
@@ -106,7 +108,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-13)
+## Current beliefs (summary; updated 2026-10-14)
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
@@ -234,6 +236,8 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
+  - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
+    correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.

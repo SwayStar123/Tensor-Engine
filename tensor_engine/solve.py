@@ -1173,7 +1173,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
+                                      for name, m in assumptions.update_ranks))   # `USES_RANK` as is
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,

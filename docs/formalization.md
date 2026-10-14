@@ -965,7 +965,7 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
-  - `Assumptions.positionsRank`;
+  - `Assumptions.usesRank`;
   - `lowerOK` excludes pretrained weights;
   - the branch-level coverage gate (`tests/branch_coverage.py`).
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared

@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Hard use counts cap Muon rank
+
+Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the
+axes over which a parameter is broadcast; parameter dimensions match input dimensions from the right, consuming
+repeated occurrences.
+
 ## 2026-10-13 — Expert granularity moves routed-expert initialization
 
 Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,

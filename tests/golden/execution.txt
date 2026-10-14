@@ -10,14 +10,14 @@
   param head.weight: out=(f10) in=(n32) zero=False
   param head.bias: out=(f10) in=() zero=False
   input x: (f32) dense
-  op linear (x) -> fc1.weight[n32] param=fc1.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (fc1.weight) -> fc1.bias[n32] param=fc1.bias 
+  op linear (x) -> fc1.weight[n32] param=fc1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (fc1.weight) -> fc1.bias[n32] param=fc1.bias uses=1
   op act (fc1.bias) -> relu[n32] param=None fn=relu
-  op linear (relu) -> fc2.weight[n32] param=fc2.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (fc2.weight) -> fc2.bias[n32] param=fc2.bias 
+  op linear (relu) -> fc2.weight[n32] param=fc2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (fc2.weight) -> fc2.bias[n32] param=fc2.bias uses=1
   op act (fc2.bias) -> relu_1[n32] param=None fn=relu
-  op linear (relu_1) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (head.weight) -> head.bias[f10] param=head.bias 
+  op linear (relu_1) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (head.weight) -> head.bias[f10] param=head.bias uses=1
   loss ['head.bias'] unit []
   sides [('fc1.weight', 'in'), ('fc2.weight', 'in'), ('head.weight', 'in')]
   bases {'width': 32} stacks {} transposed []
@@ -68,13 +68,13 @@
   param lm_head.weight: out=(f64) in=(n32) zero=False
   input wte_ids: (f64) one_hot
   input wpe_ids: (f32) position_index
-  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (wte.weight, wpe.weight) -> add[n32] param=None 
-  op norm (add) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias 
-  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias 
+  op norm (add) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias uses=1
+  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias uses=1
   op reshape (h.0.c_attn.bias) -> getitem_4[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_5[n32] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_6[n32] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -85,21 +85,21 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
-  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias 
+  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias uses=1
   op add (add, h.0.c_proj.bias) -> add_1[n32] param=None 
-  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias 
-  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias 
+  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias uses=1
+  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias uses=1
   op act (h.0.c_fc.bias) -> gelu[n128] param=None fn=gelu
-  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias 
+  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias uses=1
   op add (add_1, h.0.c_out.bias) -> add_2[n32] param=None 
-  op norm (add_2) -> h.1.ln_1.weight[n32] param=h.1.ln_1.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.1.ln_1.weight) -> h.1.ln_1.bias[n32] param=h.1.ln_1.bias 
-  op linear (h.1.ln_1.bias) -> h.1.c_attn.weight[n96] param=h.1.c_attn.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_attn.weight) -> h.1.c_attn.bias[n96] param=h.1.c_attn.bias 
+  op norm (add_2) -> h.1.ln_1.weight[n32] param=h.1.ln_1.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.1.ln_1.weight) -> h.1.ln_1.bias[n32] param=h.1.ln_1.bias uses=1
+  op linear (h.1.ln_1.bias) -> h.1.c_attn.weight[n96] param=h.1.c_attn.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_attn.weight) -> h.1.c_attn.bias[n96] param=h.1.c_attn.bias uses=1
   op reshape (h.1.c_attn.bias) -> getitem_10[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (h.1.c_attn.bias) -> getitem_11[n32] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (h.1.c_attn.bias) -> getitem_12[n32] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -110,20 +110,20 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
-  op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_proj.weight) -> h.1.c_proj.bias[n32] param=h.1.c_proj.bias 
+  op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_proj.weight) -> h.1.c_proj.bias[n32] param=h.1.c_proj.bias uses=1
   op add (add_2, h.1.c_proj.bias) -> add_3[n32] param=None 
-  op norm (add_3) -> h.1.ln_2.weight[n32] param=h.1.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.1.ln_2.weight) -> h.1.ln_2.bias[n32] param=h.1.ln_2.bias 
-  op linear (h.1.ln_2.bias) -> h.1.c_fc.weight[n128] param=h.1.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_fc.weight) -> h.1.c_fc.bias[n128] param=h.1.c_fc.bias 
+  op norm (add_3) -> h.1.ln_2.weight[n32] param=h.1.ln_2.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.1.ln_2.weight) -> h.1.ln_2.bias[n32] param=h.1.ln_2.bias uses=1
+  op linear (h.1.ln_2.bias) -> h.1.c_fc.weight[n128] param=h.1.c_fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_fc.weight) -> h.1.c_fc.bias[n128] param=h.1.c_fc.bias uses=1
   op act (h.1.c_fc.bias) -> gelu_1[n128] param=None fn=gelu
-  op linear (gelu_1) -> h.1.c_out.weight[n32] param=h.1.c_out.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_out.weight) -> h.1.c_out.bias[n32] param=h.1.c_out.bias 
+  op linear (gelu_1) -> h.1.c_out.weight[n32] param=h.1.c_out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_out.weight) -> h.1.c_out.bias[n32] param=h.1.c_out.bias uses=1
   op add (add_3, h.1.c_out.bias) -> add_4[n32] param=None 
-  op norm (add_4) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias 
-  op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_4) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias uses=1
+  op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.weight', 'in'), ('h.0.c_fc.weight', 'in'), ('h.0.c_out.weight', 'out'), ('h.0.c_proj.weight', 'out'), ('h.1.c_attn.weight', 'in'), ('h.1.c_fc.weight', 'in'), ('h.1.c_out.weight', 'out'), ('h.1.c_proj.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
   bases {'width': 32} stacks {} transposed ['wpe.weight', 'wte.weight']
@@ -196,13 +196,13 @@
   param ln_f.bias: out=(n32) in=() zero=True
   input wte_ids: (f64) one_hot
   input wpe_ids: (f32) position_index
-  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (wte.weight, wpe.weight) -> add[n32] param=None 
-  op norm (add) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias 
-  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias 
+  op norm (add) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias uses=1
+  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias uses=1
   op reshape (h.0.c_attn.bias) -> getitem_4[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_5[n32] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_6[n32] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -213,21 +213,21 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
-  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias 
+  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias uses=1
   op add (add, h.0.c_proj.bias) -> add_1[n32] param=None 
-  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias 
-  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias 
+  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias uses=1
+  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias uses=1
   op act (h.0.c_fc.bias) -> gelu[n128] param=None fn=gelu
-  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias 
+  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias uses=1
   op add (add_1, h.0.c_out.bias) -> add_2[n32] param=None 
-  op norm (add_2) -> h.1.ln_1.weight[n32] param=h.1.ln_1.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.1.ln_1.weight) -> h.1.ln_1.bias[n32] param=h.1.ln_1.bias 
-  op linear (h.1.ln_1.bias) -> h.1.c_attn.weight[n96] param=h.1.c_attn.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_attn.weight) -> h.1.c_attn.bias[n96] param=h.1.c_attn.bias 
+  op norm (add_2) -> h.1.ln_1.weight[n32] param=h.1.ln_1.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.1.ln_1.weight) -> h.1.ln_1.bias[n32] param=h.1.ln_1.bias uses=1
+  op linear (h.1.ln_1.bias) -> h.1.c_attn.weight[n96] param=h.1.c_attn.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_attn.weight) -> h.1.c_attn.bias[n96] param=h.1.c_attn.bias uses=1
   op reshape (h.1.c_attn.bias) -> getitem_10[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (h.1.c_attn.bias) -> getitem_11[n32] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (h.1.c_attn.bias) -> getitem_12[n32] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -238,20 +238,20 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
-  op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_proj.weight) -> h.1.c_proj.bias[n32] param=h.1.c_proj.bias 
+  op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_proj.weight) -> h.1.c_proj.bias[n32] param=h.1.c_proj.bias uses=1
   op add (add_2, h.1.c_proj.bias) -> add_3[n32] param=None 
-  op norm (add_3) -> h.1.ln_2.weight[n32] param=h.1.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.1.ln_2.weight) -> h.1.ln_2.bias[n32] param=h.1.ln_2.bias 
-  op linear (h.1.ln_2.bias) -> h.1.c_fc.weight[n128] param=h.1.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_fc.weight) -> h.1.c_fc.bias[n128] param=h.1.c_fc.bias 
+  op norm (add_3) -> h.1.ln_2.weight[n32] param=h.1.ln_2.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.1.ln_2.weight) -> h.1.ln_2.bias[n32] param=h.1.ln_2.bias uses=1
+  op linear (h.1.ln_2.bias) -> h.1.c_fc.weight[n128] param=h.1.c_fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_fc.weight) -> h.1.c_fc.bias[n128] param=h.1.c_fc.bias uses=1
   op act (h.1.c_fc.bias) -> gelu_1[n128] param=None fn=gelu
-  op linear (gelu_1) -> h.1.c_out.weight[n32] param=h.1.c_out.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.1.c_out.weight) -> h.1.c_out.bias[n32] param=h.1.c_out.bias 
+  op linear (gelu_1) -> h.1.c_out.weight[n32] param=h.1.c_out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.1.c_out.weight) -> h.1.c_out.bias[n32] param=h.1.c_out.bias uses=1
   op add (add_3, h.1.c_out.bias) -> add_4[n32] param=None 
-  op norm (add_4) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias 
-  op linear (ln_f.bias) -> lm_head[f64] param=wte.weight factor=None free_axes=('width',) positions=1 transpose=True
+  op norm (add_4) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias uses=1
+  op linear (ln_f.bias) -> lm_head[f64] param=wte.weight factor=None free_axes=('width',) positions=1 transpose=True uses=1
   loss ['lm_head'] unit []
   sides [('h.0.c_attn.weight', 'in'), ('h.0.c_fc.weight', 'in'), ('h.0.c_out.weight', 'out'), ('h.0.c_proj.weight', 'out'), ('h.1.c_attn.weight', 'in'), ('h.1.c_fc.weight', 'in'), ('h.1.c_out.weight', 'out'), ('h.1.c_proj.weight', 'out'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
   bases {'width': 32} stacks {} transposed ['wpe.weight', 'wte.weight']
@@ -312,14 +312,14 @@
   param lm_head.weight: out=(f64) in=(n32) zero=False
   input wte_ids: (f64) one_hot
   input wpe_ids: (f32) position_index
-  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (wte_ids) -> wte.weight[n32] param=wte.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (wpe_ids) -> wpe.weight[n32] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (wte.weight, wpe.weight) -> add[n32] param=None 
   op stream (add) -> h.stream[n32] param=None depth=L
-  op norm (h.stream) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias 
-  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias 
+  op norm (h.stream) -> h.0.ln_1.weight[n32] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n32] param=h.0.ln_1.bias uses=1
+  op linear (h.0.ln_1.bias) -> h.0.c_attn.weight[n96] param=h.0.c_attn.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_attn.weight) -> h.0.c_attn.bias[n96] param=h.0.c_attn.bias uses=1
   op reshape (h.0.c_attn.bias) -> getitem_4[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_5[n32] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (h.0.c_attn.bias) -> getitem_6[n32] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -330,20 +330,20 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
-  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias 
-  op residual (h.stream, h.0.c_proj.bias) -> add_1[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
-  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias 
-  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias 
+  op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_proj.weight) -> h.0.c_proj.bias[n32] param=h.0.c_proj.bias uses=1
+  op residual (h.stream, h.0.c_proj.bias) -> add_1[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream uses=None
+  op norm (add_1) -> h.0.ln_2.weight[n32] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n32] param=h.0.ln_2.bias uses=1
+  op linear (h.0.ln_2.bias) -> h.0.c_fc.weight[n128] param=h.0.c_fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_fc.weight) -> h.0.c_fc.bias[n128] param=h.0.c_fc.bias uses=1
   op act (h.0.c_fc.bias) -> gelu[n128] param=None fn=gelu
-  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias 
-  op residual (add_1, h.0.c_out.bias) -> add_2[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
-  op norm (add_2) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32)
-  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias 
-  op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (gelu) -> h.0.c_out.weight[n32] param=h.0.c_out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_out.weight) -> h.0.c_out.bias[n32] param=h.0.c_out.bias uses=1
+  op residual (add_1, h.0.c_out.bias) -> add_2[n32] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream uses=None
+  op norm (add_2) -> ln_f.weight[n32] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n32) uses=1
+  op bias (ln_f.weight) -> ln_f.bias[n32] param=ln_f.bias uses=1
+  op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.weight', 'in'), ('h.0.c_fc.weight', 'in'), ('h.0.c_out.weight', 'out'), ('h.0.c_proj.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
   bases {'width': 32} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
@@ -384,20 +384,20 @@
   param fc.weight: out=(f10) in=(n64) zero=False
   param fc.bias: out=(f10) in=() zero=False
   input x: (f3) dense
-  op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias channel_axis=1
-  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n32) stats=batch_positions
-  op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias channel_axis=1
+  op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
+  op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias channel_axis=1 uses=1
+  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n32) stats=batch_positions uses=1
+  op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias channel_axis=1 uses=1
   op act (bn1.bias) -> relu[n32] param=None fn=relu
-  op linear (relu) -> conv2.weight[n64] param=conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op bias (conv2.weight) -> conv2.bias[n64] param=conv2.bias channel_axis=1
-  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n64) stats=batch_positions
-  op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias channel_axis=1
+  op linear (relu) -> conv2.weight[n64] param=conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
+  op bias (conv2.weight) -> conv2.bias[n64] param=conv2.bias channel_axis=1 uses=1
+  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n64) stats=batch_positions uses=1
+  op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias channel_axis=1 uses=1
   op act (bn2.bias) -> relu_1[n64] param=None fn=relu
   op spatial_pool (relu_1) -> pool[n64] param=None input_shape=('batch', Dim(name='n64', size=n), 1, 1) input_sizes=(2, 64, 8, 8) reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}
   op reshape (pool) -> flat[n64] param=None physical_shape=('batch', Dim(name='n64', size=n)) source_batch_axis=0
-  op linear (flat) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (fc.weight) -> fc.bias[f10] param=fc.bias 
+  op linear (flat) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (fc.weight) -> fc.bias[f10] param=fc.bias uses=1
   loss ['fc.bias'] unit []
   sides [('conv1.weight', 'in'), ('conv2.weight', 'in'), ('fc.weight', 'in')]
   bases {'width': 32} stacks {} transposed []
@@ -444,13 +444,13 @@
   param norm.weight: out=(n32) in=() zero=False
   param out.weight: out=(f64) in=(n32) zero=False
   input tok_ids: (f64) one_hot
-  op linear (tok_ids) -> tok.weight[n32] param=tok.weight factor=1 free_axes=None positions=1 transpose=False
-  op norm (tok.weight) -> blocks.0.attn_norm.weight[n32] param=blocks.0.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wq.weight[n32] param=blocks.0.wq.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (tok_ids) -> tok.weight[n32] param=tok.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (tok.weight) -> blocks.0.attn_norm.weight[n32] param=blocks.0.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wq.weight[n32] param=blocks.0.wq.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wq.weight) -> view[n2,f16] param=None 
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wk.weight[n16] param=blocks.0.wk.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wk.weight[n16] param=blocks.0.wk.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wk.weight) -> view_1[n1,f16] param=None 
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wv.weight[n16] param=blocks.0.wv.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wv.weight[n16] param=blocks.0.wv.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wv.weight) -> view_2[n1,f16] param=None 
   op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -472,21 +472,21 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
-  op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (tok.weight, blocks.0.wo.weight) -> add_2[n32] param=None 
-  op norm (add_2) -> blocks.0.mlp_norm.weight[n32] param=blocks.0.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w1.weight[n96] param=blocks.0.w1.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_2) -> blocks.0.mlp_norm.weight[n32] param=blocks.0.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w1.weight[n96] param=blocks.0.w1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (blocks.0.w1.weight) -> silu[n96] param=None fn=silu
-  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w3.weight[n96] param=blocks.0.w3.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w3.weight[n96] param=blocks.0.w3.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (silu, blocks.0.w3.weight) -> mul_4[n96] param=None 
-  op linear (mul_4) -> blocks.0.w2.weight[n32] param=blocks.0.w2.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_4) -> blocks.0.w2.weight[n32] param=blocks.0.w2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_2, blocks.0.w2.weight) -> add_3[n32] param=None 
-  op norm (add_3) -> blocks.1.attn_norm.weight[n32] param=blocks.1.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wq.weight[n32] param=blocks.1.wq.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_3) -> blocks.1.attn_norm.weight[n32] param=blocks.1.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wq.weight[n32] param=blocks.1.wq.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wq.weight) -> view_4[n2,f16] param=None 
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wk.weight[n16] param=blocks.1.wk.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wk.weight[n16] param=blocks.1.wk.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wk.weight) -> view_5[n1,f16] param=None 
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wv.weight[n16] param=blocks.1.wv.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wv.weight[n16] param=blocks.1.wv.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wv.weight) -> view_6[n1,f16] param=None 
   op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -508,17 +508,17 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
-  op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_3, blocks.1.wo.weight) -> add_6[n32] param=None 
-  op norm (add_6) -> blocks.1.mlp_norm.weight[n32] param=blocks.1.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w1.weight[n96] param=blocks.1.w1.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_6) -> blocks.1.mlp_norm.weight[n32] param=blocks.1.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w1.weight[n96] param=blocks.1.w1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (blocks.1.w1.weight) -> silu_1[n96] param=None fn=silu
-  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w3.weight[n96] param=blocks.1.w3.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w3.weight[n96] param=blocks.1.w3.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (silu_1, blocks.1.w3.weight) -> mul_9[n96] param=None 
-  op linear (mul_9) -> blocks.1.w2.weight[n32] param=blocks.1.w2.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_9) -> blocks.1.w2.weight[n32] param=blocks.1.w2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_6, blocks.1.w2.weight) -> add_7[n32] param=None 
-  op norm (add_7) -> norm.weight[n32] param=norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (norm.weight) -> out.weight[f64] param=out.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_7) -> norm.weight[n32] param=norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (norm.weight) -> out.weight[f64] param=out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['out.weight'] unit []
   sides [('blocks.0.w1.weight', 'in'), ('blocks.0.w2.weight', 'out'), ('blocks.0.w3.weight', 'in'), ('blocks.0.wk.weight', 'in'), ('blocks.0.wo.weight', 'out'), ('blocks.0.wq.weight', 'in'), ('blocks.0.wv.weight', 'in'), ('blocks.1.w1.weight', 'in'), ('blocks.1.w2.weight', 'out'), ('blocks.1.w3.weight', 'in'), ('blocks.1.wk.weight', 'in'), ('blocks.1.wo.weight', 'out'), ('blocks.1.wq.weight', 'in'), ('blocks.1.wv.weight', 'in'), ('out.weight', 'in'), ('tok.weight', 'out')]
   bases {'width': 32} stacks {} transposed ['tok.weight']
@@ -576,13 +576,13 @@
   param norm.weight: out=(n32) in=() zero=False
   param out.weight: out=(f64) in=(n32) zero=False
   input tok_ids: (f64) one_hot
-  op linear (tok_ids) -> tok.weight[n32] param=tok.weight factor=1 free_axes=None positions=1 transpose=False
-  op norm (tok.weight) -> blocks.0.attn_norm.weight[n32] param=blocks.0.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wq.weight[n32] param=blocks.0.wq.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (tok_ids) -> tok.weight[n32] param=tok.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (tok.weight) -> blocks.0.attn_norm.weight[n32] param=blocks.0.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wq.weight[n32] param=blocks.0.wq.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wq.weight) -> view[n2,f16] param=None 
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wk.weight[f32] param=blocks.0.wk.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wk.weight[f32] param=blocks.0.wk.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wk.weight) -> view_1[f2,f16] param=None 
-  op linear (blocks.0.attn_norm.weight) -> blocks.0.wv.weight[f32] param=blocks.0.wv.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.attn_norm.weight) -> blocks.0.wv.weight[f32] param=blocks.0.wv.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.0.wv.weight) -> view_2[f2,f16] param=None 
   op scale (view) -> mul[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -604,21 +604,21 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
-  op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (tok.weight, blocks.0.wo.weight) -> add_2[n32] param=None 
-  op norm (add_2) -> blocks.0.mlp_norm.weight[n32] param=blocks.0.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w1.weight[n96] param=blocks.0.w1.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_2) -> blocks.0.mlp_norm.weight[n32] param=blocks.0.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w1.weight[n96] param=blocks.0.w1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (blocks.0.w1.weight) -> silu[n96] param=None fn=silu
-  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w3.weight[n96] param=blocks.0.w3.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.0.mlp_norm.weight) -> blocks.0.w3.weight[n96] param=blocks.0.w3.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (silu, blocks.0.w3.weight) -> mul_4[n96] param=None 
-  op linear (mul_4) -> blocks.0.w2.weight[n32] param=blocks.0.w2.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_4) -> blocks.0.w2.weight[n32] param=blocks.0.w2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_2, blocks.0.w2.weight) -> add_3[n32] param=None 
-  op norm (add_3) -> blocks.1.attn_norm.weight[n32] param=blocks.1.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wq.weight[n32] param=blocks.1.wq.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_3) -> blocks.1.attn_norm.weight[n32] param=blocks.1.attn_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wq.weight[n32] param=blocks.1.wq.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wq.weight) -> view_4[n2,f16] param=None 
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wk.weight[f32] param=blocks.1.wk.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wk.weight[f32] param=blocks.1.wk.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wk.weight) -> view_5[f2,f16] param=None 
-  op linear (blocks.1.attn_norm.weight) -> blocks.1.wv.weight[f32] param=blocks.1.wv.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.attn_norm.weight) -> blocks.1.wv.weight[f32] param=blocks.1.wv.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (blocks.1.wv.weight) -> view_6[f2,f16] param=None 
   op scale (view_4) -> mul_5[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -640,17 +640,17 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
-  op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_3, blocks.1.wo.weight) -> add_6[n32] param=None 
-  op norm (add_6) -> blocks.1.mlp_norm.weight[n32] param=blocks.1.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w1.weight[n96] param=blocks.1.w1.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_6) -> blocks.1.mlp_norm.weight[n32] param=blocks.1.mlp_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w1.weight[n96] param=blocks.1.w1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (blocks.1.w1.weight) -> silu_1[n96] param=None fn=silu
-  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w3.weight[n96] param=blocks.1.w3.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (blocks.1.mlp_norm.weight) -> blocks.1.w3.weight[n96] param=blocks.1.w3.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (silu_1, blocks.1.w3.weight) -> mul_9[n96] param=None 
-  op linear (mul_9) -> blocks.1.w2.weight[n32] param=blocks.1.w2.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_9) -> blocks.1.w2.weight[n32] param=blocks.1.w2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (add_6, blocks.1.w2.weight) -> add_7[n32] param=None 
-  op norm (add_7) -> norm.weight[n32] param=norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (norm.weight) -> out.weight[f64] param=out.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_7) -> norm.weight[n32] param=norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (norm.weight) -> out.weight[f64] param=out.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['out.weight'] unit []
   sides [('blocks.0.w1.weight', 'in'), ('blocks.0.w2.weight', 'out'), ('blocks.0.w3.weight', 'in'), ('blocks.0.wk.weight', 'in'), ('blocks.0.wo.weight', 'out'), ('blocks.0.wq.weight', 'in'), ('blocks.0.wv.weight', 'in'), ('blocks.1.w1.weight', 'in'), ('blocks.1.w2.weight', 'out'), ('blocks.1.w3.weight', 'in'), ('blocks.1.wk.weight', 'in'), ('blocks.1.wo.weight', 'out'), ('blocks.1.wq.weight', 'in'), ('blocks.1.wv.weight', 'in'), ('out.weight', 'in'), ('tok.weight', 'out')]
   bases {'width': 32} stacks {} transposed ['tok.weight']
@@ -735,28 +735,28 @@
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
   op concat (cos, sin) -> cat[n32] param=None 
-  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
-  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
-  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mapping.down_proj.weight, mapping_in.weight) -> add[n32] param=None 
-  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
+  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1)) source_batch_axis=0
-  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.norm.linear.weight) -> getitem_10[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
-  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
@@ -764,7 +764,7 @@
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_15) -> mul_8[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -776,7 +776,7 @@
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_21) -> mul_11[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -791,30 +791,30 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n)) source_batch_axis=0
-  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (down.0.attn.out_proj.weight, patch_in.proj.weight) -> add_4[n32] param=None 
   op norm (add_4) -> rms_norm_1[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.norm.linear.weight) -> getitem_27[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
-  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
   op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
-  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (down.0.ff.down_proj.weight, add_4) -> add_6[n32] param=None 
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n)) source_batch_axis=0
-  op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (merge.proj.weight) -> rms_norm_2[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
-  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.norm.linear.weight) -> getitem_38[n64] param=None physical_shape=('batch', 1, 1, Dim(name='n64', size=n)) source_batch_axis=0
   op offset (getitem_38) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
-  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None slice=True
@@ -822,7 +822,7 @@
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_43) -> mul_21[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -834,7 +834,7 @@
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_49) -> mul_24[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -849,31 +849,31 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64', size=n)) source_batch_axis=0
-  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mid.0.attn.out_proj.weight, merge.proj.weight) -> add_10[n64] param=None 
   op norm (add_10) -> rms_norm_3[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
-  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.norm.linear.weight) -> getitem_55[n64] param=None physical_shape=('batch', 1, 1, Dim(name='n64', size=n)) source_batch_axis=0
   op offset (getitem_55) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
-  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
   op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None slice=True
   op act (getitem_57) -> gelu_2[n192] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192] param=None 
-  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mid.0.ff.down_proj.weight, add_10) -> add_12[n64] param=None 
-  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac 
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=n
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
-  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
@@ -881,7 +881,7 @@
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_71) -> mul_35[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -893,7 +893,7 @@
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_77) -> mul_38[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -908,22 +908,22 @@
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n)) source_batch_axis=0
-  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (up.0.attn.out_proj.weight, lerp) -> add_16[n32] param=None 
   op norm (add_16) -> rms_norm_5[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.norm.linear.weight) -> getitem_83[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
-  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
   op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
-  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (up.0.ff.down_proj.weight, add_16) -> add_18[n32] param=None 
-  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (patch_out.proj.weight) -> reshape_18[f2,f2,f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape_18) -> permute_3[f2,f2,f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_3) -> reshape_19[f3] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('input', 'x', 2), 2)), ('mul', 2, ('floordiv', ('input', 'x', 3), 2)), Dim(name='f3', size=1)) source_batch_axis=0
@@ -1024,29 +1024,29 @@
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
   op concat (cos, sin) -> cat[n32] param=None 
-  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
-  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
-  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mapping.down_proj.weight, mapping_in.weight) -> add[n32] param=None 
-  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
+  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1)) source_batch_axis=0
-  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op stream (patch_in.proj.weight) -> down.stream[n32] param=None depth=depth_outer
   op norm (down.stream) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.norm.linear.weight) -> getitem_10[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
-  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
@@ -1054,7 +1054,7 @@
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_15) -> mul_8[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1066,7 +1066,7 @@
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_21) -> mul_11[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1081,31 +1081,31 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n)) source_batch_axis=0
-  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (down.stream, down.0.attn.out_proj.weight) -> add_4[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream
+  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (down.stream, down.0.attn.out_proj.weight) -> add_4[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream uses=None
   op norm (add_4) -> rms_norm_1[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.norm.linear.weight) -> getitem_27[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
-  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
   op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
-  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_4, down.0.ff.down_proj.weight) -> add_6[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream
+  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (add_4, down.0.ff.down_proj.weight) -> add_6[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=down.stream uses=None
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=n)) source_batch_axis=0
-  op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op stream (merge.proj.weight) -> mid.stream[n64] param=None depth=depth_mid
   op norm (mid.stream) -> rms_norm_2[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
-  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.norm.linear.weight) -> getitem_38[n64] param=None physical_shape=('batch', 1, 1, Dim(name='n64', size=n)) source_batch_axis=0
   op offset (getitem_38) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
-  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64] param=None slice=True
@@ -1113,7 +1113,7 @@
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_43) -> mul_21[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -1125,7 +1125,7 @@
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_49) -> mul_24[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -1140,32 +1140,32 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64', size=n)) source_batch_axis=0
-  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (mid.stream, mid.0.attn.out_proj.weight) -> add_10[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream
+  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (mid.stream, mid.0.attn.out_proj.weight) -> add_10[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream uses=None
   op norm (add_10) -> rms_norm_3[n64] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64)
-  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.norm.linear.weight) -> getitem_55[n64] param=None physical_shape=('batch', 1, 1, Dim(name='n64', size=n)) source_batch_axis=0
   op offset (getitem_55) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
-  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
   op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192] param=None slice=True
   op act (getitem_57) -> gelu_2[n192] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192] param=None 
-  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_10, mid.0.ff.down_proj.weight) -> add_12[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream
-  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (add_10, mid.0.ff.down_proj.weight) -> add_12[n64] param=None depth=depth_mid factor=1 free_axes=None normalized=False stream=mid.stream uses=None
+  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac 
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=n
   op stream (lerp) -> up.stream[n32] param=None depth=depth_outer
   op norm (up.stream) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
-  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
@@ -1173,7 +1173,7 @@
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_71) -> mul_35[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1185,7 +1185,7 @@
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_77) -> mul_38[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1200,22 +1200,22 @@
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=n)) source_batch_axis=0
-  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (up.stream, up.0.attn.out_proj.weight) -> add_16[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream
+  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (up.stream, up.0.attn.out_proj.weight) -> add_16[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream uses=None
   op norm (add_16) -> rms_norm_5[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.norm.linear.weight) -> getitem_83[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
-  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
   op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
-  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op residual (add_16, up.0.ff.down_proj.weight) -> add_18[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream
-  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (add_16, up.0.ff.down_proj.weight) -> add_18[n32] param=None depth=depth_outer factor=1 free_axes=None normalized=False stream=up.stream uses=None
+  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (patch_out.proj.weight) -> reshape_18[f2,f2,f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape_18) -> permute_3[f2,f2,f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_3) -> reshape_19[f3] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('input', 'x', 2), 2)), ('mul', 2, ('floordiv', ('input', 'x', 3), 2)), Dim(name='f3', size=1)) source_batch_axis=0
@@ -1318,28 +1318,28 @@
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
   op concat (cos, sin) -> cat[n32] param=None 
-  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
-  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (mapping.norm.weight) -> mapping.up_proj.weight[n64] param=mapping.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mapping.up_proj.weight) -> getitem[n32] param=None select={0: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mapping.up_proj.weight) -> getitem_1[n32] param=None select={0: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op act (getitem_1) -> gelu[n32] param=None fn=gelu
   op mul (getitem, gelu) -> mul_1[n32] param=None 
-  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_1) -> mapping.down_proj.weight[n32] param=mapping.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mapping.down_proj.weight, mapping_in.weight) -> add[n32] param=None 
-  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
+  op norm (add) -> mapping_out.weight[n32] param=mapping_out.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op reshape (x) -> movedim[f3] param=None order=(0, 2, 3, 1)
   op reshape (movedim) -> reshape[f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), 2, ('floordiv', ('input', 'x', 3), 2), 2, Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape) -> permute[f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute) -> reshape_1[f12] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f12', size=1)) source_batch_axis=0
-  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.norm.linear.weight) -> getitem_10[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer)) source_batch_axis=0
   op offset (getitem_10) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
-  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_12[n32] param=None slice=True
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_13[n32] param=None slice=True
@@ -1347,7 +1347,7 @@
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_15) -> mul_8[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1359,7 +1359,7 @@
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_21) -> mul_11[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1374,30 +1374,30 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=width_outer)) source_batch_axis=0
-  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (down.0.attn.out_proj.weight, patch_in.proj.weight) -> add_4[n32] param=None 
   op norm (add_4) -> rms_norm_1[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.norm.linear.weight) -> getitem_27[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer)) source_batch_axis=0
   op offset (getitem_27) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
-  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
   op reshape (down.0.ff.up_proj.weight) -> getitem_29[n96] param=None slice=True
   op act (getitem_29) -> gelu_1[n96] param=None fn=gelu
   op mul (getitem_28, gelu_1) -> mul_14[n96] param=None 
-  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_14) -> down.0.ff.down_proj.weight[n32] param=down.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (down.0.ff.down_proj.weight, add_4) -> add_6[n32] param=None 
   op reshape (add_6) -> reshape_6[n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), 2, Dim(name='n32', size=width_outer)) source_batch_axis=0
   op reshape (reshape_6) -> permute_1[n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_1) -> reshape_7[n128] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n128', size=width_outer)) source_batch_axis=0
-  op linear (reshape_7) -> merge.proj.weight[n64_2] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_7) -> merge.proj.weight[n64_2] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (merge.proj.weight) -> rms_norm_2[n64_2] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64_2)
-  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64_2] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64_2] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.norm.linear.weight) -> getitem_38[n64_2] param=None physical_shape=('batch', 1, 1, Dim(name='n64_2', size=width_mid)) source_batch_axis=0
   op offset (getitem_38) -> add_7[n64_2] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64_2] param=None 
-  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192_2] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192_2] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64_2] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_40[n64_2] param=None slice=True
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_41[n64_2] param=None slice=True
@@ -1405,7 +1405,7 @@
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_43) -> mul_21[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -1417,7 +1417,7 @@
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,))
+  op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_49) -> mul_24[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:f74624b0b03d608d
@@ -1432,31 +1432,31 @@
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64_2] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='n64_2', size=width_mid)) source_batch_axis=0
-  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64_2] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64_2] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mid.0.attn.out_proj.weight, merge.proj.weight) -> add_10[n64_2] param=None 
   op norm (add_10) -> rms_norm_3[n64_2] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n64_2)
-  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64_2] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64_2] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.norm.linear.weight) -> getitem_55[n64_2] param=None physical_shape=('batch', 1, 1, Dim(name='n64_2', size=width_mid)) source_batch_axis=0
   op offset (getitem_55) -> add_11[n64_2] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64_2] param=None 
-  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192_2] param=None slice=True
   op reshape (mid.0.ff.up_proj.weight) -> getitem_57[n192_2] param=None slice=True
   op act (getitem_57) -> gelu_2[n192_2] param=None fn=gelu
   op mul (getitem_56, gelu_2) -> mul_27[n192_2] param=None 
-  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64_2] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_27) -> mid.0.ff.down_proj.weight[n64_2] param=mid.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (mid.0.ff.down_proj.weight, add_10) -> add_12[n64_2] param=None 
-  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (add_12) -> split.proj.weight[n128] param=split.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=width_outer)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=width_outer)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac 
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=width_outer
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer)) source_batch_axis=0
   op offset (getitem_66) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
-  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_68[n32] param=None slice=True
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_69[n32] param=None slice=True
@@ -1464,7 +1464,7 @@
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer), Dim(name='f16', size=1)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer), Dim(name='f16', size=1)) source_batch_axis=0
   op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_71) -> mul_35[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1476,7 +1476,7 @@
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
-  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,))
+  op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_77) -> mul_38[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:72b4cb4ed9b3396b
@@ -1491,22 +1491,22 @@
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='n32', size=width_outer)) source_batch_axis=0
-  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (up.0.attn.out_proj.weight, lerp) -> add_16[n32] param=None 
   op norm (add_16) -> rms_norm_5[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.norm.linear.weight) -> getitem_83[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer)) source_batch_axis=0
   op offset (getitem_83) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
-  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
   op reshape (up.0.ff.up_proj.weight) -> getitem_85[n96] param=None slice=True
   op act (getitem_85) -> gelu_3[n96] param=None fn=gelu
   op mul (getitem_84, gelu_3) -> mul_41[n96] param=None 
-  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (mul_41) -> up.0.ff.down_proj.weight[n32] param=up.0.ff.down_proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (up.0.ff.down_proj.weight, add_16) -> add_18[n32] param=None 
-  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
-  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (add_18) -> out_norm.weight[n32] param=out_norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
+  op linear (out_norm.weight) -> patch_out.proj.weight[f12] param=patch_out.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (patch_out.proj.weight) -> reshape_18[f2,f2,f3] param=None physical_shape=('batch', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='f3', size=1)) source_batch_axis=0
   op reshape (reshape_18) -> permute_3[f2,f2,f3] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_3) -> reshape_19[f3] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('input', 'x', 2), 2)), ('mul', 2, ('floordiv', ('input', 'x', 3), 2)), Dim(name='f3', size=1)) source_batch_axis=0
@@ -1580,17 +1580,17 @@
   param head.bias: out=(f10) in=() zero=False
   input x: (f3) dense
   input pos_embed_ids: (f64) position_index
-  op linear (x) -> patch_embed.weight[n64] param=patch_embed.weight factor=1 kernel=f16 positions=1 spatial={'kernel_size': (4, 4), 'stride': (4, 4)} transpose=False
-  op bias (patch_embed.weight) -> patch_embed.bias[n64] param=patch_embed.bias channel_axis=1
+  op linear (x) -> patch_embed.weight[n64] param=patch_embed.weight factor=1 kernel=f16 positions=1 spatial={'kernel_size': (4, 4), 'stride': (4, 4)} transpose=False uses=1
+  op bias (patch_embed.weight) -> patch_embed.bias[n64] param=patch_embed.bias channel_axis=1 uses=1
   op reshape (patch_embed.bias) -> reshape[n64] param=None physical_shape=('batch', Dim(name='n64', size=n), ('mul', ('conv', ('input', 'x', 2), 4, 4, 0, 1), ('conv', ('input', 'x', 3), 4, 4, 0, 1))) source_batch_axis=0
   op reshape (reshape) -> transpose[n64] param=None order=(0, 2, 1)
-  op linear (pos_embed_ids) -> pos_embed.weight[n64] param=pos_embed.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (pos_embed_ids) -> pos_embed.weight[n64] param=pos_embed.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (transpose, pos_embed.weight) -> add[n64] param=None 
   op stream (add) -> blocks.stream[n64] param=None depth=L
-  op norm (blocks.stream) -> blocks.0.ln_1.weight[n64] param=blocks.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n64)
-  op bias (blocks.0.ln_1.weight) -> blocks.0.ln_1.bias[n64] param=blocks.0.ln_1.bias 
-  op linear (blocks.0.ln_1.bias) -> blocks.0.qkv.weight[n192] param=blocks.0.qkv.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (blocks.0.qkv.weight) -> blocks.0.qkv.bias[n192] param=blocks.0.qkv.bias 
+  op norm (blocks.stream) -> blocks.0.ln_1.weight[n64] param=blocks.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op bias (blocks.0.ln_1.weight) -> blocks.0.ln_1.bias[n64] param=blocks.0.ln_1.bias uses=1
+  op linear (blocks.0.ln_1.bias) -> blocks.0.qkv.weight[n192] param=blocks.0.qkv.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (blocks.0.qkv.weight) -> blocks.0.qkv.bias[n192] param=blocks.0.qkv.bias uses=1
   op reshape (blocks.0.qkv.bias) -> getitem_7[n64] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (blocks.0.qkv.bias) -> getitem_8[n64] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
   op reshape (blocks.0.qkv.bias) -> getitem_9[n64] param=None select={0: (Fraction(2, 3), Fraction(1, 1))} slice=True
@@ -1601,22 +1601,22 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
-  op linear (view_3) -> blocks.0.proj.weight[n64] param=blocks.0.proj.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (blocks.0.proj.weight) -> blocks.0.proj.bias[n64] param=blocks.0.proj.bias 
-  op residual (blocks.stream, blocks.0.proj.bias) -> add_1[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
-  op norm (add_1) -> blocks.0.ln_2.weight[n64] param=blocks.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64)
-  op bias (blocks.0.ln_2.weight) -> blocks.0.ln_2.bias[n64] param=blocks.0.ln_2.bias 
-  op linear (blocks.0.ln_2.bias) -> blocks.0.fc1.weight[n256] param=blocks.0.fc1.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (blocks.0.fc1.weight) -> blocks.0.fc1.bias[n256] param=blocks.0.fc1.bias 
+  op linear (view_3) -> blocks.0.proj.weight[n64] param=blocks.0.proj.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (blocks.0.proj.weight) -> blocks.0.proj.bias[n64] param=blocks.0.proj.bias uses=1
+  op residual (blocks.stream, blocks.0.proj.bias) -> add_1[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream uses=None
+  op norm (add_1) -> blocks.0.ln_2.weight[n64] param=blocks.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op bias (blocks.0.ln_2.weight) -> blocks.0.ln_2.bias[n64] param=blocks.0.ln_2.bias uses=1
+  op linear (blocks.0.ln_2.bias) -> blocks.0.fc1.weight[n256] param=blocks.0.fc1.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (blocks.0.fc1.weight) -> blocks.0.fc1.bias[n256] param=blocks.0.fc1.bias uses=1
   op act (blocks.0.fc1.bias) -> gelu[n256] param=None fn=gelu
-  op linear (gelu) -> blocks.0.fc2.weight[n64] param=blocks.0.fc2.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (blocks.0.fc2.weight) -> blocks.0.fc2.bias[n64] param=blocks.0.fc2.bias 
-  op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
-  op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64)
-  op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
+  op linear (gelu) -> blocks.0.fc2.weight[n64] param=blocks.0.fc2.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (blocks.0.fc2.weight) -> blocks.0.fc2.bias[n64] param=blocks.0.fc2.bias uses=1
+  op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream uses=None
+  op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias uses=1
   op position_mean (ln_f.bias) -> mean[n64] param=None keepdim=False mean_axes=(1,) reduced_dims=(1,)
-  op linear (mean) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (head.weight) -> head.bias[f10] param=head.bias 
+  op linear (mean) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (head.weight) -> head.bias[f10] param=head.bias uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.fc1.weight', 'in'), ('blocks.0.fc2.weight', 'out'), ('blocks.0.proj.weight', 'out'), ('blocks.0.qkv.weight', 'in'), ('head.weight', 'in'), ('patch_embed.weight', 'out'), ('pos_embed.weight', 'out')]
   bases {'width': 64} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
@@ -1660,25 +1660,25 @@
   param head.weight: out=(f10) in=(n16) zero=False
   param head.bias: out=(f10) in=() zero=False
   input x: (f3) dense
-  op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
+  op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
   op spatial_pool (stem.weight) -> down[n16] param=None input_shape=('batch', Dim(name='n16', size=n), 1, 1) input_sizes=(2, 16, 32, 32) reduced_dims=(1, 1) spatial_pool={'kind': 'avg', 'kernel_size': 2, 'stride': 2, 'padding': 0, 'ceil_mode': False, 'count_include_pad': True, 'divisor_override': None}
   op stream (down) -> blocks.stream[n16] param=None depth=L
-  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
-  op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias channel_axis=1
+  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias channel_axis=1 uses=1
   op act (blocks.0.bn1.bias) -> relu[n16] param=None fn=relu
-  op linear (relu) -> blocks.0.conv1.weight[n16] param=blocks.0.conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
-  op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias channel_axis=1
+  op linear (relu) -> blocks.0.conv1.weight[n16] param=blocks.0.conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
+  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias channel_axis=1 uses=1
   op act (blocks.0.bn2.bias) -> relu_1[n16] param=None fn=relu
-  op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False
-  op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream
-  op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions
-  op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1
+  op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
+  op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream uses=None
+  op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1 uses=1
   op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
   op spatial_pool (relu_2) -> pool[n16] param=None input_shape=('batch', Dim(name='n16', size=n), 1, 1) input_sizes=(2, 16, 16, 16) reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}
   op reshape (pool) -> flat[n16] param=None physical_shape=('batch', Dim(name='n16', size=n)) source_batch_axis=0
-  op linear (flat) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (head.weight) -> head.bias[f10] param=head.bias 
+  op linear (flat) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (head.weight) -> head.bias[f10] param=head.bias uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.conv1.weight', 'in'), ('blocks.0.conv2.weight', 'out'), ('head.weight', 'in'), ('stem.weight', 'out')]
   bases {'width': 16} stacks {'blocks': 'depth'} transposed []
@@ -1727,15 +1727,15 @@
   param lm_head.weight: out=(f256) in=(n64) zero=False frozen
   input wte_ids: (f256) one_hot
   input wpe_ids: (f32) position_index
-  op linear (wte_ids) -> wte.weight[n64] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (wpe_ids) -> wpe.weight[n64] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (wte_ids) -> wte.weight[n64] param=wte.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (wpe_ids) -> wpe.weight[n64] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (wte.weight, wpe.weight) -> add[n64] param=None 
   op stream (add) -> h.stream[n64] param=None depth=L
-  op norm (h.stream) -> h.0.ln_1.weight[n64] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n64)
-  op linear (h.0.ln_1.weight) -> h.0.c_attn.base.weight[n192] param=h.0.c_attn.base.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_attn.base.weight) -> h.0.c_attn.base.bias[n192] param=h.0.c_attn.base.bias 
-  op linear (h.0.ln_1.weight) -> h.0.c_attn.A.weight[f8] param=h.0.c_attn.A.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (h.0.c_attn.A.weight) -> h.0.c_attn.B.weight[n192] param=h.0.c_attn.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op norm (h.stream) -> h.0.ln_1.weight[n64] param=h.0.ln_1.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op linear (h.0.ln_1.weight) -> h.0.c_attn.base.weight[n192] param=h.0.c_attn.base.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_attn.base.weight) -> h.0.c_attn.base.bias[n192] param=h.0.c_attn.base.bias uses=1
+  op linear (h.0.ln_1.weight) -> h.0.c_attn.A.weight[f8] param=h.0.c_attn.A.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (h.0.c_attn.A.weight) -> h.0.c_attn.B.weight[n192] param=h.0.c_attn.B.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (h.0.c_attn.base.bias, h.0.c_attn.B.weight) -> add_1[n192] param=None 
   op reshape (add_1) -> getitem_4[n64] param=None select={0: (Fraction(0, 1), Fraction(1, 3))} slice=True
   op reshape (add_1) -> getitem_5[n64] param=None select={0: (Fraction(1, 3), Fraction(2, 3))} slice=True
@@ -1747,27 +1747,27 @@
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
-  op linear (view_3) -> h.0.c_proj.base.weight[n64] param=h.0.c_proj.base.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_proj.base.weight) -> h.0.c_proj.base.bias[n64] param=h.0.c_proj.base.bias 
-  op linear (view_3) -> h.0.c_proj.A.weight[f8] param=h.0.c_proj.A.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (h.0.c_proj.A.weight) -> h.0.c_proj.B.weight[n64] param=h.0.c_proj.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (view_3) -> h.0.c_proj.base.weight[n64] param=h.0.c_proj.base.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_proj.base.weight) -> h.0.c_proj.base.bias[n64] param=h.0.c_proj.base.bias uses=1
+  op linear (view_3) -> h.0.c_proj.A.weight[f8] param=h.0.c_proj.A.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (h.0.c_proj.A.weight) -> h.0.c_proj.B.weight[n64] param=h.0.c_proj.B.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (h.0.c_proj.base.bias, h.0.c_proj.B.weight) -> add_2[n64] param=None 
-  op residual (h.stream, add_2) -> add_3[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
-  op norm (add_3) -> h.0.ln_2.weight[n64] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64)
-  op linear (h.0.ln_2.weight) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_fc.base.weight) -> h.0.c_fc.base.bias[n256] param=h.0.c_fc.base.bias 
-  op linear (h.0.ln_2.weight) -> h.0.c_fc.A.weight[f8] param=h.0.c_fc.A.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (h.0.c_fc.A.weight) -> h.0.c_fc.B.weight[n256] param=h.0.c_fc.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op residual (h.stream, add_2) -> add_3[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream uses=None
+  op norm (add_3) -> h.0.ln_2.weight[n64] param=h.0.ln_2.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op linear (h.0.ln_2.weight) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_fc.base.weight) -> h.0.c_fc.base.bias[n256] param=h.0.c_fc.base.bias uses=1
+  op linear (h.0.ln_2.weight) -> h.0.c_fc.A.weight[f8] param=h.0.c_fc.A.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (h.0.c_fc.A.weight) -> h.0.c_fc.B.weight[n256] param=h.0.c_fc.B.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (h.0.c_fc.base.bias, h.0.c_fc.B.weight) -> add_4[n256] param=None 
   op act (add_4) -> gelu[n256] param=None fn=gelu
-  op linear (gelu) -> h.0.c_out.base.weight[n64] param=h.0.c_out.base.weight factor=1 free_axes=None positions=1 transpose=False
-  op bias (h.0.c_out.base.weight) -> h.0.c_out.base.bias[n64] param=h.0.c_out.base.bias 
-  op linear (gelu) -> h.0.c_out.A.weight[f8] param=h.0.c_out.A.weight factor=1 free_axes=None positions=1 transpose=False
-  op linear (h.0.c_out.A.weight) -> h.0.c_out.B.weight[n64] param=h.0.c_out.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (gelu) -> h.0.c_out.base.weight[n64] param=h.0.c_out.base.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (h.0.c_out.base.weight) -> h.0.c_out.base.bias[n64] param=h.0.c_out.base.bias uses=1
+  op linear (gelu) -> h.0.c_out.A.weight[f8] param=h.0.c_out.A.weight factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (h.0.c_out.A.weight) -> h.0.c_out.B.weight[n64] param=h.0.c_out.B.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (h.0.c_out.base.bias, h.0.c_out.B.weight) -> add_5[n64] param=None 
-  op residual (add_3, add_5) -> add_6[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream
-  op norm (add_6) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64)
-  op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
+  op residual (add_3, add_5) -> add_6[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=h.stream uses=None
+  op norm (add_6) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
+  op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.A.weight', 'in'), ('h.0.c_attn.B.weight', 'in'), ('h.0.c_attn.base.weight', 'in'), ('h.0.c_fc.A.weight', 'in'), ('h.0.c_fc.B.weight', 'in'), ('h.0.c_fc.base.weight', 'in'), ('h.0.c_out.A.weight', 'in'), ('h.0.c_out.B.weight', 'out'), ('h.0.c_out.base.weight', 'out'), ('h.0.c_proj.A.weight', 'in'), ('h.0.c_proj.B.weight', 'out'), ('h.0.c_proj.base.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
   bases {'width': 64} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
@@ -1861,31 +1861,31 @@
   param ln_f: out=(d_model) in=() zero=False
   param unembed: out=(vocab) in=(d_model) zero=False
   input tokens: (vocab) one_hot
-  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False
+  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False uses=1
   op stream (embed) -> stream[d_model] param=None depth=L
-  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
-  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim)
-  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim)
+  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
+  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
-  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
-  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_mlp) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False
+  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_mlp) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (W_gate) -> gate[d_ff] param=None fn=silu
-  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
+  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (gate, W_up) -> act[d_ff] param=None 
-  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
-  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
+  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['unembed'] unit []
   sides [('W_down', 'out'), ('W_gate', 'in'), ('W_k', 'in'), ('W_o', 'out'), ('W_q', 'in'), ('W_up', 'in'), ('W_v', 'in'), ('embed', 'out'), ('unembed', 'in')]
 --- deep_modern/sgd/mup
@@ -3236,33 +3236,33 @@
   param unembed: out=(vocab) in=(d_model) zero=False
   input tokens: (vocab) one_hot
   input positions: (ctx) position_index
-  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False
-  op linear (positions) -> pos_embed[d_model] param=pos_embed factor=1 free_axes=None positions=1 transpose=False
+  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (positions) -> pos_embed[d_model] param=pos_embed factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (embed, pos_embed) -> embed+pos[d_model] param=None 
   op stream (embed+pos) -> stream[d_model] param=None depth=L
-  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_q) -> b_q[heads,head_dim] param=b_q 
-  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_k) -> b_k[heads,head_dim] param=b_k 
-  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_v) -> b_v[heads,head_dim] param=b_v 
+  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_q) -> b_q[heads,head_dim] param=b_q uses=1
+  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_k) -> b_k[heads,head_dim] param=b_k uses=1
+  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_v) -> b_v[heads,head_dim] param=b_v uses=1
   op contract (b_q, b_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, b_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
-  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_o) -> b_o[d_model] param=b_o 
-  op residual (stream, b_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_up) -> b_up[d_ff] param=b_up 
+  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_o) -> b_o[d_model] param=b_o uses=1
+  op residual (stream, b_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_up) -> b_up[d_ff] param=b_up uses=1
   op act (b_up) -> act[d_ff] param=None fn=gelu
-  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_down) -> b_down[d_model] param=b_down 
-  op residual (res_attn, b_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
+  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_down) -> b_down[d_model] param=b_down uses=1
+  op residual (res_attn, b_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['unembed'] unit []
   sides [('W_down', 'out'), ('W_k', 'in'), ('W_o', 'out'), ('W_q', 'in'), ('W_up', 'in'), ('W_v', 'in'), ('embed', 'out'), ('pos_embed', 'out'), ('unembed', 'in')]
 --- deep_pos_bias/sgd/mup
@@ -4935,32 +4935,32 @@
   param unembed: out=(vocab) in=(d_model) zero=False
   param logit_scale: out=(vocab) in=() zero=False
   input tokens: (vocab) one_hot
-  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False
+  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (embed) -> embed_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
   op stream (embed_norm) -> stream[d_model] param=None depth=L
-  op linear (stream) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False
-  op linear (stream) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
-  op linear (stream) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
-  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim)
-  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim)
+  op linear (stream) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (stream) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (stream) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
+  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
-  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
+  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (W_o) -> res_attn_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
-  op residual (stream, res_attn_norm) -> res_attn[d_model] param=step_attn depth=L factor=1 free_axes=None normalized=True stream=stream
-  op linear (res_attn) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False
+  op residual (stream, res_attn_norm) -> res_attn[d_model] param=step_attn depth=L factor=1 free_axes=None normalized=True stream=stream uses=1
+  op linear (res_attn) -> W_gate[d_ff] param=W_gate factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (W_gate) -> gate[d_ff] param=None fn=silu
-  op linear (res_attn) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
+  op linear (res_attn) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False uses=1
   op mul (gate, W_up) -> act[d_ff] param=None 
-  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
+  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (W_down) -> res_mlp_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
-  op residual (res_attn, res_mlp_norm) -> res_mlp[d_model] param=step_mlp depth=L factor=1 free_axes=None normalized=True stream=stream
-  op linear (res_mlp) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
-  op gain (unembed) -> logit_scale[vocab] param=logit_scale 
+  op residual (res_attn, res_mlp_norm) -> res_mlp[d_model] param=step_mlp depth=L factor=1 free_axes=None normalized=True stream=stream uses=1
+  op linear (res_mlp) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False uses=1
+  op gain (unembed) -> logit_scale[vocab] param=logit_scale uses=1
   loss ['logit_scale'] unit []
   sides [('W_down', 'out'), ('W_gate', 'in'), ('W_k', 'in'), ('W_o', 'out'), ('W_q', 'in'), ('W_up', 'in'), ('W_v', 'in'), ('embed', 'out'), ('unembed', 'in')]
 --- deep_normalized/sgd/mup
@@ -6307,27 +6307,27 @@
   param W_down: out=(d_model) in=(d_ff) zero=False
   param ln_f: out=(d_model) in=() zero=False
   input tokens: (vocab) one_hot
-  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False
+  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False uses=1
   op stream (embed) -> stream[d_model] param=None depth=L
-  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
-  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim)
-  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim)
+  op norm (stream) -> ln_attn[d_model] param=ln_attn eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_attn) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln_attn) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
+  op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op contract (q_norm, k_norm) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
-  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
-  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False
+  op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (stream, W_o) -> res_attn[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_attn) -> ln_mlp[d_model] param=ln_mlp eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_mlp) -> W_up[d_ff] param=W_up factor=1 free_axes=None positions=1 transpose=False uses=1
   op act (W_up) -> act[d_ff] param=None fn=gelu
-  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False
-  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream
-  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_f) -> unembed[vocab] param=embed factor=None free_axes=('width',) positions=1 transpose=True
+  op linear (act) -> W_down[d_model] param=W_down factor=1 free_axes=None positions=1 transpose=False uses=1
+  op residual (res_attn, W_down) -> res_mlp[d_model] param=None depth=L factor=None free_axes=None normalized=False stream=stream uses=None
+  op norm (res_mlp) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_f) -> unembed[vocab] param=embed factor=None free_axes=('width',) positions=1 transpose=True uses=1
   loss ['unembed'] unit []
   sides [('W_down', 'out'), ('W_k', 'in'), ('W_o', 'out'), ('W_q', 'in'), ('W_up', 'in'), ('W_v', 'in'), ('embed', 'out')]
 --- deep_tied/sgd/mup
@@ -7518,14 +7518,14 @@
   param W_out: out=(out) in=(hidden) zero=False
   param b_out: out=(out) in=() zero=True
   input x: (in) one_hot
-  op linear (x) -> W_in[hidden] param=W_in factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_in) -> b_in[hidden] param=b_in 
+  op linear (x) -> W_in[hidden] param=W_in factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_in) -> b_in[hidden] param=b_in uses=1
   op act (b_in) -> h0[hidden] param=None fn=relu
-  op linear (h0) -> W_h1[hidden] param=W_h1 factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_h1) -> b_h1[hidden] param=b_h1 
+  op linear (h0) -> W_h1[hidden] param=W_h1 factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_h1) -> b_h1[hidden] param=b_h1 uses=1
   op act (b_h1) -> h1[hidden] param=None fn=relu
-  op linear (h1) -> W_out[out] param=W_out factor=1 free_axes=None positions=1 transpose=False
-  op bias (W_out) -> b_out[out] param=b_out 
+  op linear (h1) -> W_out[out] param=W_out factor=1 free_axes=None positions=1 transpose=False uses=1
+  op bias (W_out) -> b_out[out] param=b_out uses=1
   loss ['b_out'] unit []
   sides [('W_h1', 'in'), ('W_in', 'in'), ('W_out', 'in')]
 --- mlp/sgd/mup
@@ -7823,20 +7823,20 @@
   param ln_f: out=(d_model) in=() zero=False
   param unembed: out=(vocab) in=(d_model) zero=False
   input tokens: (vocab) one_hot
-  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False
-  op norm (embed) -> ln[d_model] param=ln eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
-  op linear (ln) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
+  op linear (tokens) -> embed[d_model] param=embed factor=1 free_axes=None positions=1 transpose=False uses=1
+  op norm (embed) -> ln[d_model] param=ln eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln) -> W_q[heads,head_dim] param=W_q factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False uses=1
+  op linear (ln) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
   op contract (W_q, W_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=seq over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=seq mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=seq
   op reshape (attn) -> merge[d_model] param=None 
   op norm (merge) -> attn_norm[d_model] param=None eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (attn_norm) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
+  op linear (attn_norm) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False uses=1
   op add (embed, W_o) -> res[d_model] param=None 
-  op norm (res) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model)
-  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False
+  op norm (res) -> ln_f[d_model] param=ln_f eps=1e-12 norm_kind=rms over=(d_model) uses=1
+  op linear (ln_f) -> unembed[vocab] param=unembed factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['unembed'] unit ['attn_norm']
   sides [('W_k', 'in'), ('W_o', 'out'), ('W_q', 'in'), ('W_v', 'in'), ('embed', 'out'), ('unembed', 'in')]
 --- attn_unit/sgd/mup

@@ -20,8 +20,10 @@ class Bias(Primitive):
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
         """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims. Zero-init by
         default, as in practice (and as `GraphModel` executes it)."""
-        p = graph._param(name, graph._suffix(x, dims), zero_init=zero_init)
-        return graph._op(Bias.kind, (x,), x.dims, name, param=p)
+        varying = graph._suffix(x, dims)
+        p = graph._param(name, varying, zero_init=zero_init)
+        return graph._op(Bias.kind, (x,), x.dims, name, param=p,
+                         uses=graph._parameter_uses(x, varying, name=name))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size

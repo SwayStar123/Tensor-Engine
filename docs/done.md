@@ -1,4 +1,8 @@
 # Done
+- **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
+  parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
+  Graph primitive builders add feature axes to the frontend's physical batch/position count.
+
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
 
@@ -663,4 +667,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
-- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.

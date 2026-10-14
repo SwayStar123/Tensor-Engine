@@ -235,7 +235,8 @@ _RC = "Rules.Actions.RankCap."
 
 MUON_RANK_CAP = Claim(
     name="muon_rank_cap",
-    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`, `rank=\"auto\"`): the entries of the flat update are "
+    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads `ParamGeometry.uses`): "
+             "the entries of the flat update are "
              "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
              "`flat_update_action` (the action of a rank-r orthonormal-column update)"),
     statement=("Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` "
@@ -256,7 +257,7 @@ MUON_RANK_CAP = Claim(
                "spectrum, singular values below 7/2500 (normalised) are not lifted into the band and the effective rank is "
                "smaller than min(R, m, n) (the `orthogonal_flat_spectrum` assumption). (3) The eigendecomposition in (2) "
                "exists for every g (spectral theorem), so the hypotheses are not vacuous. NOT shown: that R is the "
-               "number of independent per-step uses (a graph / data input, `Graph(positions=...)`), the momentum "
+               "hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum "
                "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
     terms=(),
     lean_identity=_l("""

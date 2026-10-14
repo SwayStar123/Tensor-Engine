@@ -46,9 +46,10 @@ class Residual(Primitive):
         if normalized is not None:
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
+        uses = graph._parameter_uses(stream, stream.dims, name=name) if param is not None else None
         imposed = {"imposed_scale_inputs": (1,)} if scale is not None and scale != ONE else {}
-        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, **imposed,
-                         free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, uses=uses,
+                         **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
