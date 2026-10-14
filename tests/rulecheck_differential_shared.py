@@ -1278,10 +1278,15 @@ def _hyper_residual_queries() -> dict:
     for eps in (0.0, 1e-6):
         graph = hyper_residual_graph(eps=eps)
         axis = next(op for op in graph.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
-        for channel in ("shared", "deviation"):
-            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel=channel,
-                                         deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs))
+        # both changes, the stream's only and the mixing's only
+        for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
+            for channel in ("shared", "deviation"):
+                queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
+                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
+        for scale in ("init", "training"):
+            queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
+                                         assumptions=Assumptions(gradient_scale=scale)))
     return queries
 
 

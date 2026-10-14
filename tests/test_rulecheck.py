@@ -203,7 +203,21 @@ _ERROR = ("an error path (the rule raises: no part of a concatenation dominates 
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
 
+_MIX_FIXED_SUM = ("todo, Open mHC: the rule model does not model `mix`'s fixed-sum change path (weights from an "
+                  "exact-column-sum producer acting on copies), so no differential query exercises it")
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
+        _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
