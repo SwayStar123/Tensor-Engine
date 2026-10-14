@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
