@@ -1,4 +1,9 @@
 # Done
+- **P0.5 copy-aware mHC foundations (2026-10-14).** Copy deviations and centered backward are in the IR; the executed
+  Sinkhorn's positivity, column defect and exact zero-epsilon column sums are proved. Its source-centered backward rule
+  covers distinct and repeated matrix axes. Fixed positive epsilon's forward scale and growing-depth
+  transfer are reported undetermined; the quantitative entry floor and positive-epsilon replica rules remain open.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
