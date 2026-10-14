@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rules
+from ..capture import Law
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import POSITION, Primitive, passes
@@ -60,6 +61,9 @@ class Reshape(Primitive):
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
+
+    def capture_law(self, op, laws, scales):
+        return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
         return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features

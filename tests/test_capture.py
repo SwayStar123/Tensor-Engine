@@ -1,0 +1,417 @@
+"""Input capture of Muon updates (`tensor_engine.capture`): the facts its certificates rest on, checked on the executed
+quintic and optimizer, and the certificates the graph rules produce (docs/research/adam_clock_rule.md, sixth and
+seventh follow-ups)."""
+import math
+
+import mpmath
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import Graph, derive_for
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
+from tensor_engine.capture import (DIFFUSE_LAW, KEY_CONTRAST, MEAN_GRADIENT_WITNESS, MOMENTUM_LEDGER,
+                                   ROW_SPACE_SHARE, Law, Outcome, input_laws)
+from tensor_engine.exponents import Mono
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
+from tensor_engine.walk import momentum_filter
+
+A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+
+
+def _quintic_range(lo, hi, pieces):
+    """An enclosure of one Newton-Schulz step's image of [lo, hi] by interval arithmetic."""
+    a, b, c = (mpmath.iv.mpf(str(k)) for k in NEWTON_SCHULZ)
+    low, high = mpmath.inf, -mpmath.inf
+    for i in range(pieces):
+        x = mpmath.iv.mpf([lo + (hi - lo) * mpmath.mpf(i) / pieces, lo + (hi - lo) * mpmath.mpf(i + 1) / pieces])
+        y = a * x + b * x ** 3 + c * x ** 5
+        low, high = min(low, y.a), max(high, y.b)
+    return low, high
+
+
+def test_quintic_bounds():
+    """(2/3) t <= f(t) <= min(A t, 5/4) on [0, 1] for the executed five-step quintic f: one step maps [1/4, 5/4] into
+    [2/3, 5/4] and multiplies x in (0, 1/4] by at least a + b / 16 > 1, so every iterate either enters [2/3, 5/4] or
+    grows geometrically; and p(x) <= a x while x^2 <= -b / c. Hence U^T U >= (4/9) Y^T Y / (|Y|_F + eps)^2."""
+    a, b, c = NEWTON_SCHULZ
+    low, high = _quintic_range(mpmath.mpf(1) / 4, mpmath.mpf(5) / 4, 4000)
+    assert low >= mpmath.mpf(2) / 3 and high <= mpmath.mpf(5) / 4
+    assert a + b / 16 > 1 and (5 / 4) ** 2 <= -b / c
+    t = np.linspace(1e-9, 1.0, 200001)
+    f = newton_schulz_polynomial(t)
+    assert (f >= 2 * t / 3).all() and (f <= np.minimum(A * t * (1 + 1e-12), 1.25)).all()
+    assert newton_schulz_polynomial(1.0) == pytest.approx(0.6964364094697522, abs=1e-15)
+
+
+def test_rule_a_frame_capture():
+    """The executed orthogonalisation satisfies the frame-capture bounds."""
+    from tensor_engine.claims.capture import CAPTURE_FRAME
+    lower, upper = (float(CAPTURE_FRAME.value(k)) for k in ("lower", "upper"))
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        n, r, m = 48, int(rng.integers(1, 7)), 24
+        frame = np.linalg.qr(rng.standard_normal((n, r)))[0]
+        energy = rng.uniform(0.2, 1.0, r)
+        cov = frame @ np.diag(energy) @ frame.T
+        c = energy.min() / energy.mean()
+        y = rng.standard_normal((m, r)) @ frame.T * rng.uniform(0.01, 10)
+        u = orthogonalise(torch.tensor(y), eps=0.0).numpy()
+        kappa = np.trace(u @ cov @ u.T) / np.trace(cov)
+        assert lower ** 2 * c / r <= kappa <= upper ** 2
+
+
+def test_momentum_ledger():
+    """The executed momentum filter satisfies its frame-leakage ledger."""
+    from tensor_engine.claims.capture import LEDGER_BOUND, ledger
+    transform = Orthogonal()
+    mu = momentum_filter(transform)[2]
+    assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
+    rng = np.random.default_rng(1)
+    worst = 0.0
+    for _ in range(30):
+        n, m, N = 24, 10, 3
+        x_prev = rng.standard_normal((n, N))
+        state, Q, R = {}, 0.0, 0.0
+        for t in range(25):
+            x = x_prev + rng.uniform(0, 0.3) * rng.standard_normal((n, N))
+            D = rng.standard_normal((m, N))
+            G = D @ x.T / N
+            q, d = np.linalg.norm(D) / math.sqrt(N), np.linalg.norm(x - x_prev) / math.sqrt(N)
+            R = mu * R + mu * d * Q if t else 0.0
+            Q = mu * Q + (1 - mu) * q
+            transform.execute(torch.tensor(G), state, t + 1, None, 1e-12)
+            Y = (1 - mu) * (G + mu * state["m"].numpy())
+            leak = np.linalg.norm(Y @ (np.eye(n) - x @ np.linalg.pinv(x)))
+            assert leak <= mu * R * (1 + 1e-9) + 1e-12
+            worst = max(worst, leak / (mu * R) if R else 0.0)
+            x_prev = x
+    assert worst > 0.1                  # the bound is exercised, not vacuous
+
+
+def test_depth_cone():
+    """The sampled cone bound is attained."""
+    rng = np.random.default_rng(2)
+    y = rng.standard_normal((6, 9))
+    s = np.linalg.svd(y / np.linalg.norm(y), compute_uv=False)
+    ratio = newton_schulz_polynomial(s) / s
+    assert (ratio >= 2 / 3).all() and (ratio <= A).all()
+    tightest = math.inf
+    for _ in range(3000):
+        n, k = 12, int(rng.integers(1, 13))
+        basis = np.linalg.qr(rng.standard_normal((n, k)))[0]
+        energy = rng.uniform(1, rng.uniform(1, 20), k)
+        kernel = basis @ np.diag(energy) @ basis.T
+        r = rng.standard_normal(n)
+        rho = np.linalg.norm(basis.T @ r) / np.linalg.norm(r)
+        q = energy.max() / energy.min()
+        cos = r @ kernel @ r / np.linalg.norm(r) / np.linalg.norm(kernel @ r)
+        tightest = min(tightest, cos / (rho * 2 * math.sqrt(q) / (1 + q)))
+    assert 1 - 1e-9 <= tightest < 1.01
+
+
+def test_gated_mean_identity():
+    """Independent gated projections stay diffuse; a repeated projection is undetermined."""
+    from tensor_engine.exponents import ONE
+    rng = np.random.default_rng(3)
+    n = 20
+    mix = rng.standard_normal((n, n)) / math.sqrt(n)
+    w_g, w_u = rng.standard_normal(n), rng.standard_normal(n)
+    x = rng.standard_normal((100000, n)) @ mix.T
+    x = np.concatenate([x, -x])
+    silu = lambda t: t / (1 + np.exp(-t))  # noqa: E731
+    cov = x.T @ x / len(x)
+    assert (silu(x @ w_g) * (x @ w_u)).mean() == pytest.approx(w_g @ cov @ w_u / 2, rel=1e-9)
+    g = Graph()
+    d, d_ff = g.dim("d", width=1), g.dim("d_ff", width=1)
+    x = g.input("x", d, encoding="dense")
+    gate = g.linear(x, d_ff, "W_g")
+    independent = g.mul(g.act(gate, "silu", name="gate1"), g.linear(x, d_ff, "W_u"), "independent")
+    shared = g.mul(g.act(gate, "silu", name="gate2"), gate, "shared")
+    g.loss(g.linear(g.add(independent, shared, "sum"), g.dim("out"), "head"))
+    laws = input_laws(g, {t: ONE for t in g.tensors})
+    assert laws["independent"] is Law.DIFFUSE and laws["shared"] is Law.UNKNOWN
+    from tensor_engine.primitives import of
+    mul = independent.producer
+    assert of(mul).capture_law(mul, [Law.FRAME, Law.FRAME], {}) is Law.FRAME
+    assert of(mul).capture_law(mul, [Law.FRAME, Law.MEAN], {}) is Law.MEAN
+    assert of(mul).capture_law(mul, [Law.UNKNOWN, Law.FRAME], {}) is Law.UNKNOWN
+
+
+def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
+    """Build one pre-norm attention and MLP block."""
+    g = Graph()
+    d_in, d, heads, head_dim, d_ff = (g.dim("d_in", width=1), g.dim("d", width=1), g.dim("heads", width=1),
+                                      g.dim("head_dim"), g.dim("d_ff", width=1))
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
+    if mean:
+        h = g.act(h, "gelu", name="act_in")
+    a = g.norm(h, "ln_attn")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    if rope:
+        q, k = g.rope(q, "rope_q", over=head_dim), g.rope(k, "rope_k", over=head_dim)
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    m = g.norm(h, "ln_mlp")
+    up = g.linear(m, d_ff, "W_up")
+    if bias:
+        up = g.bias(up, "b_up")
+    u = g.act(up, act, name="act")
+    if glu:
+        u = g.mul(u, g.linear(m, d_ff, "W_gate"), "glu")
+    g.loss(g.linear(g.add(h, g.linear(u, d, "W_down"), "res_mlp"), g.dim("out"), "head"))
+    return g
+
+
+RANK_ONE = Chain(Orthogonal(rank="one"), "muon_rank_one")
+
+
+@pytest.mark.parametrize("act, glu, law", [("silu", True, Law.DIFFUSE), ("gelu", False, Law.MEAN),
+                                           ("tanh", False, Law.DIFFUSE)])
+def test_mlp_down_law(act, glu, law):
+    """Activation mean structure determines rank-capped population capture."""
+    d = derive_for(_block(act, glu, rope=False), RANK_ONE)
+    laws = input_laws(d.graph, {t: d.trained(t) for t in d.graph.tensors})
+    down = d.graph.ops[[op.param.name if op.param else None for op in d.graph.ops].index("W_down")]
+    assert laws[down.inputs[0].name] is law
+    population = d.capture["W_down"].population
+    if law is Law.DIFFUSE:
+        assert population.outcome is Outcome.OBSTRUCTED and population.correction == Mono.of(width=1) / 2
+        assert DIFFUSE_LAW in population.stated and DIFFUSE_LAW in d.stated
+    else:
+        assert population.outcome is Outcome.CONDITIONAL and population.stated == (MEAN_GRADIENT_WITNESS,)
+
+
+def test_bias_leaves_the_mean_undetermined():
+    d = derive_for(_block("tanh", False, rope=False, bias=True), RANK_ONE)
+    assert d.capture["W_down"].law is Law.UNKNOWN
+    assert d.capture["W_down"].population.outcome is Outcome.UNDETERMINED
+
+
+@pytest.mark.parametrize("rope", [False, True])
+def test_key_null_derived_and_executed(rope):
+    """Unrotated softmax keys have the structurally predicted position null."""
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = _block("gelu", False, rope=rope, mean=True)
+    d = derive_for(g, RANK_ONE)
+    assert d.capture["W_k"].law is Law.MEAN and d.capture["W_k"].position_null is not rope
+    assert not d.capture["W_q"].position_null and not d.capture["W_v"].position_null
+    key = d.capture["W_k"].population
+    assert key.outcome is (Outcome.CONDITIONAL if rope else Outcome.UNDETERMINED)
+    assert key.stated == ((MEAN_GRADIENT_WITNESS,) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
+    torch.manual_seed(0)
+    base = {"d_in": 32, "d": 32, "heads": 4, "head_dim": 8, "d_ff": 32, "out": 5}
+    model = GraphModel(g, d, parameterize(d, RANK_ONE), Shape(base, {"width": 1.0}, {})).double()
+    logits, recorded = model(None, record=True, inputs={"x": torch.randn(2, 6, 32, dtype=torch.float64)})
+    logits[0].pow(2).sum().backward()
+    k_input = next(op for op in g.ops if op.param is not None and op.param.name == "W_k").inputs[0].name
+    x = recorded[k_input][0].reshape(-1, 32)
+    constant = torch.linalg.lstsq(x, torch.ones(len(x), 1, dtype=torch.float64)).solution[:, 0]
+    assert torch.allclose(x @ constant, torch.ones(len(x), dtype=torch.float64))
+    share = {name: (model.params[GraphModel.key(name, 0)].grad.reshape(-1, 32) @ constant).norm()
+             / model.params[GraphModel.key(name, 0)].grad.norm() for name in ("W_q", "W_k", "W_v")}
+    assert share["W_q"] > 1e-3 and share["W_v"] > 1e-3
+    assert (share["W_k"] < 1e-10) is not rope
+
+
+def test_persistence_and_depth_obligations():
+    """Depth obligations distinguish independent and shared repeated-block parameters."""
+    from tensor_engine.calculus import MUON
+    from tensor_engine.capture import DEPTH_CONE
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    from tensor_engine.roles import blocks
+    capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
+    assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
+    assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
+    assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE,)       # full rank: a fixed share of the directions
+    assert full.capture["head"].population.stated == (MEAN_GRADIENT_WITNESS,)   # a fixed fan-out on the GELU's shared mean
+    assert all(c.depth is None for c in full.capture.values())
+    stack = derive_for(prenorm_mlp_stack(), MUON)
+    repeated = {op.param.name for block in blocks(stack.graph).values() for op in block.ops if op.param is not None}
+    assert repeated and all((c.depth is not None) == (name in repeated) for name, c in stack.capture.items())
+    assert all(c.depth.stated == (DEPTH_CONE,) for name, c in stack.capture.items() if name in repeated)
+    assert ORTHOGONAL_INPUT_CAPTURE in stack.stated
+    from tensor_engine.model_zoo.models import deep_transformer
+    untied = derive_for(deep_transformer(), MUON, init_independent_of=("depth",))
+    tied = derive_for(deep_transformer(tied_depth=True), MUON, init_independent_of=("depth",))
+    shared = set(tied.capture) & tied.graph.depth_tied
+    assert shared
+    assert all(tied.capture[name].depth.outcome is Outcome.UNDETERMINED for name in shared)
+    assert all(tied.capture[name].depth.stated == () for name in shared)
+    assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
+    assert all(untied.capture[name].depth.stated == (DEPTH_CONE,) for name in shared)
+
+
+def test_law_lattice():
+    from tensor_engine.capture import averaged, join, shifted
+    F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
+    assert join(F, F) is F and join(F, D) is M and join(M, D) is M and join(D, D) is D
+    assert join(M, M) is U and join(M, U) is U and join(D, U) is U
+    assert averaged(F) is M and averaged(D) is D and shifted(D) is U and shifted(F) is F
+
+
+def test_primitive_laws_on_a_lookup_stream():
+    """Primitive laws compose on a lookup stream."""
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=2)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    s = g.stream(e, "s", depth=Mono.of(depth=1))
+    a = g.norm(s, "ln")
+    probs = g.softmax(g.contract(g.linear(a, d, "W_q"), g.linear(a, d, "W_k"), over=d, name="sc", scale=None), "p")
+    o = g.attend(probs, g.linear(a, d, "W_v"), "att")
+    s = g.residual(s, g.linear(o, d, "W_o"), "res")
+    cat = g.concat([g.dropout(e, name="drop"), a], (d2,), "cat")
+    out = g.dim("out")
+    g.loss(g.add(g.linear(cat, out, "head"), g.linear(g.norm(s, "ln_f"), out, "head2"), "logits"))
+    laws = input_laws(g, {t: ONE for t in g.tensors})
+    assert laws["embed"] is Law.FRAME and laws["att"] is Law.UNKNOWN and laws["drop"] is Law.MEAN
+    assert laws["s"] is Law.UNKNOWN and laws["ln"] is Law.UNKNOWN and laws["cat"] is Law.UNKNOWN
+
+
+def test_primitive_capture_laws_by_branch():
+    """Each primitive capture rule and each of its branches is checked directly."""
+    from types import SimpleNamespace
+
+    from tensor_engine.exponents import Envelope
+    from tensor_engine.primitives import of
+
+    F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
+
+    def tensor(name, size=Mono(), producer=None):
+        return SimpleNamespace(name=name, size=size, producer=producer)
+
+    def law(kind, laws, attrs=None, sizes=None, scales=None):
+        sizes = sizes or [Mono()] * len(laws)
+        inputs = [tensor(f"x{i}", size) for i, size in enumerate(sizes)]
+        op = SimpleNamespace(kind=kind, inputs=inputs, attrs=attrs or {})
+        return of(op).capture_law(op, laws, scales or {x.name: Mono() for x in inputs})
+
+    passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
+    for kind in passthrough:
+        assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, D, U]
+    assert law("route", [U, F]) is F
+
+    for kind in ("dropout", "pool", "position_mean", "shortconv"):
+        assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
+    assert law("attend", [U, F]) is M
+    assert law("attend", [F, D]) is D
+    assert law("mix", [U, F], {"keys": Mono()}) is M
+    assert law("mix", [U, F], {"keys": None}) is F
+
+    for kind in ("add", "residual", "lerp", "depth_push", "depth_read"):
+        assert law(kind, [F, D]) is M
+        assert law(kind, [D, U]) is U
+    assert law("hyper_residual", [D, M, M, D]) is D
+
+    assert law("norm", [M], {"norm_kind": "layer"}) is U
+    assert law("norm", [M], {"norm_kind": "rms"}) is M
+    assert law("norm", [F], {"norm_kind": "layer"}) is F
+    assert [law("rope", [x]) for x in (D, F, M, U)] == [D, U, U, U]
+    assert law("reshape", [F]) is F
+    assert law("reshape", [F], {"position_index": 0}) is U
+    for kind in ("bias", "offset"):
+        assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, U, U]
+
+    def projection(name, param):
+        producer = SimpleNamespace(kind="linear", param=param, inputs=[])
+        return tensor(name, producer=producer)
+
+    p = SimpleNamespace(pretrained=False, zero_init=False)
+    q = SimpleNamespace(pretrained=False, zero_init=False)
+    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
+        assert law("mul", laws) is expected
+    independent = SimpleNamespace(kind="mul", inputs=[projection("x0", p), projection("x1", q)], attrs={})
+    shared = SimpleNamespace(kind="mul", inputs=[projection("x0", p), projection("x1", p)], attrs={})
+    assert of(independent).capture_law(independent, [D, D], {}) is D
+    assert of(shared).capture_law(shared, [D, D], {}) is U
+
+    big, small = Mono(), Mono.of(width=-1)
+    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
+    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is U
+    assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
+    envelope = Envelope("max", (Mono(), Mono.of(width=1)))
+    assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is M
+
+
+@pytest.mark.parametrize("fn, scale, expected", [
+    ("relu", Mono(), Law.MEAN),
+    ("gelu", Mono(), Law.MEAN),
+    ("tanh", Mono(), Law.DIFFUSE),
+    ("gelu", Mono.of(width=1), Law.UNKNOWN),
+])
+def test_activation_capture_metadata(fn, scale, expected):
+    """Exact activation metadata determines zero versus nonzero Gaussian means."""
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives import of
+    x = SimpleNamespace(name="x")
+    op = SimpleNamespace(kind="act", inputs=[x], attrs={"fn": fn})
+    assert of(op).capture_law(op, [Law.DIFFUSE], {"x": scale}) is expected
+
+    from tensor_engine.activations import ACTIVATIONS
+    assert all(a.gaussian_mean_nonzero is None for a in ACTIVATIONS.values() if a.odd)
+    assert all(a.gaussian_mean_nonzero is True for a in ACTIVATIONS.values() if not a.odd)
+
+
+def test_concat_passes_position_shifts():
+    """Feature concatenation preserves position shifts; position concatenation does not."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import ANY, KEYS, POSITION
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
+    for along, expected in (("features", {POSITION, KEYS}), ("positions", set())):
+        op = g.concat([a, b], (d,) if along == "positions" else (g.dim(f"d2{along}", width=1),), f"c_{along}",
+                      along=along).producer
+        assert all(kinds == frozenset(expected) for kinds in of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []]))
+        assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []]))
+
+
+def test_undetermined_paths():
+    """Unsupported use, rank ordering, and filter paths remain undetermined."""
+    from tensor_engine.calculus import Elementwise, Grafted
+    from tensor_engine.model_zoo.models import lookup_mlp
+    tied = derive_for(lookup_mlp(tied=True), RANK_ONE)
+    assert any(c.own.outcome is Outcome.UNDETERMINED and "transposed" in c.own.reason for c in tied.capture.values())
+    g = Graph()
+    d, e = g.dim("d", width=1), g.dim("e", experts=1)
+    g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding="dense"), e, "W_r"), "relu"), g.dim("out"), "W_o"))
+    unordered = derive_for(g, Chain(Orthogonal(), "muon"))
+    assert unordered.capture["W_r"].population.outcome is Outcome.UNDETERMINED
+    grafted = derive_for(_block("gelu", False, rope=False), Chain(Grafted(Elementwise(), Orthogonal())))
+    assert all(c.persistence.outcome is Outcome.UNDETERMINED for c in grafted.capture.values())
+
+
+def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
+    """Only a leading mean-carrying summand determines a diffuse sum's mean law."""
+    from tensor_engine.capture import join_scaled
+    small, big = Mono.of(width=-1), Mono()
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, small]) is Law.UNKNOWN
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, big]) is Law.MEAN
+    assert join_scaled([Law.MEAN, Law.DIFFUSE], [big, small]) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.DIFFUSE], [big, small]) is Law.DIFFUSE
+
+
+def test_certificates_reach_the_rules_and_the_export():
+    """Muon capture certificates round-trip through rule export."""
+    import json
+    from tensor_engine import export_rules, load_rules, parameterize
+    d = derive_for(_block("silu", True, rope=False), RANK_ONE)
+    rules = parameterize(d, RANK_ONE)
+    assert {name for name, rule in rules.items() if rule.capture is not None} == set(d.capture)
+    assert rules["W_down"].capture.population.correction == Mono.of(width=1) / 2
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32}))))
+    assert loaded.rules == rules
+
+
+def test_a_malformed_certificate_is_rejected():
+    import json
+    from tensor_engine import export_rules, load_rules, parameterize
+    d = derive_for(_block("gelu", False, rope=False), RANK_ONE)
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, RANK_ONE), optimizer=RANK_ONE,
+                                              base_sizes={"width": 32})))
+    data["parameters"]["W_q"]["capture"]["own"] = None
+    with pytest.raises(ValueError, match="W_q.capture"):
+        load_rules(data)
