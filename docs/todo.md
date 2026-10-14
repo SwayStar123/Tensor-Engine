@@ -161,7 +161,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
        break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
-       hold at every step;
+       hold at every step. Parked 2026-10-14 after two rounds (branch `parked-tpfull-2026-10-14`): name-based suppression of
+       `first_block_null` gradients is wrong because a positive norm eps makes the first-block gradient genuinely nonzero;
+       needs the eps term carried through an exact primitive VJP (or suppression only at eps = 0), never a flush threshold;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
