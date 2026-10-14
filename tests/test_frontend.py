@@ -8,12 +8,14 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
+from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
+from tensor_engine.param_geometry import param_geometry
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -346,6 +348,26 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert any("Finite-size P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
 
     assert before.lr == Mono.of(width=-1)
+
+
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
+    class Projection(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
+    assert op.attrs["positions"] == Mono()
+    geometry = param_geometry(traced.graph)["proj.weight"]
+    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
 
 
 def test_probe_handles_a_biased_linear_executed_output():

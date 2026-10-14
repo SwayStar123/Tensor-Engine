@@ -162,16 +162,19 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
-    ``positions`` are only their defaults, which a builder's ``keys`` / ``positions`` argument overrides per op."""
+    ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
-        gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`."""
+        gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
+        ``uses``: how the hard number of parameter uses per step grows (default: fixed). Unlike
+        ``positions``, it does not discount correlated uses; it caps a gradient's rank."""
         self.seq = seq
         self.positions = positions
+        self.uses = uses
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}

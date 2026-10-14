@@ -61,7 +61,8 @@ class Linear(Primitive):
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None, over: tuple[Dim, ...] | None = None) -> Tensor:
+               positions: Mono | None = None, uses: Mono | None = None,
+               over: tuple[Dim, ...] | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -70,19 +71,22 @@ class Linear(Primitive):
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
         the graph's ``positions``).
+        ``uses``: the hard count of this parameter use (default: the graph's ``uses``).
         """
         out = as_dims(out)
         positions = graph.positions if positions is None else positions
+        uses = graph.uses if uses is None else uses
         over = x.dims if over is None else over
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
         for dim in prefix:
             positions += dim.size
+            uses += dim.size
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + p.out_dims, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions)
+                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
         p = graph.params[shared]
         if (p.out_dims, p.in_dims) == (out, over):
             transpose = False
@@ -91,16 +95,17 @@ class Linear(Primitive):
         else:
             raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {over} -> {out}")
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions)
+                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None) -> Tensor:
+             positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions)."""
         p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions)
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph.uses if uses is None else uses)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

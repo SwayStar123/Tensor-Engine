@@ -41,20 +41,32 @@ def _mu(graph, optimizer, name="W_o"):
     return d, d.params[name].mu
 
 
-def test_uses_is_the_largest_positions_of_a_parameters_uses():
-    g = Graph()
+def _transformer_with_uses(uses, positions=ONE):
+    graph = M.deep_transformer(positions=positions)
+    for op in graph.ops:
+        if op.param is not None:
+            op.attrs["uses"] = uses
+    return graph
+
+
+def test_uses_is_the_largest_hard_count_not_effective_positions():
+    g = Graph(positions=Mono.of(seq=1), uses=Mono.of(batch=1))
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
-    h = g.linear(g.input("x", d_in), n, "W_a", positions=Mono.of(batch=1))
+    h = g.linear(g.input("x", d_in), n, "W_a")
     h = g.act(h, "relu", name="h")
-    g.loss(g.linear(h, g.dim("out"), "W_b", positions=Mono.of(batch=1, seq=1)))
+    g.loss(g.linear(h, g.dim("out"), "W_b", uses=Mono.of(batch=1, seq=1)))
     geometry = param_geometry(g)
     assert geometry["W_a"].uses == Mono.of(batch=1)
     assert geometry["W_b"].uses == Mono.of(batch=1, seq=1)
-    assert param_geometry(M.mlp(2))["W_h1"].uses == ONE      # the graph's default: fixed positions
+    assert geometry["W_a"].uses != g.positions
+    assert param_geometry(M.mlp(2))["W_h1"].uses == ONE      # undeclared hard counts stay fixed, as before
 
 
 def test_auto_resolves_to_the_uses_and_fixed_uses_are_rank_one():
-    g = M.deep_transformer(positions=Mono.of(width=F(1, 2)))
+    g = M.deep_transformer(positions=Mono.of(width=2))
+    for op in g.ops:
+        if op.param is not None:
+            op.attrs["uses"] = Mono.of(width=F(1, 2))
     geometry = param_geometry(g)["W_o"] if "W_o" in param_geometry(g) else next(
         v for k, v in param_geometry(g).items() if k.startswith("W_o"))
     resolved = Orthogonal(rank="auto").resolved(geometry)
@@ -77,7 +89,7 @@ def test_auto_with_fixed_positions_equals_rank_one():
 @pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])
 def test_stored_update_size_follows_min_of_uses_and_width(rho):
     """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = min(R, width) with R = width^rho: width^(min(rho,1)/2 - 1)."""
-    graph = lambda: M.deep_transformer(positions=Mono.of(width=rho))
+    graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
     explicit = Chain(Orthogonal(rank=Mono.of(width=rho)), "muon")
     d, mu = _mu(graph(), AUTO)
     assert mu == Mono.of(width=min(rho, 1) / 2 - 1)
@@ -88,7 +100,7 @@ def test_stored_update_size_follows_min_of_uses_and_width(rho):
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(2)])
 def test_lr_and_eps_do_not_depend_on_the_rank_regime(rho):
-    graph = lambda: M.deep_transformer(positions=Mono.of(width=rho))
+    graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
     tables = {name: format_table(parameterize(derive_for(graph(), opt), opt, MultiplierFree()))
               for name, opt in [("full", MUON), ("one", ONE_RANK), ("auto", AUTO)]}
     assert tables["auto"] == tables["full"] == tables["one"]

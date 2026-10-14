@@ -74,7 +74,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     for op in graph.ops:
         if op.param is None:
             continue
-        counts[op.param.name] = counts.get(op.param.name, ONE).max(op.attrs.get("positions", ONE))
+        counts[op.param.name] = counts.get(op.param.name, ONE).max(op.attrs.get("uses", ONE))
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and any(is_lookup_input(t) for t in op.inputs))
