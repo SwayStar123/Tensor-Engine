@@ -197,679 +197,75 @@ def lp2 : Certificate where
     ⟨17, [(39, 1), (40, 1), (42, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Axis search3Leaf0: 42 rows, 21 variables, 7 steps. -/
+/-- Axis search2Leaf0: 47 rows, 21 variables, 0 steps. -/
+def search2Leaf0 : Certificate where
+  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
+  rows := [
+    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
+    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
+    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
+    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
+    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
+    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
+    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
+    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
+    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
+    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
+    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
+    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
+    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
+    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
+    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
+    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
+    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
+    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
+    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
+    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
+    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
+    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
+    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
+    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
+    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
+    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
+    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
+    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
+    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
+    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
+    ⟨[], 0⟩,  -- 31: change of stream stream
+    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
+    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
+    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
+    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
+    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
+    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
+    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
+    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
+    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
+    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
+    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
+    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
+    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
+  ]
+  pins := []
+  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  steps := [
+  ]
+  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
+
+def search2 : SearchCertificate where
+  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
+  pins := []
+  pinValues := []
+  objectives := [18, 15, 19, 16, 20, 17]
+  disjunctions := []
+  tree := SearchTree.leaf search2Leaf0
+  result := none
+
+/-- Axis search3Leaf0: 46 rows, 21 variables, 0 steps. -/
 def search3Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
-  steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨14, [(7, 1)]⟩,  -- max S[stream] = 0
-    ⟨19, [(0, 1), (1, 1), (27, 1)]⟩,  -- max sigma[W] = 0
-    ⟨16, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨20, [(38, 1), (40, 1)]⟩,  -- max sigma[v] = 0
-    ⟨17, [(39, 1), (40, 1)]⟩  -- max mu[v] = 0
-  ]
-
-def search3 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search3Leaf0
-  result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
-
-/-- Axis search4Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search4Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search4 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search4Leaf0
-  result := none
-
-/-- Axis search5Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search5Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search5 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search5Leaf0
-  result := none
-
-/-- Axis search6Leaf0: 42 rows, 21 variables, 6 steps. -/
-def search6Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
-  steps := [
-    ⟨18, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
-    ⟨15, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨19, [(0, 1), (1, 1), (27, 1)]⟩,  -- max sigma[W] = 0
-    ⟨16, [(7, 1), (8, 1), (14, 1), (21, 1), (30, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨20, [(2, 1), (6, 1), (38, 1), (40, 1)]⟩,  -- max sigma[v] = 0
-    ⟨17, [(2, 1), (6, 1), (39, 1), (40, 1)]⟩  -- max mu[v] = 0
-  ]
-
-def search6 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search6Leaf0
-  result := some [0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
-
-/-- Axis search7Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search7Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search7 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search7Leaf0
-  result := none
-
-/-- Axis search8Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search8Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search8 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search8Leaf0
-  result := none
-
-/-- Axis search9Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search9Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search9 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search9Leaf0
-  result := none
-
-/-- Axis search10Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search10Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search10 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 14, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search10Leaf0
-  result := none
-
-/-- Axis search11Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search11Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search11 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search11Leaf0
-  result := none
-
-/-- Axis search12Leaf0: 47 rows, 21 variables, 0 steps. -/
-def search12Leaf0 : Certificate where
-  names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
-  rows := [
-    ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
-    ⟨[(7, 1)], 0⟩,  -- 1: U is O(1) at init
-    ⟨[(4, (-1)), (15, 1)], 0⟩,  -- 2: term of Dshared[U]
-    ⟨[(4, 1)], 0⟩,  -- 3: U changes by O(1) per step
-    ⟨[(7, 1), (12, (-1))], 0⟩,  -- 4: term of F[stream]
-    ⟨[(12, 1)], 0⟩,  -- 5: stream is O(1) at init
-    ⟨[(4, 1), (14, (-1))], 0⟩,  -- 6: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 7: stream stream changes by O(1) per step
-    ⟨[(10, (-1))], 0⟩,  -- 8: term of F[ln]
-    ⟨[(10, 1)], 0⟩,  -- 9: ln is O(1) at init
-    ⟨[(2, (-1)), (14, 1)], 0⟩,  -- 10: term of Dprop[ln]
-    ⟨[(2, 1)], 0⟩,  -- 11: ln changes by O(1) per step
-    ⟨[(10, 1)], 0⟩,  -- 12: input of act a must be O(1)
-    ⟨[], 0⟩,  -- 13: input of act a must be O(1)
-    ⟨[(9, (-1)), (10, 1)], 0⟩,  -- 14: term of F[a]
-    ⟨[(9, 1)], 0⟩,  -- 15: a is O(1) at init
-    ⟨[(2, 1)], 0⟩,  -- 16: input change of act a must be O(1)
-    ⟨[(1, (-1)), (2, 1)], 0⟩,  -- 17: term of Dprop[a]
-    ⟨[(1, 1)], 0⟩,  -- 18: a changes by O(1) per step
-    ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩,  -- 19: term of F[W]
-    ⟨[(8, 1)], 0⟩,  -- 20: W is O(1) at init
-    ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩,  -- 21: term of Dshared[W]
-    ⟨[(5, 1)], 0⟩,  -- 22: W changes by O(1) per step
-    ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩,  -- 23: term of Dprop[W]
-    ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩,  -- 24: term of Dprop[W]
-    ⟨[(0, 1)], 0⟩,  -- 25: W changes by O(1) per step
-    ⟨[(8, 1)], 0⟩,  -- 26: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(18, (-1)), (19, 1)], 0⟩,  -- 27: branches of res summed over depth stay within the stream's scale at init
-    ⟨[(11, (-1)), (12, 1)], 0⟩,  -- 28: term of F[res]
-    ⟨[(11, 1)], 0⟩,  -- 29: res is O(1) at init
-    ⟨[(5, 1), (14, (-1))], (-1/2)⟩,  -- 30: change of stream stream
-    ⟨[], 0⟩,  -- 31: change of stream stream
-    ⟨[(0, 1), (14, (-1))], 0⟩,  -- 32: change of stream stream
-    ⟨[(14, 1)], 0⟩,  -- 33: stream stream changes by O(1) per step
-    ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩,  -- 34: term of F[v]
-    ⟨[(13, 1)], 0⟩,  -- 35: v is O(1) at init
-    ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩,  -- 36: term of Dshared[v]
-    ⟨[(6, 1)], 0⟩,  -- 37: v changes by O(1) per step
-    ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩,  -- 38: term of Dprop[v]
-    ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩,  -- 39: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 40: v changes by O(1) per step
-    ⟨[(19, (-1))], 0⟩,  -- 41: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(15, (-1)), (18, 1)], 0⟩,  -- 42: U's own change is not below its init scale
-    ⟨[(14, (-1))], 0⟩,  -- 43: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 44: a's own change is not below its init scale
-    ⟨[(16, (-1)), (19, 1)], 0⟩,  -- 45: W's own change is not below its init scale
-    ⟨[(17, (-1)), (20, 1)], 0⟩  -- 46: v's own change is not below its init scale
-  ]
-  pins := []
-  point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  steps := [
-  ]
-  infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (41, 2), (45, 2)]
-
-def search12 : SearchCertificate where
-  rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(19, (-1))], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(17, (-1)), (20, 1)], 0⟩]
-  pins := []
-  pinValues := []
-  objectives := [18, 15, 19, 16, 20, 17]
-  disjunctions := []
-  tree := SearchTree.leaf search12Leaf0
-  result := none
-
-/-- Axis search13Leaf0: 46 rows, 21 variables, 0 steps. -/
-def search13Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
     ⟨[(7, (-1)), (18, 1)], 0⟩,  -- 0: term of F[U]
@@ -925,16 +321,16 @@ def search13Leaf0 : Certificate where
   ]
   infeasible := [(7, 2), (8, 2), (14, 2), (21, 2), (30, 2), (44, 2)]
 
-def search13 : SearchCertificate where
+def search3 : SearchCertificate where
   rows := [⟨[(7, (-1)), (18, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (15, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (19, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (16, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (19, 1)], (-1/2)⟩, ⟨[(0, (-1)), (1, 1), (16, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(18, (-1)), (19, 1)], (-1/2)⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (14, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (20, 1)], (-1/2)⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (17, 1)], (-1)⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (14, 1), (20, 1)], (-1)⟩, ⟨[(3, (-1)), (14, 1), (17, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], (1/2)⟩, ⟨[(17, (-1)), (20, 1)], (1/2)⟩]
   pins := [18, 19, 20]
   pinValues := [(18, 0), (19, (-1/2)), (20, (-1))]
   objectives := [15, 16, 17]
   disjunctions := []
-  tree := SearchTree.leaf search13Leaf0
+  tree := SearchTree.leaf search3Leaf0
   result := none
 
-def searches : List SearchCertificate := [search3, search4, search5, search6, search7, search8, search9, search10, search11, search12, search13]
+def searches : List SearchCertificate := [search2, search3]
 
 set_option maxRecDepth 100000 in
 /-- Kernel evaluation of every retained exhaustive union search. -/

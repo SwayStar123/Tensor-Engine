@@ -77,8 +77,9 @@ CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
     ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")]
 
 
-# Under orthogonalised updates the routed replicas' routers are read degenerately: their input vanishes in training where
-# width and the experts grow together; joint optimality remains unchecked without global cone coverage.
+# Under orthogonalised updates the routers' sampled joint rule is not returned (evaluated at it, the residual streams do
+# not settle: findings 2026-10-12): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
+# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
                      ("deepseek_v41", "deepseek_v41")}
@@ -88,8 +89,12 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
 def test_replica_derives_without_issues(model, optimizer):
     d, r = rules(model, optimizer)
     if (model, optimizer) in ROUTER_DEGENERATE:
-        assert d.issues and all(i.startswith("degenerate: ") and ".router." in i for i in d.issues), d.issues
-        assert any("joint optimality is not checked" in c for c in d.joint_optimality_unchecked)
+        routers = {name for name in d.params if ".router." in name}
+        assert [i.split(" vanishes")[0] for i in d.issues] == [f"degenerate: {name}" for name in d.params
+                                                                if name in routers], d.issues
+        kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "sampled rule is not returned" in note
+                and note.endswith("per-axis product kept, joint optimality is not checked")}
+        assert kept == {f"mu[{name}]" for name in routers}
     else:
         assert d.issues == []
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(

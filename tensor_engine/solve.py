@@ -1035,11 +1035,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     evaluator_token = _gradient_evaluators.set({})
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
-        certificate_list = _solve_certificates.get() or []
-        for request in _branch_requests.get() or []:
-            certificate_list.append(_certify_branches(*request))
-        certificates = tuple({id(c): c for c in certificate_list}.values())      # a reused solve's once
-        derivation.certificates = certificates
+        certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
             f"stages={sum(len(c.steps) for c in certificates if isinstance(c, SolveCertificate))}",
@@ -1179,11 +1175,14 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                                            fixed, grown, frozenset(),
                                                            pinned_factors=pinned_factors)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
-            certificates = _solve_certificates.get()
-            start = len(certificates) if certificates is not None else 0
+            certificates, requests = _solve_certificates.get(), _branch_requests.get()
+            start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 couplings=couplings, pinned_factors=pinned_factors)
+            # the solves this derivation's rules come from (a reused solve's once), and the branch searches it asked for
             made = () if certificates is None else tuple({id(c): c for c in certificates[start:]}.values())
+            if couplings and certificates is not None:
+                derivation.certificates = made + tuple(_certify_branches(*r) for r in requests[asked:])
             _verify_sampled_rules(derivation, made)          # against the solves it made (not earlier ones)
             derivation = _at_returned_rules(graph, derivation)
             _verify_gradients(derivation, made)
@@ -1657,19 +1656,22 @@ RULE_KINDS = ("sigma", "mu", "alpha")
 
 def _record_gradient_samples(certificate, graph, variables, evaluate_at, w, evaluated) -> None:
     """Record each gradient's exact evaluation at the certificate's point along ``w`` (``evaluated``: the ray solve's
-    evaluation, whose rules the point takes), with that point and an evaluator `_verify_gradients` re-runs on it."""
-    cache = {tuple(certificate.point): evaluated}
+    evaluation, whose rules the point takes), with that point and an evaluator `_verify_gradients` re-runs on it (each
+    point's gradients kept, not its whole evaluation)."""
+    def gradients(d):
+        return {f"grad[{name}]": d.params[name].grad.get("t") if name in d.params else Fraction(0)
+                for name in graph.params}
+
+    cache = {tuple(certificate.point): gradients(evaluated)}
 
     def evaluate_sample(label, point):
         key = tuple(point)
         if key not in cache:
-            cache[key] = evaluate_at({v: {"t": point[i]} for i, v in enumerate(variables)}, w)
-        name = label.removeprefix("grad[").removesuffix("]")
-        return cache[key].params[name].grad.get("t") if name in cache[key].params else Fraction(0)
+            cache[key] = gradients(evaluate_at({v: {"t": point[i]} for i, v in enumerate(variables)}, w))
+        return cache[key][label]
 
     _gradient_evaluators.get()[id(certificate)] = evaluate_sample
-    for name in graph.params:
-        label = f"grad[{name}]"
+    for label in cache[tuple(certificate.point)]:
         certificate.sample_inputs[label] = dict(enumerate(certificate.point))
         certificate.samples[label] = evaluate_sample(label, certificate.point)
 

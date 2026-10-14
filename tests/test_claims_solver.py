@@ -64,7 +64,8 @@ def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
 
 @pytest.mark.slow
 def test_retained_runtime_searches_are_kernel_checked():
-    """Runtime searches are retained and rendered with their complete trees, including empty leaves."""
+    """Runtime searches are retained and rendered with their complete trees, including empty leaves: those of the solves
+    the returned rules come from (`_derive_with`), not of the share iteration's earlier derivations."""
     _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
@@ -72,7 +73,7 @@ def test_retained_runtime_searches_are_kernel_checked():
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
-    assert len(searches) == 7
+    assert len(searches) == 2
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)
     assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
