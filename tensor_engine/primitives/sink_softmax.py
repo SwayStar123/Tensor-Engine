@@ -165,6 +165,8 @@ class SinkSoftmax(Primitive):
         causal = bool(builder.literal(node, 2, "causal", False)[0])
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      zero_init=builder.is_zero(sink.param))
+        feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
+        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(out, list(scores.axes))
 
 

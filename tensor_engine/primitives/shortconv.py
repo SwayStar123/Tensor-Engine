@@ -169,6 +169,8 @@ class ShortConv(Primitive):
         kernel = builder.dim(*(s[-1] for s in shapes))
         builder.record_param(w.param, builder.params[0][w.param])
         y = builder.g.shortconv(x.tensor, kernel, w.param, zero_init=builder.is_zero(w.param))
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        y.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(y, list(x.axes))
 
     # ----- validation ----------------------------------------------------------------------------------------------

@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Hard use count, not effective positions, caps Muon rank
+
+A gradient summed over K parameter uses has rank at most K even when correlations make Adam's effective position
+count P_eff smaller. Muon's auto rank therefore reads a distinct hard use count; the frontend derives K from each
+traced batch-times-position shape. An undeclared count remains fixed O(1), preserving the previous rank-one auto
+behaviour, while `Orthogonal()` remains full-rank pending the separate default decision.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its

@@ -1,4 +1,8 @@
 # Done
+- **P0.5 Muon hard use count (2026-10-14).** Graphs distinguish hard parameter uses from Adam's effective positions;
+  auto-rank reads the former, and tracing derives it for every supported parameter use from its
+  batch-times-position shape.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
@@ -645,4 +649,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
-- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
