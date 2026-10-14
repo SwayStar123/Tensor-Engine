@@ -8,12 +8,14 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
+from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
+from tensor_engine.param_geometry import param_geometry
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -348,6 +350,26 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
+    class Projection(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
+    assert op.attrs["positions"] == Mono()
+    geometry = param_geometry(traced.graph)["proj.weight"]
+    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
+
+
 def test_probe_handles_a_biased_linear_executed_output():
     class Biased(nn.Module):
         def __init__(self, width):
@@ -438,21 +460,30 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
 @pytest.mark.parametrize("batch_first", [False, True])
 def test_multihead_attention_need_weights_false(batch_first):
     class Attention(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, batch, seq):
             super().__init__()
             self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
             self.read = nn.Linear(width, 3)
+            self.batch = batch
+            self.seq = seq
 
         def forward(self, x):
             return self.read(self.attn(x, x, x, need_weights=False)[0])
 
     def example(model):
-        shape = (2, 3, model.attn.embed_dim) if batch_first else (3, 2, model.attn.embed_dim)
+        shape = ((model.batch, model.seq, model.attn.embed_dim) if batch_first else
+                 (model.seq, model.batch, model.attn.embed_dim))
         return (torch.randn(shape),)
 
     layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, (8, 16), {"x": layout})
+    traced = trace(Attention, example, widths=None,
+                   axes={"width": (8, 16), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
     assert not derive(traced.graph).issues
+    for name in ("attn.in_proj_weight", "attn.out_proj.weight"):
+        op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
+        assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
+        assert op.attrs["positions"] == Mono()
+        assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)[name]).rank == Mono.of(batch=1, seq=1)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
@@ -2266,9 +2297,11 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
 @pytest.mark.parametrize("embedding_first", [False, True])
 def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first):
     class Tied(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, seq, tokens):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
+            self.seq = seq
+            self.tokens = tokens
 
         def forward(self, x, tokens):
             if embedding_first:
@@ -2279,8 +2312,18 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
                 embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
             return logits, embedded
 
-    example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 1], [2, 0, 2]]))  # noqa: E731
-    trace(Tied, example, (4, 8), {"x": "BTF", "tokens": "BT"})
+    example = lambda m: (torch.randn(2, m.seq, m.weight.shape[1]),  # noqa: E731
+                         torch.randint(0, 7, (2, m.tokens)))
+    traced = trace(Tied, example, widths=None, axes={"width": (4, 8), "seq": (3, 6), "tokens": (3, 12)},
+                   layouts={"x": "BTF", "tokens": "BT"})
+    ops = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
+    linear = next(op for op in ops if "embedding" not in op.attrs)
+    embedding = next(op for op in ops if "embedding" in op.attrs)
+    assert linear.attrs["uses"] == Mono.of(seq=1)
+    assert embedding.attrs["uses"] == Mono.of(tokens=1)
+    assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
+    projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
+    assert Orthogonal(rank="auto").resolved(projected).rank == Mono.of(t=1)
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -2300,6 +2343,28 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     if groups != 1:
         expected["groups"] = convolution.param.group_dims[0]
     assert convolution.attrs["spatial"] == expected
+
+
+@pytest.mark.parametrize("groups", [1, 2])
+def test_conv2d_hard_uses_follow_strided_output_positions(groups):
+    class Convolution(nn.Module):
+        def __init__(self, width, batch, spatial):
+            super().__init__()
+            self.conv = nn.Conv2d(4, width, kernel_size=3, stride=2, groups=groups, bias=False)
+            self.batch = batch
+            self.spatial = spatial
+
+        def forward(self, x):
+            return self.conv(x)
+
+    example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial + 1, 5),)  # noqa: E731
+    traced = trace(Convolution, example, widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "spatial": (2, 4)}, layouts={"x": "BCHW"})
+    op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
+    assert op.attrs["uses"] == Mono.of(batch=1, spatial=1)
+    assert op.attrs["positions"] == Mono()
+    assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)["conv.weight"]).rank == \
+        Mono.of(batch=1, spatial=1)
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
