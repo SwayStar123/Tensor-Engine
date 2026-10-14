@@ -243,14 +243,16 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   - The certificate is not depth-uniform at fixed size: B has rank ≤ T n, so λ_max(B) ≥ tr B/(T n), and a non-lazy
     stack meets λ_max(B) ≤ K/L only up to L ≤ K T n / tr B (Lean `alpha_half_certificate_depth`). The recursion needs
     only the prefix bound on the realised weights, k² mxs(Σ_{j<J} V_j) ≤ (K/L) Σ_{j<J} mxs s_j, for V the executed
-    prop channel P (Lean `prenorm_transformer_alpha_half_reduction`, `substack_half`).
+    prop channel P (Lean `substack_half`); `prenorm_transformer_alpha_half_reduction` splits P into the init maps Q
+    and remainders.
   - The prefix bound follows from a Lipschitz bound and a cumulative cross bound, Σ_{j<J} ⟨S_j, k V_j⟩ ≤
     (b/L) Σ_{j<J} √(mxs s_j) ‖S_j‖, with K = (b + √(b² + a))² (Lean `alpha_half_prefix_from_cross`). For P under AdamW,
     PR #14's Lipschitz bounds supply a, so the α = ½ transformer needs only that cross bound and O(1) own-change depth
     sums (Lean `prenorm_transformer_alpha_half_cross`). A per-block worst case (each term ≤ (b/L)…) is too strong at a
     fixed width, like λ_max.
   - For histories that do not depend on each block's W_o / W_down (a sign flip fixing everything earlier), the cross
-    terms of the init maps vanish in expectation (Lean `prenorm_transformer_alpha_half_sym_prefix`). For gradient
+    terms of the init maps vanish in expectation at each token (Lean `prenorm_transformer_alpha_half_sym_prefix`; not
+    the executed P, not pathwise). For gradient
     histories, Gaussian conditioning (Yang's lemma for adaptive probes; Lean `gaussian_conditioning_two_sided` covers
     fixed probes only) gives, derived here and not formalised, E⟨S_j, k W_o^j a_j⟩ = E⟨S_j, k M_j a_j⟩, M_j =
     E[W_o^j | its forward outputs W_o^j z and backward inputs (W_o^j)ᵀ g along training] = W P_Z + P_G W P_Z^⊥. Only that

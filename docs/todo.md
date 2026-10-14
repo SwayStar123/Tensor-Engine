@@ -273,11 +273,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½: Lean reduces the AdamW-trained transformer to two hypotheses on the
           executed network, O(1) own-change depth sums and a cumulative cross bound on the prop channel
-          (`prenorm_transformer_alpha_half_cross`); both are measured flat on the shipped path, with and without the
-          engine's decay (findings 2026-10-14), and the cross bound holds in expectation for sign-symmetric histories
-          (`prenorm_transformer_alpha_half_sym_prefix`, init maps). Open: the cross bound for gradient histories (the
-          conditional-mean drift of each W_o / W_down, `hdepth_one_step.md` tenth follow-up), the own sums under the
-          engine's decay (an init-forward bound), an α = ½ witness of `PTAdamW`; a positive executed stream-displacement
+          (`prenorm_transformer_alpha_half_cross`; network hypotheses witnessed, these two not). Open: the cross bound
+          for gradient histories (measured, findings 2026-10-14; the conditional-mean drift of each W_o / W_down,
+          `hdepth_one_step.md` tenth follow-up; proved only for the init maps, in expectation at one token, when the
+          history ignores each block's last init matrix, `prenorm_transformer_alpha_half_sym_prefix`); the own sums
+          (not derivable from the proved O(1) step bounds, k² L² U = O(L); under the engine's decay they need an
+          init-forward bound); a positive executed stream-displacement
           witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
           and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;

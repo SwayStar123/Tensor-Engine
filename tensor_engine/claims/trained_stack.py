@@ -666,17 +666,20 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CROSS = Claim(
     name="prenorm_transformer_alpha_half_cross",
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
              "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
-             "deliver for the executed network, both measured in experiments/attention_coherence.py (`b_cum_P`, `c2`)"),
-    statement=("alpha = 1/2, trained by AdamW (any gradients, decay included), Gaussian init, the executed trained network. "
-               + _TF.replace("α=1 fixed-head scales", "fixed-head scales with the branch multiplier k² = O(L^-1)") +
-               "Steps of bounded gains (2 val mu + 2 val width <= 0, e.g. the engine's hidden lr L^-1/2 n^-1) and gains' "
-               "rates O(1). For constants Cx, c2, b >= 0 there is S such that at every width, draw of the operator-norm "
-               "event, length T and bounded tokens: if the own channels' depth sums are at most c2 and the prop channel "
-               "P_l = `PNTf.prop` (the trained sublayer's change when the stream moves) obeys the cumulative cross bound of "
-               "`alpha_half_prefix_from_cross` with b over the 2L sublayers, the trained stream stays within mxs <= S of "
-               "the init stream at every sublayer. The prop channel's Lipschitz bound (`attention_sublayer_bounds`, "
-               "`mlp_sublayer_bounds`) and k² L = O(1) supply the diagonal; the cross bound and the own sums are the "
-               "only hypotheses on the history. No alpha = 1/2 witness of `PTAdamW` is constructed."),
+             "deliver for the executed network (measured in experiments/attention_coherence.py as `b_cum_P`, `c2`)"),
+    statement=("The exact fixed-head transformer `PNTf` whose network hypotheses `PTAdamW` hold with the branch multiplier "
+               "k² = O(L^-1) (alpha = 1/2; k = 1/L also qualifies), steps of bounded gains (2 val mu + 2 val width <= 0, "
+               "e.g. the engine's hidden lr L^-1/2 n^-1), gains' rates O(1), positive norm and Adam epsilons and "
+               "AdamW's executed steps on any gradients, decay included, on an event E where the init matrices have "
+               "their operator-norm bounds (`PTHop`). For Cx and b >= 0, c2 there is S such that at every width, draw "
+               "of E, length T and tokens with mean square <= Cx: if the own channels' depth sums are at most c2 and "
+               "the prop channel P_l = `PNTf.prop` (the trained sublayer's change when the stream moves) obeys the "
+               "cumulative cross bound of `alpha_half_prefix_from_cross` with b over the 2L sublayers, the trained "
+               "stream stays within mxs <= S of the init stream at every sublayer. The prop channel's Lipschitz bound "
+               "(`attention_sublayer_bounds`, `mlp_sublayer_bounds`) and k² L = O(1) supply the diagonal. The own sums "
+               "and the cross bound are hypotheses on the realised history: c2 is not derivable from the proved O(1) "
+               "step bounds (k² L² U = O(L) at alpha = 1/2), and the cross bound is unproved for gradient histories. "
+               "`prenorm_transformer_alpha_half_satisfiable` witnesses the network hypotheses, not these two."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -699,9 +702,9 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CROSS = Claim(
 
 PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
     name="prenorm_transformer_alpha_half_sym_prefix",
-    used_by=("hypothesis (a) of `prenorm_transformer_alpha_half_reduction` in expectation for sign-symmetric histories: "
-             "the independent reading of `rules.depth_coherence` derived for the transformer's attention and MLP blocks "
-             "when the history does not depend on their last init matrices"),
+    used_by=("hypothesis (a) of `prenorm_transformer_alpha_half_reduction` for histories that ignore each block's last "
+             "init matrix, in expectation at one token: the init maps' version only, not the executed prop channel, the "
+             "maximum over tokens or a pathwise bound"),
     statement=("The exact transformer `PNTf` at one width N on a probability space, one token i of one input. For each "
                "sublayer l < J a measure-preserving map τ_l of the draws fixing an event E (`TfSym`): it fixes the "
                "embedding's init, grown part and step, the init and trained parameters of every earlier sublayer, and "

@@ -33,7 +33,7 @@ variable {d0 n m D : ℝ → ℕ} {H : ℕ} {A : Finset String} {r : String → 
 /-- **The trained transformer at alpha = 1/2 from the prop channel's cross bound.** For every network of the shape
     (`PNTf`) whose hypotheses `PTAdamW` hold with the branch multiplier k² = O(L^-1) (alpha = 1/2), learning rates whose
     steps have bounded gains (2 val mu + 2 val width ≤ 0, as the engine's L^-1/2 n^-1) and bounded gains' rates, on the
-    operator-norm event E, and all constants Cx, c2, b ≥ 0: there is S such that at every width N ≥ 1, draw of E,
+    operator-norm event E, and constants Cx, c2 and b ≥ 0: there is S such that at every width N ≥ 1, draw of E,
     length T and tokens with mean square ≤ Cx, if the own channels' depth sums are at most c2 and the prop channel's
     cumulative cross terms obey Σ_{j<J} ⟨S_j, k P_j⟩_n ≤ (b/2L) Σ_{j<J} √(mxs s_j) √(ms S_j) at every token
     (S_j = Σ_{l<j} k P_l), the trained stream stays within mxs ≤ S of the init stream at all 2L sublayers. -/
