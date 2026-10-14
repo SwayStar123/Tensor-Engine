@@ -69,7 +69,11 @@ def capture(run) -> list[LexSolve]:
     for call in seen.values():
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
-        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
+        available = set(call.variables)
+        applicable = (item for item in final
+                      if all(variable in available for alternative in item.alternatives
+                             for variable, _ in alternative.coeffs))
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *applicable)))
         call.loss = loss
     return list(seen.values())
 
@@ -144,7 +148,7 @@ def _levels(call: LexSolve) -> list[Fraction]:
     held to their levels. The solver enforces all requested desiderata together or retains the order solution.
     All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
     desideratum alone."""
-    families = ("imposed_scale", *DESIDERATA)
+    families = ("stability", "imposed_scale", *DESIDERATA)
     order = sorted(range(len(call.desiderata)), key=lambda k: families.index(call.desiderata[k].family))
     levels = [Fraction(0)] * len(call.desiderata)
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
@@ -283,7 +287,7 @@ def _name(v: Var) -> str:
     return f"{v.kind}[{v.owner}]"
 
 
-def certify(call: LexSolve, label: str) -> Certificate:
+def certify(call: LexSolve, label: str) -> Certificate | SearchCertificate:
     index = {v: i for i, v in enumerate(call.variables)}
     n = len(call.variables)
     pins = [index[v] for v in call.pinned if v in index]
@@ -299,7 +303,10 @@ def certify(call: LexSolve, label: str) -> Certificate:
         levels = _levels(call)
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain
-    point = _complete_point(rows + _carriers(rows, n, fixed, disjunctions), n, fixed)
+    base_row_count = len(rows)
+    carriers = _carriers(rows, n, fixed, disjunctions)
+    rows += carriers
+    point = _complete_point(rows, n, fixed)
     steps, prefix = [], {i: fixed[i] for i in pins}
     poly = Polyhedron(rows, n)
     for t in order:
@@ -307,14 +314,16 @@ def certify(call: LexSolve, label: str) -> Certificate:
         if y is not None and _dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
             y = None
         if y is None:
-            raise ValueError(f"step {call.variables[t]}: not bounded above; use a runtime search certificate")
+            raise ValueError(f"step {call.variables[t]}: not bounded above on its selected search piece")
         steps.append((t, y))
         prefix[t] = fixed[t]
     frozen = [r for r, (_, why) in enumerate(call.rows) if isinstance(why, solve.Frozen)]
     loss = [i for i, v in enumerate(call.variables) if v.owner in call.loss and v.kind not in ("sigma", "mu", "alpha")]
-    return Certificate(label, [_name(v) for v in call.variables], [str(why) for _, why in call.rows] + plain_whys, rows,
+    carrier_whys = [f"selected alternative: {why}" for why in reasons]
+    return Certificate(label, [_name(v) for v in call.variables],
+                       [str(why) for _, why in call.rows] + plain_whys + carrier_whys, rows,
                        pins, point, steps, disjunctions, levels, reasons, frozen, loss, objectives=order,
-                       pin_values={i: fixed[i] for i in pins})
+                       pin_values={i: fixed[i] for i in pins}, base_row_count=base_row_count)
 
 
 def verify(cert: Certificate) -> list[str]:
@@ -442,7 +451,8 @@ def _proof_problems(ds: list[list[Row]], x: list[Fraction], fixed: set[int], for
 
 
 def _in_space(cert: Certificate, point: list[Fraction]) -> bool:
-    return _feasible(cert.rows, point) and all(any(_holds(r, point) for r in d) for d in cert.disjunctions)
+    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
+    return _feasible(rows, point) and all(any(_holds(r, point) for r in d) for d in cert.disjunctions)
 
 
 def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
@@ -451,6 +461,7 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
     problems = verify(cert)
     x, names, pins = cert.point, cert.names, set(cert.pins)
     n, ds = len(names), cert.disjunctions
+    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
     if not all(any(_holds(r, x) for r in d) for d in ds):
         problems.append("x* violates a desideratum")
     # x* is the lexicographic maximum over S in the engine's order: objective k is bounded by x* given the earlier ones
@@ -460,10 +471,10 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
         what = f"maximality of {names[t]}"
         if b.form != {t: Fraction(1)} or b.extra != cert.order[:k]:
             problems.append(f"{what}: not the bound of the objective given the earlier ones")
-        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, cert.rows, b.proof, len(ds) + 2, what)
+        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, rows, b.proof, len(ds) + 2, what)
     for b in u.bounds:
         what = f"bound on {b.form} given {[names[j] for j in b.extra]}"
-        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, cert.rows, b.proof, len(ds) + 2, what)
+        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, rows, b.proof, len(ds) + 2, what)
     position = {p: k for k, p in enumerate(u.pivots)}
     for t in cert.order:
         earlier = u.pivots[:position.get(t, len(u.pivots))]
@@ -481,7 +492,7 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
         if len(g.dir) != n:
             problems.append(f"{what}: {len(g.dir)} entries for {n} variables")
             continue
-        for r, (form, _) in enumerate(cert.rows):
+        for r, (form, _) in enumerate(rows):
             value = sum(c * g.dir[i] for i, c in form.items())
             if value > 0 or (len(form) >= 2 and r not in cert.frozen and value != 0):
                 problems.append(f"{what}: row {r} ({cert.whys[r]}) not kept")
@@ -659,7 +670,13 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
     seconds."""
     cert = u.lp
     names, x = cert.names, cert.point
-    lines = [f"/-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/",
+    lp_label = cert.label
+    lines = []
+    if cert.base_row_count is not None and cert.base_row_count < len(cert.rows):
+        lp_label = f"{u.label}_lp"
+        base = ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in cert.rows[:cert.base_row_count])
+        lines += [f"def {lp_label} : Certificate := {{{cert.label} with rows := [{base}]}}", ""]
+    lines += [f"/-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/",
              f"def {u.label}_disj : List (List Row) := ["]
     for k, (alternatives, why) in enumerate(zip(cert.disjunctions, cert.disjunction_whys)):
         sep = "," if k < len(cert.disjunctions) - 1 else ""
@@ -691,7 +708,7 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
     lines += [f"/-- Uniqueness data of `{cert.label}`: {len(u.pivots)} pivots ({len(u.gauge)} moved by a symmetry, "
               f"{len(u.tradeoffs)} trade-offs), {len(u.bounds)} bounds, {len(u.face)} face bounds. -/",
               f"def {u.label} : Uniqueness where",
-              f"  lp := {cert.label}",
+              f"  lp := {lp_label}",
               f"  disjunctions := {u.label}_disj",
               f"  pivots := {u.pivots}"]
 
@@ -776,6 +793,9 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
     if rendered_searches:
         body += "\n" + "\n".join(rendered for rendered, _ in rendered_searches)
     labels = ", ".join(c.label for c in certs)
+    uniqueness_labels = ", ".join(
+        f"{u.label}_lp" if u.lp.base_row_count is not None and u.lp.base_row_count < len(u.lp.rows) else u.lp.label
+        for u in uniqueness)
     return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates and\n"
             f"   uniqueness data (gauge-fixed order independence, symmetries, trade-offs, face bounds) of "
             f"{description}, one per `_solve_axis`\n"
@@ -784,7 +804,7 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"namespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n"
             f"{body}\n"
             + (f"def searches : List SearchCertificate := [{', '.join(label for _, label in rendered_searches)}]\n\n"
-               "set_option maxRecDepth 100000 in\n"
+               "set_option maxRecDepth 1000000 in\n"
                "/-- Kernel evaluation of every retained exhaustive union search. -/\n"
                "theorem search_checks : searches.all searchCheck = true := by decide +kernel\n\n"
                if rendered_searches else "")
@@ -798,8 +818,11 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
             "theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel\n\n"
-            "/-- `uniqueness` holds exactly the certificates. -/\n"
-            "theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl\n\n"
+            f"def uniquenessCertificates : List Certificate := [{uniqueness_labels}]\n\n"
+            + ("theorem uniqueness_envelopes_check : envelopes.all (envelopeOk uniquenessCertificates) = true := "
+               "by decide +kernel\n\n" if envelopes else "")
+            + "/-- `uniqueness` holds exactly the union-feasible certificates. -/\n"
+            "theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl\n\n"
             f"end TensorEngine.Solver.{name}\n")
 
 

@@ -57,10 +57,12 @@ class Residual(Primitive):
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ())
 
+    def param_stated(self, op: Op) -> tuple[Stated, ...]:
+        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         if _normalized(op):
-            ctx.require_le(p.sigma, ONE, f"learned step of {op.output.name} is O(1) at init")
             return NORMALIZED_RESIDUAL_FORWARD.exponent()     # renormalised to unit RMS after every block
         # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD).
         # The stream at a typical layer must not be dominated by them.

@@ -90,7 +90,7 @@ class DesiderataReport:
 
 
 
-MAX_CASES = 500       # LP solves a desideratum case split may spend (`enforce`) before giving up
+MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
 def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) -> bool:

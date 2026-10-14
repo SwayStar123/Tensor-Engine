@@ -39,6 +39,7 @@ class Certificate:
     infeasible: dict[int, Fraction] = field(default_factory=dict)
     samples: dict[str, Fraction] = field(default_factory=dict)
     sample_inputs: dict[str, dict[int, Fraction]] = field(default_factory=dict)
+    base_row_count: int | None = None
 
     @property
     def order(self) -> list[int]:

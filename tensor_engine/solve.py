@@ -432,11 +432,17 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
-        if with_desiderata and not _in_stream(op):
-            # The minimum variables in ``terms`` are constrained equal to both pieces by
-            # the stability rows and disjunctions. Lower-bounding one therefore
-            # lower-bounds every piece, exactly as min(a, b) >= t requires.
-            at_exact = terms
+        if not _in_stream(op):
+            if None in exact_inputs:
+                exact_terms = terms
+            else:
+                exact_ctx = _LPContext(a, known, exact, tag=":exact")
+                exact_terms = _delta_terms(op, exact_inputs, change, live.get(name), frozen.get(name), exact_ctx)
+                # A minimum is exact only with both upper rows and its tightness disjunction.
+                ctx.rows.extend(exact_ctx.rows)
+                ctx.disjunctions.extend(exact_ctx.disjunctions)
+            if with_desiderata:
+                at_exact = exact_terms
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
             init = [exact[out]] if exact[out] is not None else forward_terms
@@ -715,6 +721,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result):
             _solve_certificates.reset(token)
         if chosen is None:
             certificate = emitted[-1]
+            certificate.pins = sorted(certificate.pins)
             certified = {v: certificate.point[index[v]] for v in variables}
             return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
         del emitted[start:]
@@ -904,13 +911,28 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     updates = onset(graph, zero).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
-    transport = tuple(s for s in d.stated if s.name == "normalised-stream transport")
-    if transport:
-        by_param = {name: tuple(dict.fromkeys(items + transport)) for name, items in by_param.items()}
+    for name, assumptions in _primitive_param_stated(graph).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     used = tuple(s for assumptions in by_param.values() for s in assumptions)
     d.stated = tuple(dict.fromkeys(d.stated + used))
     d.param_stated = by_param
     return d
+
+
+def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
+    """Primitive assumptions attached to parameters in the repeated block containing that primitive."""
+    from .roles import blocks
+    result: dict[str, tuple[Stated, ...]] = {}
+    for block in blocks(graph).values():
+        assumptions = tuple(dict.fromkeys(
+            assumption for op in block.ops for assumption in primitives.of(op).param_stated(op)))
+        if not assumptions:
+            continue
+        names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
+        for name in names:
+            result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+    return result
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:

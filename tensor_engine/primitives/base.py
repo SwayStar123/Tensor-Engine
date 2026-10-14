@@ -100,6 +100,10 @@ class Primitive:
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
 
+    def param_stated(self, op: Op) -> tuple[Stated, ...]:
+        """Assumptions used by parameters in the repeated block containing this op."""
+        return ()
+
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""
         return False

@@ -307,7 +307,7 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
                 continue
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
-            rows = cert.rows
+            rows = cert.rows[:cert.base_row_count]
             carriers = sc._carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
             sc._complete_point(rows + carriers, len(cert.names), fixed)
             tested += 1
@@ -399,10 +399,8 @@ def test_the_tied_embeddings_gauge_runs_through_the_frozen_norm_inputs():
     (g,) = [g for g in a.gauge if str(g.pivot) == "sigma[embed]"]
     assert {str(v): c for v, c in g.direction.items()} == {
         "sigma[embed]": -1, "mu[embed]": -1, "alpha[res_attn]": -1, "alpha[res_mlp]": -1, "alpha[unembed]": 1}
-    norms = {"q_norm", "k_norm", "ln_attn", "ln_mlp", "ln_f"}
-    owners = {re.search(r"\[(\w+)\]$", why).group(1) if why.startswith("term of D") else why.split()[0]
-              for why in (a.lp.whys[r] for r in a.lp.frozen)}
-    assert a.lp.frozen and owners == norms
+    # Exact-input desiderata now retain their affine input expressions rather than freezing them at x*.
+    assert not a.lp.frozen
 
 
 # ----- small synthetic LPs -----------------------------------------------------------------------------
