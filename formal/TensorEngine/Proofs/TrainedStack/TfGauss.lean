@@ -134,7 +134,7 @@ theorem measure_ptEvent_compl {Lb : ℝ → ℕ} {Z : PTZ Ω d0 n m} (hz : PTLaw
 /-- **The trained transformer stack at alpha = 1, Gaussian init, Adam** (natural form): `tf_trained_one` on the
     operator-norm event of the 6L + 1 Gaussian init matrices, whose complement has probability at most the union bound. -/
 theorem tf_trained_one_natural (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ → ℕ}
-    (Ht : PTAdam Mt Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0) {Z : PTZ Ω d0 n m} (hg : PTIsGauss Mt Lb Z)
+    (Ht : PTAdamW Mt Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0) {Z : PTZ Ω d0 n m} (hg : PTIsGauss Mt Lb Z)
     (hz : PTLaw Lb Z) (Cx : ℝ) :
     (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ PTEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
       (∀ i, ms (d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Lb N,

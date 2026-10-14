@@ -115,7 +115,9 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.lay_gains_aw
 #print axioms Rules.TrainedDeep.awVec_entries
 #print axioms Rules.TrainedDeep.awLay_gains
+#print axioms Rules.TrainedDeep.awVec_bound
 #print axioms Rules.TrainedDeep.ub_aw
+#print axioms Rules.TrainedDeep.ub_hidden_aw
 #print axioms Rules.TrainedDeep.ub_awVec
 #print axioms Rules.TrainedDeep.ags_of_adamw
 #print axioms Rules.TrainedDeep.PNTf.fwd_init

@@ -165,7 +165,7 @@ def PMHop (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) :
     (multipliers O(1); init sd² O(1) for the embedding, O(N^-width) for the MLP), and AdamW's executed steps of every
     matrix and MLP gain (`AWLay`, `AWVec`) with learning rates |η| ≤ m: m² O(1) for the embedding, O(N^(2 val mu)) for
     the MLP matrices, O(N^uG) for the gains. -/
-structure PMAdam (Mt : PNTf Ω d0 n m H D) (A : Finset String) (r : String → ℝ) (mu : Exp) (uG : ℝ) : Prop where
+structure PMAdamW (Mt : PNTf Ω d0 n m H D) (A : Finset String) (r : String → ℝ) (mu : Exp) (uG : ℝ) : Prop where
   pos : ∀ N, 0 < d0 N ∧ 0 < n N ∧ 0 < m N
   hd0 : SizeTheta A r d0 one
   hn : SizeTheta A r n (PreNorm.width 1)
@@ -178,22 +178,20 @@ structure PMAdam (Mt : PNTf Ω d0 n m H D) (A : Finset String) (r : String → �
   sE : Upper A r (fun N => Mt.We.sd N ^ 2) one
   su : Upper A r (fun N => (Mt.Wu 0).sd N ^ 2) (PreNorm.width (-1/2))
   sd : Upper A r (fun N => (Mt.Wd 0).sd N ^ 2) (PreNorm.width (-1/2))
-  adam : ∃ (b1 b2 ε : ℝ) (t : ℕ) (mE mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
-    AWLay Mt.We b1 b2 ε t mE ∧ (∀ l, AWLay (Mt.Wu l) b1 b2 ε t mW ∧ AWLay (Mt.Wd l) b1 b2 ε t mW) ∧
-    (∀ l, AWVec (Mt.gm l) b1 b2 ε t mG) ∧
+  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mE mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
+    AWLay Mt.We b1 b2 t mE ∧ (∀ l, AWLay (Mt.Wu l) b1 b2 t mW ∧ AWLay (Mt.Wd l) b1 b2 t mW) ∧
+    (∀ l, AWVec (Mt.gm l) b1 b2 t mG) ∧
     Upper A r (fun N => mE N ^ 2) one ∧ Upper A r (fun N => mW N ^ 2) mu ∧ UB (fun N => mG N ^ 2) uG
 
 /-- **The embedding's and the MLP layers' gains from AdamW's histories**, on the operator-norm event. -/
 theorem mgs_of_adamw (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu : Exp}
-    {uG : ℝ} (Hm : PMAdam Mt A r mu uG) (hop : PMHop Mt Lb E) :
+    {uG : ℝ} (Hm : PMAdamW Mt A r mu uG) (hop : PMHop Mt Lb E) :
     ∃ gE sE tE gW sW tW bG : ℝ → ℝ,
       MGs Mt Lb E (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) (max 0 uG) gE sE tE gW sW tW bG := by
-  obtain ⟨b1, b2, ε, t, mE, mW, mG, hb1, hb, hb2, hε, ht, aE, aW, aG, uE, uW, uG'⟩ := Hm.adam
+  obtain ⟨b1, b2, t, mE, mW, mG, hb1, hb, hb2, ht, aE, aW, aG, uE, uW, uG'⟩ := Hm.adam
   set β := Actions.adamBound b1 b2
   have hB : 0 ≤ β := Actions.adamBound_nonneg hb1 hb hb2
-  have hmG : ∀ N, 0 ≤ mG N := fun N => by
-    obtain ⟨η, wd, hη, -⟩ := aG 0
-    exact (abs_nonneg _).trans (hη t ht le_rfl N).1
+  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0) hb1 hb hb2 ht N).2
   have pu := fun N => gOp_nonneg (Mt.Wu 0) N
   have pd := fun N => gOp_nonneg (Mt.Wd 0) N
   have su := fun N => awS_nonneg (Mt.Wu 0) β t mW N
@@ -212,29 +210,25 @@ theorem mgs_of_adamw (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ
   have hf := ub_fan Hm.hd0 Hm.hn (w := 0) (by rw [v0]) (by rw [v0]; linarith)
   have hgE : UB (gOp Mt.We) 0 := (ub_gOp Mt.We hk hs hf).mono (by norm_num)
   have uEw := ub_aw (t := t) (u := 0) hgE fun c => (ub_gEnt Mt.We _ hk (ub_sq_mul2 c β hm') hd2).mono (by norm_num)
-  have hu := ub_hidden Hm.hm Hm.hn Hm.ku Hm.su uW
-  have hd := ub_hidden Hm.hn Hm.hm Hm.kd Hm.sd uW
-  have uu := ub_aw (t := t) (hu 1 β).1 fun c => (hu c β).2.2
-  have ud := ub_aw (t := t) (hd 1 β).1 fun c => (hd c β).2.2
+  have uu := ub_hidden_aw Hm.hm Hm.hn Hm.ku Hm.su uW t β
+  have ud := ub_hidden_aw Hm.hn Hm.hm Hm.kd Hm.sd uW t β
   rw [max_self] at uEw
   refine ⟨gOp Mt.We, awS Mt.We β t mE, awT Mt.We β t mE, fun N => gOp (Mt.Wu 0) N + gOp (Mt.Wd 0) N,
     fun N => awS (Mt.Wu 0) β t mW N + awS (Mt.Wd 0) β t mW N, fun N => awT (Mt.Wu 0) β t mW N + awT (Mt.Wd 0) β t mW N,
     fun N => 4 + 3 * t * mG N * β,
-    { e := fun N ω hω => awLay_gains (Wx := fun _ => Mt.We) (l := 0) aE hb1 hb hb2 hε ht ⟨rfl, rfl⟩ ω (Hm.pos N).2.1
+    { e := fun N ω hω => awLay_gains (Wx := fun _ => Mt.We) (l := 0) aE hb1 hb hb2 ht ⟨rfl, rfl⟩ ω (Hm.pos N).2.1
         (Hm.pos N).1 (hop N ω hω).1
-      u := fun N ω hω l hl => (awLay_gains (aW l).1 hb1 hb hb2 hε ht (Hm.blk l).1 ω (Hm.pos N).2.2 (Hm.pos N).2.1
+      u := fun N ω hω l hl => (awLay_gains (aW l).1 hb1 hb hb2 ht (Hm.blk l).1 ω (Hm.pos N).2.2 (Hm.pos N).2.1
         ((hop N ω hω).2 l hl).1).mono (by linarith [pd N]) (by linarith [sd N]) (by linarith [td N])
-      d := fun N ω hω l hl => (awLay_gains (aW l).2 hb1 hb hb2 hε ht (Hm.blk l).2 ω (Hm.pos N).2.1 (Hm.pos N).2.2
+      d := fun N ω hω l hl => (awLay_gains (aW l).2 hb1 hb hb2 ht (Hm.blk l).2 ω (Hm.pos N).2.1 (Hm.pos N).2.2
         ((hop N ω hω).2 l hl).2).mono (by linarith [pu N]) (by linarith [su N]) (by linarith [tu N])
-      gm := fun N ω _ l _ a => by
-        obtain ⟨η, wd, hη, hs⟩ := aG l
-        exact awVec_entries hs hb1 hb hb2 hε ht mG hη N ω a
+      gm := fun N ω _ l _ a => (awVec_bound (aG l) hb1 hb hb2 ht N).1 ω a
       nn := fun N => ⟨gOp_nonneg _ _, awS_nonneg _ _ _ _ _, awT_nonneg _ _ _ _ _, by linarith [pu N, pd N],
         by linarith [su N, sd N], by linarith [tu N, td N], by have := hmG N; positivity⟩
       ue := ⟨hgE, uEw.1, uEw.2⟩
-      ug := (hu 1 β).1.add (hd 1 β).1
-      us := uu.1.add ud.1
-      ut := uu.2.add ud.2
+      ug := uu.1.add ud.1
+      us := uu.2.1.add ud.2.1
+      ut := uu.2.2.add ud.2.2
       ub := ub_awVec uG' t β }⟩
 
 /-! ### the theorem -/
@@ -242,13 +236,13 @@ theorem mgs_of_adamw (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ
 /-- The operator-norm event of all the transformer's init matrices. -/
 def PTHop (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop := PAHop Mt.toPNAttn Lb E ∧ PMHop Mt Lb E
 
-/-- The transformer's hypotheses: the attention layers' (`PAAdam`), the embedding's and the MLP's (`PMAdam`), L(N) ≥ 1
+/-- The transformer's hypotheses: the attention layers' (`PAAdamW`), the embedding's and the MLP's (`PMAdamW`), L(N) ≥ 1
     blocks Θ(N^depth), the branch multiplier k² O(N^(2 val kexp)), the norms' ε > 0 and an activation with |φ a| ≤ |a|
     and a Lipschitz constant (relu, gelu: `actOK_relu`, `actOK_gelu`). -/
-structure PTAdam (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (A : Finset String) (r : String → ℝ) (mu kexp : Exp)
+structure PTAdamW (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (A : Finset String) (r : String → ℝ) (mu kexp : Exp)
     (uG : ℝ) : Prop where
-  attn : PAAdam Mt.toPNAttn A r mu uG
-  mlp : PMAdam Mt A r mu uG
+  attn : PAAdamW Mt.toPNAttn A r mu uG
+  mlp : PMAdamW Mt A r mu uG
   pos : ∀ N, 0 < Lb N
   hL : SizeTheta A r Lb (PreNorm.depth 1)
   kres : Upper A r (fun N => Mt.kres N ^ 2) kexp
@@ -256,7 +250,7 @@ structure PTAdam (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (A : Finset String
   act : ∃ Lφ, ActOK Mt.φ Lφ
 
 /-- **The trained transformer stack at alpha = 1, AdamW, no orthogonality hypothesis.** For every network of the shape
-    (`PNTf`: plain or QK-norm attention with a fixed head count H, any activation of `ActOK`) whose hypotheses `PTAdam`
+    (`PNTf`: plain or QK-norm attention with a fixed head count H, any activation of `ActOK`) whose hypotheses `PTAdamW`
     hold with the engine's alpha = 1 scales (hidden learning rate width^-1, branch multiplier depth^-1, gains' learning
     rates O(1), score multiplier O(1/n)), on any event E where the init matrices have their operator-norm bounds
     (`PTHop`), and every input bound Cx: there are constants S and Xs such that at every width N ≥ 1, every draw of E,
@@ -264,7 +258,7 @@ structure PTAdam (Mt : PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (A : Finset String
     the trained stream after t AdamW steps (ANY gradient sequences) moves from the init stream by mxs ≤ S at every one of
     the 2L(N) sublayers, and the init stream stays within mxs ≤ Xs. -/
 theorem tf_trained_one (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
-    (Ht : PTAdam Mt Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0) (hop : PTHop Mt Lb E) (Cx : ℝ) :
+    (Ht : PTAdamW Mt Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0) (hop : PTHop Mt Lb E) (Cx : ℝ) :
     ∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ), (∀ i, ms (d0 N) (X i) ≤ Cx) →
       ∀ j ≤ 2 * Lb N, mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S ∧
         mxs T (n N) (Mt.fwd false N ω X j) ≤ Xs := by

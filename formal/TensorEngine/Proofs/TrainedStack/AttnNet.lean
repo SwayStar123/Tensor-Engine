@@ -225,9 +225,9 @@ def PAHop (Ma : PNAttn Ω n H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Pr
 
 /-- The attention layers' hypotheses along the ray: the width n Θ(N^width), the engine's scales (multipliers O(1), init
     sd² O(N^-width), κ² n² O(1): the score multiplier 1/D at a fixed head count), QK-norm's ε > 0, and AdamW's executed
-    steps of every matrix and gain vector (`AWLay`, `AWVec`: any gradient sequences, learning-rate and decay schedules)
+    steps of every matrix and gain vector (`AWLay`, `AWVec`: any gradient sequences, schedules and Adam ε(N) ≥ 0)
     with learning rates |η| ≤ m: m² O(N^(2 val mu)) for the matrices, O(N^uG) for the gain vectors. -/
-structure PAAdam (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ) (mu : Exp) (uG : ℝ) : Prop where
+structure PAAdamW (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ) (mu : Exp) (uG : ℝ) : Prop where
   pos : ∀ N, 0 < n N
   hn : SizeTheta A r n (PreNorm.width 1)
   blk : ∀ l, ((Ma.Wq l).kf = (Ma.Wq 0).kf ∧ (Ma.Wq l).sd = (Ma.Wq 0).sd) ∧
@@ -244,10 +244,10 @@ structure PAAdam (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ)
   so : Upper A r (fun N => (Ma.Wo 0).sd N ^ 2) (PreNorm.width (-1/2))
   hκ : Upper A r (fun N => (Ma.κ N * n N) ^ 2) one
   hqk : ∀ ε, Ma.qk = some ε → 0 < ε
-  adam : ∃ (b1 b2 ε : ℝ) (t : ℕ) (mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
-    (∀ l, AWLay (Ma.Wq l) b1 b2 ε t mW ∧ AWLay (Ma.Wk l) b1 b2 ε t mW ∧ AWLay (Ma.Wv l) b1 b2 ε t mW ∧
-      AWLay (Ma.Wo l) b1 b2 ε t mW) ∧
-    (∀ l, AWVec (Ma.gn l) b1 b2 ε t mG ∧ AWVec (Ma.gq l) b1 b2 ε t mG ∧ AWVec (Ma.gk l) b1 b2 ε t mG) ∧
+  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
+    (∀ l, AWLay (Ma.Wq l) b1 b2 t mW ∧ AWLay (Ma.Wk l) b1 b2 t mW ∧ AWLay (Ma.Wv l) b1 b2 t mW ∧
+      AWLay (Ma.Wo l) b1 b2 t mW) ∧
+    (∀ l, AWVec (Ma.gn l) b1 b2 t mG ∧ AWVec (Ma.gq l) b1 b2 t mG ∧ AWVec (Ma.gk l) b1 b2 t mG) ∧
     Upper A r (fun N => mW N ^ 2) mu ∧ UB (fun N => mG N ^ 2) uG
 
 /-- **The attention layers' gains from AdamW's histories**: on the operator-norm event, with the engine's scales the
@@ -255,10 +255,10 @@ structure PAAdam (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ)
     learning rate width^-1; the decay keeps a multiple of the init matrix), the gain vectors' changes O(N^max(0, uG))
     squared. -/
 theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {mu : Exp} {uG : ℝ}
-    (Ha : PAAdam Ma A r mu uG) (hop : PAHop Ma Lb E) :
+    (Ha : PAAdamW Ma A r mu uG) (hop : PAHop Ma Lb E) :
     ∃ gW sW tW bG : ℝ → ℝ,
       AGs Ma Lb E (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) (max 0 uG) gW sW tW bG := by
-  obtain ⟨b1, b2, ε, t, mW, mG, hb1, hb, hb2, hε, ht, aW, aG, uW, uG'⟩ := Ha.adam
+  obtain ⟨b1, b2, t, mW, mG, hb1, hb, hb2, ht, aW, aG, uW, uG'⟩ := Ha.adam
   set β := Actions.adamBound b1 b2
   have hB : 0 ≤ β := Actions.adamBound_nonneg hb1 hb hb2
   set Ws : List (ℕ → LinLayer Ω n n) := [Ma.Wq, Ma.Wk, Ma.Wv, Ma.Wo]
@@ -266,34 +266,28 @@ theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (
   set sW : ℝ → ℝ := fun N => (Ws.map fun W => awS (W 0) β t mW N).sum
   set tW : ℝ → ℝ := fun N => (Ws.map fun W => awT (W 0) β t mW N).sum
   -- one matrix kind: its gains, at most the sums
-  have kind : ∀ W ∈ Ws, (∀ l, AWLay (W l) b1 b2 ε t mW) → (∀ l, (W l).kf = (W 0).kf ∧ (W l).sd = (W 0).sd) →
+  have kind : ∀ W ∈ Ws, (∀ l, AWLay (W l) b1 b2 t mW) → (∀ l, (W l).kf = (W 0).kf ∧ (W l).sd = (W 0).sd) →
       ∀ N, ∀ ω : Ω N, ∀ l, Trained.OpBound (n N) (n N) (64 * (W l).sd N ^ 2) ((W l).W0' N ω) →
         Gains ((W l).kf N) ((W l).W0' N ω) ((W l).G N ω) ((W l).ΔW N ω) (gW N) (sW N) (tW N) := by
     intro W hW ha hblk N ω l hop1
     have le : ∀ f : (ℕ → LinLayer Ω n n) → ℝ, (∀ W', 0 ≤ f W') → f W ≤ (Ws.map f).sum := fun f hf =>
       List.single_le_sum (fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact hf W')
         _ (List.mem_map_of_mem hW)
-    exact (awLay_gains (ha l) hb1 hb hb2 hε ht (hblk l) ω (Ha.pos N) (Ha.pos N) hop1).mono
+    exact (awLay_gains (ha l) hb1 hb hb2 ht (hblk l) ω (Ha.pos N) (Ha.pos N) hop1).mono
       (le (fun W' => gOp (W' 0) N) fun W' => gOp_nonneg _ N) (le (fun W' => awS (W' 0) β t mW N) fun W' => awS_nonneg _ β t mW N)
       (le (fun W' => awT (W' 0) β t mW N) fun W' => awT_nonneg _ β t mW N)
   have ub : ∀ W ∈ Ws, Upper A r (fun N => (W 0).kf N ^ 2) one → Upper A r (fun N => (W 0).sd N ^ 2) (PreNorm.width (-1/2)) →
       UB (gOp (W 0)) 0 ∧ UB (awS (W 0) β t mW) (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) ∧
         UB (awT (W 0) β t mW) (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) := fun W _ hk hs =>
-    have h := ub_hidden Ha.hn Ha.hn hk hs uW
-    have u := ub_aw (t := t) (h 1 β).1 fun c => (h c β).2.2
-    ⟨(h 1 β).1, u.1, u.2⟩
+    ub_hidden_aw Ha.hn Ha.hn hk hs uW t β
   have uq := ub Ma.Wq (by simp [Ws]) Ha.kq Ha.sq
   have uk := ub Ma.Wk (by simp [Ws]) Ha.kk Ha.sk
   have uv := ub Ma.Wv (by simp [Ws]) Ha.kv Ha.sv
   have uo := ub Ma.Wo (by simp [Ws]) Ha.ko Ha.so
-  have bnd : ∀ {k : ℝ → ℕ} (g : ℕ → GainVec Ω k), (∀ l, AWVec (g l) b1 b2 ε t mG) →
-      ∀ N (ω : Ω N) l a, |(g l).G N ω a| + |(g l).Δ N ω a| ≤ 4 + 3 * t * mG N * β := by
-    intro k g sel N ω l a
-    obtain ⟨η, wd, hη, hs⟩ := sel l
-    exact awVec_entries hs hb1 hb hb2 hε ht mG hη N ω a
-  have hmG : ∀ N, 0 ≤ mG N := fun N => by
-    obtain ⟨η, wd, hη, -⟩ := (aG 0).1
-    exact (abs_nonneg _).trans (hη t ht le_rfl N).1
+  have bnd : ∀ {k : ℝ → ℕ} (g : ℕ → GainVec Ω k), (∀ l, AWVec (g l) b1 b2 t mG) →
+      ∀ N (ω : Ω N) l a, |(g l).G N ω a| + |(g l).Δ N ω a| ≤ 4 + 3 * t * mG N * β :=
+    fun g sel N ω l a => (awVec_bound (sel l) hb1 hb hb2 ht N).1 ω a
+  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0).1 hb1 hb hb2 ht N).2
   refine ⟨gW, sW, tW, fun N => 4 + 3 * t * mG N * β,
     { q := fun N ω hω l hl => kind Ma.Wq (by simp [Ws]) (fun l => (aW l).1) (fun l => (Ha.blk l).1) N ω l (hop N ω hω l hl).1
       k := fun N ω hω l hl => kind Ma.Wk (by simp [Ws]) (fun l => (aW l).2.1) (fun l => (Ha.blk l).2.1) N ω l

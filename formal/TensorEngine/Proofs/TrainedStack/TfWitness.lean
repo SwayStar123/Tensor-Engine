@@ -149,7 +149,7 @@ theorem lr_wd (a N : ℝ) : c * N ^ a * (w * (N ^ a)⁻¹) = c * w ∨ c * N ^ a
 theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
     (hcw : 0 ≤ c * w ∧ c * w ≤ 2) {qk : Option ℝ} (hqk : ∀ e, qk = some e → 0 < e) {φ : ℝ → ℝ} {Lφ : ℝ}
     (hφ : ActOK φ Lφ) (g : Grad H) :
-    PTAdam (net H b1 b2 ε t c w qk φ g) Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0 := by
+    PTAdamW (net H b1 b2 ε t c w qk φ g) Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0 := by
   have hsd : Upper A r (fun N => ((fun N : ℝ => N ^ (-(1 / 2 : ℝ))) N) ^ 2) (PreNorm.width (-1/2)) :=
     upper_rpow_sq (-(1 / 2)) _ (by rw [Witness.val_width]; push_cast; ring)
   have hW : Upper A r (fun N => (fun N : ℝ => |c * N ^ (-1 : ℝ)|) N ^ 2) (PreNorm.width (-1)) :=
@@ -166,18 +166,18 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
     rw [one_div, inv_mul_cancel₀ this.ne', val_one]
     simp
   -- every layer's history is AdamW on its gradients
-  have sched : ∀ a : ℝ, ∀ s, 1 ≤ s → s ≤ t → ∀ N : ℝ, |(fun (_ : ℕ) (N : ℝ) => c * N ^ a) s N| ≤ |c * N ^ a| ∧
-      0 ≤ c * N ^ a * (w * (N ^ a)⁻¹) ∧ c * N ^ a * (w * (N ^ a)⁻¹) ≤ 2 := fun a s _ _ N => by
+  have sched : ∀ a : ℝ, Sched (fun _ N => c * N ^ a) (fun _ N => w * (N ^ a)⁻¹) t fun N => |c * N ^ a| :=
+    fun a s _ _ N => by
     refine ⟨le_rfl, ?_⟩
     rcases lr_wd c w a N with h | h <;> rw [h] <;> constructor <;> linarith [hcw.1, hcw.2]
   have st : ∀ {m' nn : ℝ → ℕ} (sd : ℝ → ℝ) (Z : ∀ N, Fin (m' N) → Fin (nn N) → Om H N → ℝ) (a : ℝ)
       (gg : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ),
-      AWLay (lay H b1 b2 ε t c w sd Z a gg) b1 b2 ε t fun N => |c * N ^ a| :=
-    fun sd Z a gg => ⟨fun _ N => c * N ^ a, fun _ N => w * (N ^ a)⁻¹, sched a,
+      AWLay (lay H b1 b2 ε t c w sd Z a gg) b1 b2 t fun N => |c * N ^ a| :=
+    fun sd Z a gg => ⟨fun _ N => c * N ^ a, fun _ N => w * (N ^ a)⁻¹, fun _ => ε, sched a, fun _ => hε,
       fun N ω i j => gg N ω i.1 j.1, fun N ω i j => ⟨rfl, rfl⟩⟩
   have gv : ∀ {m' : ℝ → ℕ} (gg : ∀ N, Om H N → ℕ → ℕ → ℕ → ℝ),
-      AWVec (gvec H b1 b2 ε t c w (m' := m') gg) b1 b2 ε t fun N => |c * N ^ (0 : ℝ)| :=
-    fun gg => ⟨fun _ N => c * N ^ (0 : ℝ), fun _ N => w * (N ^ (0 : ℝ))⁻¹, sched 0,
+      AWVec (gvec H b1 b2 ε t c w (m' := m') gg) b1 b2 t fun N => |c * N ^ (0 : ℝ)| :=
+    fun gg => ⟨fun _ N => c * N ^ (0 : ℝ), fun _ N => w * (N ^ (0 : ℝ))⁻¹, fun _ => ε, sched 0, fun _ => hε,
       fun N ω j => gg N ω j.1 0, fun N ω j => ⟨rfl, rfl⟩⟩
   exact
     { attn :=
@@ -186,15 +186,15 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
           sq := hsd, sk := hsd, sv := hsd, so := hsd
           hκ := hκ
           hqk := hqk
-          adam := ⟨b1, b2, ε, t, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, hε, ht,
+          adam := ⟨b1, b2, t, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, ht,
             fun l => ⟨st _ _ _ _, st _ _ _ _, st _ _ _ _, st _ _ _ _⟩, fun l => ⟨gv _, gv _, gv _⟩, hW, hG⟩ }
       mlp :=
         { pos := fun N => ⟨by simp [d0], hnpos N, hnpos N⟩, hd0 := theta_d0, hn := hn, hm := hn
           blk := fun l => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
           kE := upper_const_sq 1, ku := upper_const_sq 1, kd := upper_const_sq 1
           sE := upper_const_sq 1, su := hsd, sd := hsd
-          adam := ⟨b1, b2, ε, t, fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|,
-            hb1, hb, hb2, hε, ht, st _ _ _ _, fun l => ⟨st _ _ _ _, st _ _ _ _⟩, fun l => gv _, hE, hW, hG⟩ }
+          adam := ⟨b1, b2, t, fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|,
+            hb1, hb, hb2, ht, st _ _ _ _, fun l => ⟨st _ _ _ _, st _ _ _ _⟩, fun l => gv _, hE, hW, hG⟩ }
       pos := fun N => Nat.succ_pos _
       hL := theta_L
       kres := upper_kres_one

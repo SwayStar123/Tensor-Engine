@@ -76,7 +76,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.opG_gains", "Rules.TrainedDeep.gain1_bounds", "Rules.TrainedDeep.attnEnv_ags",
     "Rules.TrainedDeep.ub_hidden", "Rules.TrainedDeep.awSeq_decomp", "Rules.TrainedDeep.aw_bounds",
     "Rules.TrainedDeep.ms_lin_aw", "Rules.TrainedDeep.lay_gains_aw", "Rules.TrainedDeep.awVec_entries",
-    "Rules.TrainedDeep.awLay_gains", "Rules.TrainedDeep.ub_aw", "Rules.TrainedDeep.ub_awVec", "Rules.TrainedDeep.ags_of_adamw",
+    "Rules.TrainedDeep.awLay_gains", "Rules.TrainedDeep.awVec_bound", "Rules.TrainedDeep.ub_aw",
+    "Rules.TrainedDeep.ub_hidden_aw", "Rules.TrainedDeep.ub_awVec", "Rules.TrainedDeep.ags_of_adamw",
     "Rules.TrainedDeep.PNTf.fwd_init", "Rules.TrainedDeep.PNTf.fwd_trained", "Rules.TrainedDeep.mlpEnv_mgs",
     "Rules.TrainedDeep.mgs_of_adamw", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
     "Rules.TrainedDeep.measure_ptEvent_compl", "Rules.TrainedDeep.tf_trained_one_natural",
@@ -520,13 +521,14 @@ _TF = (
     "embedded tokens, then the 2L(N) sublayers x <- x + k f(x); `fwd false` with every layer at its init (gains 1), "
     "`fwd true` with every layer at init + grown part + step: the executed network after t optimizer steps. The two are "
     "the base stream and the base stream plus the change of the EXACT pair stack (`fwd_init`, `fwd_trained`). "
-    "HYPOTHESES (`PTAdam`, alpha = 1): sizes d0 Θ(1), n and m Θ(N^width), L Θ(N^depth); the engine's scales for "
+    "HYPOTHESES (`PTAdamW`, alpha = 1): sizes d0 Θ(1), n and m Θ(N^width), L Θ(N^depth); the engine's scales for "
     "`deep_transformer(scale_heads=False)` (multipliers O(1); init sd² O(1) for the embedding, O(N^-width) for every block "
     "matrix; κ² n² O(1), the engine's score factor n^-1; k² O(N^-2 depth), the residual factor L^-1); QK-norm's eps > 0; "
     "every matrix and gain vector stepped by ADAMW as `torch_optim.EngineOptimizer` executes it (decay by 1 - η λ, then "
-    "Adam's direction; λ = 0 is Adam) for t >= 1 steps of ANY gradient sequences and schedules with |η| <= m and "
-    "0 <= η λ <= 2: m O(1) for the embedding and every gain, O(N^-width) for every block matrix (the engine's decay "
-    "n for the block matrices and 1 for the rest keeps η λ O(1)). "
+    "Adam's direction; λ = 0 is Adam) for t >= 1 steps of ANY gradient sequences, schedules and Adam eps(N) >= 0 per "
+    "layer (the engine's eps scales with width and depth) with |η| <= m and 0 <= η λ <= 2 at every step: m O(1) for the "
+    "embedding and every gain, O(N^-width) for every block matrix (the engine's decay n for the block matrices and 1 "
+    "for the rest makes η λ the base lr times the base decay, which must be at most 2). "
     "GAUSSIAN INIT (`PTIsGauss`, `PTLaw`): every init matrix is sd times a matrix of independent standard Gaussians; the "
     "operator-norm event E (`PTEvent`) is the intersection of the 6L + 1 per-matrix events. ")
 
@@ -554,7 +556,7 @@ PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
-  Rules.TrainedDeep.PTAdam Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
+  Rules.TrainedDeep.PTAdamW Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
   ∀ (Z : Rules.TrainedDeep.PTZ Ω d0 n m), Rules.TrainedDeep.PTIsGauss Mt Lb Z → Rules.TrainedDeep.PTLaw Lb Z → ∀ Cx : ℝ,
   (∃ S Xs : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
     (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) → ∀ j ≤ 2 * Lb N,
@@ -569,7 +571,7 @@ _TW = "Rules.TrainedDeep.TfWitness"
 PRENORM_TRANSFORMER_TRAINED_NONVACUOUS = Claim(
     name="prenorm_transformer_trained_nonvacuous",
     used_by=("the satisfiability of `prenorm_transformer_trained_alpha_one`'s hypotheses on a ray where width and depth grow, "
-             "for Adam on any gradients"),
+             "for AdamW on any gradients"),
     statement=("For every fixed head count H >= 1, plain or QK-norm attention (eps > 0), every activation of `ActOK` (relu, "
                "gelu), Adam's betas and eps, t >= 1 steps, learning-rate and decay constants c, w with 0 <= c w <= 2 and EVERY "
                "gradient family (`TfWitness.Grad`: "
