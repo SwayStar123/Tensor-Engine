@@ -8,11 +8,11 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 The tenth follow-up of `docs/research/hdepth_one_step.md` asks for ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², Q_j the init
 attention map on the Adam-moved stream. Not proved for gradient histories and no counterexample: on the shipped
 `deep_transformer` path (`experiments/attention_coherence.py`; float64, imposed α = ½, Adam without decay, one batch of
-8 × 32 tokens, lr 0.003, 1 and 3 steps, three seeds, widths 64–256, L ≤ 128) the full-depth ratio L‖Σ Q_j‖²/Σ D_j² is
-0.8–1.6 against 0.74–1.4 with random block signs (cross terms O(1), not growing), its prefix maximum 1.4–2.9, and Lean's
-per-token form over all attention and MLP writes 1.4–2.9; replacing every block's map by block 0's grows like L
-(1.6 → 43). The Gram certificate L λ_max(B) instead rises with depth at fixed width (2.4 → 5.3 from L = 4 to 128 at
-width 64; 3.4–3.7 at L = 64, width 128). It cannot be depth-uniform at a fixed size: B has rank ≤ T n, so
+8 × 32 tokens, lr 0.003, 1 and 3 steps, three seeds; L ≤ 128 at width 64, ≤ 64 at 128, ≤ 32 at 256) the full-depth ratio L‖Σ Q_j‖²/Σ D_j² is
+0.8–1.7 against 0.7–1.4 with random block signs (cross terms O(1), not growing), its prefix maximum 1.4–2.9, and Lean's
+per-token form over all attention and MLP writes 1.3–2.9; replacing every block's map by block 0's grows like L
+(1.6 → 46–67). The Gram certificate L λ_max(B) instead rises with depth at fixed width (1.8–2.4 → 5.3–5.8 from L = 4
+to 128 at width 64; 3.4–3.7 at L = 64, width 128). It cannot be depth-uniform at a fixed size: B has rank ≤ T n, so
 λ_max(B) ≥ tr B/(T n) (Lean `alpha_half_certificate_depth`). The recursion needs only the prefix bound, and with
 remainders after γ Q_j summing to O(1) and O(1) own-change depth sums it bounds the exact transformer's displacement
 (Lean `prenorm_transformer_alpha_half_reduction`). The engine's α = ½ decay (lr·wd depth-independent) moves every
