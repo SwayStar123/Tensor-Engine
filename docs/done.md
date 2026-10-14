@@ -1,4 +1,18 @@
 # Done
+- **P0.10.8 obstructed capture export (2026-10-14).** Obstructed capture makes the parameter lr undetermined and removes
+  its disproved capture contract from parameter and global assumptions; loaded corrections are monomials at positive
+  updates.
+- **P0.10.8 capture review fixes (2026-10-14).** Depth-tied parameters no longer receive the independent-layer descent
+  certificate; activation mean laws use exact transform metadata, primitive branches have direct tests, and sums do
+  not assume that co-leading shared means survive cancellation.
+- **P0.10.8 Muon input-capture certificates (2026-10-14).** `Derivation.capture` covers each Muon parameter with own-input,
+  population, persistence and depth obligations. Each is derived, conditional, obstructed (with the +z/2 lr
+  correction) or undetermined. They come from per-primitive input-law rules and the loss's position invariances.
+  The external sixth and seventh follow-ups were checked, and shipped-path κ_in was measured on three frontier
+  replicas, full-rank and rank-capped. Rule A and descent are proved in Lean for the executed `Ops.orthogonalise`, with
+  the softmax key invariance, the momentum ledger and Kantorovich (`Proofs/Capture.lean`). The certificates are
+  exported in `Rule.capture`.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment

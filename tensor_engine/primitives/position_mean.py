@@ -1,5 +1,6 @@
 """Fixed-count position means: scale-preserving linear reductions."""
 from .. import rules
+from ..capture import averaged
 from .base import POSITION, Primitive, passes
 
 
@@ -38,6 +39,9 @@ class PositionMean(Primitive):
             raise ValueError(f"{name}: position_mean requires exactly the verified position axis")
         return graph._op(PositionMean.kind, (x,), x.dims, name, mean_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced)
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[0])
 
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
