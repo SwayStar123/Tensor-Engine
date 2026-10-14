@@ -266,13 +266,26 @@ def executed_scale(op, ctx) -> float:
     return op.attrs["base_scale"] * ctx.factor(op)
 
 
-def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None):
+def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None, configuration=None,
+          token_ids=None, update_state: bool = False):
     """Top-k routing: per position, the k members with the largest ``scores + bias`` (``bias``: a non-gradient
     selection bias, e.g. a load-balancing bias; it changes the selection only), weights w = scores of the selected
     (divided by their sum if ``normalize``) times ``scale``, and the weighted sum of their ``values``.
+    Balancing state is updated only when the caller explicitly passes ``update_state=True`` (normally
+    ``update_state=module.training``).
     scores (..., N), values (..., N, d) -> (..., d)."""
     from .. import torch_ops
-    return torch_ops.route(scores, values, k, normalize, scale, bias=bias)
+    if configuration is not None and bias is not None:
+        raise ValueError("route: pass either bias or configuration, not both")
+    index = None
+    if update_state and configuration is None:
+        raise ValueError("route: update_state requires a routing configuration")
+    if configuration is not None:
+        index = configuration.selection(scores, k, token_ids)
+    out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
+    if update_state:
+        configuration.observe(index, scores, k)
+    return out
 
 
 # ----- the MoE block the conformance cases measure -------------------------------------------------------------------
