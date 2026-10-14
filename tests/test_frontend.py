@@ -11,6 +11,7 @@ from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
                                     _symbolic_trace, trace)
+from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
@@ -3207,6 +3208,50 @@ def test_rotary_negation_preserves_outputs_and_gradients(form):
 
     traced = trace(Rotary, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     assert any(op.kind == "scale" and op.attrs.get("base_factor", 0) < 0 for op in traced.graph.ops)
+
+
+def test_rope_marker_rejects_an_odd_rotary_dimension_during_trace():
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            return rotary(self.proj(x))
+
+    with pytest.raises(ValueError, match=r"rope: rotary feature dimension must be even, got 3"):
+        trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (3, 5), {"x": "BTF"})
+
+
+def test_rope_marker_preserves_fractional_position_scale():
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            return rotary(self.proj(x), position_scale=1.5)
+
+    traced = trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (4, 8), {"x": "BTF"}, check=True)
+    rope = next(op for op in traced.graph.ops if op.kind == "rope")
+    assert rope.attrs["position_scale"] == 1.5
+
+
+@pytest.mark.parametrize("literal", ["inverse", "position_scale"])
+def test_rope_marker_rejects_literals_that_differ_between_builds(literal):
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            inverse = self.width == 8 if literal == "inverse" else False
+            position_scale = 1 if literal == "inverse" or self.width == 8 else 1.5
+            return rotary(self.proj(x), inverse=inverse, position_scale=position_scale)
+
+    with pytest.raises(FrontendError, match=rf"rope.*{literal} differs between builds"):
+        trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (8, 16), {"x": "BTF"}, check=False)
 
 
 def test_feature_slice_resolves_fx_bounds_in_each_build():
