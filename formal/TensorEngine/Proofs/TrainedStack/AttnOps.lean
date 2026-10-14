@@ -10,8 +10,8 @@
    * a dot product's change (`dot_change_sq`). -/
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import TensorEngine.Proofs.TrainedAttention.Det
 import TensorEngine.Proofs.TrainedDeep.BasicClaims
-import TensorEngine.Proofs.TrainedAttention.NormDet
 
 open Finset
 

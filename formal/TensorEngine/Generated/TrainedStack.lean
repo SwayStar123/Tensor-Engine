@@ -3,11 +3,8 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.HasLaw
-import TensorEngine.Proofs.TrainedStack.Witness
-import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
-import TensorEngine.Proofs.TrainedStack.WitnessGain
 open MeasureTheory
 open ProbabilityTheory
 
