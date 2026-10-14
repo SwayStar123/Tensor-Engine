@@ -10,7 +10,7 @@ import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 import TensorEngine.Proofs.TrainedStack.HalfSym
-import TensorEngine.Proofs.TrainedStack.HalfTf
+import TensorEngine.Proofs.TrainedStack.HalfWitness
 open MeasureTheory
 open ProbabilityTheory
 
@@ -426,5 +426,37 @@ def prenorm_transformer_alpha_half_cross_identity : Prop :=
         ≤ b / ((2 * Lb N : ℕ) : ℝ) * ∑ j ∈ Finset.range J, Real.sqrt (Rules.TrainedDeep.mxs T (n N) (Mt.chg N ω X j))
           * Real.sqrt (Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range j, Mt.kres N * Mt.prop N ω X l i c))) →
       ∀ j ≤ 2 * Lb N, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S
+
+/-- The witness transformer of `prenorm_transformer_hypotheses_satisfiable` with the branch multiplier N^-1/2 (`TfWitness.netHalf`; width H (ceil(N) + 1), L = ceil(N) + 1 blocks, Gaussian init at the engine's scales, block learning rate c N^-1 and decay w N, 0 <= c w <= 2, every gradient family) satisfies `PTAdamW` at alpha = 1/2 and, on its Gaussian operator-norm event, the conclusion of `prenorm_transformer_alpha_half_cross` holds for it. The own sums and the cross bound remain hypotheses on the draw; no positive stream displacement is claimed.
+    Used by: the satisfiability of `prenorm_transformer_alpha_half_cross`'s hypotheses on the network and its schedules, on a ray where width and depth grow, for AdamW on any gradients. -/
+def prenorm_transformer_alpha_half_satisfiable_identity : Prop :=
+  ∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 < ε → ∀ (t : ℕ), 1 ≤ t →
+    ∀ (c w : ℝ), 0 ≤ c * w → c * w ≤ 2 → ∀ (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ),
+    Rules.TrainedDeep.ActOK φ Lφ → ∀ (g : Rules.TrainedDeep.TfWitness.Grad H) (Cx c2 b : ℝ), 0 ≤ b →
+    Rules.TrainedDeep.PTAdamW (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g) Rules.TrainedDeep.Witness.Lb
+      Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) 0 ∧
+    ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb (Rules.TrainedDeep.TfWitness.zs H) N,
+      ∀ (T : ℕ) (X : Fin T → Fin (Rules.TrainedDeep.Witness.d0 N) → ℝ),
+      (∀ i, Rules.TrainedDeep.ms (Rules.TrainedDeep.Witness.d0 N) (X i) ≤ Cx) →
+      (∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N,
+        (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N ^ 2 * Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N)
+          (Rules.TrainedDeep.subsum ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).blocks T N ω)
+            ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N) ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).emb false N ω X)
+            ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).s0 N ω X) j 0)
+        + (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N ^ 2 * Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N)
+          (Rules.TrainedDeep.subsum ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).blocks T N ω)
+            ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N) ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).emb false N ω X)
+            ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).s0 N ω X) j 1) ≤ c2) →
+      (∀ J ≤ 2 * Rules.TrainedDeep.Witness.Lb N, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN
+          (fun c' => ∑ l ∈ Finset.range j, (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N
+            * (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).prop N ω X l i c')
+          (fun c' => (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N * (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).prop N ω X j i c')
+        ≤ b / ((2 * Rules.TrainedDeep.Witness.Lb N : ℕ) : ℝ) * ∑ j ∈ Finset.range J,
+          Real.sqrt (Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N) ((Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).chg N ω X j))
+          * Real.sqrt (Rules.TrainedDeep.ms (Rules.TrainedDeep.TfWitness.nW H N) (fun c' => ∑ l ∈ Finset.range j,
+            (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).kres N * (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).prop N ω X l i c'))) →
+      ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N, Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N)
+        (fun i a => (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd true N ω X j i a
+          - (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd false N ω X j i a) ≤ S
 
 end TensorEngine

@@ -12,7 +12,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
                                  "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
                                  "TensorEngine.Proofs.TrainedStack.TfWitness", "TensorEngine.Proofs.TrainedStack.SubWitness",
                                  "TensorEngine.Proofs.TrainedStack.WitnessGain",
-                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfTf")
+                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
@@ -65,7 +65,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.orth_prefix", "Rules.TrainedDeep.linear_neg", "Rules.TrainedDeep.attn_flipO",
     "Rules.TrainedDeep.mlp_flipB", "Rules.TrainedDeep.PNTf.TfSym.out", "Rules.TrainedDeep.PNTf.TfSym.emb_eq",
     "Rules.TrainedDeep.PNTf.TfSym.fwd", "Rules.TrainedDeep.PNTf.TfSym.out_flip", "Rules.TrainedDeep.PNTf.sym_prefix",
-    "Rules.TrainedDeep.tf_trained_half_cross",
+    "Rules.TrainedDeep.tf_trained_half_cross", "Rules.TrainedDeep.TfWitness.netHalf_adam",
+    "Rules.TrainedDeep.TfWitness.tf_half_hypotheses_satisfiable",
 )
 
 _MUON = (
@@ -729,6 +730,47 @@ PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
         (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) ω""",
 )
 
+PRENORM_TRANSFORMER_ALPHA_HALF_SATISFIABLE = Claim(
+    name="prenorm_transformer_alpha_half_satisfiable",
+    used_by=("the satisfiability of `prenorm_transformer_alpha_half_cross`'s hypotheses on the network and its schedules, "
+             "on a ray where width and depth grow, for AdamW on any gradients"),
+    statement=("The witness transformer of `prenorm_transformer_hypotheses_satisfiable` with the branch multiplier "
+               "N^-1/2 (`TfWitness.netHalf`; width H (ceil(N) + 1), L = ceil(N) + 1 blocks, Gaussian init at the "
+               "engine's scales, block learning rate c N^-1 and decay w N, 0 <= c w <= 2, every gradient family) satisfies "
+               "`PTAdamW` at alpha = 1/2 and, on its Gaussian operator-norm event, the conclusion of "
+               "`prenorm_transformer_alpha_half_cross` holds for it. The own sums and the cross bound remain hypotheses "
+               "on the draw; no positive stream displacement is claimed."),
+    terms=(),
+    lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 < ε → ∀ (t : ℕ), 1 ≤ t →
+  ∀ (c w : ℝ), 0 ≤ c * w → c * w ≤ 2 → ∀ (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ),
+  Rules.TrainedDeep.ActOK φ Lφ → ∀ (g : {_TW}.Grad H) (Cx c2 b : ℝ), 0 ≤ b →
+  Rules.TrainedDeep.PTAdamW ({_TW}.netHalf H b1 b2 ε t c w qk φ g) Rules.TrainedDeep.Witness.Lb
+    Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) 0 ∧
+  ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N,
+    ∀ (T : ℕ) (X : Fin T → Fin (Rules.TrainedDeep.Witness.d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (Rules.TrainedDeep.Witness.d0 N) (X i) ≤ Cx) →
+    (∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N,
+      ({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N ^ 2 * Rules.TrainedDeep.mxs T ({_TW}.nW H N)
+        (Rules.TrainedDeep.subsum (({_TW}.netHalf H b1 b2 ε t c w qk φ g).blocks T N ω)
+          (({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N) (({_TW}.netHalf H b1 b2 ε t c w qk φ g).emb false N ω X)
+          (({_TW}.netHalf H b1 b2 ε t c w qk φ g).s0 N ω X) j 0)
+      + ({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N ^ 2 * Rules.TrainedDeep.mxs T ({_TW}.nW H N)
+        (Rules.TrainedDeep.subsum (({_TW}.netHalf H b1 b2 ε t c w qk φ g).blocks T N ω)
+          (({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N) (({_TW}.netHalf H b1 b2 ε t c w qk φ g).emb false N ω X)
+          (({_TW}.netHalf H b1 b2 ε t c w qk φ g).s0 N ω X) j 1) ≤ c2) →
+    (∀ J ≤ 2 * Rules.TrainedDeep.Witness.Lb N, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN
+        (fun c' => ∑ l ∈ Finset.range j, ({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N
+          * ({_TW}.netHalf H b1 b2 ε t c w qk φ g).prop N ω X l i c')
+        (fun c' => ({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N * ({_TW}.netHalf H b1 b2 ε t c w qk φ g).prop N ω X j i c')
+      ≤ b / ((2 * Rules.TrainedDeep.Witness.Lb N : ℕ) : ℝ) * ∑ j ∈ Finset.range J,
+        Real.sqrt (Rules.TrainedDeep.mxs T ({_TW}.nW H N) (({_TW}.netHalf H b1 b2 ε t c w qk φ g).chg N ω X j))
+        * Real.sqrt (Rules.TrainedDeep.ms ({_TW}.nW H N) (fun c' => ∑ l ∈ Finset.range j,
+          ({_TW}.netHalf H b1 b2 ε t c w qk φ g).kres N * ({_TW}.netHalf H b1 b2 ε t c w qk φ g).prop N ω X l i c'))) →
+    ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N, Rules.TrainedDeep.mxs T ({_TW}.nW H N)
+      (fun i a => ({_TW}.netHalf H b1 b2 ε t c w qk φ g).fwd true N ω X j i a
+        - ({_TW}.netHalf H b1 b2 ε t c w qk φ g).fwd false N ω X j i a) ≤ S""",
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
@@ -738,6 +780,6 @@ CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, 
                              PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,
                              PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION, ALPHA_HALF_CERTIFICATE_DEPTH,
                              ALPHA_HALF_PREFIX_FROM_CROSS, PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX,
-                             PRENORM_TRANSFORMER_ALPHA_HALF_CROSS)
+                             PRENORM_TRANSFORMER_ALPHA_HALF_CROSS, PRENORM_TRANSFORMER_ALPHA_HALF_SATISFIABLE)
 
 __all__ = claim_exports(globals())

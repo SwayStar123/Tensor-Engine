@@ -992,7 +992,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
-- [x] New area `TrainedStack` (18 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack}.lean`):
+- [x] New area `TrainedStack` (21 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
   - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
@@ -1008,14 +1008,17 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     depth and length, with constants exponential in the Lipschitz constants; envelopes from the operator-norm event, the decay
     product and Adam's bounded entries), `prenorm_transformer_hypotheses_satisfiable` (any gradients; no positive
     stream-displacement conclusion).
-  - α = ½ (`HalfStack.lean`): `prenorm_transformer_alpha_half_reduction` (the exact transformer's displacement is
-    depth-uniform given the prefix bound on the init sublayers applied to the moved stream, O(1/L) remainders after γ Q_j
-    and O(1) own-change depth sums; none discharged), `alpha_half_certificate_depth` (λ_max(B) ≤ K/L forces
+  - α = ½ (`HalfStack.lean`, `HalfSym.lean`, `HalfTf.lean`): `prenorm_transformer_alpha_half_reduction` (displacement
+    from the prefix bound on the init sublayers applied to the moved stream, remainders and own sums),
+    `alpha_half_prefix_from_cross` (prefix bound from a Lipschitz bound and a cumulative cross bound),
+    `prenorm_transformer_alpha_half_cross` (AdamW at α = ½ scales: displacement from the prop channel's cross bound and
+    the own sums; Lipschitz part from PR #14's envelopes), `prenorm_transformer_alpha_half_sym_prefix` (sign-symmetric
+    histories: the init maps' cross terms vanish in expectation), `alpha_half_certificate_depth` (λ_max(B) ≤ K/L forces
     L ≤ K T n / tr B).
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
-  with growing heads, the α = ½ transformer's three reduction hypotheses, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
+  with growing heads, the α = ½ transformer's cross bound for gradient histories and its own sums, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
   Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
   for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1).

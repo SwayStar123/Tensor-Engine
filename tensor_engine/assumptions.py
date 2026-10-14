@@ -158,9 +158,9 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
     "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
-    "independent reading stands for a prefix bound on the init blocks applied to the moved stream (claim "
-    "prenorm_transformer_alpha_half_reduction), derived only for sign-symmetric histories (MLP stacks), unproved for "
-    "gradient histories.",
+    "independent reading stands for a cumulative cross bound on the blocks' propagated changes (claims "
+    "prenorm_transformer_alpha_half_cross, alpha_half_prefix_from_cross), derived for sign-symmetric histories, "
+    "unproved for gradient histories.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(

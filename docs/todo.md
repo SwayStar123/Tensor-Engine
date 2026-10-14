@@ -271,14 +271,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
-          normalisation fixes it); α = ½, reduced in Lean to three hypotheses on the executed network
-          (`prenorm_transformer_alpha_half_reduction`): (a) the prefix bound k² mxs(Σ_{j<J} Q_j) ≤ (K0/L) Σ_{j<J} mxs s_j
-          for the init sublayers on the moved inputs, unproved for gradient histories (no depth growth on the shipped
-          path for Adam without decay, 1-3 steps, L ≤ 128, findings 2026-10-14; the λ_max(B) ≤ K/L certificate is not the target, `alpha_half_certificate_depth`);
-          (b) remainders after γ Q_j with k² L² R = O(1) (needs the sublayers' second-order smoothness and O(L^-½) steps;
-          the engine's α = ½ decay moves every weight by an O(1) fraction, a multiple of Q_j only for W_o, W_v);
-          (c) O(1) own-change depth sums (coherent only for O(L^-½) steps; decaying W_o, W_down by one P adds
-          (P - 1)(x_j - x_0), so it needs the init-forward bound); a positive executed stream-displacement
+          normalisation fixes it); α = ½: Lean reduces the AdamW-trained transformer to two hypotheses on the
+          executed network, O(1) own-change depth sums and a cumulative cross bound on the prop channel
+          (`prenorm_transformer_alpha_half_cross`); both are measured flat on the shipped path, with and without the
+          engine's decay (findings 2026-10-14), and the cross bound holds in expectation for sign-symmetric histories
+          (`prenorm_transformer_alpha_half_sym_prefix`, init maps). Open: the cross bound for gradient histories (the
+          conditional-mean drift of each W_o / W_down, `hdepth_one_step.md` tenth follow-up), the own sums under the
+          engine's decay (an init-forward bound), an α = ½ witness of `PTAdamW`; a positive executed stream-displacement
           witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
           and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;

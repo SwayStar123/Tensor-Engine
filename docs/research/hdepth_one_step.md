@@ -239,15 +239,28 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   κ_P = O(1) is stronger than stability needs: a zero-O-init example has κ_P = Θ(L) with λ_max(B) = O(1/L).
 - Float64 (n = 256, T = 4, nonzero Gaussian init): κ_P ≤ 1.49 and L·λ_max(B) ≤ 1.53 up to L = 128, with and without
   QK-norm.
-- **Checked here (2026-10-14).** The certificate is not depth-uniform at fixed size: B has rank ≤ T n, so λ_max(B) ≥
-  tr B/(T n) and a non-lazy stack meets λ_max(B) ≤ K/L only up to L ≤ K T n / tr B (Lean `alpha_half_certificate_depth`).
-  The recursion needs only the prefix bound on the realised weights, k² mxs(Σ_{j<J} Q_j) ≤ (K0/L) Σ_{j<J} mxs s_j; with
-  it, remainders after γ Q_j (γ = 1 without decay) with k² L² R = O(1) and O(1) own-change depth sums, the exact
-  transformer's displacement is depth-uniform (Lean `prenorm_transformer_alpha_half_reduction`). The E_j claim is not
-  checked, and fails as stated under the engine's α = ½ decay (lr·wd depth-independent): decaying W_o, W_v alone by
-  P_o, P_v adds exactly (P_o P_v − 1) Q_j (covered by γ), but the decay of W_q, W_k and the norm gain is O(1) and not a
-  multiple of Q_j. The Gaussian-init prefix bound stays unproved; shipped-path float64 (Adam without decay, 1-3
-  steps, L ≤ 128) finds no depth growth (findings 2026-10-14).
+- **Checked here (2026-10-14).**
+  - The certificate is not depth-uniform at fixed size: B has rank ≤ T n, so λ_max(B) ≥ tr B/(T n), and a non-lazy
+    stack meets λ_max(B) ≤ K/L only up to L ≤ K T n / tr B (Lean `alpha_half_certificate_depth`). The recursion needs
+    only the prefix bound on the realised weights, k² mxs(Σ_{j<J} V_j) ≤ (K/L) Σ_{j<J} mxs s_j, for V the executed
+    prop channel P (Lean `prenorm_transformer_alpha_half_reduction`, `substack_half`).
+  - The prefix bound follows from a Lipschitz bound and a cumulative cross bound, Σ_{j<J} ⟨S_j, k V_j⟩ ≤
+    (b/L) Σ_{j<J} √(mxs s_j) ‖S_j‖, with K = (b + √(b² + a))² (Lean `alpha_half_prefix_from_cross`). For P under AdamW,
+    PR #14's Lipschitz bounds supply a, so the α = ½ transformer needs only that cross bound and O(1) own-change depth
+    sums (Lean `prenorm_transformer_alpha_half_cross`). A per-block worst case (each term ≤ (b/L)…) is too strong at a
+    fixed width, like λ_max.
+  - For histories that do not depend on each block's W_o / W_down (a sign flip fixing everything earlier), the cross
+    terms of the init maps vanish in expectation (Lean `prenorm_transformer_alpha_half_sym_prefix`). For gradient
+    histories, Gaussian conditioning (Yang's lemma for adaptive probes; Lean `gaussian_conditioning_two_sided` covers
+    fixed probes only) gives, derived here and not formalised, E⟨S_j, k W_o^j a_j⟩ = E⟨S_j, k M_j a_j⟩, M_j =
+    E[W_o^j | its forward outputs W_o^j z and backward inputs (W_o^j)ᵀ g along training] = W P_Z + P_G W P_Z^⊥. Only that
+    drift carries cross-depth correlation, which the source's argument needs to be O(k). The identity is empty when the
+    probes span the width (B T steps ≥ n, as at the measured sizes).
+  - The external E_j bound (‖E_j‖ ≤ (C_E/L) D_j pathwise) fails under the engine's α = ½ decay (lr·wd
+    depth-independent): decaying W_o, W_v alone adds exactly (P_o P_v − 1) Q_j, and the decay of W_q, W_k and the norm
+    gains is O(1) and not a multiple of Q_j. Measured, the per-block remainder grows like L under decay, but the prop
+    channel's prefix ratio does not (findings 2026-10-14): the remainder adds incoherently, so the cross route on P is
+    the one that survives decay.
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 
