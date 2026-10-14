@@ -1179,13 +1179,15 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             start, asked = (0, 0) if certificates is None else (len(certificates), len(requests))
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 couplings=couplings, pinned_factors=pinned_factors)
-            # the solves this derivation's rules come from (a reused solve's once), and the branch searches it asked for
             made = () if certificates is None else tuple({id(c): c for c in certificates[start:]}.values())
-            if couplings and certificates is not None:
-                derivation.certificates = made + tuple(_certify_branches(*r) for r in requests[asked:])
             _verify_sampled_rules(derivation, made)          # against the solves it made (not earlier ones)
             derivation = _at_returned_rules(graph, derivation)
             _verify_gradients(derivation, made)
+            if couplings and certificates is not None:
+                # kept: the solves that certify a returned value (each axis, and each ray whose point the returned
+                # rules take), and the branch searches this solve asked for
+                derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c)) \
+                    + tuple(_certify_branches(*r) for r in requests[asked:])
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             applies = {"nondegenerate": bool(derivation.reads),
