@@ -46,7 +46,8 @@ class Residual(Primitive):
         if normalized is not None:
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
-        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
+        uses = graph._parameter_uses(stream, stream.dims, name=name) if param is not None else None
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, uses=uses,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
