@@ -1518,10 +1518,17 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
     envelopes, sampled, unchecked = {}, {}, []
     candidates = [v for v in order if v.kind in ("mu", "alpha")]
 
+    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point (inits held) -> the ray and why
+
     def solve(w):
         certificate_list = _solve_certificates.get()
         before = len(certificate_list) if certificate_list is not None else 0
-        solution = _solve_axis(rows, variables, order, w, pins(w))
+        try:
+            solution = _solve_axis(rows, variables, order, w, pins(w))
+        except (Infeasible, Unbounded) as error:
+            failed.setdefault(frozenset(a for a, x in w.items() if x),
+                              f"{ray_label(w)} ({getattr(error, 'reason', str(error))})")
+            return None
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
@@ -1558,7 +1565,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
         for b in axes[i + 1:]:
             w = {a: Fraction(1), b: Fraction(1)}
             diag = solve(w)
-            if any(diag[v] != product(v, w) for v in candidates):
+            if diag is None or any(diag[v] != product(v, w) for v in candidates):
                 group[root(a)] = root(b)
     components = {}
     for ax in axes:
@@ -1576,6 +1583,8 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
             w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
             base = samples[ray] = solve(w)
             steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
+            if base is None or None in itertools.chain(*steps):
+                break
             for v in candidates:
                 slope = []
                 for fwd, bwd in steps:
@@ -1587,8 +1596,13 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
                     if sum(p * x for p, x in zip(slope, ray)) == base[v]:
                         pieces[v].add(tuple(slope))
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
-            if ray not in samples:
+            if ray not in samples and None not in samples.values():
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
+        unsolved = [why for along, why in failed.items() if along <= set(comp)]
+        if unsolved:
+            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+                             f"{unsolved[0]}; {PRODUCT_KEPT}")
+            continue
         for v in candidates:
             if all(samples[ray][v] == product(v, dict(zip(comp, ray))) for ray in samples):
                 continue                                  # the product rule is exact
@@ -1613,8 +1627,12 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
             continue
         (kind,) = kinds
         if len(found) > 1:
-            checks = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)})[v] for ray in _rays(len(comp), (1, 2))}
-            if _envelope(set(combos), checks) is None:
+            solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}) for ray in _rays(len(comp), (1, 2))}
+            if None in solved.values():
+                unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point with the inits "
+                                 f"held; {PRODUCT_KEPT}")
+                continue
+            if _envelope(set(combos), {ray: x[v] for ray, x in solved.items()}) is None:
                 unchecked.append(f"{v}: coupled in axis groups that do not add up; {PRODUCT_KEPT}")
                 continue
         rest = {ax: x for ax, x in values[v].items() if ax not in comp}

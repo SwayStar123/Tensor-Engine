@@ -5,8 +5,9 @@
   init, (active + G) / 2 for an aligned grown part); routing carries each member's exposure k / N into the values'
   gradient, the members' parameter gradients and Adam's eps; the derived route scale (aligned vs independent changes);
 * the executor against closed forms: the torch computations, per-member Muon / spheres in `EngineOptimizer`;
-* the frontend: an nn.Module MoE traced along width and an experts axis derives, diagnoses joint-ray router
-  degeneracy under scale-invariant updates, and trains a step;
+* the frontend: an nn.Module MoE traced along width and an experts axis derives with no issues and trains a step;
+* under scale-invariant updates the router's per-axis product is degenerate where width and the experts grow
+  together; the sampled joint rule `derive` returns is not;
 * conformance along the granularity axis (forward, gradients, parameter gradients);
 * the router-score activations (softplus, sqrt_softplus).
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 import copy
 import io
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -30,6 +32,7 @@ from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import MOE_BASE, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
+from tensor_engine.solve import evaluate
 from tests import references as ref
 
 F_ = Fraction
@@ -88,22 +91,10 @@ def _along(m, axis: str) -> float:
     return round(math.log2(m.value(ratios)) / 10, 6)
 
 
-def _derive(graph, optimizer=ADAM, expected_issues=(), **assumptions):
+def _derive(graph, optimizer=ADAM, **assumptions):
     d = derive_for(graph, optimizer, Assumptions(**assumptions))
-    assert d.issues == list(expected_issues)
+    assert not d.issues, d.issues
     return d, parameterize(d, optimizer)
-
-
-MOE_ROUTER_DEGENERATE = (
-    "degenerate: W_router vanishes in training on the ray experts=1, width=1 (init scale or change "
-    "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its "
-    "own: it stays in its linear regime"
-)
-TRACED_ROUTER_DEGENERATE = (
-    "degenerate: router.weight vanishes in training on the ray experts=1, width=1 (init scale or change "
-    "max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its "
-    "linear regime"
-)
 
 
 def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = False):
@@ -291,14 +282,28 @@ def test_derived_route_scale(normalize, alignment, scale):
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
 def test_moe_block_derives_and_states_its_assumptions(opt):
-    issues = () if opt is ADAM else (MOE_ROUTER_DEGENERATE,)
-    d, _ = _derive(moe_block("sqrt_softplus"), opt, expected_issues=issues)
+    d, _ = _derive(moe_block("sqrt_softplus"), opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "selection fixed over a step",
             "balanced exposure", "aligned members"} <= names
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
+def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
+    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
+    experts grow together; `derive` returns the sampled joint rule, at which the exact evaluation is clean."""
+    d = derive_for(moe_block("sqrt_softplus"), opt)
+    sampled = d.params["W_router"].mu
+    assert d.issues == [] and "mu[W_router]" in d.sampled
+    product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
+    scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
+    assert evaluate(d.graph, scales, d.assumptions, d.factors).issues == [
+        "degenerate: W_router vanishes in training on the ray experts=1, width=1 (init scale or change "
+        "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its "
+        "own: it stays in its linear regime"]
+
 
 def test_grouped_matches_per_member_matmuls():
     torch.manual_seed(0)
@@ -616,8 +621,7 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
-        expected = [] if opt is ADAM else [TRACED_ROUTER_DEGENERATE]
-        assert d.issues == expected, opt.name
+        assert not d.issues, (opt.name, d.issues)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 

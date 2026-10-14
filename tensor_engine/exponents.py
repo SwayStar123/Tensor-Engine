@@ -53,8 +53,11 @@ class Mono:
         return {a for a, _ in self.powers}
 
     def _combine(self, other: "Mono", op) -> "Mono":
-        mine, theirs = dict(self.powers), dict(other.powers)
-        return Mono.from_dict({a: op(mine.get(a, ZERO), theirs.get(a, ZERO)) for a in mine.keys() | theirs.keys()})
+        """``op`` (a sum or a difference) per axis."""
+        out = dict(self.powers)
+        for a, p in other.powers:
+            out[a] = op(out.get(a, ZERO), p)
+        return Mono(tuple(sorted((a, p) for a, p in out.items() if p)))
 
     def __add__(self, other):
         if isinstance(other, Envelope):
@@ -71,11 +74,11 @@ class Mono:
         return self._combine(other, lambda x, y: x - y)
 
     def __neg__(self) -> "Mono":
-        return Mono.from_dict({a: -p for a, p in self.powers})
+        return Mono(tuple((a, -p) for a, p in self.powers))
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
-        return Mono.from_dict({a: p * k for a, p in self.powers})
+        return Mono(tuple((a, p * k) for a, p in self.powers)) if k else ONE
 
     __rmul__ = __mul__
 
@@ -360,9 +363,11 @@ def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
     exceed them. Where f + g is attained by (F, G) both attain their maxima; those sets are closed and cover the cone, so
     the ones with interior cover a dense set and, by continuity, attain f + g on every ray. (F, G) has interior iff on an
     open set every other group of f has a member below or equal to every member of F, and likewise for g."""
-    def options(group, others):
-        return [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)]) for hs in others if hs != group]
-    return [(a, b) for a in f for b in g if _search(options(a, f) + options(b, g)) is not None]
+    def options(groups):
+        return {group: [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)])
+                        for hs in groups if hs != group] for group in groups}
+    first, second = options(f), options(g)
+    return [(a, b) for a in f for b in g if _search(first[a] + second[b]) is not None]
 
 
 def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fraction] | None:
