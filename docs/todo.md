@@ -16,11 +16,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Finish imposed-scale semantics** (findings 2026-10-13). Resolve the saturated-norm change bound that makes a
-   normalised residual's learned step infeasible at depth-independent initialization, while retaining unrelated
-   depth-dependent initializations. Add the optimizer-map storage-covariance tests from `hdepth_one_step.md`'s sixth
-   follow-up, and verify the external normalised-stream candidate rates, effective branch scale and MLP-block transport
-   hypothesis from its ninth follow-up.
+1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
+   prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
+   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
+   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level

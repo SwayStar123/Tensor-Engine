@@ -72,7 +72,7 @@ class DesiderataReport:
         if self.reads is None or self.exempt is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
-            _, _, self.reads, self.exempt, _ = solve._build(
+            _, _, _, self.reads, self.exempt, _ = solve._build(
                 self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
 
     def unmet(self) -> dict[str, dict]:
@@ -90,7 +90,7 @@ class DesiderataReport:
 
 
 
-MAX_CASES = 500       # LP solves a desideratum case split may spend (`enforce`) before giving up
+MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
 def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) -> bool:
@@ -132,6 +132,16 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     try:
         solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point,
                                             "stability and desiderata constraints")
+        completion = complete(rows + plain, variables, order, axis, pinned, choices, solution, point)
+        if completion is not None:
+            certificates = solve._solve_certificates.get()
+            if certificates is not None:
+                certificate = certificates[-1]
+                certificate.point = completion
+                problems = solve.verify_certificate(certificate)
+                if problems:
+                    raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+            return solution
         chosen = next((d for d in choices if not _holds(d, variables, point, axis)), None)
     except solve.Unbounded as unbounded:
         if not choices:
@@ -156,6 +166,33 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     if best is None:
         raise solve.Infeasible(f"[{axis}] no alternative of the desideratum '{chosen.why}' is attainable")
     return best[1]
+
+
+def complete(rows, variables, order, axis, pinned, choices, solution, point):
+    """Complete the relaxed maximum in selected pieces without changing its objectives."""
+    from .lp import Polyhedron, rational_point
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    active = [min(d.alternatives, key=lambda alt: _value(alt, variables, point, axis)) for d in choices]
+    selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
+    exact = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+              -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in selected]
+    fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
+    pins = {index[v]: value for v, value in pinned.items() if v in index}
+    candidate = rational_point(exact[:len(rows)], pins, point)
+    if (all(candidate[i] == value for i, value in fixed.items())
+            and all(sum(c * candidate[i] for i, c in form.items()) <= bound for form, bound in exact)):
+        return candidate
+    feasibility = Polyhedron(exact, len(variables)).maximize({}, fixed)
+    return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
+
+
+def _value(alternative: Affine, variables: list[Var], point: list, axis) -> float:
+    """The left side of an alternative at a numeric LP point."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    index = {variable: i for i, variable in enumerate(variables)}
+    return float(sum(weight * alternative.const.get(name) for name, weight in weights.items())) + sum(
+        float(coefficient) * point[index[variable]] for variable, coefficient in alternative.coeffs)
 
 
 def violates(d, reads: tuple[str, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> bool:

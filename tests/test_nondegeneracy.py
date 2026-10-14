@@ -145,8 +145,8 @@ def test_witnesses_are_valid_dual_certificates(results, name):
     derivation, sets = results[name]
     assert sets
     for ws in sets:
-        assert sc.verify(ws.certificate) == []
-        assert sc.verify(sc.perturbed(ws.certificate, sc.NEGATIVE_DELTA)) != []
+        assert sc.verify_certificate(ws.certificate, piece=True) == []
+        assert sc.verify_certificate(sc.perturbed(ws.certificate, sc.NEGATIVE_DELTA), piece=True) != []
         assert set(ws.witnesses) == {ws.certificate.names[t] for t in ws.certificate.order}
         for w in ws.witnesses.values():
             assert w.preferred and w.rows and all(y > 0 for y in w.dual.values())
@@ -363,7 +363,7 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
     sources = {r.owner for r in injected}
     assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
     for s in sets:
-        assert sc.verify(s.certificate) == []
+        assert sc.verify_certificate(s.certificate, piece=True) == []
 
 
 # ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
