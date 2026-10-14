@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Multi-axis diagnostics do not detect coupling
+
+Without global cone coverage, the engine keeps the per-axis product as an uncertified candidate and reports that joint
+optimality is undetermined. The diagnostic does not supply evidence of coupling.
+
+## 2026-10-14 — Coupled envelopes require global coverage
+
+Fixed ray samples and finite differences cannot certify that a narrow binding cone was not omitted. Until exact
+parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the conservative
+per-axis product and reports multi-axis rules as undetermined. This supersedes the 2026-10-12 interpretation that
+finite-ray reconstruction established coupled rules on every ray.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its
@@ -137,6 +149,11 @@ prospectively specified replacement null and a coherent/private provenance split
 the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
 derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
 `tensor_engine/assumptions.py`, and todo P0.7.4.
+
+## 2026-10-12 — Scales are piecewise monomials
+
+Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima. Until coupled-rule discovery has a global cone-coverage certificate, `derive` keeps the per-axis product and reports the limitation. Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

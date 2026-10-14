@@ -580,20 +580,20 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'forward', 'concat_forward', 0, 'x1'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx1'): 'lower: concat_forward',
-    ('concat', 'backward', 'concat_forward', 0, 'in0: g-x1'):
+    ('concat', 'backward', 'concat_forward', 0, 'in0: g+x0-x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
-    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0'):
+    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
+    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g-x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     # ----- contract -----
@@ -643,7 +643,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
     # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns both of
     # the claim's terms, as a max, for the one input
-    ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,
     ('dropout', 'backward', 'dropout_forward', 1, 'in0: factor+g'): 'upper_only: ' + _MASK_GRADIENT,
     # ----- expand -----
     ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
@@ -686,9 +685,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('lerp', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: to the start, dy (1 - w) ~ g for an O(1) weight bounded away from 1 (|w| <= 1/2 '
          'gives |1 - w| >= 1/2); degenerate at w = 1'),
-    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
+    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
-    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'):
+    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x1'):
+        'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
+    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0'):
+        'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
+    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x1'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
@@ -906,9 +909,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
+    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
-    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'): 'exact',
+    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x1'):
+        'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
+    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
+    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x1'): 'exact',
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',
