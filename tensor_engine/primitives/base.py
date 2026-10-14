@@ -300,8 +300,8 @@ class Primitive:
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
         copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
-        annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. Default:
-        `backward`, and
+        annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. The
+        default reads `backward` and,
         for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
         from .. import copies, rules

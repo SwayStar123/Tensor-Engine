@@ -66,7 +66,7 @@ class Sinkhorn(Primitive):
         scale = None if eps == 0 else Mono.of(depth=-1) if eps_scale is None else eps_scale
         if scale is not None and not (scale + rows.size).le(ONE):
             raise ValueError(f"sinkhorn {name}: n eps grows ({rows.size} rows, eps at {scale}): the entry floor of "
-                             "claims.SINKHORN_EXECUTED is n-uniform only while n eps = O(1)")
+                             "claims.SINKHORN_EXECUTED is n-uniform only while n eps = O(1); declare eps_scale")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps,
                          eps_scale=scale)
 

@@ -462,8 +462,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
       - centering of a tensor that carries a copy axis twice ((n, n) weights) is defined only as source-centered, by the
         rules that produce it (`hyper_residual`, `mix`) and the one that reads it (`sinkhorn`): define it in `copies`;
-      - `mix`'s fixed-sum change path is not in the Lean rule model; `sinkhorn` is not marked equivariant, so its
-        output deviates fully in the copy analysis;
+      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
+        `sinkhorn`'s eps-scaled annihilation, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
+        rule model; `sinkhorn` is not marked equivariant, so its output deviates fully in the copy analysis;
+      - a width-constant eps (the default reading) moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD lr
+        shift) through a 1e-6 term that crosses over near n ~ 1e12: report where an eps term sets an exponent;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

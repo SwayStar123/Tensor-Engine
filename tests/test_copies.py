@@ -29,7 +29,7 @@ def _derive(graph, **kwargs):
     return d, derive_for(graph, ADAM, replace(d.assumptions, gradient_scale=INIT), **kwargs)
 
 
-def test_generic_copy_graph_uses_only_primitive_structure():
+def test_generic_copy_graph_derives_its_copies_from_expand():
     d = derive_for(multi_stream(), ADAM, init_independent_of=("depth",))
     assert d.deviation[("copies", "n")] is None
     assert d.deviation[("X1", "n")] == ONE

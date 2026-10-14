@@ -1287,6 +1287,9 @@ def _hyper_residual_queries() -> dict:
         for scale in ("init", "training"):
             queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
                                          assumptions=Assumptions(gradient_scale=scale)))
+        # a deviation along another copy axis takes the depth-summed path
+        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
+                                     deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
     return queries
 
 
