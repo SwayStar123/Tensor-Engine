@@ -102,6 +102,7 @@ class Activation:
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
     preserves_values: bool = False           # the executed activation returns its input unchanged
+    gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -110,32 +111,33 @@ ACTIVATIONS: dict[str, Activation] = {
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
-                       second_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,)),
+                       second_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",),
                         forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0)),
+                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
-                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0)),
+                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
-                            forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0)),
+                            forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
+                            gaussian_mean_nonzero=True),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
                        forward_claim="ACT_BOUNDED_FORWARD"),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
-                          derivative_at_zero=0.25),
+                          derivative_at_zero=0.25, gaussian_mean_nonzero=True),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
@@ -144,19 +146,20 @@ ACTIVATIONS: dict[str, Activation] = {
     "bounded_decay": Activation("bounded_input", bounded_decay, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=-1.25 * math.exp(-2.5)),
+                                derivative_at_zero=-1.25 * math.exp(-2.5), gaussian_mean_nonzero=True),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
     # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD"),
+                           backward_claim="ACT_SOFTPLUS_BACKWARD", gaussian_mean_nonzero=True),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",),
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
-                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD"),
+                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
+                                gaussian_mean_nonzero=True),
 }
 
 

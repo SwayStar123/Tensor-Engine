@@ -9,6 +9,13 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
+
+- [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
+- [Capture-law sums require a non-cancellation premise](findings_log.md#2026-10-14--capture-law-sums-require-a-non-cancellation-premise)
+- [Shared depth parameters do not inherit per-layer Muon descent](findings_log.md#2026-10-14--shared-depth-parameters-do-not-inherit-per-layer-muon-descent)
+- [Muon capture is proved for rule A; rule B is input dependent](findings_log.md#2026-10-14--muon-capture-is-proved-for-rule-a-rule-b-is-input-dependent)
+
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
@@ -262,6 +269,14 @@ before they are relied on.
   - Batch and duration exponents follow from each transform.
   - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
     correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
+    capture remain undetermined rather than inheriting the independent-block common-cone certificate.
+  - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
+    non-cancellation premise is stated; dominated summands do not affect the leading law.
+  - A diffuse obstruction is an undetermined conditional alternative under the diffuse-law premise. It neither changes
+    the parameter's lr nor removes the stated capture contract; normalised residual writes have unknown capture law.
+  - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
+    architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.

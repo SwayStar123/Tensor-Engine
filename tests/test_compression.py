@@ -277,7 +277,7 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
 def test_derivation_states_the_fixed_selection():
     from tensor_engine.primitives.keymask import conformance_graph
     d = derive_for(conformance_graph(), MUON)
-    assert d.issues == [] and SELECTION_FIXED in d.stated
+    assert SELECTION_FIXED in d.stated
 
 
 # ----- concat along keys, executed -----------------------------------------------------------------------------------

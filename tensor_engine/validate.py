@@ -537,7 +537,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
         return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
                 or (op.param is not None and op.param.trainable and param_zero is False))
 
-    tracks = forward_sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
+    tracks = forward_sweep(graph, tracked, lambda name: False, lambda x, rs, start, ops: x or any(rs))
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}

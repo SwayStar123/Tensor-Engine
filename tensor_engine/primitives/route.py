@@ -32,6 +32,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
+from ..capture import Law
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -102,6 +103,10 @@ class Route(Primitive):
         mark_active(scores, over, k)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+
+    def capture_law(self, op, laws, scales):
+        # The scores may depend on the values, so selection can turn even a symmetric value law into a mean.
+        return Law.UNKNOWN
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def weights(self, op, score):
