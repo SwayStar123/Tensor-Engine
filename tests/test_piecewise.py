@@ -323,11 +323,13 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
     reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
-    the evaluation stops at its sweep cap, says so, and does not derive propagation shares from it."""
+    the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
+    propagation shares from it."""
     g, scales = slow_stream(-5)
     d = evaluate(g, scales)
     assert not d.settled
-    assert any(i.startswith("residual stream changes did not reach a fixed point") for i in d.issues)
+    assert any(i.startswith(f"residual stream changes still move inside the cone {solve.INTERIOR_SWEEPS} sweeps after "
+                            "every axis settled") for i in d.issues)
     assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
     assert d.assumptions.propagation == Propagation()
 

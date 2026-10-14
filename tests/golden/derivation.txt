@@ -43,6 +43,7 @@
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -143,6 +144,7 @@ b_out  out              1           0         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -243,6 +245,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -343,6 +346,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -443,6 +447,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -543,6 +548,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -643,6 +649,7 @@ b_out  out              1           0         B D^(-1/2)          -    D^(-1/2) 
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -743,6 +750,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -843,6 +851,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd  1-beta1  1-beta2
@@ -943,6 +952,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -1043,6 +1053,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -1143,6 +1154,7 @@ b_out  out              1           0         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1243,6 +1255,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -1343,6 +1356,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -1443,6 +1457,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1537,6 +1552,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -1619,6 +1635,7 @@ W_out  out x hidden     n^-1        1         B D^(-1/2) n  -    D^(-1/2) n^-1  
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1701,6 +1718,7 @@ W_out  out x hidden     n^-1        1         B D^-1           n^-1      1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -1783,6 +1801,7 @@ W_out  out x hidden     n^-1        1         undetermined (fixed-filter respons
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -1865,6 +1884,7 @@ W_out  out x hidden     n^-1        1         undetermined (fixed-filter respons
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1953,6 +1973,7 @@ W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -2053,6 +2074,7 @@ b_out  out              1           1         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -2153,6 +2175,7 @@ b_out  out              1           1         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -2253,6 +2276,7 @@ b_out  out              1           1         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -2353,6 +2377,7 @@ b_out  out              1           1         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -2566,6 +2591,7 @@ b_out  out              1           1         B D^-1                     1      
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -2857,6 +2883,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n  -    D
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -3148,6 +3175,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -3439,6 +3467,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -3730,6 +3759,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -4021,6 +4051,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -4312,6 +4343,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^(-1/2)          
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -4603,6 +4635,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -4894,6 +4927,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd  1-beta1  1-beta2
@@ -5185,6 +5219,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -5476,6 +5511,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -5767,6 +5803,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n        
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -6058,6 +6095,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -6349,6 +6387,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps       wd  1-beta1  1-beta2
@@ -6640,6 +6679,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -6969,6 +7009,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -7334,6 +7375,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n  -    D
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -7699,6 +7741,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -8064,6 +8107,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -8429,6 +8473,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -8702,6 +8747,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -8903,6 +8949,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -9104,6 +9151,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -9305,6 +9353,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -9506,6 +9555,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -9707,6 +9757,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr          eps  wd             1-beta1  1-beta2
@@ -9908,6 +9959,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^(-1/2)           
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps            wd  1-beta1  1-beta2
@@ -10109,6 +10161,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd        1-beta1  1-beta2
@@ -10310,6 +10363,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd  1-beta1  1-beta2
@@ -10511,6 +10565,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps            wd  1-beta1  1-beta2
@@ -10712,6 +10767,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -10913,6 +10969,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -11114,6 +11171,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -11315,6 +11373,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -11516,6 +11575,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -11717,6 +11777,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -11918,6 +11979,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr             eps            wd         1-beta1  1-beta2
@@ -12119,6 +12181,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd        1-beta1  1-beta2
@@ -12320,6 +12383,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd       1-beta1  1-beta2
@@ -12521,6 +12585,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr             eps            wd       1-beta1  1-beta2
@@ -12738,6 +12803,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr   eps  wd         1-beta1  1-beta2
@@ -12955,103 +13021,104 @@ ln_f     d_model                     1           1         B D^(-1/2) n    -    
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  joint_optimality_unchecked=['mu[W_q]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_k]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_v]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_o]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_gate]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_up]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_down]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
+  sampled=['min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))']
+  joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd                                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -----------------------------------  ---------  --------------------------------  -------  -------
-embed    d_model x vocab             1           1         1                                    n^-1       1                                 1        1
-ln_attn  d_model                     1           1         1                                    L^-1 n^-1  1                                 1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-q_norm   head_dim                    1           1         1                                    L^-1       1                                 1        1
-k_norm   head_dim                    1           1         1                                    L^-1       1                                 1        1
-W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-ln_mlp   d_model                     1           1         1                                    L^-1 n^-1  1                                 1        1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1
-ln_f     d_model                     1           1         1                                    n^-1       1                                 1        1
+embed    d_model x vocab             1           1         1                                    n^-1       1                                 1        1      
+ln_attn  d_model                     1           1         1                                    L^-1 n^-1  1                                 1        1      
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+q_norm   head_dim                    1           1         1                                    L^-1       1                                 1        1      
+k_norm   head_dim                    1           1         1                                    L^-1       1                                 1        1      
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+ln_mlp   d_model                     1           1         1                                    L^-1 n^-1  1                                 1        1      
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  1        1      
+ln_f     d_model                     1           1         1                                    n^-1       1                                 1        1      
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, first_moment='noise', second_moment='noise', axis_ranges=(), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                     eps                 wd                                                                  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ---------------------------------------------------------------------  ------------------  ------------------------------------------------------------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
-k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
+W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  max(B^(1/2) positions^(-1/2) D^(-1/2) n, B^(1/2) D^(-1/2) n^(1/2))  B D^-1   B D^-1 
+ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)                                                    B D^-1   B D^-1 
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, first_moment='signal', second_moment='signal', axis_ranges=(), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                 eps        wd                                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------------------------------------------------  ---------  --------------------------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1                                             n^-1       1                                 B D^-1   B D^-1
-ln_attn  d_model                     1           1         B D^-1                                             L^-1 n^-1  1                                 B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                                             L^-1       1                                 B D^-1   B D^-1
-k_norm   head_dim                    1           1         B D^-1                                             L^-1       1                                 B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B D^-1                                             L^-1 n^-1  1                                 B D^-1   B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1
-ln_f     d_model                     1           1         B D^-1                                             n^-1       1                                 B D^-1   B D^-1
+embed    d_model x vocab             1           1         B D^-1                                             n^-1       1                                 B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B D^-1                                             L^-1 n^-1  1                                 B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B D^-1                                             L^-1       1                                 B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B D^-1                                             L^-1       1                                 B D^-1   B D^-1 
+W_o      d_model x d_model           1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B D^-1                                             L^-1 n^-1  1                                 B D^-1   B D^-1 
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+W_up     d_ff x d_model              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+W_down   d_model x d_ff              1           n^(-1/2)  min(B positions^(1/2) D^-1 n^-1, B D^-1 n^(-1/2))  L^-1 n^-1  max(positions^(-1/2) n, n^(1/2))  B D^-1   B D^-1 
+ln_f     d_model                     1           1         B D^-1                                             n^-1       1                                 B D^-1   B D^-1 
 --- rules unit None
 param    shape                       multiplier  init std  lr                                eps            wd                                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  --------------------------------  -------------  --------------------------------  -------  -------
-embed    d_model x vocab             1           1         1                                 n^-1           1                                 1        1
-ln_attn  d_model                     1           1         1                                 L^-1 n^-1      1                                 1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-q_norm   head_dim                    1           1         1                                 L^-1           1                                 1        1
-k_norm   head_dim                    1           1         1                                 L^-1           1                                 1        1
-W_o      d_model x d_model           n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-ln_mlp   d_model                     1           1         1                                 L^-1 n^-1      1                                 1        1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-W_up     d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-W_down   d_model x d_ff              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1
-ln_f     d_model                     1           1         1                                 n^-1           1                                 1        1
+embed    d_model x vocab             1           1         1                                 n^-1           1                                 1        1      
+ln_attn  d_model                     1           1         1                                 L^-1 n^-1      1                                 1        1      
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+q_norm   head_dim                    1           1         1                                 L^-1           1                                 1        1      
+k_norm   head_dim                    1           1         1                                 L^-1           1                                 1        1      
+W_o      d_model x d_model           n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+ln_mlp   d_model                     1           1         1                                 L^-1 n^-1      1                                 1        1      
+W_gate   d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+W_up     d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+W_down   d_model x d_ff              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  1        1      
+ln_f     d_model                     1           1         1                                 n^-1           1                                 1        1      
 --- rules unit TrainingScale(mean_gradient=1, token_noise=1, first_moment='noise', second_moment='noise', axis_ranges=(), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                eps                     wd                                                                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ----------------------------------------------------------------  ----------------------  ----------------------------------------------------------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
-k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
+W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  max(B^(1/2) positions^(-1/2) D^(-1/2) n^(1/2), B^(1/2) D^(-1/2))  B D^-1   B D^-1 
+ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)                                                  B D^-1   B D^-1 
 --- rules unit TrainingScale(mean_gradient=1, token_noise=1, first_moment='signal', second_moment='signal', axis_ranges=(), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                            eps            wd                                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  --------------------------------------------  -------------  --------------------------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1                                        n^-1           1                                 B D^-1   B D^-1
-ln_attn  d_model                     1           1         B D^-1                                        L^-1 n^-1      1                                 B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                                        L^-1           1                                 B D^-1   B D^-1
-k_norm   head_dim                    1           1         B D^-1                                        L^-1           1                                 B D^-1   B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B D^-1                                        L^-1 n^-1      1                                 B D^-1   B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1
-ln_f     d_model                     1           1         B D^-1                                        n^-1           1                                 B D^-1   B D^-1
+embed    d_model x vocab             1           1         B D^-1                                        n^-1           1                                 B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B D^-1                                        L^-1 n^-1      1                                 B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B D^-1                                        L^-1           1                                 B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B D^-1                                        L^-1           1                                 B D^-1   B D^-1 
+W_o      d_model x d_model           n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B D^-1                                        L^-1 n^-1      1                                 B D^-1   B D^-1 
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_up     d_ff x d_model              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+W_down   d_model x d_ff              n^(-1/2)    1         min(B positions^(1/2) D^-1 n^(-1/2), B D^-1)  L^-1 n^(-3/2)  max(1, positions^(-1/2) n^(1/2))  B D^-1   B D^-1 
+ln_f     d_model                     1           1         B D^-1                                        n^-1           1                                 B D^-1   B D^-1 
 === deep_modern_tied_pos / muon / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=flat
   param ln_attn: sigma=1 mu=1 grad_out=L^-1 n^-1 act=1 struct=sign
@@ -13172,6 +13239,7 @@ ln_f     d_model                     1           1         B D^-1               
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr       eps        wd        1-beta1  1-beta2
@@ -13389,6 +13457,7 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -13606,103 +13675,104 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  joint_optimality_unchecked=['mu[W_q]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_k]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_v]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_o]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_gate]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_up]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'mu[W_down]: min of 2 power laws in (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
+  sampled=['min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))']
+  joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -----------------------------------  ---------  --  -------  -------
-embed    d_model x vocab             1           1         1                                    n^-1       -   1        1
-ln_attn  d_model                     1           1         1                                    L^-1 n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-q_norm   head_dim                    1           1         1                                    L^-1       1   1        1
-k_norm   head_dim                    1           1         1                                    L^-1       1   1        1
-W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-ln_mlp   d_model                     1           1         1                                    L^-1 n^-1  1   1        1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1
-ln_f     d_model                     1           1         1                                    n^-1       1   1        1
+embed    d_model x vocab             1           1         1                                    n^-1       -   1        1      
+ln_attn  d_model                     1           1         1                                    L^-1 n^-1  1   1        1      
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+q_norm   head_dim                    1           1         1                                    L^-1       1   1        1      
+k_norm   head_dim                    1           1         1                                    L^-1       1   1        1      
+W_o      d_model x d_model           1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+ln_mlp   d_model                     1           1         1                                    L^-1 n^-1  1   1        1      
+W_gate   d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+W_up     d_ff x d_model              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+W_down   d_model x d_ff              1           n^(-1/2)  min(positions^(1/2) n^-1, n^(-1/2))  L^-1 n^-1  -   1        1      
+ln_f     d_model                     1           1         1                                    n^-1       1   1        1      
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, first_moment='noise', second_moment='noise', axis_ranges=(), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                     eps                 wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ---------------------------------------------------------------------  ------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       -                 B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1
-k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       -                 B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -                 B D^-1   B D^-1 
+ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       B^(1/2) D^(-1/2)  B D^-1   B D^-1 
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, first_moment='signal', second_moment='signal', axis_ranges=(), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                     eps                 wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ---------------------------------------------------------------------  ------------------  --  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       -   B D^-1   B D^-1
-ln_attn  d_model                     1           1         B D^-1                                                                 L^-1 n^-1           1   B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                                                                 L^-1                1   B D^-1   B D^-1
-k_norm   head_dim                    1           1         B D^-1                                                                 L^-1                1   B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B D^-1                                                                 L^-1 n^-1           1   B D^-1   B D^-1
-W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1
-ln_f     d_model                     1           1         B D^-1                                                                 n^-1                1   B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                       B^(-1/2) n^-1       -   B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B D^-1                                                                 L^-1 n^-1           1   B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B D^-1                                                                 L^-1                1   B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B D^-1                                                                 L^-1                1   B D^-1   B D^-1 
+W_o      d_model x d_model           1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B D^-1                                                                 L^-1 n^-1           1   B D^-1   B D^-1 
+W_gate   d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+W_up     d_ff x d_model              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+W_down   d_model x d_ff              1           n^(-1/2)  min(B^(1/2) positions^(1/2) D^(-1/2) n^-1, B^(1/2) D^(-1/2) n^(-1/2))  B^(-1/2) L^-1 n^-1  -   B D^-1   B D^-1 
+ln_f     d_model                     1           1         B D^-1                                                                 n^-1                1   B D^-1   B D^-1 
 --- rules unit None
 param    shape                       multiplier  init std  lr                                eps            wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  --------------------------------  -------------  --  -------  -------
-embed    d_model x vocab             1           1         1                                 n^-1           -   1        1
-ln_attn  d_model                     1           1         1                                 L^-1 n^-1      1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-q_norm   head_dim                    1           1         1                                 L^-1           1   1        1
-k_norm   head_dim                    1           1         1                                 L^-1           1   1        1
-W_o      d_model x d_model           n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-ln_mlp   d_model                     1           1         1                                 L^-1 n^-1      1   1        1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-W_up     d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-W_down   d_model x d_ff              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1
-ln_f     d_model                     1           1         1                                 n^-1           1   1        1
+embed    d_model x vocab             1           1         1                                 n^-1           -   1        1      
+ln_attn  d_model                     1           1         1                                 L^-1 n^-1      1   1        1      
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+q_norm   head_dim                    1           1         1                                 L^-1           1   1        1      
+k_norm   head_dim                    1           1         1                                 L^-1           1   1        1      
+W_o      d_model x d_model           n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+ln_mlp   d_model                     1           1         1                                 L^-1 n^-1      1   1        1      
+W_gate   d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+W_up     d_ff x d_model              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+W_down   d_model x d_ff              n^(-1/2)    1         min(1, positions^(1/2) n^(-1/2))  L^-1 n^(-3/2)  -   1        1      
+ln_f     d_model                     1           1         1                                 n^-1           1   1        1      
 --- rules unit TrainingScale(mean_gradient=1, token_noise=1, first_moment='noise', second_moment='noise', axis_ranges=(), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                eps                     wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ----------------------------------------------------------------  ----------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           -                 B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1
-k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           -                 B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1 
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -                 B D^-1   B D^-1 
+ln_f     d_model                     1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           B^(1/2) D^(-1/2)  B D^-1   B D^-1 
 --- rules unit TrainingScale(mean_gradient=1, token_noise=1, first_moment='signal', second_moment='signal', axis_ranges=(), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, fixed_dominant_mean_response=None, fixed_dominant_integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified')
 param    shape                       multiplier  init std  lr                                                                eps                     wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ----------------------------------------------------------------  ----------------------  --  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           -   B D^-1   B D^-1
-ln_attn  d_model                     1           1         B D^-1                                                            L^-1 n^-1               1   B D^-1   B D^-1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                                                            L^-1                    1   B D^-1   B D^-1
-k_norm   head_dim                    1           1         B D^-1                                                            L^-1                    1   B D^-1   B D^-1
-W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B D^-1                                                            L^-1 n^-1               1   B D^-1   B D^-1
-W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1
-ln_f     d_model                     1           1         B D^-1                                                            n^-1                    1   B D^-1   B D^-1
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)                                                  B^(-1/2) n^-1           -   B D^-1   B D^-1 
+ln_attn  d_model                     1           1         B D^-1                                                            L^-1 n^-1               1   B D^-1   B D^-1 
+W_q      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+W_k      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+W_v      heads x head_dim x d_model  n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+q_norm   head_dim                    1           1         B D^-1                                                            L^-1                    1   B D^-1   B D^-1 
+k_norm   head_dim                    1           1         B D^-1                                                            L^-1                    1   B D^-1   B D^-1 
+W_o      d_model x d_model           n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+ln_mlp   d_model                     1           1         B D^-1                                                            L^-1 n^-1               1   B D^-1   B D^-1 
+W_gate   d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+W_up     d_ff x d_model              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+W_down   d_model x d_ff              n^(-1/2)    1         min(B^(1/2) positions^(1/2) D^(-1/2) n^(-1/2), B^(1/2) D^(-1/2))  B^(-1/2) L^-1 n^(-3/2)  -   B D^-1   B D^-1 
+ln_f     d_model                     1           1         B D^-1                                                            n^-1                    1   B D^-1   B D^-1 
 === deep_normalized_logit / sgd / default
   param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=aligned
@@ -13811,6 +13881,7 @@ ln_f     d_model                     1           1         B D^-1               
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr      eps  wd      1-beta1  1-beta2
@@ -14016,6 +14087,7 @@ logit_scale  vocab                       1           1         B D^(-1/2)      -
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -14221,6 +14293,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -14426,6 +14499,7 @@ logit_scale  vocab                       1           1         undetermined (fix
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -14631,6 +14705,7 @@ logit_scale  vocab                       1           1         undetermined (fix
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -14865,6 +14940,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -15129,6 +15205,7 @@ unembed    vocab x d_model             n^-1        1         B D^(-1/2) n    -  
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -15393,6 +15470,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -15657,6 +15735,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -15921,6 +16000,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -16115,6 +16195,7 @@ unembed    vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)   
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -16249,6 +16330,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -16383,6 +16465,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -16517,6 +16600,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -16651,6 +16735,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -16785,6 +16870,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                  eps  wd                   1-beta1  1-beta2
@@ -16919,6 +17005,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^(-1/2)           
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -17053,6 +17140,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps                  wd        1-beta1  1-beta2
@@ -17187,6 +17275,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps                  wd  1-beta1  1-beta2
@@ -17321,6 +17410,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -17455,6 +17545,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr            eps  wd              1-beta1  1-beta2
@@ -17589,6 +17680,7 @@ unembed  vocab x d_model             n^-1                1         B D^(-1/2) n 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr              eps              wd            1-beta1  1-beta2
@@ -17723,6 +17815,7 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr         eps                 wd          1-beta1  1-beta2
@@ -17857,6 +17950,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr  eps             wd  1-beta1  1-beta2
@@ -17991,6 +18085,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr              eps              wd  1-beta1  1-beta2
@@ -18129,6 +18224,7 @@ unembed  vocab x d_model             n^-1                1         B^(1/2) D^(-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -18267,6 +18363,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -18405,6 +18502,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -18543,6 +18641,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -18681,6 +18780,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -18820,6 +18920,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -18959,6 +19060,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -19098,6 +19200,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -19237,6 +19340,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -19376,6 +19480,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -19910,6 +20015,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr             eps  wd                   1-beta1  1-beta2
@@ -20660,6 +20766,7 @@ patch_out             patch_pixels x w0       n^-1        1         B D^(-1/2) n
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -21410,6 +21517,7 @@ patch_out             patch_pixels x w0       n^-1        1         B D^-1      
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr        eps                  wd        1-beta1  1-beta2
@@ -22160,6 +22268,7 @@ patch_out             patch_pixels x w0       n^-1        1         undetermined
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr  eps                  wd  1-beta1  1-beta2
@@ -22910,6 +23019,7 @@ patch_out             patch_pixels x w0       n^-1        1         undetermined
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -23238,6 +23348,7 @@ patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -23338,6 +23449,7 @@ b_out  out              1           1         -             -    -              
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23438,6 +23550,7 @@ b_out  out              1           1         -       -     -   -        -
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -23538,6 +23651,7 @@ b_out  out              1           1         -                                 
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23638,6 +23752,7 @@ b_out  out              1           1         -                                 
   grad x: 1
   issues=[]
   factors={}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23797,6 +23912,7 @@ b_out  out              1           1         -                 -              -
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -23998,6 +24114,7 @@ unembed  vocab x d_model             n^-1        1         -             -    - 
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24199,6 +24316,7 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -24400,6 +24518,7 @@ unembed  vocab x d_model             n^-1        1         -                    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24601,6 +24720,7 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24806,6 +24926,7 @@ unembed  vocab x d_model             n^-1        1         -                 -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -25011,6 +25132,7 @@ logit_scale  vocab                       1           1         -             -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -25216,6 +25338,7 @@ logit_scale  vocab                       1           1         -       -     -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -25421,6 +25544,7 @@ logit_scale  vocab                       1           1         -                
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -25626,6 +25750,7 @@ logit_scale  vocab                       1           1         -       -     -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
+  sampled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2

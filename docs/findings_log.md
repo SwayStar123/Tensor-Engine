@@ -23,8 +23,9 @@ replicas' shares fell back to bounds. Exact replacement, polynomial for a fixed 
   visits each basis once, so its pivots are polynomial for fixed d;
 - the normal form inserts groups one at a time against the kept irredundant set, so each check is against the output
   so far, not all groups.
-DeepSeek-V4 / Muon's worst instance: 7 groups kept, 439 LPs, 1 s (was: not finished). Every replica derives
-(todo P0.10.1 has the measured work).
+DeepSeek-V4 / Muon's captured instance: 7 groups kept, 351 LPs, 0.06 s (was: refused; uncapped, not finished).
+`Envelope + Envelope` keeps only the pairs of groups that attain the sum on an open set (`_summands`) before the normal
+form. Per-replica work: the PR description.
 
 ## 2026-10-14 — Coupled rules are sampled, not exact
 

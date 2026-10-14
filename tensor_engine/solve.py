@@ -1812,18 +1812,35 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     updates (`provenance.built_parts`). ``forward``: init scales to read instead of propagating them (`state`). Returns
     the evaluation context (with its issues), forward scales, changes per channel and the streams' changes."""
     streams: dict[str, Mono] = {}
+    interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx = _EvalContext(assumptions, factors)
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
         if updated == streams:
             break
+        interior = interior + 1 if _on_axes(updated) == _on_axes(streams) else 0
         streams = updated
+        if interior == INTERIOR_SWEEPS:
+            # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
+            # n = L, so no envelope is it
+            ctx.settled = False
+            ctx.issues.append(f"residual stream changes still move inside the cone {INTERIOR_SWEEPS} sweeps after "
+                              f"every axis settled: {updated}")
+            break
     else:
         # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
         ctx.settled = False
         ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                           f"sweeps: {updated}")
     return ctx, fwd, change, streams
+
+
+INTERIOR_SWEEPS = 4
+
+
+def _on_axes(streams: dict) -> dict:
+    """Each stream's exponent along each axis alone."""
+    return {s: v if v is None else {a: v.get(a) for a in v.axes} for s, v in streams.items()}
 
 
 def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
