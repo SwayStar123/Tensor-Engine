@@ -421,11 +421,14 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
     if point is None or not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    gain = None
-    if not outcome.unbounded:
-        maximum = space.poly.maximize({v: 1.0}, space.fixed(others)).value
-        if maximum is not None:  # the rows may be unbounded while their disjunctive union is bounded
-            gain = sc._rational(maximum)
+    pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
+                    for d, level in zip(call.desiderata, cert.levels))
+    fixed = {names[i]: value for i, value in space.fixed(others).items()}
+    try:
+        maximum = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)
+        gain = maximum[names[v]]
+    except solve.Unbounded:
+        gain = None
     report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
                       {u: c for u, c in change.items() if c < 0},
                       {u: c for u, c in change.items() if c > 0 and u != names[p]})

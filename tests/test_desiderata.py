@@ -480,3 +480,41 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
     assert verify_certificate(certificate) == []
     certificate.tree.leaf.point[1] = F(-1)
     assert any("remaining disjunction" in problem for problem in verify_certificate(certificate))
+
+
+def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
+    graph = Graph()
+    op = graph.norm(graph.input("x", graph.dim("model", width=1)), "norm").producer
+    ctx = solve._LPContext(Assumptions(), {})
+    ctx.channel = solve.Channel.SHARED
+    exact_ctx = solve._LPContext(Assumptions(), {}, tag=":exact")
+    exact_ctx.channel = ctx.channel
+    exact_ctx.minimums = ctx.minimums
+    left, right = Affine.var(Var("mu", "gain")), Affine.var(Var("sigma", "gain"))
+    minimum = ctx.minimum(op, left, right)
+    assert exact_ctx.minimum(op, right, left) == minimum
+    assert ctx.rows == [(minimum - left, "saturated change of norm"),
+                        (minimum - right, "saturated change of norm")]
+    assert ctx.disjunctions == [solve.Desideratum(
+        "stability", (left - minimum, right - minimum), "saturated change of norm")]
+    assert exact_ctx.rows == [] and exact_ctx.disjunctions == []
+    distinct_left = left + Mono.of(width=1)
+    distinct = exact_ctx.minimum(op, distinct_left, right)
+    assert distinct != minimum
+    assert exact_ctx.rows == [(distinct - distinct_left, "saturated change of norm"),
+                              (distinct - right, "saturated change of norm")]
+    assert exact_ctx.disjunctions == [solve.Desideratum(
+        "stability", (distinct_left - distinct, right - distinct), "saturated change of norm")]
+
+
+def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
+    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
+    assert all(len(o) == 1 for o in owners)
+    minimums = [next(iter(o)) for o in owners]
+    assert len(set(minimums)) == len(minimums) and not any(m.endswith(":exact") for m in minimums)
+    for m in minimums:
+        assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
+                   and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2

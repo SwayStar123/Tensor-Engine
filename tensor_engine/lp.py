@@ -471,6 +471,10 @@ def highs_status(model: highspy.Highs) -> highspy.HighsModelStatus:
     """Run HiGHS, distinguishing an unbounded model from an infeasible one."""
     model.run()
     status = model.getModelStatus()
+    if status == highspy.HighsModelStatus.kUnknown:
+        model.clearSolver()  # Retry the unchanged LP without the previous objective's basis.
+        model.run()
+        status = model.getModelStatus()
     if status != highspy.HighsModelStatus.kUnboundedOrInfeasible:
         return status
     objective = model.getLp().col_cost_

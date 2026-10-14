@@ -246,6 +246,7 @@ class _LPContext(_Channels):
         self.disjunctions: list[Desideratum] = []
         self.current_exact = exact or {}
         self.tag = tag
+        self.minimums: dict[tuple, Affine] = {}
         # for the op being built: id of each input's scale object -> its tensor, and the tensors its rule requires
         # to be O(1) (it passes the input's own scale object to `require_le`: a saturating op, `rules._bounded`)
         self.operands: dict[int, Tensor] = {}
@@ -278,7 +279,12 @@ class _LPContext(_Channels):
 
     def minimum(self, op: Op, left, right):
         """An exact affine minimum, represented by its graph and one stability case split."""
+        pieces = frozenset(Affine(piece) if isinstance(piece, Mono) else piece for piece in (left, right))
+        key = (op.output.name, self.channel, pieces)
+        if key in self.minimums:
+            return self.minimums[key]
         variable = Affine.var(Var("M", f"{op.output.name}:{self.channel.value}{self.tag}"))
+        self.minimums[key] = variable
         why = f"saturated change of {op.output.name}"
         self.le(variable - left, ONE, why)
         self.le(variable - right, ONE, why)
@@ -440,6 +446,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 exact_terms = terms
             else:
                 exact_ctx = _LPContext(a, known, exact, tag=":exact")
+                exact_ctx.minimums = ctx.minimums
                 exact_terms = _delta_terms(op, exact_inputs, change, live.get(name), frozen.get(name), exact_ctx)
                 # A minimum is exact only with both upper rows and its tightness disjunction.
                 ctx.rows.extend(exact_ctx.rows)

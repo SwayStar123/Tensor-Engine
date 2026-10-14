@@ -222,8 +222,8 @@ def test_gaussian_product_resets_own_parities():
 def test_odd_activations_keep_parity_sin_included():
     """A tied head reading h * phi(h) of its own embedding h: for an odd phi (tanh, sin) the product is even under
     the embedding's sign flip, so E[w h phi(h)] = 0 and the head's init contraction is a CLT sum (sigma[E] = n^-1/2, forward 1).
-    sin is odd (`activations.Activation.odd`, checked against torch); before the registry only tanh and the
-    identity were, so this graph read sin's output as mixed parity and the head as coherent (forward 1)."""
+    Both odd and non-odd activations give unit-scale heads; sigma[E] distinguishes the CLT contraction
+    for odd sin/tanh (n^-1/2) from the coherent contraction for non-odd silu (n^-1)."""
     import torch
 
     from tensor_engine import Graph, derive_for

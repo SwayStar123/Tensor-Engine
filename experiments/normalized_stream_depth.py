@@ -145,7 +145,7 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
                 slope_se = float("nan")  # Two depths leave no residual degrees of freedom.
             else:
                 slope, slope_se = _slope_with_se(depths, changes)
-            rows.append({"width": n, "arm": arm, "rows": arm_rows,
+            rows.append({"width": n, "arm": arm, "base_lr": base_lr, "rows": arm_rows,
                          "own_slope": slope, "own_slope_se": slope_se,
                          "movement_ratio": arm_rows[-1]["means"]["movement_1"] /
                                            arm_rows[0]["means"]["movement_1"]})
@@ -159,17 +159,17 @@ def print_measurement(results):
                               for name in row["means"])
             print(f"arm={result['arm']} n={result['width']} L={row['depth']} {fields}")
         first, last = result["rows"][0]["depth"], result["rows"][-1]["depth"]
-        print(f"SUMMARY arm={result['arm']} n={result['width']} "
+        print(f"SUMMARY arm={result['arm']} n={result['width']} base_lr={result['base_lr']:.6g} "
               f"movement_ratio_{last}_{first}={result['movement_ratio']:.6g} "
               f"own_slope={result['own_slope']:.6g}+-{result['own_slope_se']:.6g}")
 
 
-def print_rules():
+def print_rules(base_lr: float = BASE_LR):
     for arm in ("alpha_half", "alpha_one"):
         _, _, rules = _derive(arm)
         for name in ("step", "W_a", "W_b"):
             rule = rules[name]
-            print(f"RULE arm={arm} name={name} init={rule.init_std} lr={rule.lr} eps={rule.eps}")
+            print(f"RULE arm={arm} name={name} base_lr={base_lr:.6g} init={rule.init_std} lr={rule.lr} eps={rule.eps}")
 
 
 def main():
@@ -179,7 +179,7 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
     args = parser.parse_args()
-    print_rules()
+    print_rules(args.base_lr)
     print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 
 

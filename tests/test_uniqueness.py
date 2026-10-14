@@ -446,6 +446,23 @@ def test_a_bounded_tradeoff_is_a_choice():
     assert sc.verify_uniqueness(a.certificate) == [] and "choice" in str(t)
 
 
+@pytest.mark.parametrize("relaxed_cap", [None, 3])
+def test_tradeoff_gain_is_the_union_maximum(relaxed_cap):
+    cases = _alt({A: -1}, 1), _alt({B: 1}, 2)
+    rows = [({A: 1}, 0), ({A: 1, B: 1}, 0)]
+    if relaxed_cap is not None:
+        rows.append(({B: 1}, relaxed_cap))
+    call = _lp([A, B], rows, [solve.Desideratum("non_lazy", cases, "split")])
+    analysis = uq.analyse(call)
+    space = uq.Space(analysis.lp)
+    relaxed = space.poly.maximize({call.variables.index(B): 1.0})
+    assert relaxed.value == relaxed_cap
+    (tradeoff,) = analysis.tradeoffs
+    assert (tradeoff.objective, tradeoff.partner, tradeoff.gain) == (A, B, 2)
+    assert "up to 2" in str(tradeoff) and "unbounded" not in str(tradeoff)
+    assert sc.verify_uniqueness(analysis.certificate) == []
+
+
 def test_a_pivot_determined_both_ways_is_rigid():
     """a <= 0 and -a <= 0 pin a; a + b <= 0 then determines b: a is rigid wherever it is a pivot (b alone is bounded
     too, so there may be no pivot at all)."""

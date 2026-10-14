@@ -82,3 +82,15 @@ def test_measurement_rejects_invalid_inputs(options, message):
 def test_normalized_stream_rejects_gains(options):
     with pytest.raises(ValueError, match="normalized stream does not support gain or final_gain"):
         prenorm_mlp_stack(stream="normalized", **options)
+
+
+def test_output_identifies_base_learning_rate(capsys):
+    base_lr = 0.0123
+    results = experiment.measurement(widths=[8], depths=[2, 4], seeds=1, base_lr=base_lr)
+    experiment.print_rules(base_lr)
+    experiment.print_measurement(results)
+    lines = capsys.readouterr().out.splitlines()
+    rules = [line for line in lines if line.startswith("RULE ")]
+    summaries = [line for line in lines if line.startswith("SUMMARY ")]
+    assert rules and summaries
+    assert all("base_lr=0.0123" in line for line in rules + summaries)
