@@ -81,7 +81,7 @@ def test_a_saturating_read_keeps_its_upper_bound():
 
 def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
     """x / sqrt(ms(x) + eps) with ms(x) ~ width^-2: eps dominates, the norm is the linear map x / sqrt(eps). It is
-    scale-free above its eps (no upper bound). Reported, not a desideratum (todo P0.10.1 nondegeneracy (d))."""
+    scale-free above its eps (no upper bound). Reported, not a desideratum (todo P0.10.1 nondegeneracy (b))."""
     d = derive_for(_norm_on(-N), ADAM)
     (read,) = d.reads
     assert (read.kind, read.op, read.tensor, read.what, read.saturates, read.enforced) == (

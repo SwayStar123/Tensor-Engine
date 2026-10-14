@@ -529,15 +529,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Python, not in the solver certificates; (e) the router conflict under scale-invariant
        updates (findings 2026-10-12): it rests on the score gradient's aligned sum over width; measure that alignment
        on the shipped path (router gradient vs. width = experts) before reading it as a property of real MoE training.
-       Nondegeneracy as a primitive rule (`rules._regime`): done 2026-10-14 (`docs/done.md`). Open: (a) a norm's own
-       rules (output = gain, gradient / rms) assume eps dominance from init: an input vanishing at init only
-       (`attention_block("norm", unit=True)` along seq) is eps-dominated there; a saturating forward min(1, x / sqrt(eps)) would
-       derive it; (b) the normalised residual renormalises a lerp of its inputs, not an input, so it has no read;
-       (c) parameters read against an O(1) scale (sink logit, positional bias) carry only the upper bound; (d) scale-free
-       (norm) reads are reported, not enforced: enforcing them turns DeepTiedAdam's certified embedding gauge into an
-       order-dependent trade-off with the unembedding multiplier (a stream vanishing at init with a Theta(1) change
-       passes the trained-scale test, its norms eps-linear at init); settle with (a), then regenerate the solver
-       certificates (Lean). `uniqueness.symmetry_problems` does not pin a norm input, a gauge only upwards.
+       Nondegeneracy as a primitive rule: done 2026-10-14. Open: (a) a norm's rules assume eps dominance from init
+       (violated at init by `attention_block("norm", unit=True)` along seq); a saturating forward would derive it;
+       (b) norm reads are reported, not enforced: enforcing them turns DeepTiedAdam's certified embedding gauge into a
+       trade-off (settle with (a), then regenerate the solver certificates); (c) no read for the normalised
+       residual's renormalised lerp or for parameters (sink logit, positional bias, depth_read's query logits).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
