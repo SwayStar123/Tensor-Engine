@@ -3742,6 +3742,56 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
         _check_graph(traced, model, inputs, gm, recorder.values)
 
 
+@pytest.mark.parametrize(("axis", "base_shapes", "changed_shapes"), [
+    (0, ((2, 4, 3), (3, 4, 3)), ((4, 7, 3), (1, 7, 3))),
+    (1, ((2, 2, 3), (2, 3, 3)), ((3, 5, 3), (3, 2, 3))),
+])
+def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axis, base_shapes, changed_shapes):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, left, right):
+            return torch.cat((self.proj(left), self.proj(right)), dim=axis)
+
+    example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis
+    assert traced.graph.return_inputs[0].producer is concat
+
+    model = Model(4)
+    inputs = tuple(torch.randn(shape) for shape in changed_shapes)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.top_proj = nn.Conv2d(3, width, 1, bias=False)
+            self.bottom_proj = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, top, bottom):
+            return torch.cat((self.top_proj(top), self.bottom_proj(bottom)), dim=2)
+
+    example = lambda _: (torch.randn(2, 3, 2, 5), torch.randn(2, 3, 3, 5))  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == 2
+
+    model = Model(4)
+    inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
 def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
     class Model(nn.Module):
         def __init__(self, width):
@@ -4604,14 +4654,13 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "dropout", "concat", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"offset", "detach", "dropout", "repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "slice", "feature_slice"}
-    if operation in {"concat", "repeat"}:
+    if operation == "repeat":
         native = Model(4)(*inputs)
-        expected = inputs[0].repeat(1, 2, 1) if operation == "concat" else inputs[0].repeat_interleave(2, dim=2)
+        expected = inputs[0].repeat_interleave(2, dim=2)
         torch.testing.assert_close(native, expected)
-        named_op = "cat" if operation == "concat" else "repeat_interleave"
-        with pytest.raises(FrontendError, match=rf"{named_op}: .*non-token physical layout"):
+        with pytest.raises(FrontendError, match=r"repeat_interleave: .*non-token physical layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     elif operation in rejected:
         with pytest.raises(FrontendError, match="non-token physical layout|position axis|position permutation|"
@@ -4802,7 +4851,7 @@ def test_position_mean_owns_reduction_and_statistical_rejection():
 
 @pytest.mark.parametrize("axis", [1, 2, -2])
 @pytest.mark.parametrize("check", [False, True])
-def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
+def test_cat_multiple_position_axes_records_physical_axis(axis, check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4811,8 +4860,9 @@ def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
             return torch.cat((x, x + 1), dim=axis).flatten(1, 2)
 
     x = torch.arange(48, dtype=torch.float32).reshape(2, 2, 3, 4)
-    with pytest.raises(FrontendError, match="cat: concatenation requires a single physical position axis"):
-        trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    traced = trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis % x.ndim
 
 
 @pytest.mark.parametrize("physical", [False, True])

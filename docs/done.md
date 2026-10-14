@@ -1,4 +1,6 @@
 # Done
+- **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation trace and execute
+  with runtime source-extents summed; the graph check compares input and parameter gradients.
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
