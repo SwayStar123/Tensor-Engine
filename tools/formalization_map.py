@@ -80,6 +80,8 @@ BRIDGE_TEXT = {
 INTENTIONAL_RULE_GAPS = {
     "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
+    "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
+                          "directly from fixed-count coordinate selection and constants"),
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }
