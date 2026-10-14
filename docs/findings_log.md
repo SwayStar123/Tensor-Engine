@@ -10,6 +10,20 @@ max(N^-1/2 k^-1/2, n^-1/2), where n is input width, N is expert count and k is e
 N = n with fixed k, both terms vanish as n^-1/2; either coordinate axis alone leaves the other term constant. Thus
 the engine diagnoses a linearized router activation. Real-gradient validation of the assumed aligned sum remains open.
 
+## 2026-10-14 — Built shares can jump inside the cone
+
+On DeepSeek-V4 / V4.1 (mHC) the built part of a router's or expert's input change grows by (n/L)^(1/2) per block
+sweep until a cap where n > L and never moves where n <= L: its fixed point jumps at n = L, so no envelope is it.
+`provenance.built_parts` ran 200 sweeps per use there and read shares off the unsettled iterate (exponents like
+n^(201/2) L^-101, 33-47 monomials, refused). `solve._sweep` now stops after 4 sweeps that move only the cone's
+interior (every axis settled; no convergent stream in the test corpus needed one) and reports it unsettled;
+`derive_propagation` reads such a share on each axis alone (exact there) and names it in `joint_optimality_unchecked`.
+On granularity that share is finer than master's componentwise reading (which decides a norm's saturation once for all
+axes): DeepSeek's expert gate / up get share g^-1/2 (Adam) or g^-1/4 (Muon), not 1, so their init loses some or all of its
+granularity factor (n^-1/2 under Adam, g^-1/4 n^-1/2 under Muon, against master's g^-1/2 n^-1/2), as `moe_granularity`
+already did.
+Open: the share between the axes (the jump itself).
+
 ## 2026-10-14 — Normal form without a Cartesian search
 
 `Envelope` comparison decided min F > max_k min H_k by searching every choice of one member per H_k: up to

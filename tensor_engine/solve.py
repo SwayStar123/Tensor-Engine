@@ -1124,15 +1124,18 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`)."""
     assumptions = resolve_assumptions(graph, assumptions)
+    pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
     return _derived_propagation(
-        assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, couplings=False),
-        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions))
+        assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False),
+        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained))
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                 init: dict[str, Mono | str] | None, given: Assumptions, couplings: bool = True) -> Derivation:
+                 init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
+                 couplings: bool = True) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
-    derivations of frozen weights start from. ``couplings``: also look for coupled rules (`_couplings`)."""
+    derivations of frozen weights start from (kept in ``pretrained`` across calls). ``couplings``: also look for
+    coupled rules (`_couplings`)."""
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     derived_with = (tuple(init_independent_of), dict(init or {}))
@@ -1149,9 +1152,11 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     _check_frozen(graph, zero)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
-    pinned_factors: dict[str, Mono] = {}
-    trained_with: dict[str, tuple] = {}
-    pretraining = _pretraining(graph, given, init_independent_of, init, pinned_factors, trained_with)
+    if not pretrained:
+        pretrained["factors"], pretrained["trained_with"] = {}, {}
+        pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
+                                                 pretrained["trained_with"])
+    pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
         ranks = dict(assumptions.update_ranks)

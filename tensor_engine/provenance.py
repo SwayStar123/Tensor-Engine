@@ -477,9 +477,8 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
-    point that jumps, `solve._sweep`) is read on each axis alone, where it is exact, as master reads every share: their
-    product is kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle
-    either)."""
+    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
+    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]

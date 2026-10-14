@@ -10,6 +10,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
+- [Built shares can jump inside the cone](findings_log.md#2026-10-14--built-shares-can-jump-inside-the-cone)
 - [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
 - [Coupled rules are sampled, not exact](findings_log.md#2026-10-14--coupled-rules-are-sampled-not-exact)
 
@@ -151,7 +152,8 @@ compositions are errors rather than a clock inferred from only one component.
 
 Envelope algebra and comparisons are exact over nonnegative scaling rays, in polynomial time for a fixed number of
 axes. Coupled rules are sampled: certificate-checked on the sampled rays, not on the cone; one whose exact evaluation
-adds an issue falls back to the per-axis product, named in `joint_optimality_unchecked`.
+adds an issue falls back to the per-axis product, named in `joint_optimality_unchecked`. A residual stream's fixed point can jump
+inside the cone (a block gain crossing 1 at n = L); such built shares are read per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

@@ -43,7 +43,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
                      SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
@@ -1291,14 +1291,7 @@ class Chain(Optimizer):
         the update the rules ask for; a normalised step does not depend on it."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
-        stored = self._stored(r, alpha, r.grad_peak if degree else None)
-        entry = transform.entry(*stored)
-        if transform.spectral and isinstance(entry, Envelope):
-            # The LP's monomial update scale is fixed by the rank-one branch.  A spectral rank-r step's
-            # entry and RMS action carry opposite r/2 factors, so eliminate that branch before rendering.
-            _, fan_in, fan_out = stored
-            return (r.mu - alpha) + (fan_in + fan_out) / 2
-        return (r.mu - alpha) - entry
+        return (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))

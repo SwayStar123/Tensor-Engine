@@ -537,7 +537,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        x <= cap fails on any ray (sound, possibly not maximal on the other axes); (d) desiderata pruning is argued in
        Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
        derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
-       path with width equal to expert count.
+       path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
+       (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
+       n = L) instead. (g) Runtime: `tests/test_frontier_replicas.py` takes longer than master's (the PR has the
+       numbers); most of it is the sampled `_couplings` and the share iteration's evaluations, not the normal form.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
