@@ -162,16 +162,18 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
-    ``positions`` are only their defaults, which a builder's ``keys`` / ``positions`` argument overrides per op."""
+    ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
-        gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`."""
+        gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
+        ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         self.seq = seq
         self.positions = positions
+        self.uses = uses
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -302,6 +304,17 @@ class Graph:
         self.ops.append(op)
         return op.output
 
+    def _parameter_uses(self, x: Tensor, indexed_axes: tuple[int, ...], uses: Mono | None = None) -> Mono:
+        """Hard uses: external axes times feature axes on which the parameter is broadcast."""
+        count = self.uses if uses is None else uses
+        indexed = {axis % len(x.dims) for axis in indexed_axes}
+        if len(indexed) != len(indexed_axes):
+            raise ValueError(f"{x.name}: duplicate indexed axes {indexed_axes}")
+        for axis, dim in enumerate(x.dims):
+            if axis not in indexed:
+                count += dim.size
+        return count
+
     @staticmethod
     def fans(op: Op) -> tuple[Mono, Mono]:
         """(fan_in, fan_out) of an op's matrix parameter as used, i.e. accounting for a transposed shared weight
@@ -317,7 +330,7 @@ class Graph:
             return along_scale(m, rates, axis)
 
         g = copy.deepcopy(self)
-        g.seq, g.positions = mapped(g.seq), mapped(g.positions)
+        g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():

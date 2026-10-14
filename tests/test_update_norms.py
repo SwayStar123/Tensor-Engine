@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import POSITIONS_RANK, Assumptions
+from tensor_engine.assumptions import USES_RANK, Assumptions
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT
 from tensor_engine.graph import Graph
@@ -26,9 +26,9 @@ MUON_RMS = Chain(UnitRMS())
 BALANCED = Chain(Balanced())
 
 
-def mlp(positions=ONE):
-    """Fixed input -> two hidden layers (width) -> fixed output, P_eff positions per step."""
-    g = Graph(positions=positions)
+def mlp(positions=ONE, uses=None):
+    """Fixed input -> two hidden layers (width) -> fixed output with declared hard uses and P_eff."""
+    g = Graph(uses=positions if uses is None else uses, positions=positions)
     d_in, h, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     x = g.act(g.linear(g.input("x", d_in), h, "W_in"), "relu", name="h0")
     x = g.act(g.linear(x, h, "W_h1"), "relu", name="h1")
@@ -147,12 +147,12 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 
 # ----- Balanced: rules -----------------------------------------------------------------------------------------------
 
-def test_balanced_rules_flat_with_the_positions_as_rank_cap():
-    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = the positions per step
-    (claims.BALANCED_DIAGONAL): with O(1) positions it is aligned (lr as Adam's); with positions ~ width the hidden
+def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
+    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step
+    (claims.BALANCED_DIAGONAL): with O(1) uses it is aligned (lr as Adam's); with uses ~ width the hidden
     matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
     (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
-    assert Balanced().cap == POSITIONS_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
+    assert Balanced().cap == USES_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
     assert BALANCED_FLAT_SPECTRUM not in Balanced(rank="one").assumes and Balanced(rank="full").cap is None
     for pos in (ONE, n):
         graph = mlp(pos)
@@ -162,8 +162,9 @@ def test_balanced_rules_flat_with_the_positions_as_rank_cap():
         assert b["W_in"] == ONE and b["W_out"] == -n
         assert b["W_h1"] == adam["W_h1"]
     assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
-    # "positions" is the rank cap R = P_eff of each use: the same as an explicit cap equal to the graph's positions
+    # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
     assert lrs(mlp(n), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    assert lrs(mlp(positions=n * 2, uses=n), BALANCED) == lrs(mlp(n), BALANCED)
     assert lrs(mlp(), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
 
 

@@ -24,7 +24,9 @@ class Lerp(Primitive):
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
         p = graph.params.get(param_name) or graph._param(param_name, dims)
-        return graph._op(Lerp.kind, (a, b), a.dims, name, param=p)
+        start = len(a.dims) - len(dims)
+        return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
+                         uses=graph._parameter_uses(a, tuple(range(start, len(a.dims)))))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

@@ -36,7 +36,9 @@ class Gain(Primitive):
         p = graph.params.get(param_name) if param_name else None
         if p is None:
             p = graph._param(param_name or name, dims)
-        return graph._op(Gain.kind, (x,), x.dims, name, param=p)
+        indexed = tuple(i for i, dim in enumerate(x.dims) if dim in dims)
+        return graph._op(Gain.kind, (x,), x.dims, name, param=p,
+                         uses=graph._parameter_uses(x, indexed))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

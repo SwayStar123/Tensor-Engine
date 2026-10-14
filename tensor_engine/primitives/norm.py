@@ -55,6 +55,9 @@ class Norm(Primitive):
             attrs["default_eps"] = True
         if constant_gain != 1.0:
             attrs["constant_gain"] = constant_gain
+        indexed = () if p is None else tuple(range(len(x.dims) - len(p.out_dims), len(x.dims)))
+        if p is not None:
+            attrs["uses"] = graph._parameter_uses(x, indexed)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
