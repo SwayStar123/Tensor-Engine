@@ -3,6 +3,32 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Muon capture: rule A proved for the executed quintic, rule B fails on mHC mixing, a delta-rule read is diffuse
+
+Follows up the entry below. Claims in `claims/capture.py`, proofs in `Proofs/Capture.lean`; data from
+`experiments/muon_capture.py` on each replica's representative block, three seeds.
+
+- **Proved for the executed `Ops.orthogonalise`** (every eps ≥ 0, every step count): U^T U ≥ (17/25)² g^T g /
+  (‖g‖_F + eps)², so rule A holds with 289/625 in place of the source's 4/9; and ⟨g, U⟩ ≥ (17/25) ‖g‖_F² /
+  (‖g‖_F + eps). The executed causal softmax is invariant under row-constant shifts.
+- **Proved abstractly** (not tied to an executed op): the momentum ledger's μ²/(1 − μ) bound, uniform in the step
+  count; the key null's gradient algebra from the textbook softmax VJP; weighted Kantorovich. That first-update
+  tangents form a well-conditioned cone stays a stated assumption.
+- **Rank-capped (Kimi K3, 64 tokens per step, widths 128-512, derived rank).** Own-input κ_in is Θ(1) for the 57
+  weights whose own obligation rests on rule A: median 0.80, median slope 0.00 at steps 1 and 2. Fresh κ_in on the
+  mean route has median 0.51 and slope -0.13 (-0.52 to +0.20), against -1 for the diffuse share. The KDA output
+  projection's input, a gated delta-rule read with an undetermined law, is near-diffuse: own 0.75, fresh slope
+  -0.79 to -0.90. The key-null weight `wk_b` has fixed fan-in and stays flat at 0.85.
+- **Full rank (DeepSeek-V4, V4.1; widths 64-256, steps 1 and 5).** Row-space-share weights are Θ(1): κ_in
+  0.56-0.88, slopes -0.18 to +0.11 (21 per replica). Fixed fan-out weights, conditional on rule B's mean-gradient
+  witness, split. The attention kv / gate projections hold (0.49-0.82, slopes -0.17 to +0.05). The in-block mHC mixing
+  projections (`hc.fn`, fan-out 24) do not: κ_in 0.03-0.18, slopes -0.14 to -0.53. That is neither Θ(1) nor the
+  diffuse -1, so rule B's witness fails there. The final `collapse.fn`, on the same kind of input, stays flat at
+  0.17-0.33. Routers are undetermined (unordered fans); measured 0.19-0.29.
+- **Measurement caveat.** A first stacked run mapped later blocks' anonymous FX inputs to the first block's, making
+  every affected κ_in ~1/n; inputs are now matched by structural position on one representative block. The entry
+  below used module hooks and is unaffected.
+
 ## 2026-10-14 — Muon input capture: certificates, a refined key null, and fixed fan-out on the mean route
 
 Checked the sixth and seventh external follow-ups (docs/research/adam_clock_rule.md); `capture.py` derives or states

@@ -3,7 +3,9 @@
   population, persistence and depth obligations. Each is derived, conditional, obstructed (with the +z/2 lr
   correction) or undetermined. They come from per-primitive input-law rules and the loss's position invariances.
   The external sixth and seventh follow-ups were checked, and shipped-path κ_in was measured on three frontier
-  replicas.
+  replicas, full-rank and rank-capped. Rule A and descent are proved in Lean for the executed `Ops.orthogonalise`, with
+  the softmax key invariance, the momentum ledger and Kantorovich (`Proofs/Capture.lean`). The certificates are
+  exported in `Rule.capture`.
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill

@@ -242,6 +242,10 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
   step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
   zeroes the Nesterov input).
 
+- **Proved here** (Lean, `Proofs/Capture.lean`): for `Ops.orthogonalise` at every step count, rule A with lower =
+  17/25 (U^T U >= (17/25)^2 g^T g / (||g||_F + eps)^2, so 289/625 in place of 4/9) and descent <g, U> >= (17/25)
+  ||g||_F^2 / (||g||_F + eps); the executed softmax's key invariance; abstractly, the ledger (26) with its uniform
+  bound and the Kantorovich inequality behind (18).
 - **Checked here:** in `tests/test_capture.py`, the quintic bounds (2/3) t <= f(t) <= min(A t, 5/4) by interval
   arithmetic on the executed coefficients, rule A on random frames through the executed orthogonalisation, the ledger
   (26) on random drifting frames through `Orthogonal.execute` (μ²/(1 − μ) = 18.05 from its filter) and the cone bound

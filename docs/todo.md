@@ -583,15 +583,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
-       `Derivation.capture` (`capture.py`) derives or states own-input, population, persistence and depth obligations
-       per parameter. Open: (a) rule B's joint mean-gradient witness and the depth cone are stated, not derived (a
-       measured witness needs the input-backward covariance); (b) the step constants' `Orthogonal.action_ratio`
-       credits a shared input component in full, which a position-null use (unrotated keys) cannot capture; (c) the
-       certificates are not in `Rule` / `export_rules`; (d) laws through `delta_rule`, `sinkhorn`, `keymask`
-       and routing scores are undetermined; (e) validate a rank-capped regime (tokens per step below the width) and the
-       raw-parameter / stacked uses; (f) joins ignore scales (a small mean-carrying summand makes a sum MEAN, which
-       only rule B's stated mean share guards); (g) resolve whether fixed fan-out capture is Θ(1) or slowly decaying
-       (~n^-0.15 at n <= 512, findings 2026-10-14) and why the head's witness is weak.
+       `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
+       persistence and depth obligations per parameter; rule A and descent are proved for the executed
+       `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`). Open:
+       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
+       findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
+       separates them; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
+       rank-capped (fresh slope -0.89), but `delta_rule`, `sinkhorn`, `keymask` and routing scores have no law rule;
+       (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
+       credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
+       (8 seeds), unchanged; (f) the stream's typical-layer law joins its writes without their scales
+       (`join_scaled` covers add and concat); (g) the key null's VJP form and the depth cone's PSD-kernel model are
+       not derived from the executed ops.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28

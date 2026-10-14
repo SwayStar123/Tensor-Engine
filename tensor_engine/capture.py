@@ -8,8 +8,9 @@ states that contract gets a `Capture` of four obligations, each derived, conditi
 tests/test_capture.py):
 
 * ``own``: the update's own inputs at its first nonzero step. Then Y is the current gradient G = D X^T / N, whose rows
-  lie in span X, and the executed quintic f obeys (2/3) t <= f(t) <= min(A t, 5/4), so U^T U >= (4/9) Y^T Y /
-  (||Y||_F + eps)^2 and kappa_in >= 4 c v0^2 / (9 r) for a frame of rank r with gap c (rule A).
+  lie in span X, and the executed Muon direction has U^T U >= lower^2 Y^T Y / (||Y||_F + eps)^2 (claim `capture_frame`,
+  lower = 17/25, proved for `Ops.orthogonalise`), so kappa_in >= lower^2 c v0^2 / r for a frame of rank r with gap c
+  (rule A), and kappa_in <= upper^2 always.
 * ``population``: fresh inputs from the data law. A full-rank update (R >= fan-in) is a near-isometry on its row
   space under the transform's flat / saturated assumptions, all of the input space when fan-out >= fan-in (exponents
   cannot tell a fixed factor below, so that is stated). A rank-capped one captures a constant
@@ -20,12 +21,13 @@ tests/test_capture.py):
   position (`onset.invariances`: softmax keys without a rotation) has a gradient summing to zero over positions, so it
   is blind to any input direction constant across them and rule B needs a key contrast.
 * ``persistence``: later steps add old momentum outside the current frame; ||Y_t (I - P_t)||_F <= mu R_t with
-  Q_t = mu Q_{t-1} + (1 - mu) q_t, R_t = mu R_{t-1} + mu d_t Q_{t-1}, so capture holds while
-  mu^2 / (1 - mu) q d / F < 1 (18.05 at mu = 0.95). Derived when the frame cannot move.
+  R_t = sum_s (1 - mu) mu^(t - s) q_s sum_{s < k <= t} d_k <= mu q d / (1 - mu) (claim `momentum_ledger`), so capture
+  holds while mu^2 / (1 - mu) q d / F < 1 (18.05 at mu = 0.95). Derived when the frame cannot move.
 * ``depth``: for a parameter in a block repeated along a growing depth, the depth factor needs transported coherence
-  Theta(L) with order-one stripped transport. At the first update U = c G R with R >= (2/3) I, so each block's
-  output tangent is K_l r with K_l >= 0 (derived); Theta(L) needs depth-uniform residual support and conditioning,
-  and later momentum can cancel it (stated).
+  Theta(L) with order-one stripped transport. At the first update <G, U> >= lower |G|_F^2 / (|G|_F + eps) (claim
+  `capture_descent`), so each block's output tangent J_l U_l has <r, J_l U_l> >= 0; a common cone (the Kantorovich
+  bound of claim `depth_cone` for a PSD kernel model of it) and Theta(L) need depth-uniform residual support and
+  conditioning, and later momentum can cancel it (stated).
 
 torch-free; nothing here changes a coefficient.
 """
@@ -35,6 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, ledger
 from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
@@ -58,6 +61,18 @@ def join(*laws: Law) -> Law:
     if Law.MEAN in laws or Law.FRAME in laws:
         return Law.MEAN
     return Law.DIFFUSE if all(law is Law.DIFFUSE for law in laws) else Law.UNKNOWN
+
+
+def join_scaled(laws, exponents) -> Law:
+    """`join` for summands of known energy exponents (their scales, for summands of one size): a diffuse sum is diluted
+    by a smaller mean-carrying summand only to an undetermined share, so it is UNKNOWN rather than MEAN (exponents that
+    do not compare count as dominant)."""
+    def dominated(e):
+        return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
+    top = [law for law, e in zip(laws, exponents) if not dominated(e)]
+    if join(*top) is Law.DIFFUSE and join(*laws) is not Law.DIFFUSE:
+        return Law.UNKNOWN
+    return join(*laws)
 
 
 def averaged(law: Law) -> Law:
@@ -110,7 +125,8 @@ class Capture:
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
     "The update's own inputs have a width-uniform frame gap: their second moment C >= c (tr C / r) P_S on its "
-    "range S of rank r with c and r bounded, and ||Y||_F / (||Y||_F + eps) bounded below (rule A).")
+    f"range S of rank r with c and r bounded, and ||Y||_F / (||Y||_F + eps) >= v0, so kappa_in >= "
+    f"{CAPTURE_FRAME.value('lower') ** 2} c v0^2 / r (rule A, claim `capture_frame`).")
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "The data's fixed dictionary (every token of positive probability) has a width-uniform Gram gap at the "
@@ -143,10 +159,10 @@ MOMENTUM_LEDGER = Stated(
     "filter's decay (a constant-level condition; fresh unpaired batches leave it inconclusive).")
 DEPTH_CONE = Stated(
     "depth cone",
-    "Each repeated block's first-update output tangent K_l r (K_l >= 0) keeps a depth-uniform share rho* of the "
-    "output residual r in its support with condition number <= Q* and comparable sizes, so coherence is >= "
-    "(rho* 2 sqrt(Q*) / (1 + Q*))^2 L; after the first update momentum keeps a common cone (Nesterov can cancel it); "
-    "a block's unit change reaches the output with an order-one stripped transport k_L.")
+    "Each repeated block's first-update output tangent, modelled as K_l r (K_l >= 0), keeps a depth-uniform share rho* "
+    "of the output residual r in its support with condition number <= Q* and comparable sizes, so coherence is >= "
+    "(rho* 2 sqrt(Q*) / (1 + Q*))^2 L (claim `depth_cone`); after the first update momentum keeps a common cone "
+    "(Nesterov can cancel it); a block's unit change reaches the output with an order-one stripped transport k_L.")
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono]) -> dict[str, Law]:
@@ -180,8 +196,11 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
     if frame.le(r):
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
-                                                   "directions (all of them when fan-out >= fan-in)", (ROW_SPACE_SHARE,))
-        return Obligation(Outcome.CONDITIONAL, "the update's rows lie in the frame (rule A)", (frame_stated,))
+                                                   "directions (all of them when fan-out >= fan-in)",
+                              (ROW_SPACE_SHARE,))
+        lower, upper = CAPTURE_FRAME.value("lower"), CAPTURE_FRAME.value("upper")
+        return Obligation(Outcome.CONDITIONAL, f"the update's rows lie in the frame (rule A: kappa_in >= {lower ** 2} "
+                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated,))
     correction = (frame - r) / 2
     if law is Law.FRAME:
         return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP,))
@@ -209,11 +228,11 @@ def _persistence(law: Law, drift: str, spans: bool, decay: float | None) -> Obli
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
     if law is Law.FRAME and drift == "none":
         return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
-    ledger = decay ** 2 / (1 - decay)
+    constant = ledger(decay)
     if drift == "vanishing":
         return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
-                                           f"{ledger:.4g} q d / F -> 0")
-    return Obligation(Outcome.CONDITIONAL, f"momentum ledger {ledger:.4g} q d / F < 1 ({drift} relative input "
+                                           f"{constant:.4g} q d / F -> 0")
+    return Obligation(Outcome.CONDITIONAL, f"momentum ledger {constant:.4g} q d / F < 1 ({drift} relative input "
                                            "drift per step)", (MOMENTUM_LEDGER,))
 
 
@@ -285,6 +304,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
             None if name not in depth else Obligation(
-                Outcome.CONDITIONAL, f"depth {depth[name]}: first-update tangents K_l r, K_l >= 0; coherence "
-                                     "Theta(L) and order-one transport stated", (DEPTH_CONE,)))
+                Outcome.CONDITIONAL, f"depth {depth[name]}: first-update tangents J_l U_l with <r, J_l U_l> >= 0 "
+                                     f"(<G, U> >= {CAPTURE_DESCENT.value('lower')} |G|_F^2 / (|G|_F + eps)); "
+                                     "coherence Theta(L) and order-one transport stated", (DEPTH_CONE,)))
     return out

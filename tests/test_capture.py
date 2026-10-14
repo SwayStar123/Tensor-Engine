@@ -45,8 +45,11 @@ def test_quintic_bounds():
 
 
 def test_rule_a_frame_capture():
-    """kappa_in >= 4 c b0 v0^2 / (9 r) for rows of Y in a frame S of rank r with C >= c (tr C / r) P_S (b0 = 1),
-    through the executed orthogonalisation, and kappa_in <= 25 / 16."""
+    """kappa_in >= lower^2 c / r (claim `capture_frame`, proved for `Ops.orthogonalise`; v0 = 1 at eps = 0) for rows
+    of Y in a frame S of rank r with C >= c (tr C / r) P_S, through the executed torch orthogonalisation, and
+    kappa_in <= upper^2."""
+    from tensor_engine.claims.capture import CAPTURE_FRAME
+    lower, upper = (float(CAPTURE_FRAME.value(k)) for k in ("lower", "upper"))
     rng = np.random.default_rng(0)
     for _ in range(200):
         n, r, m = 48, int(rng.integers(1, 7)), 24
@@ -57,16 +60,17 @@ def test_rule_a_frame_capture():
         y = rng.standard_normal((m, r)) @ frame.T * rng.uniform(0.01, 10)
         u = orthogonalise(torch.tensor(y), eps=0.0).numpy()
         kappa = np.trace(u @ cov @ u.T) / np.trace(cov)
-        assert 4 * c / (9 * r) <= kappa <= 25 / 16
+        assert lower ** 2 * c / r <= kappa <= upper ** 2
 
 
 def test_momentum_ledger():
     """||Y_t (I - P_t)||_F <= mu R_t (Q_t = mu Q_{t-1} + (1 - mu) q_t, R_t = mu R_{t-1} + mu d_t Q_{t-1}) for the
     executed Muon filter (`Orthogonal.execute`'s Nesterov buffer: its input g + mu m is Y / (1 - mu) in the EMA form),
     whose decay gives the certificate's constant mu^2 / (1 - mu) = 18.05."""
+    from tensor_engine.claims.capture import LEDGER_BOUND, ledger
     transform = Orthogonal()
     mu = momentum_filter(transform)[2]
-    assert mu ** 2 / (1 - mu) == pytest.approx(18.05)
+    assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
     rng = np.random.default_rng(1)
     worst = 0.0
     for _ in range(30):
@@ -114,8 +118,9 @@ def test_depth_cone():
 
 def test_gated_mean_identity():
     """For phi(t) - phi(-t) = t (SiLU) and a centrally symmetric input law, E phi(w_g . x)(w_u . x) = w_g^T C w_u / 2:
-    a gate's mean is a covariance, random in sign over channels for independent projections: the fact behind
-    `Mul.capture_law` (exercised by `test_mlp_down_law`)."""
+    a gate's mean is a covariance, random in sign over channels for independently initialised projections, so
+    `Mul.capture_law` keeps such a product diffuse, and leaves a product of one projection with itself undetermined."""
+    from tensor_engine.exponents import ONE
     rng = np.random.default_rng(3)
     n = 20
     mix = rng.standard_normal((n, n)) / math.sqrt(n)
@@ -125,6 +130,15 @@ def test_gated_mean_identity():
     silu = lambda t: t / (1 + np.exp(-t))  # noqa: E731
     cov = x.T @ x / len(x)
     assert (silu(x @ w_g) * (x @ w_u)).mean() == pytest.approx(w_g @ cov @ w_u / 2, rel=1e-9)
+    g = Graph()
+    d, d_ff = g.dim("d", width=1), g.dim("d_ff", width=1)
+    x = g.input("x", d, encoding="dense")
+    gate = g.linear(x, d_ff, "W_g")
+    independent = g.mul(g.act(gate, "silu", name="gate1"), g.linear(x, d_ff, "W_u"), "independent")
+    shared = g.mul(g.act(gate, "silu", name="gate2"), gate, "shared")
+    g.loss(g.linear(g.add(independent, shared, "sum"), g.dim("out"), "head"))
+    laws = input_laws(g, {t: ONE for t in g.tensors})
+    assert laws["independent"] is Law.DIFFUSE and laws["shared"] is Law.UNKNOWN
 
 
 def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
@@ -284,3 +298,38 @@ def test_undetermined_paths():
     assert unordered.capture["W_r"].population.outcome is Outcome.UNDETERMINED
     grafted = derive_for(_block("gelu", False, rope=False), Chain(Grafted(Elementwise(), Orthogonal())))
     assert all(c.persistence.outcome is Outcome.UNDETERMINED for c in grafted.capture.values())
+
+
+def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
+    """A mean-carrying summand of smaller scale dilutes a diffuse sum to an undetermined share; of the same scale it
+    gives the sum its mean."""
+    from tensor_engine.capture import join_scaled
+    small, big = Mono.of(width=-1), Mono()
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, small]) is Law.UNKNOWN
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, big]) is Law.MEAN
+    assert join_scaled([Law.MEAN, Law.DIFFUSE], [big, small]) is Law.MEAN
+    assert join_scaled([Law.DIFFUSE, Law.DIFFUSE], [big, small]) is Law.DIFFUSE
+
+
+def test_certificates_reach_the_rules_and_the_export():
+    """Each Muon parameter's rule carries its certificate, and the JSON export round-trips it (lr corrections as exact
+    exponents)."""
+    import json
+    from tensor_engine import export_rules, load_rules, parameterize
+    d = derive_for(_block("silu", True, rope=False), RANK_ONE)
+    rules = parameterize(d, RANK_ONE)
+    assert {name for name, rule in rules.items() if rule.capture is not None} == set(d.capture)
+    assert rules["W_down"].capture.population.correction == Mono.of(width=1) / 2
+    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32}))))
+    assert loaded.rules == rules
+
+
+def test_a_malformed_certificate_is_rejected():
+    import json
+    from tensor_engine import export_rules, load_rules, parameterize
+    d = derive_for(_block("gelu", False, rope=False), RANK_ONE)
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, RANK_ONE), optimizer=RANK_ONE,
+                                              base_sizes={"width": 32})))
+    data["parameters"]["W_q"]["capture"]["own"] = None
+    with pytest.raises(ValueError, match="W_q.capture"):
+        load_rules(data)

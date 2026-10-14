@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Muon capture: rule A proved for the executed quintic, rule B fails on mHC mixing, a delta-rule read is diffuse](findings_log.md#2026-10-14--muon-capture-rule-a-proved-for-the-executed-quintic-rule-b-fails-on-mhc-mixing-a-delta-rule-read-is-diffuse)
 - [Muon input capture: certificates, a refined key null, and fixed fan-out on the mean route](findings_log.md#2026-10-14--muon-input-capture-certificates-a-refined-key-null-and-fixed-fan-out-on-the-mean-route)
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)

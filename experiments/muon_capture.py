@@ -1,40 +1,87 @@
 """Muon input capture on the shipped path of the frontier replicas, against the engine's capture certificates.
 
-For every Muon-trained single-matrix `nn.Linear` weight (raw-parameter and stacked uses are not measured) the executed direction U (the
-`EngineOptimizer` step's quintic output, recorded, not changed) and the module's inputs X give
-kappa_in = ||X U^T||_F^2 / ||X||_F^2 on the step's own batch and on a fixed fresh probe batch, at the first update and
-at step ``steps``. The diffuse reference is min(rank, fan_out) / fan_in (rule C, rank = tokens per step). Log-log
-slopes over the widths, three seeds; the certificate (`Derivation.capture`) is printed next to them.
+For every Muon-trained weight of the traced representative block with one stored-orientation matrix use (single
+matrices, per-head and expert stacks; the input is the FX node at the traced input's structural position, recorded on
+the built module, and a stack member reads its own slice where the input carries the stack axis; an expert is evaluated
+on every token, not only its routed ones; skipped weights are printed) the executed direction U of each member (the
+`EngineOptimizer` step's quintic output, recorded, not changed) and the use's inputs X give kappa_in = ||X U^T||_F^2 /
+||X||_F^2 on the step's own batch and on a fixed fresh probe batch, at the first update and at step ``steps``. The
+diffuse reference is min(rank, fan_out) / fan_in (rule C, rank = tokens per step). Log-log slopes over the widths,
+three seeds; the certificate (`Derivation.capture`) is printed next to them.
 
     python -m experiments.muon_capture --model kimi_k3 --values 64,128,256
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 
 from experiments.frontier_check import _replicas, engine, make, text
 from tensor_engine.torch_optim import EngineOptimizer
 
 
-def _kappa(x: torch.Tensor, u: torch.Tensor) -> float:
-    x = x.reshape(-1, x.shape[-1]).double()
-    return float((x @ u.double().T).pow(2).sum() / x.pow(2).sum())
+def _kappa(xs: list[torch.Tensor], us: list[torch.Tensor]) -> float:
+    """kappa_in of each member's update over its inputs, averaged over the members of a stacked parameter."""
+    return float(np.mean([(x.double() @ u.double().T).pow(2).sum() / x.double().pow(2).sum() for x, u in zip(xs, us)]))
+
+
+@functools.cache
+def _base_positions(model: str) -> dict:
+    """Each traced tensor's structural FX position (`validate._node_positions`), from a base build of the replica:
+    node names shift between builds, positions do not."""
+    from tensor_engine.validate import _node_positions, _symbolic_trace
+    traced, _, _ = engine(model, "muon")
+    rep = _replicas()[model]
+    sizes = {**rep.defaults, **traced.bases, **{axis: 1 for axis in traced.stacks.values()}}
+    positions = _node_positions(_symbolic_trace(rep.build(**sizes)), traced.stacks)
+    return {name: positions[node] for name, node in traced.tensor_nodes.items() if node in positions}
+
+
+def _uses(model: str, net, opt, recorder) -> tuple[dict, list[str]]:
+    """Each Muon-trained parameter of the traced representative block read by one stored-orientation matrix use, with
+    the FX node of its input in this build (the first block's node at the input's structural position); and the
+    parameters skipped, with why."""
+    from tensor_engine.primitives import of
+    traced, _, _ = engine(model, "muon")
+    positions = _base_positions(model)
+    graph, groups = traced.graph, {p: g for g in opt.param_groups for p in g["params"]}
+    out, skipped = {}, []
+    for name, p in net.named_parameters():
+        if p not in groups or groups[p]["transform"].name != "muon" or name in traced.transposed \
+                or traced.engine_name(name) != name:
+            continue
+        uses = [op for op in graph.ops if op.param is not None and op.param.name == name]
+        if len(uses) != 1 or not of(uses[0]).applies_matrix or of(uses[0]).param_transposed(uses[0]):
+            skipped.append(f"{name}: not one stored-orientation matrix use")
+            continue
+        position = positions.get(uses[0].inputs[0].name)
+        nodes = [node for node, at in recorder.positions.items() if at == position]
+        if not nodes:
+            skipped.append(f"{name}: no FX node at the input's position")
+            continue
+        out[p] = (name, nodes[0])
+    return out, skipped
+
+
+def _member_inputs(x: torch.Tensor, members: int, cols: int) -> list[torch.Tensor]:
+    """The inputs each member of a stack reads: its own slice when the input carries the stack axis just before the
+    features, else the shared input."""
+    if members > 1 and x.dim() >= 4 and x.shape[-2] == members:
+        return [x[..., e, :].reshape(-1, cols) for e in range(members)]
+    return [x.reshape(-1, cols)] * members
 
 
 def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr: float) -> dict:
+    from tensor_engine.validate import _ModuleRecorder
+    traced, _, _ = engine(model, "muon")
     net, opt = make(model, "muon", sizes, seed, lr)
-    linears = {m.weight: name for name, m in net.named_modules() if isinstance(m, nn.Linear)}
-    groups = {p: g for g in opt.param_groups for p in g["params"]}
-    tracked = {p: n for p, n in linears.items() if p in groups and groups[p]["transform"].name == "muon"}
-    inputs: dict[str, torch.Tensor] = {}
-    hooks = [m.register_forward_pre_hook(lambda mod, args, name=name: inputs.__setitem__(name, args[0].detach()))
-             for name, m in net.named_modules() if isinstance(m, nn.Linear) and m.weight in tracked]
+    recorder = _ModuleRecorder(net, traced.stacks)
+    tracked, skipped = _uses(model, net, opt, recorder)
     directions: dict[int, torch.Tensor] = {}
     executed = EngineOptimizer._direction
 
@@ -43,40 +90,54 @@ def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr
         directions[id(state)] = u.detach().clone()
         return u
 
+    def inputs(x):
+        with torch.no_grad():
+            recorder.values = {}
+            recorder.run(x)
+        return {p: recorder.values.get(node) for p, (_, node) in tracked.items()}
+
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     gen = torch.Generator().manual_seed(seed)
     out = {}
     EngineOptimizer._direction = record
     try:
         for step in range(1, steps + 1):
-            with torch.no_grad():
-                net(probe)
-            fresh = dict(inputs)
             (x,), y = data.batch(gen, batch)
+            fresh, own = inputs(probe), inputs(x)
             loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
-            own = dict(inputs)
             opt.zero_grad()
             loss.backward()
             opt.step()
             if step in (1, steps):
-                for p, name in tracked.items():
-                    if id(opt.state[p]) not in directions:      # a stacked parameter: one state per member
+                for p, (name, _) in tracked.items():
+                    states = opt.state[p].get("members", [opt.state[p]])
+                    if own[p] is None or any(id(s) not in directions for s in states):
+                        skipped.append(f"{name}: no input value or direction")
                         continue
-                    u = directions[id(opt.state[p])]
-                    tokens = own[name].reshape(-1, own[name].shape[-1]).shape[0]
-                    rank = min(tokens, u.shape[0], u.shape[1])
-                    out[(name, step)] = (_kappa(own[name], u), _kappa(fresh[name], u), rank / u.shape[1])
+                    us = [directions[id(s)] for s in states]
+                    cols = us[0].shape[1]
+                    if own[p].shape[-1] != cols:
+                        skipped.append(f"{name}: input width {own[p].shape[-1]} != fan-in {cols}")
+                        continue
+                    xs, fs = (_member_inputs(t, len(us), cols) for t in (own[p], fresh[p]))
+                    rank = min(xs[0].shape[0], *us[0].shape)
+                    out[(name, step)] = (_kappa(xs, us), _kappa(fs, us), rank / cols)
     finally:
         EngineOptimizer._direction = executed
-        for h in hooks:
-            h.remove()
+    for line in sorted(set(skipped)):
+        print(f"  skipped {line}", flush=True)
     return out
 
 
-def run(model: str, values: list[int], seeds: int, steps: int, batch: int, lr: float, out=None):
+def run(model: str, values: list[int], seeds: int, steps: int, batch: int, lr: float, rank: str, out=None):
+    """``rank``: the Muon rank the certificates are derived with ("full", the preset; "auto", from the traced use
+    counts: rank-capped when tokens per step stay fixed as the width grows). Execution is the same Muon."""
+    from tensor_engine import Chain, Orthogonal, derive_for
     rep = _replicas()[model]
     data = text(rep.seq)
     traced, _, d = engine(model, "muon")
+    if rank != "full":
+        d = derive_for(traced.graph, Chain(Orthogonal(rank=rank), "muon"))
     table: dict = {}
     for v in values:
         for seed in range(seeds):
@@ -86,8 +147,9 @@ def run(model: str, values: list[int], seeds: int, steps: int, batch: int, lr: f
     rows = []
     for (name, step), per in sorted(table.items()):
         if len(per) != len(values):
+            print(f"  skipped {name} step {step}: measured at {sorted(per)} only", flush=True)
             continue
-        cap = d.capture.get(traced.engine_name(name + ".weight"))
+        cap = d.capture.get(traced.engine_name(name))
         fits = []
         for i in range(3):
             ys = np.array([[per[v][s][i] for v in values] for s in range(seeds)])
@@ -105,7 +167,7 @@ def run(model: str, values: list[int], seeds: int, steps: int, batch: int, lr: f
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"model": model, "values": values, "seeds": seeds, "steps": steps, "batch": batch,
-                                "lr": lr, "rows": rows}) + "\n")
+                                "lr": lr, "rank": rank, "rows": rows}) + "\n")
     return rows
 
 
@@ -117,9 +179,11 @@ def main():
     ap.add_argument("--steps", type=int, default=5)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--lr", type=float, default=2.0 ** -6)
+    ap.add_argument("--rank", default="full", choices=("full", "auto"))
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    run(args.model, [int(v) for v in args.values.split(",")], args.seeds, args.steps, args.batch, args.lr, args.out)
+    run(args.model, [int(v) for v in args.values.split(",")], args.seeds, args.steps, args.batch, args.lr, args.rank,
+        args.out)
 
 
 if __name__ == "__main__":

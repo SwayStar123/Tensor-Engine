@@ -8,6 +8,7 @@ import math
 import typing
 
 from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
+from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono
 from .graph import Tensor
 from .calculus import DecayRadius
@@ -16,7 +17,7 @@ from .sde import CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -282,6 +283,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
             },
+            "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
@@ -292,6 +294,37 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on, "parameters": parameters}
+
+
+def _capture(c: Capture) -> dict:
+    def obligation(o: Obligation | None):
+        return None if o is None else {
+            "outcome": o.outcome.value, "reason": o.reason,
+            "rests_on": [{"name": item.name, "statement": item.statement} for item in o.stated],
+            "correction": None if o.correction is None else _expression(o.correction)}
+    return {"law": c.law.value, "position_null": c.position_null, "first_update": c.first_update,
+            **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
+
+
+def _load_capture(data, name: str) -> Capture | None:
+    if data is None:
+        return None
+    where = f"{name}.capture"
+    try:
+        def obligation(o, part, optional=False):
+            if o is None and optional:
+                return None
+            correction = o["correction"]
+            return Obligation(Outcome(o["outcome"]), str(o["reason"]),
+                              tuple(Stated(item["name"], item["statement"]) for item in o["rests_on"]),
+                              None if correction is None else _decode_expression(correction, f"{where}.{part}"))
+        if not isinstance(data["position_null"], bool) or not isinstance(data["first_update"], int):
+            raise ValueError(f"{where}: position_null must be a bool and first_update an int")
+        return Capture(Law(data["law"]), data["position_null"], data["first_update"],
+                       *(obligation(data[part], part) for part in ("own", "population", "persistence")),
+                       obligation(data["depth"], "depth", optional=True))
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
 
 def load_rules(data: Mapping) -> LoadedRules:
@@ -342,6 +375,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             corrector_status=corrector,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
+                            capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}

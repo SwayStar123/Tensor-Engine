@@ -19,7 +19,7 @@ class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
 
-    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
+    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE", "KEY_POSITION_NULL")   # the last: `invariance` (KEYS)
 
     builders = ("softmax",)
 
