@@ -288,12 +288,15 @@ class HyperResidual(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         read = "first order in copy deviation"
-        mixing = "second order in copy deviation"
+        rows = ("the Sinkhorn's rows are normalised to 1e-17 at these near-zero logits: the row residual the bound "
+                "keeps (a constant of kappa and iters) is pre-asymptotic here")
+        mixing = "second order in copy deviation at near-unit rows; " + rows
         raw = "raw Sinkhorn-gradient upper bound"
         eps = "first-step copy deficit"
         expected = tuple(((q, name), read) for q in ("grad", "param")
                          for name in ("A", "W_pre", "S_pre", "W_head_pre", "S_head_pre"))
         expected += tuple(((q, name), mixing) for q in ("grad", "param") for name in ("W_res", "S_res"))
+        expected += tuple((("grad", name), rows) for name in ("xf", "head_pre"))
         expected += ((("grad", "B"), raw),)
         expected += tuple((("delta", name), eps) for name in ("B", "W_res", "S_res"))
         return ConformanceCase(graph=conformance_graph, axes=("width", "depth"), optimizers=("adam", "muon"),

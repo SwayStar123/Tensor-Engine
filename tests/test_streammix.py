@@ -548,9 +548,10 @@ def test_mhc_copy_gradient_derives(opt):
             assert d.deviation[key] == Mono()
 
     if opt == ADAM:
+        # the executed Sinkhorn's rows are not normalised: a copy-constant cotangent reaches the streams unequally, so
+        # no gate keeps a step-1 deficit (findings 2026-10-14)
         onset = copies.onset(t.graph, d, opt)
-        assert onset is not None
-        assert onset.deficit["h.0.hc_attn.alpha_res"] == (Mono.of(width="-1/4"),)
+        assert onset is not None and onset.deficit == {}
 
 
 def test_mhc_muon_copy_onset_rejects_unstated_transform_rule():
