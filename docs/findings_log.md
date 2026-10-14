@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — mHC's mixing logits vanish with depth in training; no other shipped read is degenerate
+
+Every op reading an input against an O(1) scale of its own (`rules._regime`) is now checked on every ray, norms (eps)
+and reads through unattained claims included. Over the derivation grid (85), the frontier replicas and the LoRA smoke:
+
+- mHC (the hyper-residual case, traced mHC, DeepSeek-V4 / V4.1 under every optimizer): the Sinkhorn's logits are at most
+  L^-1/2 at init and per step (max(L^-1/2, n^-1/2) with depth-independent inits): the mixing is linearised around its
+  init in the depth limit. Reported, not enforced: enforcing it moves the residual multiplier and fails measurement
+  (`test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim`).
+- The routers under orthogonalised updates (findings 2026-10-12): unchanged.
+- No other read vanishes in training. One norm input vanishes at init only (`attn_norm_unit`, merged values,
+  seq^-1/2): eps-dominated there in the limit, which the norm's rules assume away (todo P0.10.1).
+
+No derived rule changes.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its

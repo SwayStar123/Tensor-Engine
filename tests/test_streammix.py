@@ -118,19 +118,26 @@ def test_hyper_residual_needs_a_doubly_stochastic_mixing():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
+def _only_the_mixing_is_degenerate(d) -> bool:
+    """mHC's mixing logits vanish with depth in training (findings 2026-10-14: the doubly-stochastic mixing is
+    linearised in the depth limit); that read, reported not enforced (Sinkhorn's claims), is the only issue."""
+    kinds = [r.kind for r, ray in d.regimes().items() if ray is not None]
+    return bool(kinds) and set(kinds) == {"sinkhorn"} and len(d.issues) == len(kinds)
+
+
 def test_hyper_residual_derived_multiplier_and_depth_rules():
     """The derived residual multiplier is CompleteP's L^-1, as for an ordinary residual; the mixing's projection
     gets its own depth exponents (its change acts on the streams' deviation, which the writes make). With
     depth-independent inits the mixing's second-order term caps the stream's change (an upper bound)."""
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
-        assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
+        assert _only_the_mixing_is_degenerate(d) and d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+    assert _only_the_mixing_is_degenerate(d) and d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -165,7 +172,7 @@ def test_hyper_residual_matches_a_residual_without_mixing_structure():
     """With a fixed O(1) multiplier (DeepSeek's: none) the depth scaling moves into the branch's out-projection, as for
     an ordinary residual written without a multiplier (a traced GPT: init and lr L^-1, tests/test_frontend.py)."""
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
-    assert d.issues == []
+    assert _only_the_mixing_is_degenerate(d)
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (Mono.of(depth=-1, width="-1/2"),
                                                                   Mono.of(depth=-1, width=-1))
 
@@ -368,7 +375,7 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
 def test_mhc_derives_without_issues(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    assert d.issues == []
+    assert _only_the_mixing_is_degenerate(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

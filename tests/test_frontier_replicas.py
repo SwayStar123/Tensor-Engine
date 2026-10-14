@@ -70,14 +70,19 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
                      ("deepseek_v41", "deepseek_v41")}
 
 
+# mHC's mixing logits (the Sinkhorn's input) vanish with depth in training under every optimizer (findings 2026-10-14).
+MIXING_DEGENERATE = {"deepseek_v4", "deepseek_v41"}
+
+
 @pytest.mark.parametrize("model,optimizer", CASES)
 def test_replica_derives_without_issues(model, optimizer):
     d, r = rules(model, optimizer)
+    vanishing = [("router" if ".router." in read.tensor else read.kind) for read, ray in d.regimes().items() if ray]
+    expected = {name for name, applies in (("router", (model, optimizer) in ROUTER_DEGENERATE),
+                                           ("sinkhorn", model in MIXING_DEGENERATE)) if applies}
+    assert set(vanishing) == expected and len(d.issues) == len(vanishing), d.issues
     if (model, optimizer) in ROUTER_DEGENERATE:
-        assert d.issues and all(i.startswith("degenerate: ") and ".router." in i for i in d.issues), d.issues
         assert any(c.startswith("coupled rules not returned") for c in d.coupled)
-    else:
-        assert d.issues == []
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names
