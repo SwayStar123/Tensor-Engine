@@ -99,16 +99,16 @@ theorem alpha_half_certificate_depth_identity_holds : alpha_half_certificate_dep
 theorem alpha_half_prefix_from_cross_identity_holds : alpha_half_prefix_from_cross_identity :=
   fun _ _ S k x0 s0 v _ hL _ _ ha hb hm hc => Rules.TrainedDeep.prefix_of_cross S k x0 s0 v hL ha hb hm hc
 
-theorem prenorm_transformer_alpha_half_cross_identity_holds : prenorm_transformer_alpha_half_cross_identity :=
-  fun _ _ hr _ _ _ _ _ _ _ _ _ _ _ _ hmu Ht hop Cx c2 b hb => Rules.TrainedDeep.tf_trained_half_cross hr hmu Ht hop Cx c2 b hb
+theorem prenorm_transformer_alpha_half_trained_identity_holds : prenorm_transformer_alpha_half_trained_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ht hop Cx c2 K hK => Rules.TrainedDeep.tf_trained_half_prefix hr Ht hop Cx c2 K hK
 
 theorem prenorm_transformer_alpha_half_sym_prefix_identity_holds : prenorm_transformer_alpha_half_sym_prefix_identity :=
   fun _ _ _ _ _ _ _ Mt N E hE _ X i J L a τ hτ hτE hsym hm hi hs hdiag =>
     Rules.TrainedDeep.PNTf.sym_prefix Mt N E hE X i J L a τ hτ hτE hsym hm hi hs hdiag
 
 theorem prenorm_transformer_alpha_half_satisfiable_identity_holds : prenorm_transformer_alpha_half_satisfiable_identity :=
-  fun H hH _ _ _ hb1 hb hb2 hε _ ht c w h0 h2 _ hqk _ _ hφ g Cx c2 b hb0 =>
+  fun H hH _ _ _ hb1 hb hb2 hε _ ht c w h0 h2 _ hqk _ _ hφ g Cx c2 K hK =>
     ⟨Rules.TrainedDeep.TfWitness.netHalf_adam H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g,
-      Rules.TrainedDeep.TfWitness.tf_half_hypotheses_satisfiable H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g Cx c2 b hb0⟩
+      Rules.TrainedDeep.TfWitness.tf_half_hypotheses_satisfiable H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g Cx c2 K hK⟩
 
 end TensorEngine

@@ -245,11 +245,12 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
     only the prefix bound on the realised weights, k² mxs(Σ_{j<J} V_j) ≤ (K/L) Σ_{j<J} mxs s_j, for V the executed
     prop channel P (Lean `substack_half`); `prenorm_transformer_alpha_half_reduction` splits P into the init maps Q
     and remainders.
-  - The prefix bound follows from a Lipschitz bound and a cumulative cross bound, Σ_{j<J} ⟨S_j, k V_j⟩ ≤
-    (b/L) Σ_{j<J} √(mxs s_j) ‖S_j‖, with K = (b + √(b² + a))² (Lean `alpha_half_prefix_from_cross`). For P under AdamW,
-    PR #14's Lipschitz bounds supply a, so the α = ½ transformer needs only that cross bound and O(1) own-change depth
-    sums (Lean `prenorm_transformer_alpha_half_cross`). A per-block worst case (each term ≤ (b/L)…) is too strong at a
-    fixed width, like λ_max.
+  - Under AdamW the α = ½ transformer's displacement needs only the prefix bound on P and O(1) own-change depth sums
+    (Lean `prenorm_transformer_alpha_half_trained`, witnessed network hypotheses). The prefix bound follows from a
+    Lipschitz bound (PR #14's, for P) and a cumulative cross bound Σ_{j<J} ⟨S_j, k V_j⟩ ≤ (b/L) Σ_{j<J} √(mxs s_j) ‖S_j‖,
+    K = (b + √(b² + a))² (Lean `alpha_half_prefix_from_cross`, `tf_trained_half_cross`), matching the width-first drift
+    picture (per-block correlation O(k)). At a fixed width that condition, like λ_max and a per-block bound, fails as L
+    grows: its first terms fluctuate like √(aL)/J. Only the prefix bound itself is depth-uniform in measurement.
   - For histories that do not depend on each block's W_o / W_down (a sign flip fixing everything earlier), the cross
     terms of the init maps vanish in expectation at each token (Lean `prenorm_transformer_alpha_half_sym_prefix`; not
     the executed P, not pathwise). For gradient

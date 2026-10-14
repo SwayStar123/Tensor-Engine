@@ -1,8 +1,9 @@
-/- The trained transformer at alpha = 1/2 from two measurable hypotheses. Under AdamW's executed histories (any gradients,
-   decay included) with steps of bounded gains, on the operator-norm event, the sublayers' prop channels have the
-   Lipschitz bound of `attnSub_bound` / `mlpSub_bound`, so k² L Λ = O(1) at the branch multiplier L^-1/2 gives the
-   diagonal of `prefix_of_cross`. What is left is the cumulative cross bound of the prop channel and the own channels'
-   depth sums (`tf_trained_half_cross`). -/
+/- The trained transformer at alpha = 1/2 from measurable hypotheses. Under AdamW's executed histories on the
+   operator-norm event, the displacement is bounded by the prefix bound of the executed prop channel and the own
+   channels' depth sums (`tf_trained_half_prefix`, any branch multiplier). The sublayers' Lipschitz bounds
+   (`attnSub_bound`, `mlpSub_bound`) and k² L = O(1) give the diagonal of `prefix_of_cross`, so a cumulative cross bound
+   may replace the prefix bound (`tf_trained_half_cross`); that hypothesis is a width-first one (at a fixed width its
+   small-depth terms fluctuate like √L). -/
 import TensorEngine.Proofs.TrainedStack.HalfStack
 
 open MeasureTheory Finset
@@ -29,6 +30,54 @@ end PNTf
 
 variable [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m D : ℝ → ℕ} {H : ℕ} {A : Finset String} {r : String → ℝ}
+
+/-- **The trained transformer from the prefix bound of its prop channel.** For every network of the shape (`PNTf`)
+    whose hypotheses `PTAdamW` hold (any learning-rate and branch-multiplier exponents) on the operator-norm event E, and
+    constants Cx, c2, K ≥ 0: there is S such that at every width N ≥ 1, draw of E, length T and tokens with mean
+    square ≤ Cx, if the own channels' depth sums are at most c2 and the prop channel is prefix-incoherent with K over
+    the 2L sublayers, the trained stream stays within mxs ≤ S of the init stream at every sublayer. -/
+theorem tf_trained_half_prefix (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    {mu kexp : Exp} {uG : ℝ} (Ht : PTAdamW Mt Lb A r mu kexp uG) (hop : PTHop Mt Lb E) (Cx c2 K : ℝ) (hK : 0 ≤ K) :
+    ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ), (∀ i, ms (d0 N) (X i) ≤ Cx) →
+      (∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * mxs T (n N) (subsum (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
+          (Mt.s0 N ω X) j 0)
+        + Mt.kres N ^ 2 * mxs T (n N) (subsum (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) j 1)
+        ≤ c2) →
+      Prefix (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) (Mt.prop N ω X) (2 * Lb N) K →
+      ∀ j ≤ 2 * Lb N, mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S := by
+  obtain ⟨gE, sE, tE, gM, sM, tM, bM, MG⟩ := mgs_of_adamw hr Ht.mlp hop.2
+  obtain ⟨CsE, hCsE, hsE⟩ := MG.ue.2.1.bound0
+  obtain ⟨CtE, hCtE, htE⟩ := MG.ue.2.2.bound0
+  obtain ⟨CgE, hCgE, hgE⟩ := MG.ue.1.bound0
+  set Cx' := max Cx 0
+  have hCx' : 0 ≤ Cx' := le_max_right _ _
+  refine ⟨(4 * (2 * (CsE + CtE) * Cx') + 4 * c2) * Real.exp (4 * K), ?_⟩
+  intro N hN ω hω T X hX hown hP j hj
+  have hXi : ∀ i, ms (d0 N) (X i) ≤ Cx' := fun i => (hX i).trans (le_max_left _ _)
+  have hL : 0 < 2 * Lb N := by have := Ht.pos N; omega
+  have hss := substack_half (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) (2 * Lb N) hL hK hown hP
+    j hj
+  have oE := opG_gains (MG.e N ω hω) (hgE N hN) (hsE N hN) (htE N hN)
+  have hs0 : mxs T (n N) (Mt.s0 N ω X) ≤ 2 * (CsE + CtE) * Cx' := by
+    refine mxs_le (fun i => ?_) (by positivity)
+    have h := oE.2.2 (X i)
+    rw [Real.sq_sqrt (by positivity)] at h
+    have e : (fun a => Mt.s0 N ω X i a) = Ops.linear (Mt.We.kf N)
+        (fun a b => (Mt.We.W0' N ω a b + Mt.We.G N ω a b + Mt.We.ΔW N ω a b) - Mt.We.W0' N ω a b) (X i) :=
+      linear_subW _ _ _ _
+    show ms (n N) (fun a => Mt.s0 N ω X i a) ≤ _
+    rw [e]
+    exact h.trans (mul_le_mul_of_nonneg_left (hXi i) (by positivity))
+  have e : (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
+      = subs (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) j := by
+    funext i a
+    rw [Mt.fwd_trained, Mt.fwd_init]
+    dsimp only
+    rw [add_sub_cancel_left]
+    rfl
+  rw [e]
+  refine hss.trans (mul_le_mul_of_nonneg_right ?_ (Real.exp_pos _).le)
+  linarith
 
 /-- **The trained transformer at alpha = 1/2 from the prop channel's cross bound.** For every network of the shape
     (`PNTf`) whose hypotheses `PTAdamW` hold with the branch multiplier k² = O(L^-1) (alpha = 1/2), learning rates whose
@@ -64,9 +113,6 @@ theorem tf_trained_half_cross (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} 
   obtain ⟨Csm, -, hsm⟩ := MG.us.bound0
   obtain ⟨Ctm, -, htm⟩ := MG.ut.bound0
   obtain ⟨Cbm, -, hbm⟩ := MG.ub.bound0_sq
-  obtain ⟨CsE, hCsE, hsE⟩ := MG.ue.2.1.bound0
-  obtain ⟨CtE, hCtE, htE⟩ := MG.ue.2.2.bound0
-  obtain ⟨CgE, hCgE, hgE⟩ := MG.ue.1.bound0
   have hκ := ub_of_upper Ht.attn.hκ
   rw [val_one, mul_zero] at hκ
   obtain ⟨V, hV0, hV⟩ := UB.bound0_sq (q := fun N => |Mt.κ N| * n N)
@@ -86,13 +132,10 @@ theorem tf_trained_half_cross (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} 
   have hΛ : 0 ≤ Λ := add_nonneg (Ka.Λ_nonneg cs 1 H heps) (Km.Λ_nonneg mc heps)
   set a := 2 * Ck * Λ
   have ha : 0 ≤ a := by positivity
-  set Cx' := max Cx 0
-  have hCx' : 0 ≤ Cx' := le_max_right _ _
-  refine ⟨(4 * (2 * (CsE + CtE) * Cx') + 4 * c2) * Real.exp (4 * (b + Real.sqrt (b ^ 2 + a)) ^ 2), ?_⟩
+  obtain ⟨S, hS⟩ := tf_trained_half_prefix hr Ht hop Cx c2 ((b + Real.sqrt (b ^ 2 + a)) ^ 2) (sq_nonneg _)
+  refine ⟨S, ?_⟩
   intro N hN ω hω T X hX hown hcross j hj
-  have hXi : ∀ i, ms (d0 N) (X i) ≤ Cx' := fun i => (hX i).trans (le_max_left _ _)
   have hL : 0 < 2 * Lb N := by have := Ht.pos N; omega
-  -- every sublayer's prop channel is Λ-Lipschitz
   have hXs : ∀ l < Lb N,
       SubBound (Mt.toPNAttn.sub Mt.eps T N ω l) (Ka.F H) (Ka.U0 H) (Ka.U1 cs 1 H) (Ka.Λ cs 1 H) := fun l hl => by
     have hE := attnEnv_ags AG heps Ht.attn.hqk hω hl (hga N hN) (hsa N hN) (hta N hN) (hba N hN)
@@ -135,29 +178,6 @@ theorem tf_trained_half_cross (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} 
       _ ≤ _ := mul_le_mul_of_nonneg_right hkL hs
   have hP := prefix_of_cross (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) (Mt.prop N ω X) hL ha
     hb hm hcross
-  have hss := substack_half (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) (2 * Lb N) hL
-    (sq_nonneg _) hown hP j hj
-  -- the embedding's change
-  have oE := opG_gains (MG.e N ω hω) (hgE N hN) (hsE N hN) (htE N hN)
-  have hs0 : mxs T (n N) (Mt.s0 N ω X) ≤ 2 * (CsE + CtE) * Cx' := by
-    refine mxs_le (fun i => ?_) (by positivity)
-    have h := oE.2.2 (X i)
-    rw [Real.sq_sqrt (by positivity)] at h
-    have e : (fun a => Mt.s0 N ω X i a) = Ops.linear (Mt.We.kf N)
-        (fun a b => (Mt.We.W0' N ω a b + Mt.We.G N ω a b + Mt.We.ΔW N ω a b) - Mt.We.W0' N ω a b) (X i) :=
-      linear_subW _ _ _ _
-    show ms (n N) (fun a => Mt.s0 N ω X i a) ≤ _
-    rw [e]
-    exact h.trans (mul_le_mul_of_nonneg_left (hXi i) (by positivity))
-  have e : (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
-      = subs (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) j := by
-    funext i a
-    rw [Mt.fwd_trained, Mt.fwd_init]
-    dsimp only
-    rw [add_sub_cancel_left]
-    rfl
-  rw [e]
-  refine hss.trans (mul_le_mul_of_nonneg_right ?_ (Real.exp_pos _).le)
-  linarith
+  exact hS N hN ω hω T X hX hown hP j hj
 
 end TensorEngine.Rules.TrainedDeep

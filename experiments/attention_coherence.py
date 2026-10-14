@@ -15,7 +15,8 @@ Lean's norm mxs is the largest token mean square of one sample; ratios are maxim
 * ``c2``: max over J of mxs(sum_{l<J} own_l) (hypothesis (c));
 * ``b_cum_Q`` / ``b_cum_P``: Lean's cumulative cross coefficient (`prefix_of_cross`) for V = Q / P, the max over
   samples, tokens and J of L_all sum_{j<J} <S_j, V_j>_n / sum_{j<J} sqrt(mxs s_j) sqrt(ms S_j), S_j = sum_{l<j} V_l at
-  the token; ``b_max``: its per-block worst case over the whole batch, max_j L_all <S_j, Q_j> / (|s_j| |S_j|);
+  the token (its maximum sits at small J, where finite-width fluctuations scale like sqrt(L)); ``b_max``: the per-block
+  worst case over the whole batch, max_j L_all <S_j, Q_j> / (|s_j| |S_j|);
 * attention writes only, norms over the whole batch, D_l = |s_l|: ``K`` (max over J) and ``K_L`` of
   L |sum_{l<J} Q_l|^2 / sum_{l<J} D_l^2, ``null`` (mean K_L with random signs on the Q_l), ``lam`` = L lambda_max(B)
   with B_ij = <Q_i, Q_j> / (D_i D_j), ``control`` (K with every write's init map replaced by write 0's: coherent when
