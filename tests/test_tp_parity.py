@@ -63,6 +63,20 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
 
 
+def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():
+    """fn(x, g) = x^2 g, even in x and linear in g (a normaliser's input gradient, `Tape.smooth`'s ``radial``): its value
+    has g's parity (x's odd source drops out), a first-order term in a correction of x the parities of g, x and the
+    correction multiplied (f' is odd in x), not a generic merge."""
+    from tensor_engine.provenance import par_mul
+    from tensor_engine.tp.series import smooth
+    x = Series({Fraction(0): Term(particles(64, 0), source("U")), Fraction(-1, 2): Term(particles(64, 1), source("V"))})
+    g = Series.of(particles(64, 2), 0, source("W"))
+    out = smooth(lambda a, b: a * a * b, [x, g], [None, 1], linear=1, even=0)
+    assert out.terms[Fraction(0)].parity == source("W")
+    assert out.terms[Fraction(-1, 2)].parity == par_mul(par_mul(source("W"), source("U")), source("V"))
+    torch.testing.assert_close(out.terms[Fraction(-1, 2)].coef, 2 * x.coef(0) * x.coef(Fraction(-1, 2)) * g.coef(0))
+
+
 def test_the_resolution_threshold_follows_from_the_number_of_tests_and_the_false_alarm_rate():
     """z solves n 2 exp(-z^2 / 2) = alpha (the self-normalised statistic's tail for symmetric terms, any m), so it grows
     only like sqrt(2 ln(n / alpha)): 5.9 for the 1e6 entries of a run at alpha = 0.05 (the value 6 it replaces), 7.0 for 1e9; and the

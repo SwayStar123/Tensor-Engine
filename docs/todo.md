@@ -143,25 +143,28 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
-     - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the
-       activation it is a function of, a gradient orthogonal to a normalised input) as exact facts in the series, so the
-       resolution floor and `tp/nulltest.py` go away (a true mean below ~0.5 of the term's sd at V = 100 particles is read as
-       zero today). A 2026-10-08 attempt (branch `p0-5a-r3`, not merged) failed review three times; an exact zero must
-       be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
-       evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
-       slices) and unsupported statistics (`batch_positions`) on the executed path;
+     - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
+       identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
+       its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
+       are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
+       graph-input gradients (`tokens`, dense `x`;
+       124000 of 316520 tested entries in the TP tests, read only by grad rows); Stein-type zeros (a gradient against
+       the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
+       other broadcast sums (B / C gates, `q_norm` / `k_norm` gains over growing heads, expand sums); full-series VJPs
+       of the other smooth maps; the first-block Sinkhorn gates' zero still rests on `Series.flush`;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
-       break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
-       hold at every step. Parked 2026-10-14 after two rounds (branch `parked-tpfull-2026-10-14`): name-based suppression of
-       `first_block_null` gradients is wrong because a positive norm eps makes the first-block gradient genuinely nonzero;
-       needs the eps term carried through an exact primitive VJP (or suppression only at eps = 0), never a flush threshold;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
+     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
+       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
+       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
+       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+
      - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
        'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
        crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
