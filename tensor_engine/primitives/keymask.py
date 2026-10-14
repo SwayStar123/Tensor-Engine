@@ -47,6 +47,7 @@ SELECTION_FIXED = Stated(
 
 class Keymask(Primitive):
     kind = "keymask"
+    affine = True
     first_step_excluded = (
         "restricted visibility needs the joint per-key attention-mass moments "
         "E[(sum_q p_qk)(sum_q' p_q'l)] in every shared-value and values-gradient term; top-k also needs "

@@ -91,6 +91,10 @@ def BROADCAST_BACKWARD_SUM : Claim :=
 def COEFFICIENT_GRADIENT : Claim :=
   { name := "coefficient_gradient", terms := [[("grad", (1 : Rat)), ("count", (1 : Rat)), ("mean", (1 : Rat)), ("factor", (1 : Rat))], [("grad", (1 : Rat)), ("count", (1 / 2 : Rat)), ("noise", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
+/-- `column_substochastic_transport` -/
+def COLUMN_SUBSTOCHASTIC_TRANSPORT : Claim :=
+  { name := "column_substochastic_transport", terms := [[("x", (1 : Rat))]], constants := [] }
+
 /-- `concat_forward` -/
 def CONCAT_FORWARD : Claim :=
   { name := "concat_forward", terms := [[("a", (1 : Rat)), ("size_a", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))], [("b", (1 : Rat)), ("size_b", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))]], constants := [] }
@@ -167,10 +171,6 @@ def DEPTHMIX_SPREAD_WEIGHTS : Claim :=
 def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
   { name := "depthmix_uniform_weights", terms := [[("sources", (-1 : Rat))]], constants := [] }
 
-/-- `doubly_stochastic_contraction` -/
-def DOUBLY_STOCHASTIC_CONTRACTION : Claim :=
-  { name := "doubly_stochastic_contraction", terms := [[("x", (1 : Rat))]], constants := [] }
-
 /-- `dropout_forward` -/
 def DROPOUT_FORWARD : Claim :=
   { name := "dropout_forward", terms := [[("x", (1 : Rat))], [("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
@@ -186,6 +186,10 @@ def EQUICORRELATED_SUM : Claim :=
 /-- `expand_forward` -/
 def EXPAND_FORWARD : Claim :=
   { name := "expand_forward", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `fixed_sum_annihilation` -/
+def FIXED_SUM_ANNIHILATION : Claim :=
+  { name := "fixed_sum_annihilation", terms := [[("change", (1 : Rat)), ("deviation", (1 : Rat))]], constants := [] }
 
 /-- `flat_update_action` -/
 def FLAT_UPDATE_ACTION : Claim :=
@@ -213,11 +217,7 @@ def HYPER_DEPTH_BOUND : Claim :=
 
 /-- `hyper_stream_deviation` -/
 def HYPER_STREAM_DEVIATION : Claim :=
-  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
-
-/-- `hyper_stream_forward` -/
-def HYPER_STREAM_FORWARD : Claim :=
-  { name := "hyper_stream_forward", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+  { name := "hyper_stream_deviation", terms := [[("eps", (1 : Rat)), ("change", (1 : Rat)), ("mean", (1 : Rat))]], constants := [] }
 
 /-- `independent_update_action` -/
 def INDEPENDENT_UPDATE_ACTION : Claim :=

@@ -11,6 +11,7 @@ from .base import ALL, POSITION, SHIFTS, Primitive, passes
 class Bias(Primitive):
     kind = "bias"
     equivariant = True
+    affine = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
