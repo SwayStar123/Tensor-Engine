@@ -17,7 +17,7 @@ products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chu
 features, softmax (unmasked), q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
 positions, pooling, tied weights (the same parameter used by two modules), buffers used as fixed tables
 (e.g. rotary cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
-concatenation, concatenation along positions, and repeat_interleave of heads (grouped-query attention);
+concatenation over feature, batch, position or spatial axes, and repeat_interleave of heads (grouped-query attention);
 parameters used directly as broadcast gains (e.g. a per-head temperature, a lerp factor), added biases or
 position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rms_norm and F.normalize
 (unit-L2); reshapes that fold positions into features and back (token merge / split, patching); matmul with
@@ -109,6 +109,7 @@ class Axis:
     dim: Dim | None = None     # engine dim for feature axes
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
+    source_extent: tuple | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -614,7 +615,8 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
 
 
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
-                             members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+                             members: Mapping[str, tuple[str, ...]] | None = None,
+                             inputs: tuple = ()) -> None:
     module_output = torch.cat([output.reshape(-1) for output in module_outputs])
     engine_output = torch.cat([output.reshape(-1) for output in engine_outputs])
     dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
@@ -633,9 +635,21 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
         gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), trainable,
                                         retain_graph=True, create_graph=True, allow_unused=True) if trainable and module_output.requires_grad else []
         module_gradients = dict(zip((id(parameter) for parameter in trainable), gradients))
+        differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
+        module_inputs = torch.autograd.grad((module_output.to(dtype) * projection).sum(), differentiable,
+                                            retain_graph=True, allow_unused=True) if differentiable else []
+        engine_inputs = torch.autograd.grad((engine_output.to(dtype) * projection).sum(), differentiable,
+                                            retain_graph=True, allow_unused=True) if differentiable else []
         if engine_output.requires_grad:
             (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
         _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients)
+        for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
+            if expected is None or actual is None:
+                if expected is not actual:
+                    raise FrontendError(f"graph check input gradient differs for input {input_index}")
+            else:
+                _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
+                                      max(1.0, float(expected.detach().abs().max())))
 
 
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
@@ -714,7 +728,8 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
         if isinstance(value, torch.Tensor) and value.is_complex():
             raise FrontendError(f"graph check cannot convert input {index} with dtype {value.dtype} to float64")
     check_model.to(dtype=torch.float64)
-    check_inputs = tuple(value.to(torch.float64) if isinstance(value, torch.Tensor) and value.is_floating_point()
+    check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(True)
+                         if isinstance(value, torch.Tensor) and value.is_floating_point()
                          else copy.deepcopy(value) for value in inputs)
     check_recorded = {name: value.to(torch.float64)
                       if isinstance(value, torch.Tensor) and value.is_floating_point() else value
@@ -728,7 +743,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
-            _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members)
+            _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
 
 
 def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor, what: str,
@@ -1203,7 +1218,8 @@ class _Builder:
             return value
 
         def rewritten(current):
-            return [replace(axis, runtime_position=rewrite(axis.runtime_position)) for axis in current]
+            return [replace(axis, runtime_position=rewrite(axis.runtime_position),
+                            source_extent=rewrite(axis.source_extent)) for axis in current]
 
         for value in self.values.values():
             if isinstance(value, Value):
@@ -1436,10 +1452,6 @@ class _Builder:
             dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0) % len(physical[0].axes)
             if physical[0].axes[dim].role == "feat":
                 handles_layout = True
-            elif (any(sum(axis.role == "pos" for axis in value.axes) != 1 for value in physical)
-                  and any(size != 1 for size in self.sizes(n1.args[0][0], dim))):
-                raise FrontendError(
-                    f"{n1.name}: concatenation requires a single physical position axis; non-token physical layout")
         dropout_rate = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 0.5)
         unsupported_dropout = target == "dropout" and dropout_rate == 0
         unsupported_repeat = target == "repeat_interleave"
@@ -1574,7 +1586,8 @@ class _Builder:
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
-                             runtime_position=dynamic))
+                             runtime_position=dynamic,
+                             source_extent=("input", n.name, k) if role != "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
         value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
@@ -2053,7 +2066,7 @@ class _Builder:
         if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
             return self.movedim(n1, args)
         if t is torch.cat:
-            return self.concat(n1, args[0], n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0))
+            return self.concat(n1, args[0])
         if t in ("repeat_interleave", torch.repeat_interleave):
             return self.repeat(n1, args[0])
         if t in (operator.add, torch.add, operator.iadd) or t == "add":
@@ -2924,28 +2937,56 @@ class _Builder:
         values["stride"] = values["stride"] or values["kernel_size"]
         return {"kind": "avg", **values}
 
-    def concat(self, n, nodes, dim: int) -> Value:
-        """torch.cat. Along features: a concat op over new feature dims. Along positions (implicit): every part
-        keeps the features, so it is a concat op with the parts' dims (``along="positions"``); a parameter part
-        (a CLS token, ``cls.expand(B, -1, -1)``) is an embedding of a constant id (`param_tensor`)."""
+    def concat(self, n, nodes) -> Value:
+        """Lower `torch.cat` over a feature or recorded physical axis."""
         pairs = [(node, self.val(node)) for node in nodes]
         pairs = [(node, v) for node, v in pairs if isinstance(v, Value)]
         floats = [v for _, v in pairs if v.kind == "float"]
         if not floats:
             raise FrontendError(f"{n.name}: concatenation without a computed tensor is not supported")
         x = floats[0]
-        dim %= len(x.axes)
-        if x.axes[dim].role == "pos":
+        dimensions = self.literal(n, 1, "dim", 0)
+        ranks = tuple(len(record[node.name].shape)
+                      for node, record in zip(self.groups[n.name], self.records))
+        if any(not isinstance(dim, int) or not -rank <= dim < rank
+               for dim, rank in zip(dimensions, ranks)):
+            raise FrontendError(f"{n.name}: concatenation dimension is invalid for ranks {ranks}: {dimensions}")
+        if len(set(dimensions)) != 1:
+            raise FrontendError(f"{n.name}: concatenation dimension differs between builds: {dimensions}")
+        dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
+        dim = dimensions[0]
+        if x.axes[dim].role in ("batch", "pos"):
             parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else v for node, v in pairs]
             if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
-                raise FrontendError(f"{n.name}: concatenating along positions tensors with different features")
+                raise FrontendError(f"{n.name}: concatenating along a physical axis tensors with different features")
+            if any(len(v.axes) != len(x.axes) or any(a.role != b.role for a, b in zip(v.axes, x.axes))
+                   for v in parts):
+                raise FrontendError(f"{n.name}: concatenating tensors with different physical layouts")
+            first_node = pairs[0][0]
+            for axis in range(len(x.axes)):
+                if axis != dim and any(self.sizes(node, axis) != self.sizes(first_node, axis)
+                                       for node, _ in pairs[1:]):
+                    raise FrontendError(f"{n.name}: non-concatenated physical axis {axis} differs between inputs")
             axes = list(x.axes)
-            extents = [v.axes[dim].runtime_position if v.axes[dim].runtime_position is not None
-                       else self.sizes(node, dim)[0] for node, v in zip((node for node, _ in pairs), parts)]
-            axes[dim] = Axis("pos", runtime_position=("add", *extents))
-            return Value(self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions"), axes)
-        if x.axes[dim].role != "feat":
-            raise FrontendError(f"{n.name}: concatenation along the batch axis is not supported")
+            extents = []
+            for (node, _), value in zip(pairs, parts):
+                extent = value.axes[dim].source_extent
+                if extent is None:
+                    extent = value.axes[dim].runtime_position
+                sizes = self.sizes(node, dim)
+                if extent is None and len(set(sizes)) != 1:
+                    raise FrontendError(f"{n.name}: concatenated physical axis {dim} has no runtime source and "
+                                        f"differs between builds {sizes}")
+                extents.append(extent if extent is not None else sizes[0])
+            lineage = ("add", *extents)
+            axes[dim] = Axis(x.axes[dim].role,
+                             runtime_position=lineage if x.axes[dim].role == "pos" else None,
+                             source_extent=lineage)
+            execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
+            tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
+                                   physical_axis=execution_axis, source_extent=lineage)
+            physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
+            return Value(tensor, axes, physical_axes=physical_axes)
         parts = [v for _, v in pairs]
         if any(v.kind != "float" for v in parts):
             raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
@@ -3041,12 +3082,13 @@ class _Builder:
         axes, i, select, position_index = [], 0, {}, None
         noncanonical_feature_selection = False
         for j, it in enumerate(items):
-            if it is not None and i < rank and x.axes[i].role == "pos":
+            if it is not None and i < rank and x.axes[i].role != "feat":
                 if it != slice(None):
                     self.reject_runtime_literal(raw_items[j], n.name)
                 selectors = [build[j] for build in per_build]
                 if any(value != selectors[0] for value in selectors[1:]):
-                    raise FrontendError(f"{n.name}: position selector differs between builds")
+                    role = "position" if x.axes[i].role == "pos" else "batch"
+                    raise FrontendError(f"{n.name}: {role} selector differs between builds")
             if it is not None and i < rank and x.axes[i].role == "pos" and it != slice(None):
                 if len(set(self.sizes(n.args[0], i))) != 1:
                     raise FrontendError(f"{n.name}: indexing selection from a growing position axis is not supported")
@@ -3054,13 +3096,22 @@ class _Builder:
                 axes.append(Axis("pos"))
             elif isinstance(it, slice):
                 axis = x.axes[i]
-                if axis.role == "pos" and it != slice(None) and axis.runtime_position is not None:
-                    axis = Axis("pos", runtime_position=("slice", axis.runtime_position,
-                                                         it.start, it.stop, it.step))
+                if axis.role != "feat" and it != slice(None):
+                    runtime_position = axis.runtime_position
+                    source_extent = axis.source_extent
+                    if runtime_position is not None:
+                        runtime_position = ("slice", runtime_position, it.start, it.stop, it.step)
+                    if source_extent is not None:
+                        source_extent = ("slice", source_extent, it.start, it.stop, it.step)
+                    axis = replace(axis, runtime_position=runtime_position, source_extent=source_extent)
                 axes.append(axis)
                 if x.axes[i].role == "pos" and it != slice(None):
                     if position_index is not None or i != 1:
                         raise FrontendError(f"{n.name}: selection on multiple or nonstandard position axes")
+                    position_index = (i, it)
+                if x.axes[i].role == "batch" and it != slice(None):
+                    if position_index is not None:
+                        raise FrontendError(f"{n.name}: selection on multiple physical axes")
                     position_index = (i, it)
                 if x.axes[i].role == "feat" and it != slice(None):
                     noncanonical_feature_selection |= x.physical_axes is not None and i != len(x.axes) - 1
