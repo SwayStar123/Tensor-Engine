@@ -8,7 +8,9 @@
    * a combination Σ_j c_j w_j of vectors is at most (Σ_j |c_j|)² times their largest squared norm (`sq_comb_le`), which
      gives both the value route (c a probability row) and the probability route (c a change of rows);
    * a dot product's change (`dot_change_sq`). -/
-import TensorEngine.Proofs.TrainedDeep.Basic
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedAttention.NormDet
 
 open Finset
