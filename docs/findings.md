@@ -236,8 +236,8 @@ before they are relied on.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
     propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
     ≤ K/L or per-block cross bounds, which all fluctuate at fixed width), with O(1) own-change depth sums (Lean, AdamW
-    transformer). Both are measured depth-uniform, also under the engine's decay (2026-10-14); for gradient histories
-    neither is proved. The shipped
+    transformer). Both are measured depth-uniform, with and without the engine's decay (2026-10-14); for gradient
+    histories neither is proved. The shipped
     α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
