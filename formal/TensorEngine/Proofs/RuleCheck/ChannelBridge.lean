@@ -540,7 +540,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (h0 : Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧
         ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * qa N * D c N * chq q2 c N +
-        muQ qmu c N * D c N * (q1.1 N + q2.1 N))) :
+        kk N * muQ qmu c N * D c N * (q1.1 N + q2.1 N))) :
       DeltaHyp A r op (some ⟨some σs, mu, gr⟩) ctx [q1, q2] qz
 
   | normRms {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}

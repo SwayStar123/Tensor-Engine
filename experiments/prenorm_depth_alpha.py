@@ -220,7 +220,7 @@ def _external_setup(
         raise ValueError(f"unknown loss {loss!r}")
     if pooling not in {"pooled", "mean_of_ratios"}:
         raise ValueError(f"unknown pooling {pooling!r}")
-    if rates not in {"external", "engine_alpha_half", "engine_default"}:
+    if rates not in {"external", "engine"}:
         raise ValueError(f"unknown rate arm {rates!r}")
     external_rates = {
         "a": (a, 1e-3),
@@ -238,7 +238,6 @@ def _external_setup(
         seed,
         final_norm=final_norm,
         rms_eps=rms_eps,
-        init_independent_of_depth=rates != "engine_default",
     )
     c = depth ** -0.5
     if rates == "external":
@@ -320,8 +319,7 @@ BISECTION_ARMS = {
     "gain_rate": {"gain_rate": 0.5 * 256 ** -0.5},
     "embedding_rate": {"embedding_rate": 0.25},
     "beta2": {"adam_beta2": 0.9},
-    "engine_alpha_half": {"rates": "engine_alpha_half"},
-    "engine_default": {"rates": "engine_default"},
+    "engine": {"rates": "engine"},
 }
 
 

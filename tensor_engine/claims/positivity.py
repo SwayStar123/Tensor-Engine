@@ -584,16 +584,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     # ----- contract -----
@@ -641,8 +641,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
     # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
     # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
-    # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns both of
-    # the claim's terms, as a max, for the one input
+    # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns their
+    # maximum for the one input; the factor + g term dominates g on every nonnegative scaling ray
     ('dropout', 'backward', 'dropout_forward', 1, 'in0: factor+g'): 'upper_only: ' + _MASK_GRADIENT,
     # ----- expand -----
     ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
@@ -885,13 +885,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
-    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
-         ' policy); '
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
+        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
+         'coherent depth sum (the stated depth-coherence policy); '
          + _OWN),
-    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x1'):
-        ("upper_only: the learned step's own update summed over depth: coherent depth sum (the stated depth-coherence"
-         ' policy); '
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x1'):
+        ("upper_only: the residual factor multiplies the learned step's own update exactly; summed over depth: "
+         'coherent depth sum (the stated depth-coherence policy); '
          + _OWN),
     ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
@@ -909,12 +909,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x0'):
-        'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
-    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x1'):
-        'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
-    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
-    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x1'): 'exact',
+    ('residual', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('residual', 'param_activation', 'passthrough', 0, 'factor+x1'): 'exact',
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',

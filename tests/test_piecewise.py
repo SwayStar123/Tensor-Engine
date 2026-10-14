@@ -1,18 +1,4 @@
-"""Piecewise-monomial scales (`exponents.Envelope`): sums, ratios and saturations whose dominant term depends on the
-scaling ray, the LP's reading of negative dependencies (`solve._LPContext.sound`) and the degenerate-read report.
-
-* the algebra: every operation is exact on every ray (checked against a direct evaluation of the expression tree on
-  random rays), comparisons are exact (a `witness` ray where they fail), and a scale that is one monomial on every ray
-  is that `Mono`;
-* the two counterexamples of the monomial engine: normalised routing over scores width^-1 + depth^-1 under a bias
-  update width^-1 depth^-1 changes by min(width^-1, depth^-1), and a norm over an input of scale width^-1 whose bias
-  (init width^-1) moves by depth^-1 changes by min(1, width / depth); a trained norm gain keeps a Theta(1) change;
-* the LP: a forward scale read negatively takes the previous solve's exact scale (never the free upper bound), and a
-  change read negatively is an error;
-* degenerate reads: an op with a Theta(1) input scale of its own (`rules._bounded`) reading a tensor whose trained
-  scale vanishes on some ray is reported in `Derivation.issues`, also when it vanishes only inside the cone; Theta(1)
-  inputs, inputs that grow to Theta(1) in training and scale-free ops are not.
-"""
+"""Tests for piecewise-monomial exponent algebra and its solver integration."""
 from __future__ import annotations
 
 import itertools
@@ -20,9 +6,11 @@ import random
 from fractions import Fraction
 
 import pytest
+from scipy.optimize import linprog
 
 from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
-from tensor_engine.exponents import ONE, Affine, Envelope, Var, mono_max, mono_min, witness
+from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
+                                        mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import dropout_stack, slow_stream
@@ -64,7 +52,7 @@ def _rays(rng, count=40):
 
 
 @pytest.mark.parametrize("seed", range(30))
-def test_every_operation_is_exact_on_every_ray(seed):
+def test_piecewise_operations_match_sampled_rays(seed):
     rng = random.Random(seed)
     (x, fx), (y, fy) = _tree(rng, 4), _tree(rng, 4)
     rays = _rays(rng)
@@ -82,6 +70,21 @@ def test_a_scale_that_is_one_power_law_on_every_ray_is_a_mono():
     assert isinstance(scores, Envelope) and scores - scores == ONE
     assert mono_min([mono_max([N, L]), N + L]) == mono_max([N, L])      # max(n, L) <= n L on every ray
     assert mono_max([mono_min([N, L]), L]) == L
+
+
+def test_piecewise_operations_match_kink_boundaries_and_adjacent_interiors():
+    """Exact comparison witnesses include the boundary and both interiors of a rational cone split."""
+    rays = ({"width": Fraction(1), "depth": Fraction(1)},
+            {"width": Fraction(2), "depth": Fraction(1)},
+            {"width": Fraction(1), "depth": Fraction(2)})
+    operations = (N + L, N - L, N * Fraction(2), N.max(L), N.min(L))
+    expected = ((Fraction(2), Fraction(3), Fraction(3)), (Fraction(0), Fraction(1), Fraction(-1)),
+                (Fraction(2), Fraction(4), Fraction(2)), (Fraction(1), Fraction(2), Fraction(2)),
+                (Fraction(1), Fraction(1), Fraction(1)))
+    assert tuple(tuple(expr.at(ray) for ray in rays) for expr in operations) == expected
+    equivalent = (N + L, N + -L, N * 2, mono_max([N, L]), mono_min([N, L]))
+    assert all(witness(left, right) is None and witness(right, left) is None
+               for left, right in zip(operations, equivalent))
 
 
 @pytest.mark.parametrize("seed", range(30))
@@ -235,7 +238,7 @@ def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
     assert _degenerate(d) == [] and d.degenerate() == {}
 
 
-# ----- every scale is its projection on every ray ------------------------------------------------------------------
+# ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------
 
 def _mlp_with_positions() -> Graph:
     graph = Graph(positions=Mono.of(positions=1))
@@ -273,9 +276,8 @@ def _derived(make, optimizer):
                                                           "W_out": ParamScales(-N, -N)}),
     pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon"])
-def test_an_evaluation_projects_to_the_evaluation_on_every_ray(make):
-    """What makes the Lean rule model (single power laws) verify piecewise scales: on one ray every scale is one power
-    law, and the engine's piecewise evaluation, read on a ray, is the evaluation of the graph grown along that ray."""
+def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
+    """Regression coverage on rates 0, 1, and 2; this is not a certificate for the whole nonnegative cone."""
     d = make()
     scales = _projected(d)
     axes = sorted({a for v in scales.values() if v is not None for a in v.axes})
@@ -289,15 +291,9 @@ def test_an_evaluation_projects_to_the_evaluation_on_every_ray(make):
         assert not wrong, (rates, wrong)
 
 
-def test_derive_reports_scales_and_gradients_at_the_rules_it_returns():
-    """A coupled learning rate (an envelope larger than the per-axis product inside the cone) moves the gradients it
-    drives: they are evaluated at the returned rule, not at the product."""
+def test_derive_recovers_the_joint_rule_when_coupled_axes_are_solved():
     d = derive_for(_mlp_with_positions(), ADAM)
-    assert isinstance(d.params["W_h"].mu, Envelope)
-    returned = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
-    assert d.scales["W_h"].mu == d.params["W_h"].mu
-    assert {n: r.grad for n, r in d.params.items()} == {n: r.grad for n, r in returned.params.items()}
-    assert d.delta == returned.delta and d.issues == returned.issues
+    assert d.params["W_h"].mu == mono_min([Mono.of(width="-1/2"), Mono.of(positions="1/2", width=-1)])
 
 
 def test_noise_rows_built_from_the_previous_solve_are_frozen():
@@ -327,37 +323,102 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
     """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
     reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
-    the evaluation stops at its sweep cap, says so, and does not derive propagation shares from it."""
+    the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
+    propagation shares from it."""
     g, scales = slow_stream(-5)
     d = evaluate(g, scales)
     assert not d.settled
-    assert any(i.startswith("residual stream changes did not reach a fixed point") for i in d.issues)
+    assert any(i.startswith(f"residual stream changes still move inside the cone {solve.INTERIOR_SWEEPS} sweeps after "
+                            "every axis settled") for i in d.issues)
     assert any("are not derived: the residual streams did not settle" in i for i in d.issues)
     assert d.assumptions.propagation == Propagation()
 
 
 def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
     """The median of k axes as a max of pairwise mins grows with k; past `MAX_MONOMIALS` it is refused."""
-    axes = [Mono.of(**{f"a{i}": 1}) for i in range(9)]
-    with pytest.raises(ScaleTooComplex):
+    axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
+    with pytest.raises(ScaleTooComplex, match="42 monomials"):
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
 
 
-def test_a_coupled_rule_is_returned_only_if_its_evaluation_is_clean(monkeypatch):
-    """If the evaluation at the coupled envelopes does not settle, the per-axis product is returned, and said."""
-    real = solve._evaluated
+def _has_positive_ray(rows) -> bool:
+    """An independent oracle (HiGHS, floating point): max s over s <= r . w, w >= 0, sum w = 1 is positive."""
+    if any(not r.powers for r in rows):
+        return False
+    axes = sorted({a for r in rows for a in r.axes})
+    result = linprog([0.0] * len(axes) + [-1.0], A_ub=[[-float(r.get(a)) for a in axes] + [1.0] for r in rows],
+                     b_ub=[0.0] * len(rows), A_eq=[[1.0] * len(axes) + [0.0]], b_eq=[1.0],
+                     bounds=[(0, None)] * len(axes) + [(None, 1)])
+    return -result.fun > 1e-9
 
-    def unsettled_at_envelopes(graph, scales, *args):
-        out = real(graph, scales, *args)
-        if any(isinstance(s.mu, Envelope) for s in scales.values()):
-            out.settled = False
-        return out
 
-    monkeypatch.setattr(solve, "_evaluated", unsettled_at_envelopes)
-    d = derive_for(_mlp_with_positions(), ADAM)
-    assert not isinstance(d.params["W_h"].mu, Envelope)
-    assert d.params["W_h"].mu == d.scales["W_h"].mu
-    assert any(c.startswith("coupled rules not returned") for c in d.coupled)
+def _random_groups(rng, count, size, axes):
+    return tuple(tuple(Mono.from_dict({a: Fraction(rng.randint(-3, 3), rng.choice((1, 2))) for a in axes})
+                       for _ in range(rng.randint(1, size))) for _ in range(count))
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_ray_search_is_exact_against_an_independent_lp(seed):
+    rng = random.Random(seed)
+    for _ in range(25):
+        axes = rng.sample(AXES, rng.randint(1, 4))
+        rows = [r for (r,) in _random_groups(rng, rng.randint(1, 12), 1, axes) if r.powers] or [Mono.of(width=-1)]
+        ray = _positive_ray(rows)
+        assert (ray is not None) == _has_positive_ray(rows)
+        assert ray is None or all(r.at(ray) > 0 for r in rows)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_strict_minimiser_search_decides_le_as_the_exhaustive_choice_search(seed):
+    """`_violation` branches on each group's strict minimiser; the definition branches on any member below min F."""
+    rng = random.Random(seed)
+    for _ in range(10):
+        axes = rng.sample(AXES, rng.randint(2, 4))
+        f, g = _random_groups(rng, 2, 3, axes), _random_groups(rng, 4, 3, axes)
+        exhaustive = any(_has_positive_ray([m - h for h in choice for m in group])
+                         for group in f for choice in itertools.product(*g))
+        assert (_violation(f, g) is not None) == exhaustive
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_normal_form_keeps_the_value_on_every_ray(seed):
+    """Groups dropped by insertion and monomials dropped afterwards never change the max: checked both ways by the
+    exhaustive search and on sampled rays."""
+    rng = random.Random(seed)
+    axes = rng.sample(AXES, 3)
+    groups = _random_groups(rng, 6, 3, axes)
+    reduced = mono_max([mono_min(g) for g in groups])
+    for left, right in ((groups, _groups(reduced)), (_groups(reduced), groups)):
+        assert not any(_has_positive_ray([m - h for h in choice for m in group])
+                       for group in left for choice in itertools.product(*right))
+    assert all(reduced.at(w) == max(min(m.at(w) for m in g) for g in groups) for w in _rays(rng))
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_sum_drops_only_pairs_that_never_attain_it(seed):
+    """`Envelope.__add__` keeps the pairs of groups that attain the sum on an open set (`_summands`): equal, as a
+    function, to the max over all pairs; with groups that tie on an open set (min(a, b) and min(a, c) where a binds)."""
+    rng = random.Random(seed)
+    axes = rng.sample(AXES, 3)
+    a, b, c = (Mono.of(**{axis: 1}) for axis in axes)
+    x = mono_max([mono_min([a, b]), mono_min([a, c]), mono_min(_random_groups(rng, 1, 3, axes)[0])])
+    y = mono_max([mono_min(g) for g in _random_groups(rng, 4, 3, axes)])
+    every_pair = Envelope(tuple(tuple(m + h for m in g for h in k) for g in _groups(x) for k in _groups(y)))
+    assert x + y == every_pair
+    assert all((x + y).at(w) == x.at(w) + y.at(w) for w in _rays(rng))
+
+
+def test_redundant_expansion_is_reduced_before_the_size_bound():
+    dominant = Mono.of(width=-1)
+    expanded = mono_min([dominant, *(Mono.of(width=i) for i in range(40))])
+    assert expanded == dominant
+    assert mono_max([Mono.of(width=i) for i in range(40)]) == Mono.of(width=39)
+
+
+def test_globally_redundant_expansion_is_reduced_before_the_size_bound():
+    x, y = Mono.of(x=1), Mono.of(y=1)
+    interpolations = [x * Fraction(k, 34) + y * Fraction(34 - k, 34) for k in range(35)]
+    assert mono_max(interpolations) == mono_max([x, y])
 
 
 def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):

@@ -7,14 +7,17 @@ import functools
 
 import pytest
 import torch
+import torch.nn.functional as torch_f
 
 from tensor_engine import Mono, derive_for
+from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.frontier import REPLICAS
+from experiments.models import deepseek, kimi
 
 F = Mono.of
 
@@ -36,13 +39,13 @@ def rules(model, optimizer):
 
 
 @pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
-def test_replica_runs_and_traces_along_width_depth_and_experts(model):
+def test_moe_replica_runs_and_traces_along_each_axis(model):
     rep = REPLICAS[model]
     net = rep.build(**rep.defaults)
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -52,8 +55,20 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
-    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert set(rep.trace_axes) == {"width", "depth"}
+    assert set(t.bases) == {"width"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
+
+
+@pytest.mark.parametrize("model", sorted(REPLICAS))
+def test_every_advertised_replica_axis_changes_the_model(model):
+    rep = REPLICAS[model]
+    baseline = {name: tuple(param.shape) for name, param in rep.build(**rep.defaults).named_parameters()}
+    for axis, values in rep.trace_axes.items():
+        changed_value = next(value for value in values if value != rep.defaults[axis])
+        sizes = {**rep.defaults, axis: changed_value}
+        changed = {name: tuple(param.shape) for name, param in rep.build(**sizes).named_parameters()}
+        assert changed != baseline, f"{model} axis {axis} does not change its parameter structure"
 
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
@@ -62,9 +77,9 @@ CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
     ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")]
 
 
-# Under orthogonalised updates the routed replicas' routers are read degenerately: their input vanishes in training where
-# width and the experts grow together, and the coupled lr that would avoid it is not returned, because at it the engine's
-# residual-stream gradient grows every sweep (findings 2026-10-12; todo P0.10.1 (e)).
+# Under orthogonalised updates the routers' sampled joint rule is not returned (evaluated at it, the residual streams do
+# not settle: findings 2026-10-12): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
+# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
                      ("deepseek_v41", "deepseek_v41")}
@@ -74,13 +89,28 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
 def test_replica_derives_without_issues(model, optimizer):
     d, r = rules(model, optimizer)
     if (model, optimizer) in ROUTER_DEGENERATE:
-        assert d.issues and all(i.startswith("degenerate: ") and ".router." in i for i in d.issues), d.issues
-        assert any(c.startswith("coupled rules not returned") for c in d.coupled)
+        routers = {name for name in d.params if ".router." in name}
+        assert [i.split(" vanishes")[0] for i in d.issues] == [f"degenerate: {name}" for name in d.params
+                                                                if name in routers], d.issues
+        kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "sampled rule is not returned" in note
+                and note.endswith("per-axis product kept, joint optimality is not checked")}
+        assert kept == {f"mu[{name}]" for name in routers}
     else:
         assert d.issues == []
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names
+
+
+def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():
+    """K3's vanishing norm inputs report every dominant-epsilon axis."""
+    d, _ = rules("kimi_k3_residual", "adam")
+    notes = sorted((i.split()[0], i.split(" along ", 1)[1].split(" (stated ", 1)[0]) for i in d.assumed)
+    expected = sorted([
+        ("blocks.0.layers.3.mixer.kv_norm.weight", "width"), ("rms_norm", "width"), ("rms_norm_1", "width"),
+        ("rms_norm_2", "width"), *((f"normalize{s}", "width") for s in ("", "_1", "_2", "_3", "_4", "_5")),
+        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(4))])
+    assert d.issues == [] and notes == expected
 
 
 def test_expert_eps_carries_the_exposure():
@@ -123,6 +153,160 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
     assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
     _, r = rules("kimi_k3_residual", "muon")
     assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1
+
+
+def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
+    moe = model.blocks[0].moe1.body
+    assert moe.w_gate.shape == (8, 16, 64)
+    assert moe.shared_gate.weight.shape == (32, 64)
+    assert moe.shared_up.weight.shape == (32, 64)
+    assert moe.shared_down.weight.shape == (64, 32)
+    assert moe.k == 4
+    graph = traced("deepseek_v4").graph
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    assert route_op.inputs[0].dims[-1].size.get("granularity") == 1
+    for name in ("shared_gate.weight", "shared_up.weight", "shared_down.weight"):
+        param = graph.params[f"blocks.0.moe1.body.{name}"]
+        assert all(dim.size.get("granularity") == 0 for dim in param.out_dims + param.in_dims)
+
+
+@pytest.mark.parametrize("moe", [deepseek.MoE, kimi.LatentMoE], ids=["DeepSeek-MoE", "Kimi-LatentMoE"])
+@pytest.mark.parametrize("granularity", [0, True, 1.5, 3, 64])
+def test_replica_moe_rejects_invalid_granularity(moe, granularity):
+    with pytest.raises(ValueError, match="granularity"):
+        moe(64, 4, granularity=granularity)
+
+
+def test_rope_scaled_positions_and_inverse_match_reference():
+    x = torch.arange(1, 25, dtype=torch.float64).view(1, 6, 2, 2)
+    positions = 3 * torch.arange(6, dtype=x.dtype)
+    angles = positions[None, :, None]
+    expected = torch.stack((x[..., 0] * angles.cos() - x[..., 1] * angles.sin(),
+                            x[..., 0] * angles.sin() + x[..., 1] * angles.cos()), dim=-1)
+    rotated = torch_ops.rope(x, lead=1, position_scale=3)
+    torch.testing.assert_close(rotated, expected, rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(torch_ops.rope(rotated, lead=1, inverse=True, position_scale=3), x,
+                               rtol=1e-12, atol=1e-12)
+
+
+def test_deepseek_attention_partial_rope_logits_and_output_match_reference(monkeypatch):
+    torch.manual_seed(4)
+    attn = deepseek.CompressedAttention(32, ratio=2, topk=None).double()
+    x = torch.randn(1, 8, 32, dtype=torch.float64)
+    captured = {}
+    original_sink = deepseek.sink_softmax
+
+    def capture_sink(logits, sink):
+        captured["logits"] = logits
+        return original_sink(logits, sink)
+
+    monkeypatch.setattr(deepseek, "sink_softmax", capture_sink)
+    handle = attn.out.register_forward_pre_hook(lambda _module, args: captured.setdefault("output", args[0]))
+    actual = attn(x)
+    handle.remove()
+
+    def reference_rope(z, scale=1, inverse=False):
+        positions = scale * torch.arange(z.shape[1], dtype=z.dtype)
+        angles = positions.view(1, -1, *([1] * (z.dim() - 3)), 1)
+        a, b = z[..., :1], z[..., 1:]
+        sign = -1 if inverse else 1
+        return torch.cat((a * angles.cos() - sign * b * angles.sin(),
+                          sign * a * angles.sin() + b * angles.cos()), dim=-1)
+
+    B, T = x.shape[:2]
+    qr = attn.q_norm(attn.wq_a(x))
+    q_raw = torch_f.rms_norm(attn.wq_b(qr).view(B, T, attn.heads, deepseek.HEAD_DIM),
+                             (deepseek.HEAD_DIM,))
+    q = torch.cat((q_raw[..., :-deepseek.ROTARY_DIM], reference_rope(q_raw[..., -deepseek.ROTARY_DIM:])),
+                  dim=-1).transpose(1, 2)
+    kv_raw = attn.kv_norm(attn.wkv(x))
+    kv = torch.cat((kv_raw[..., :-deepseek.ROTARY_DIM], reference_rope(kv_raw[..., -deepseek.ROTARY_DIM:])), dim=-1)
+    compressed_raw = attn.c_norm(deepseek.pool(attn.wkv_c(x), attn.wgate_c(x), 2))
+    compressed = torch.cat((compressed_raw[..., :-deepseek.ROTARY_DIM],
+                            reference_rope(compressed_raw[..., -deepseek.ROTARY_DIM:], scale=2)), dim=-1)
+    near = deepseek.keymask(q @ kv[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
+                            "window", count=deepseek.WINDOW)
+    far = deepseek.keymask(q @ compressed[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
+                           "blocks", block=2)
+    logits = torch.cat((near, far), dim=-1)
+    probs = original_sink(logits, attn.sink)
+    mixed = (probs @ torch.cat((kv, compressed), dim=1)[:, None]).transpose(1, 2)
+    expected_output = torch.cat((mixed[..., :-deepseek.ROTARY_DIM],
+                                 reference_rope(mixed[..., -deepseek.ROTARY_DIM:], inverse=True)), dim=-1)
+    torch.testing.assert_close(captured["logits"], logits)
+    torch.testing.assert_close(captured["output"], expected_output.reshape(B, T, -1))
+    torch.testing.assert_close(actual, attn.out(expected_output.reshape(B, T, -1)))
+
+
+def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
+    graph = traced("deepseek_v4").graph
+    consumers = {}
+    for index, op in enumerate(graph.ops):
+        for value in op.inputs:
+            consumers.setdefault(id(value), []).append(index)
+
+    def descendants(tensor):
+        found, pending = set(), [id(tensor)]
+        while pending:
+            for index in consumers.get(pending.pop(), ()):
+                if index not in found:
+                    found.add(index)
+                    pending.append(id(graph.ops[index].output))
+        return found
+
+    for prefix, ratio in (("blocks.0.csa.body", 4), ("blocks.0.hca.body", 16)):
+        q_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
+                                  and op.param.name == f"{prefix}.wq_b.weight")
+        k_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
+                                  and op.param.name == f"{prefix}.wkv.weight")
+        compressed_projection_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
+                                           and op.param.name == f"{prefix}.wkv_c.weight")
+        q_projection, k_projection = graph.ops[q_projection_index], graph.ops[k_projection_index]
+        q_rope_index = next(i for i in sorted(descendants(q_projection.output))
+                            if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
+        k_rope_index = next(i for i in sorted(descendants(k_projection.output))
+                            if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
+        compressed_rope_index = next(i for i in sorted(descendants(graph.ops[compressed_projection_index].output))
+                                     if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
+        assert q_projection_index < q_rope_index < k_projection_index < k_rope_index
+        q_rope, k_rope = graph.ops[q_rope_index], graph.ops[k_rope_index]
+        rotary_dim = f"f{deepseek.ROTARY_DIM}"
+        assert q_rope.output.dims[-1].name == rotary_dim
+        assert k_rope.output.dims[-1].name == rotary_dim
+        assert graph.ops[compressed_rope_index].output.dims[-1].name == rotary_dim
+        assert graph.ops[compressed_rope_index].attrs["position_scale"] == ratio
+        attend = next(graph.ops[i] for i in sorted(descendants(q_rope.output) & descendants(k_rope.output))
+                      if graph.ops[i].kind == "attend")
+        inverse = next(graph.ops[i] for i in sorted(descendants(attend.output))
+                       if graph.ops[i].kind == "rope" and graph.ops[i].attrs.get("inverse"))
+        assert inverse.output.dims[-1].name == rotary_dim
+        output_index = next(i for i, op in enumerate(graph.ops) if op.param is not None
+                            and op.param.name == f"{prefix}.out.wo_b.weight")
+        assert output_index in descendants(inverse.output)
+
+    v41 = traced("deepseek_v41").graph
+    v41_consumers = {}
+    for index, op in enumerate(v41.ops):
+        for value in op.inputs:
+            v41_consumers.setdefault(id(value), []).append(index)
+
+    def v41_descendants(tensor):
+        found, pending = set(), [id(tensor)]
+        while pending:
+            for index in v41_consumers.get(pending.pop(), ()):
+                if index not in found:
+                    found.add(index)
+                    pending.append(id(v41.ops[index].output))
+        return found
+
+    projection = next(op for op in v41.ops if op.param is not None and op.param.name == "wkv_global.weight")
+    global_rope = next(v41.ops[i] for i in v41_descendants(projection.output)
+                       if v41.ops[i].kind == "rope" and not v41.ops[i].attrs.get("inverse"))
+    assert global_rope.output.dims[-1].name == f"f{deepseek.ROTARY_DIM}"
+    decoder_projection = next(op for op in v41.ops if op.param is not None
+                              and op.param.name == "dec.0.attn.body.out.wo_b.weight")
+    assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
 
 
 @pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])

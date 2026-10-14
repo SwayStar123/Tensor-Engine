@@ -26,6 +26,9 @@ Scope and approximations (each one says where a mismatch with finite width could
   (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
   in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
+* Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
+  which every step raises
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient');
 * a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
   source (true of the registry's Gaussian inits).
 """
@@ -123,6 +126,7 @@ class Trace:
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
+    fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
 
 
 class GrownMatrix:
@@ -662,4 +666,7 @@ class LimitModel:
         trace.resolution = self.resolution
         unreached = take_unreached()
         trace.damping = min(unreached, default=None)
+        matrices = [m for p in self.params.values()
+                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
+        trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
         return trace

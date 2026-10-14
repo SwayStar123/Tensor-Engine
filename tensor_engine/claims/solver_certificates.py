@@ -28,6 +28,7 @@ class LexSolve:
     pinned: dict[Var, Fraction]
     solution: dict[Var, Fraction]
     desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
+    requested: tuple = ()   # requirements actually passed to this final solver call
     loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
 
@@ -43,7 +44,7 @@ def capture(run) -> list[LexSolve]:
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
         if state["final"]:
             calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
-                                  tuple(desiderata), enforced=bool(desiderata)))
+                                  tuple(desiderata), requested=tuple(desiderata), enforced=bool(desiderata)))
         return solution
 
     def recording_solve(*args, couplings=False, **kwargs):
@@ -66,7 +67,9 @@ def capture(run) -> list[LexSolve]:
     final = state["derivation"].desiderata
     loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
     for call in seen.values():
-        call.desiderata = final        # the requirements the solve's feasible set must also satisfy
+        # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
+        # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
         call.loss = loss
     return list(seen.values())
 
@@ -125,9 +128,6 @@ def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
     return [_row_of(expr, index, weights) for expr, _ in call.rows]
 
 
-MAX_CASES = 500
-
-
 def _shift(call: LexSolve, level: Fraction) -> Mono:
     """The constant that adds ``level`` to a row's weighted exponent along the solve's axis (or ray)."""
     axis, weight = next((a, w) for a, w in _weights(call).items() if w > 0)
@@ -141,7 +141,8 @@ def _levels(call: LexSolve) -> list[Fraction]:
     held to their levels. The solver enforces all requested desiderata together or retains the order solution.
     All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
     desideratum alone."""
-    order = sorted(range(len(call.desiderata)), key=lambda k: DESIDERATA.index(call.desiderata[k].family))
+    families = ("imposed_scale", *DESIDERATA)
+    order = sorted(range(len(call.desiderata)), key=lambda k: families.index(call.desiderata[k].family))
     levels = [Fraction(0)] * len(call.desiderata)
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
     for step, k in enumerate(order):
@@ -152,8 +153,8 @@ def _levels(call: LexSolve) -> list[Fraction]:
         pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
                                             this.why)]
         caps = [(Affine.var(slack), "the violation is nonnegative")]
-        solution = solve._split(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed, pending,
-                                [MAX_CASES])
+        solution = solve._solve_axis(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed,
+                                     tuple(pending))
         levels[k] = solution[slack]
     return levels
 
@@ -747,7 +748,7 @@ def _uniqueness_controls(us: list[UniquenessCertificate]) -> None:
 def render_lean_file(name: str, description: str, derivation, calls: list[LexSolve],
                      certs: list[Certificate], uniqueness: list[UniquenessCertificate]) -> str:
     """formal/TensorEngine/Proofs/Solver/<name>.lean for a certified derivation (``description``: how it is
-    called), after verifying its certificates, envelope rules and uniqueness data (``uniqueness``: one per call,
+    called), after verifying its certificates, sampled envelope rules and uniqueness data (``uniqueness``: one per call,
     `uniqueness.analyse(...).certificate`)."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:

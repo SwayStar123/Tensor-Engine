@@ -5,14 +5,12 @@ remove or add the responsible structure and show the trade-off appear or disappe
 Run without the desiderata (`Assumptions(desiderata=())`: the pure upstream-first order that analysis studied). A
 *choice* is a pivot that no symmetry moves: lowering it raises a later objective (`uniqueness.Tradeoff`).
 
-1. Grouped K / V (GQA) removes the attention branch's depth trade-off on the depth axis alone but not on depth +
-   width. Depth alone: K has a width exponent (a fixed number of kv heads makes its projection readout-like, sigma
+1. Grouped K / V (GQA) removes the attention branch's depth trade-off on the depth axis. K has a width exponent (a
+   fixed number of kv heads makes its projection readout-like, sigma
    n^-1), so the norm after it reads an input whose exact scale is not 1; the LP's norm rule (`Norm.delta`) uses the
    relative change `gain + dx - x` only if that scale is exactly 1 on every axis (its row coefficients cannot differ
    per axis) and the saturated bound `gain` otherwise, which has no mu in it: the branch's change through the scores
-   is then init-only and bounds alpha[res_attn] <= -1 whatever the block's mu are. Depth + width: that chain has
-   width slack +1/2 (the attention output carries V's scale n^-1/2), which the combined variable spends: the
-   trade-off returns, on a ray whose depth part is still determined.
+   is then init-only and bounds alpha[res_attn] <= -1 whatever the block's mu are.
 2. nGPT's bounded sigma[unembed]: logits at init need sigma[unembed] <= -1/2 (the normalised stream is exactly unit
    scale), and the readout reads the stream's change coherently (its derived built share is 0,
    `Assumptions.propagation`): Dprop[unembed] = S + sigma[unembed] + 1 <= 0 with S the stream's change, which the embedding and the steps' updates set. The order
@@ -69,7 +67,7 @@ ATTN_CHOICE = ("mu[ln_attn]", "alpha[res_attn]")
 
 def test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them():
     base = _choices(deep_transformer())
-    assert base["depth"] == {ATTN_CHOICE, MLP_CHOICE} == base["depth+width"]
+    assert base["depth"] == {ATTN_CHOICE, MLP_CHOICE}
     both = _choices(deep_transformer(), Assumptions())
     assert all(not found for found in both.values())          # non-laziness decides alpha = 1: no choice left
 
@@ -77,7 +75,6 @@ def test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined
 def test_gqa_depth_only_the_mlp_branch_is_a_choice():
     gqa = _choices(deep_transformer(kv_groups=True))
     assert gqa["depth"] == {MLP_CHOICE}
-    assert gqa["depth+width"] == {("mu[ln_attn]", "mu[W_o]"), MLP_CHOICE}
 
 
 def test_k_is_readout_like_so_the_norm_after_it_reads_a_scale_other_than_one():
@@ -124,29 +121,6 @@ def test_the_norms_saturated_rule_decides_the_depth_trade_off():
     g = deep_transformer()
     with mock.patch.object(solve._LPContext, "_known_reads", reading(g, Mono.of(width="-1/2"))):
         assert _choices(g)["depth"] == {MLP_CHOICE}
-
-
-def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
-    """Per axis, GQA's alpha[res_attn] alone is -1 on depth and -1/2 on depth + width: the difference is the width slack
-    of the change chain, V's scale n^-1/2 (the attention output is read through `v_rep`). The plain model's depth +
-    width is its depth bound with no slack."""
-    for kv_groups, slack in ((False, 0), (True, F(1, 2))):
-        g = lambda: deep_transformer(kv_groups=kv_groups)
-        d, _, _, space = _space(g(), "depth")
-        _, _, _, joint = _space(g(), "depth+width")
-        assert _alone(joint, "alpha[res_attn]") - _alone(space, "alpha[res_attn]") == slack
-        if kv_groups:
-            assert slack == -d.forward["v_rep"].get("width")
-
-
-def test_without_the_multiplier_free_on_width_gqa_still_trades_on_depth_plus_width():
-    """The slack is spent by any variable free on width: restricting alpha[res_attn] to depth leaves the trade-off,
-    on mu[W_o] (its width exponent is as free)."""
-    g = deep_transformer(kv_groups=True)
-    for op in g.free_scales:
-        if op.output.name == "res_attn":
-            op.attrs["free_axes"] = ("depth",)
-    assert {partner for _, partner in _choices(g)["depth+width"]} == {"mu[W_o]", "alpha[res_mlp]"}
 
 
 # ----- 2. nGPT -----------------------------------------------------------------------------------------

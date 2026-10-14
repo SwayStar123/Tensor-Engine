@@ -5,7 +5,6 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -93,15 +92,44 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
+        envelopes, sampled, unchecked = original(*args, **kwargs)
         key = next(iter(envelopes))
-        envelope = envelopes[key]
-        envelopes[key] = (mono_min if envelope.kind == "min" else mono_max)(
-            [term + solver.Mono.of(width=1) for term in envelope.terms])
-        return envelopes, notes
+        envelopes[key] = envelopes[key] + Mono.of(width=1)
+        return envelopes, sampled, unchecked
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope"):
+    with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_corrupted_returned_gradient_is_rejected(monkeypatch):
+    """The gradients are evaluated at the returned rules; one moved by a width factor no longer matches the gradient
+    the certified ray solves record."""
+    original = solver._at_returned_rules
+
+    def corrupt(graph, d):
+        d = original(graph, d)
+        d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
+        return d
+
+    monkeypatch.setattr(solver, "_at_returned_rules", corrupt)
+    with pytest.raises(DerivationError, match=r"returned gradient grad\[W_in\]"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
+    original = solver._verify_gradients
+
+    def corrupt(derivation, certificates):
+        sampled = [c for c in certificates if c.samples and solver._reproduces(derivation, c)]
+        for certificate in sampled[:1]:          # the coupled pass's solves (the passes before it record none)
+            label = next(iter(certificate.samples))
+            certificate.samples[label] += 1
+            certificate.sample_inputs[label][0] += 1
+        return original(derivation, certificates)
+
+    monkeypatch.setattr(solver, "_verify_gradients", corrupt)
+    with pytest.raises(DerivationError, match="gradient evaluation"):
         derive_for(mlp_with_positions(), ADAM)
 
 

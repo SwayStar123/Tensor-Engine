@@ -46,14 +46,18 @@ class Residual(Primitive):
         if normalized is not None:
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
-        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
-                         free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
+        uses = graph._parameter_uses(stream, stream.dims, name=name) if param is not None else None
+        imposed = {"imposed_scale_inputs": (1,)} if scale is not None and scale != ONE else {}
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale, uses=uses,
+                         **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        # the renormalisation divides by sqrt(ms + eps)
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
+
+    def eps_moment(self, op, ins):
+        return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -90,7 +94,8 @@ class Residual(Primitive):
         over_depth = rules.sum_gains(
             op.attrs["depth"], rules.depth_coherence(ctx.channel, rules.stream_depth_tied(op, a)))
         k = _branch_factor(op, p, ctx.factor(op))
-        own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]
+        own = [] if mu is None else [rules._sum(ctx.factor(op), mu, gain, x)
+                                     for gain in over_depth for x in xs]
         return rules._keep(stream_change, *(rules._sum(k, gain, branch_change) for gain in over_depth), *own)
 
     def backward(self, op, xs, g, p, factor, a):
@@ -98,14 +103,18 @@ class Residual(Primitive):
         return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
 
     def param_activation(self, op, xs, a, factor=ONE):          # the learned step of a normalised residual
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
-                                                        noise=ONE), a)
+        activation = rules._pick(GAIN_PARAM_GRADIENT.exponent(
+            copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a)
+        return rules._sum(factor, activation)
 
     def carried(self, op):
         return op.inputs
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier
+
+    def parameter_scaled_inputs(self, op):
+        return (1,) if _normalized(op) else ()
 
     def own_through(self, op, ins, fwd, scales, ctx):
         stream, branch = ins

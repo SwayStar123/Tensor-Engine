@@ -1458,11 +1458,21 @@ class _Builder:
             return self.placeholder(n1)
         if op == "output":
             out = n1.args[0]
-            returned = out if isinstance(out, (tuple, list)) else (out,)
-            values = [self.val(item) for item in returned]
+            def flatten_value(source, value):
+                if isinstance(value, (tuple, list)):
+                    return [pair for child in value for pair in flatten_value(source, child)]
+                return [(source, value)]
+
+            def flatten(item):
+                if isinstance(item, (tuple, list)):
+                    return [pair for child in item for pair in flatten(child)]
+                return flatten_value(item, self.val(item))
+
+            returned = flatten(out)
+            values = [value for _, value in returned]
             if not all(isinstance(value, Value) and value.kind == "float" for value in values):
                 raise FrontendError("module outputs must be tensors")
-            for k, (item, value) in enumerate(zip(returned, values)):
+            for k, ((item, _), value) in enumerate(zip(returned, values)):
                 roles = [axis.role for axis in value.axes]
                 if value.physical_axes is None and tuple(roles) != value.storage_axes:
                     values[k] = self.materialize_layout(
@@ -1629,14 +1639,16 @@ class _Builder:
             self.record_param(name, mod.weight)
             if mod.groups == 1:
                 self.traced.parameter_layouts[name] = "conv"
-                y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
+                y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
+                                uses=self.parameter_uses(n.name, feature_axis=1))
             else:
                 self.traced.parameter_layouts[name] = "broadcast"
                 groups = self.dim(*(m[n.target].groups for m in self.modules))
                 inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
                 out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
                 grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
-                                              zero_init=self.is_zero(name))
+                                              zero_init=self.is_zero(name),
+                                              uses=self.parameter_uses(n.name, feature_axis=1))
                 self.traced.storage_member_dims[name] = (groups, out_per_group)
                 # The module exposes the merged channel layout, but both engine tensors are the same FX value:
                 # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
@@ -1711,12 +1723,17 @@ class _Builder:
             default_eps = eps is None
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
-            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over, stats=stats,
+            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
+                            gain_dims=over if affine else None, stats=stats,
                             kind=kind, eps=eps, default_eps=default_eps)
+            if affine:
+                feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+                y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
+                                            + self.parameter_uses(n.name, feature_axis=feature_axes))
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
             if getattr(mod, "bias", None) is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias)
+                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=over)
                 if batch_norm:
                     y.producer.attrs["channel_axis"] = channel
             return replace(x, tensor=y)
@@ -1742,18 +1759,20 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes)
+        return Value(self.g.attend(probs, v, output_name), axes), probs
 
     def multihead_attention(self, n, mod):
-        """Packed self-attention as projections, shared attention primitives, and an output projection."""
-        if len(n.args) < 3 or not (n.args[0] is n.args[1] is n.args[2]):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention currently requires self attention")
+        """Packed attention as projections, shared attention primitives, and an output projection."""
+        if len(n.args) < 3:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires query, key, and value inputs")
 
         def option(name, index, default):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
-        if option("need_weights", 4, True):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires need_weights=False")
+        need_weights = bool(option("need_weights", 4, True))
+        average_weights = bool(option("average_attn_weights", 6, True))
+        if need_weights and average_weights:
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
@@ -1770,36 +1789,49 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.in_proj_weight is None or mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
+        if mod.in_proj_weight is None:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate kdim/vdim projections are unsupported")
+        if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
-        x = self.val(n.args[0])
+        inputs = [self.val(node) for node in n.args[:3]]
+        trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
-        if [axis.role for axis in x.axes] != expected:
-            raise FrontendError(f"{n.name}: MultiheadAttention input layout does not match batch_first")
+        if any([axis.role for axis in value.axes] != expected for value in inputs):
+            raise FrontendError(f"{n.name}: MultiheadAttention input layouts do not match batch_first")
         if not mod.batch_first:
-            x = Value(self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_batch_first", order=(1, 0, 2)),
-                      [x.axes[1], x.axes[0], *x.axes[2:]])
+            inputs = [Value(self.g.reshape(value.tensor, self.feat_dims(value.axes),
+                                           f"{n.name}_{label}_batch_first", order=(1, 0, 2)),
+                            [value.axes[1], value.axes[0], *value.axes[2:]])
+                      for value, label in zip(inputs, "qkv")]
+        x, key, value = inputs
         model_dim = x.axes[-1].dim
+        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
+            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
-        y = self.param_linear(x.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
-                              n.name + "_in_proj")
-        if mod.in_proj_bias is not None:
-            y = self.param_bias(y, f"{n.target}.in_proj_bias", mod.in_proj_bias)
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, label in enumerate("qkv"):
+        for i, (source, label) in enumerate(zip(inputs, "qkv")):
+            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+                                  f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
+            if mod.in_proj_bias is not None:
+                bias_name = f"{n.target}.in_proj_bias"
+                self.record_param(bias_name, mod.in_proj_bias)
+                if not self.dropped(bias_name):
+                    y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
+                                    param_name=bias_name)
             part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
-        attended = self.attention(n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)],
-                                  scales, causal=causal, dropout=[m[n.target].dropout for m in self.modules],
-                                  training=[m[n.target].training for m in self.modules], prefix=n.name,
-                                  output_name=n.name + "_attended", attention_layout=True)
+        attended, probs = self.attention(
+            n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
+            causal=causal, dropout=[m[n.target].dropout for m in self.modules],
+            training=[m[n.target].training for m in self.modules], prefix=n.name,
+            output_name=n.name + "_attended", attention_layout=True)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
-                                n.name + "_out_proj")
+                                n.name + "_out_proj", trace_node=trace_nodes[0])
         if mod.out_proj.bias is not None:
             out = self.param_bias(out, f"{n.target}.out_proj.bias", mod.out_proj.bias)
         axes = list(x.axes)
@@ -1807,11 +1839,22 @@ class _Builder:
         if not mod.batch_first:
             result = Value(self.g.reshape(out, self.feat_dims(axes), n.name + "_sequence_first", order=(1, 0, 2)),
                            [axes[1], axes[0], *axes[2:]], physical_axes=["pos", "batch", "feat"])
-        return (result, None)
+        weights = None
+        if need_weights:
+            weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
+            weights = Value(weights_tensor,
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            physical_axes=["batch", "feat", "pos", "pos"])
+        return (result, weights)
 
     def param_linear(self, x: Tensor, out: Dim, name: str, weight: torch.Tensor, node: str,
                      transpose_storage: bool = False, use_module: str | None = None,
-                     over: tuple[Dim, ...] | None = None) -> Tensor:
+                     over: tuple[Dim, ...] | None = None, trace_node: str | None = None,
+                     feature_axes: tuple[int, ...] | None = None) -> Tensor:
+        out_dims = (out,) if isinstance(out, Dim) else out
+        if feature_axes is None:
+            feature_axes = tuple(range(-len(out_dims), 0))
+        uses = self.parameter_uses(trace_node or node, feature_axis=feature_axes)
         owner = self.param_owner.get(weight.data_ptr())
         module = use_module or name.rsplit(".", 1)[0]
         free = self.free.get(module)
@@ -1823,7 +1866,7 @@ class _Builder:
             self.record_param(name, weight)
             if transpose_storage:
                 self.traced.transposed.add(name)
-            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), over=over)
+            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
             input_node = self.traced.tensor_nodes.get(x.name)
             if input_node is not None:
                 self.traced.linear_nodes[y.name] = (input_node, node)
@@ -1834,17 +1877,27 @@ class _Builder:
         if free is not None:
             self.traced.free_modules.append(module)
         y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
-                          free_axes=free, over=over)
+                          free_axes=free, uses=uses, over=over)
         input_node = self.traced.tensor_nodes.get(x.name)
         if input_node is not None:
             self.traced.linear_nodes[y.name] = (input_node, node)
         return y
 
+    def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
+        """Hard batch-times-position count for a traced parameter use."""
+        fx_node = self.groups[node][0]
+        feature_axes = (feature_axis,) if isinstance(feature_axis, int) else feature_axis
+        counts = [math.prod(shape) // math.prod(shape[axis] for axis in feature_axes)
+                  for shape in self.shapes(fx_node)]
+        return self.factor(*counts)
+
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
-        return self.g.bias(y, name, dims=dims, zero_init=self.is_zero(name))
+        output = self.g.bias(y, name, dims=dims, zero_init=self.is_zero(name))
+        output.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE)
+        return output
 
     def parameter_bias(self, y: Tensor, value: Value, dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Validate one functional bias use before an identically-zero bias can be erased."""
@@ -1921,17 +1974,21 @@ class _Builder:
                 if any(value != constants[0] for value in constants[1:]):
                     raise FrontendError(f"{n1.name}: a fixed {label} gain varies with a scaling axis")
                 constant_gain = constants[0]
-            output = self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:], eps=eps,
+            over = self.feat_dims(x.axes)[-count:]
+            output = self.g.norm(x.tensor, name, gain=gain, over=over, gain_dims=over if gain else None, eps=eps,
                                  constant_gain=constant_gain, default_eps=default_eps,
                                  kind="layer" if t is F.layer_norm else "rms")
             if gain:
+                feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                                                 + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
             bias_node = n1.args[3] if t is F.layer_norm and len(n1.args) > 3 else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
             if bias is not None:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: a fixed layer_norm bias is not supported")
-                output = self.parameter_bias(output, bias)
+                output = self.parameter_bias(output, bias, dims=over)
             return replace(x, tensor=output)
         if t is F.embedding:
             ids, weight = args[:2]
@@ -1974,7 +2031,8 @@ class _Builder:
             out = self.dim(*self.sizes(n1, -1))
             use_module = next((path for path in self.module_paths(n1) if path in self.free), None)
             y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
-                                  use_module=use_module, over=(x.axes[-1].dim,))
+                                  use_module=use_module, over=(x.axes[-1].dim,),
+                                  feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"))
             self.parameter_use(y, weight)
             bias_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
@@ -2156,13 +2214,15 @@ class _Builder:
         dimensions = tuple(k for k, axis in enumerate(like.axes) if axis.role in ("batch", "pos"))
         self.traced.generated_inputs[ids.name] = (source.name, dimensions)
         feats = self.feat_dims(like.axes)
+        feature_axes = tuple(i for i, axis in enumerate(like.axes) if axis.role == "feat")
+        uses = self.parameter_uses(n.name, feature_axis=feature_axes)
         if p.param in self.g.params:
-            output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param)
+            output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param, uses=uses)
             return Value(self.parameter_use(output, p), list(like.axes))
         self.record_param(p.param, self.params[0][p.param])
         self.traced.transposed.add(p.param)
         self.traced.parameter_layouts[p.param] = "table"
-        output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param))
+        output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param), uses=uses)
         return Value(self.parameter_use(output, p), list(like.axes))
 
     def add_param(self, n, x: Value, p: Value, p_node) -> Value:
@@ -2182,6 +2242,9 @@ class _Builder:
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
         output = self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param))
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(x, tensor=self.parameter_use(output, p))
 
     def add_constant(self, n, x: Value, constants: tuple) -> Value:
@@ -2353,6 +2416,9 @@ class _Builder:
                     order = self.physical_token_order(n, x)
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
+                feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                                                 + self.parameter_uses(n.name, feature_axis=feature_axes))
                 if order is not None:
                     output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_gain_restore",
                                             order=[order.index(k) for k in range(len(order))])
@@ -2415,6 +2481,9 @@ class _Builder:
             raise FrontendError(f"{n.name}: lerp weight must be a parameter")
         a, b = self.materialize_virtual_broadcast(n, a, b)
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
+        feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
+        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(a, tensor=self.parameter_use(output, w))
 
     def movedim(self, n, args) -> Value:
@@ -2523,10 +2592,12 @@ class _Builder:
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
-        return self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
-                              q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                              causal=bool(arg("is_causal", 5, False)), dropout=rates,
-                              training=[True] * len(rates), prefix=n.name, output_name=n.name, attention_layout=False)
+        attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
+                                     q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
+                                     causal=bool(arg("is_causal", 5, False)), dropout=rates,
+                                     training=[True] * len(rates), prefix=n.name, output_name=n.name,
+                                     attention_layout=False)
+        return attended
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products

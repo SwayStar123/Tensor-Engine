@@ -1,0 +1,188 @@
+from fractions import Fraction
+import math
+import time
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tensor_engine import Assumptions, DerivationError, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine.calculus import ADAM, MUON, SGD
+from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.exponents import Affine, Envelope, Var
+
+
+HALF = Mono.of(depth="-1/2")
+
+
+@pytest.mark.parametrize(
+    "build, writers",
+    [
+        (lambda scale: deep_transformer(branch_scale=scale), ("W_o", "W_down")),
+        (lambda scale: prenorm_mlp_stack(scale, gain=True), ("W_b",)),
+    ],
+)
+@pytest.mark.parametrize(
+    "optimizer, lr, eps",
+    [(SGD, 0, None), (ADAM, Fraction(-1, 2), Fraction(-1, 2)),
+     (MUON, Fraction(-1, 2), Fraction(-1, 2))],
+)
+def test_imposed_half_scale_does_not_move_into_branch_init(build, writers, optimizer, lr, eps):
+    derivation = derive_for(build(HALF), optimizer, Assumptions())
+    rules = parameterize(derivation, optimizer)
+    for name in writers:
+        assert derivation.params[name].sigma.get("depth") == 0
+        assert derivation.params[name].mu.get("depth") == Fraction(-1, 2)
+        assert rules[name].lr.get("depth") == lr
+        assert (None if rules[name].eps is None else rules[name].eps.get("depth")) == eps
+
+
+@pytest.mark.parametrize(
+    "build, writer, base, dense",
+    [
+        (
+            deep_transformer,
+            "W_o",
+            {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
+            False,
+        ),
+        (prenorm_mlp_stack, "W_b", {"in": 8, "d_model": 16, "d_ff": 32, "out": 4}, True),
+    ],
+)
+@pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(3, 4)])
+def test_executed_branch_mean_square_follows_imposed_scale(build, writer, base, dense, alpha):
+    """At fixed seed, only the imposed multiplier changes the first block's contribution."""
+    graph = build(Mono.of(depth=-alpha))
+    derivation = derive_for(graph, ADAM, Assumptions())
+    measurements = []
+    for depth in (1, 4):
+        torch.manual_seed(7)
+        shape = Shape(base, {"width": 1.0, "depth": float(depth)}, {"stream": 2})
+        model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape)
+        if dense:
+            inputs = {"x": torch.ones(3, 2, base["in"])}
+            _, recorded = model(None, inputs=inputs, record=True)
+        else:
+            _, recorded = model(torch.zeros(3, 2, dtype=torch.long), record=True)
+        branch = recorded[writer][0]
+        residual = next(op for op in graph.ops if op.kind == "residual" and op.inputs[1].name == writer)
+        measurements.append((branch * model.ctx.factor(residual)).square().mean().item())
+    measured_exponent = math.log(measurements[1] / measurements[0], 4)
+    assert measured_exponent == pytest.approx(-2 * float(alpha), abs=0.2)
+
+
+def _normalization_boundary_graph():
+    graph = Graph()
+    model = graph.dim("model")
+    source = graph.dim("source", depth=1)
+    output = graph.dim("output")
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    before = graph.linear(graph.input("z", source, encoding="dense"), model, "W_before")
+    branch = graph.linear(graph.norm(before, "norm", gain=False), model, "W_after")
+    stream = graph.residual(stream, branch, "res", scale=HALF)
+    main = graph.linear(graph.norm(stream, "final", gain=False), output, "W_read")
+    side = graph.linear(graph.input("side", source, encoding="dense"), output, "W_side")
+    graph.loss(graph.add(main, side, "logits"))
+    return graph
+
+
+def test_imposed_scale_only_pins_contributing_initializations():
+    derivation = derive_for(_normalization_boundary_graph(), ADAM)
+    assert derivation.params["W_before"].sigma.get("depth") == Fraction(-1, 2)
+    assert derivation.params["W_side"].sigma.get("depth") == Fraction(-1, 2)
+    assert derivation.params["W_after"].sigma.get("depth") == 0
+
+
+def test_explicit_init_conflict_stops_at_normalization_boundary():
+    graph = _normalization_boundary_graph()
+    derive_for(graph, ADAM, init={"W_before": HALF})
+    with pytest.raises(DerivationError, match="residual op 'res'.*parameter 'W_after'"):
+        derive_for(graph, ADAM, init={"W_after": HALF})
+
+
+def test_normalized_residual_imposed_scale_rejects_step_init():
+    graph = deep_transformer(branch_scale=HALF, stream="normalized")
+    with pytest.raises(DerivationError, match="residual op 'res_attn'.*parameter 'step_attn'"):
+        derive_for(graph, ADAM, init={"step_attn": HALF})
+
+
+def _additive_branch_graph():
+    graph = Graph()
+    model = graph.dim("model")
+    output = graph.dim("output")
+    z = graph.input("z", model, encoding="dense")
+    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    stream = graph.residual(stream, branch, "res", scale=HALF)
+    graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
+    return graph
+
+
+@pytest.mark.parametrize("subdominant", ["A", "B"])
+def test_imposed_scale_accepts_subdominant_additive_alternative(subdominant):
+    derivation = derive_for(_additive_branch_graph(), ADAM, init={subdominant: Mono.of(depth=-1)})
+    dominant = "B" if subdominant == "A" else "A"
+    assert derivation.params[subdominant].sigma.get("depth") == -1
+    assert derivation.params[dominant].sigma.get("depth") == 0
+    assert derivation.forward["branch"].get("depth") == 0
+
+
+def test_imposed_scale_rejects_dominating_additive_alternative():
+    with pytest.raises(DerivationError, match="residual op 'res'.*parameter.*'A'.*imposed scale cannot be honoured"):
+        derive_for(_additive_branch_graph(), ADAM, init={"A": Mono.of(depth=1)})
+
+
+def test_imposed_scale_propagates_piecewise_forward_alternatives():
+    graph = Graph()
+    model = graph.dim("model", width=1)
+    output = graph.dim("output")
+    z = graph.input("z", model, encoding="dense")
+    branch = graph.add(graph.linear(z, model, "A"), graph.linear(z, model, "B"), "branch")
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    stream = graph.residual(stream, branch, "res", scale=HALF)
+    graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
+    derivation = derive_for(
+        graph,
+        ADAM,
+        init={"A": Mono.of(width=-1), "B": Mono.of(width="-1/2", depth=-1)},
+    )
+    branch = derivation.forward["branch"]
+    assert isinstance(branch, Envelope)
+    assert branch.at({"width": 1, "depth": 1}) == Fraction(-1, 2)
+    assert derivation.params["A"].sigma == Mono.of(width=-1)
+    assert derivation.params["B"].sigma == Mono.of(width="-1/2", depth=-1)
+
+
+def test_additive_forward_paths_compose_without_a_cartesian_product():
+    left = SimpleNamespace(name="left")
+    right = SimpleNamespace(name="right")
+    op = SimpleNamespace(kind="add", inputs=(left, right), output=SimpleNamespace(name="sum"))
+    terms = [Affine.var(Var("F", "left")), Affine.var(Var("F", "right"))]
+    left_paths = [Affine(Mono.of(depth=k)) for k in range(-32, 0)]
+    right_paths = [Affine(Mono.of(depth=k)) for k in range(1, 33)]
+    assert solve._forward_paths(op, terms, [left_paths, right_paths]) == left_paths + right_paths
+
+
+def test_imposed_scale_derives_balanced_sum_of_64_writers():
+    graph = Graph()
+    model = graph.dim("model")
+    output = graph.dim("output")
+    z = graph.input("z", model, encoding="dense")
+    branches = [graph.linear(z, model, f"W_{index}") for index in range(64)]
+    level = 0
+    while len(branches) > 1:
+        branches = [graph.add(branches[index], branches[index + 1], f"sum_{level}_{index // 2}")
+                    for index in range(0, len(branches), 2)]
+        level += 1
+    stream = graph.stream(graph.input("x", model, encoding="dense"), "stream", depth=Mono.of(depth=1))
+    stream = graph.residual(stream, branches[0], "res", scale=HALF)
+    graph.loss(graph.linear(graph.norm(stream, "norm", gain=False), output, "readout"))
+
+    start = time.perf_counter()
+    derivation = derive_for(graph, ADAM, init={f"W_{index}": Mono() for index in range(64)})
+    assert time.perf_counter() - start < 60    # ~4 s; the per-tuple enumeration this guards against took > 40 s
+
+    assert derivation.params["W_0"].sigma.get("depth") == 0
+    assert derivation.params["W_63"].mu.get("depth") == Fraction(-1, 2)
+    assert derivation.forward["sum_5_0"].get("depth") == 0

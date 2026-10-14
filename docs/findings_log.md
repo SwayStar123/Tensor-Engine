@@ -3,6 +3,205 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Router nondegeneracy is not coordinatewise
+
+For Muon and HyperP, router logits have initialization n^-1/2 and trained scale
+max(N^-1/2 k^-1/2, n^-1/2), where n is input width, N is expert count and k is expert granularity. On the joint ray
+N = n with fixed k, both terms vanish as n^-1/2; either coordinate axis alone leaves the other term constant. Thus
+the engine diagnoses a linearized router activation. Real-gradient validation of the assumed aligned sum remains open.
+
+## 2026-10-14 — Built shares can jump inside the cone
+
+On DeepSeek-V4 / V4.1 (mHC) the built part of a router's or expert's input change grows by (n/L)^(1/2) per block
+sweep until a cap where n > L and never moves where n <= L: its fixed point jumps at n = L, so no envelope is it.
+`provenance.built_parts` ran 200 sweeps per use there and read shares off the unsettled iterate (exponents like
+n^(201/2) L^-101, 33-47 monomials, refused). `solve._sweep` now stops after 4 sweeps that move only the cone's
+interior (every axis settled; no convergent stream in the test corpus needed one) and reports it unsettled;
+`derive_propagation` reads such a share on each axis alone (exact there) and names it in `joint_optimality_unchecked`.
+On granularity that share is finer than master's componentwise reading (which decides a norm's saturation once for all
+axes): DeepSeek's expert gate / up get share g^-1/2 (Adam) or g^-1/4 (Muon), not 1, so their init loses some or all of its
+granularity factor (n^-1/2 under Adam, g^-1/4 n^-1/2 under Muon, against master's g^-1/2 n^-1/2), as `moe_granularity`
+already did.
+Open: the share between the axes (the jump itself).
+
+## 2026-10-14 — Normal form without a Cartesian search
+
+`Envelope` comparison decided min F > max_k min H_k by searching every choice of one member per H_k: up to
+103,079,215,104 choices on DeepSeek-V4 / Muon (28 groups, 60 monomials, 4 axes), refused past 65,536, so the frontier
+replicas' shares fell back to bounds. Exact replacement, polynomial for a fixed number of axes d:
+- the violating rays form an open set, so one exists iff one exists where every H_k has a unique minimiser;
+  branching on that strict minimiser makes the partial choices disjoint open cones of the arrangement of the
+  hyperplanes m = h, at most O(N^(d-1)) for N hyperplanes, each visited node one LP;
+- the LP is the matrix game max over the simplex of min_r r . w, an integer-preserving simplex on d tableau rows whose
+  answer is checked either way (the ray on every row, or a Gordan certificate y >= 0, y . rows <= 0); Bland's rule
+  visits each basis once, so its pivots are polynomial for fixed d;
+- the normal form inserts groups one at a time against the kept irredundant set, so each check is against the output
+  so far, not all groups.
+DeepSeek-V4 / Muon's captured instance: 7 groups kept, 351 LPs, 0.06 s (was: refused; uncapped, not finished).
+`Envelope + Envelope` keeps only the pairs of groups that attain the sum on an open set (`_summands`) before the normal
+form. Per-replica work: the PR description.
+
+## 2026-10-14 — Coupled rules are sampled, not exact
+
+`_couplings` (master's) reads coupled pieces off finite differences on fixed rays; a narrow cone between the samples
+where another piece binds would be missed. Its rules are returned as sampled: certificate-checked on the samples
+(`solve._verify_sampled_rules`), the gradients evaluated exactly at the returned rules and checked against each ray
+solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact evaluation adds an issue is not returned:
+the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
+reading that finite-ray reconstruction established coupled rules on every ray.
+
+## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
+
+The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.
+- **The executed network agrees with the engine.** `tp_finite_slopes --model kimi_k3_residual --positions 8` (ratios
+  1-8, 3 seeds) gives init slopes `o_proj` -0.01, `rms_norm` -0.00 and `mul_1` -0.01, where the limit has r^-1/2.
+- **Mechanism.** Each flagged `rms_norm` normalises a `delta_rule` output of init scale n^-1/2 with torch's default eps,
+  1.19e-7. As r → ∞ at fixed eps the norm becomes eps-dominated: its output and its Jacobian lose r^1/2. The crossover
+  is at r ≈ ms₀ / eps ≈ 4e4.
+- **Decomposition.** With the norms' eps ≈ 0 and Adam's off, all 953 rows of the recorded configuration agree. With
+  Adam's engine-scale eps back on, 14 TP-smaller rows remain: first-step updates whose init gradient is below the
+  training scale (the retained-lower-order damping item, todo P0.5). The other 156 of the 170 come from the norm eps:
+  102 directly, 54 through Adam's eps acting on the attenuated gradients.
+- **The limit is inconsistent.** Whether it sees a norm's eps is set by `LimitModel.smooth`'s homogeneity probe (rtol
+  1e-9), not by a policy. K3's L2 `normalize` (eps 1e-12, the same n^-1/2 input over a fixed dim) passes as degree-0
+  and is read eps-free. Adam's and Muon's damping have an explicit reach rule (`updates.REACH`).
+
+Engine change: `Primitive.eps_moment` (norms, the normalised residual, depth reads' keys) and a new
+`Derivation.assumed` note every op whose fixed eps outgrows the init scale of the quantity it is added to, naming the
+axes. On K3 that is 10 ops along width, and the 4 MoE norms along granularity (the routed output starts at
+granularity^-3/2 under the expert-granularity rule). Elsewhere it is the attention-output norm along seq (derivation
+golden `attn_norm_unit`: an added `assumed` line), Block AttnRes's norms along depth (their reads are L^-1/2 at init)
+and the compression block's latent norms. The rules are unchanged: they hold under the stated `norm eps dominance`, now checked per op.
+The notes are not `issues`, whose consumers treat any entry as a failure (`rules_data` provenance, `uniqueness`).
+
+## 2026-10-14 — Frontier TP runs saturate the fill; replica table stale
+
+`tp_frontier_check` reports the fill as a `compare` row. Each position adds columns to the Gaussian bases, so the
+replica runs saturate the fill. K3 with a plain residual stream, Adam, two steps: fill 1.0 at the defaults (virtual 8,
+P = 32). At P = 8 it is 1.0 / 1.0 / 0.75 at virtual 2 / 8 / 16. The 2026-10-05 replica table ran at virtual 2.
+
+**Order verdicts barely depend on the fill.** At P = 2, two steps, fill 1.0 (virtual 2) against 0.094 (virtual 32;
+`tp_frontier_check --model kimi_k3_residual --optimizer adam --steps 2 --positions 2 --virtual 32`):
+- K3 residual / Adam: 185 → 179 TP-smaller rows of 1623.
+- K3 AttnRes / SGD: 353 → 347 of 1677.
+
+Every row that changes is a step-1 or step-2 gradient or update. They include `wkv_a`'s step-1 gradient (r^-1/2
+against the engine's r^0), the one TP-smaller row of the recorded two-step K3 AttnRes / SGD run, read then as "an
+init-scale gradient still present". At small fill it agrees, so it was a fill artifact.
+
+**The recorded replica table is stale for other reasons.** At its K3 residual / Adam configuration (one step, virtual 2,
+P = 8), `ea4d0a3` reproduces 917 rows, 915 agree. The current code gives 952 rows, 782 agree and 170 TP smaller. A
+bisect of `tp_frontier_check` finds two steps:
+- 0 → 102 at `267cda0` (2026-10-08, graph equals model). It fixed the trace: SDPA's 1/√head_dim, constant RMSNorm
+  gains and LayerNorm had been dropped or run as RMSNorm, so the 2026-10-05 table ran a mis-traced graph. The 102 are
+  step-0 rows: 20 forward scales of attention-path outputs (r^-1/2 against r^0) and 82 gradients.
+- 102 → 170 at `2dc3e02` (2026-10-10, engine-scale Adam ε in the limit). The 68 are step-1 Adam updates and deltas;
+  with `base_eps=None` the current code gives the 102.
+
+Neither is a fill effect (causes: the next entry above). The DeepSeek replicas are not re-measured (todo P0.5). At the replicas' own P,
+virtual 16 (K3, P = 8: fill 0.75) costs 6.4 GB; the virtual ≳ 100 a small fill needs was not run.
+
+## 2026-10-13 — Four-step TP depth slopes were a particle artifact and a layer-average transient
+
+(Revised 2026-10-14: numbers from the shipped commands; the fill-law paragraph.)
+
+The negative slopes of 2026-10-12 (`experiments/tp_depth.py`, Adam, steps 4, virtual 8, L = 1..16) are not an engine
+error: the executed network has depth order zero. Two measurement effects add up.
+
+- **Particle artifact.** The limit's Gaussian conditioning and Z-dot regressions are fitted in-sample over the
+  particles. After four steps at virtual 8 each matrix's bases span 0.75 of its 128 particles (`Trace.fill`, new).
+  The spurious part is independent per block: it decorrelates the block contributions and inflates the per-step change,
+  most at small L, since block-independent noise averages down along the stream. At L = 4, step 4, `res_attn`:
+  0.0437 / 0.0235 / 0.0209 / 0.0219 / 0.0211 at virtual 8 / 32 / 64 / 128 / 256 (fill 0.75 / 0.19 / 0.09 / 0.05 /
+  0.02); float64 `GraphModel` + `EngineOptimizer` at the same rules: 0.0205 (r = 64). Virtual-8 slopes over L = 1..16
+  match the executed network at step 1 and drift with the fill: `res_attn` -0.03, -0.08, -0.10, -0.13 at steps 1-4.
+  Gram ratio κ/2L of the 2L block contributions at L = 16, step 4: 0.07 at virtual 8, 0.375 executed.
+  The error is a function of the fill, not of the particle count. `tp_depth --depths 4 --steps 4 --seeds 3` gives the
+  step-4 `res_attn` excess over `--finite 16` at the same `--batch`. With fill 0.75-0.78 at batch / virtual 2 / 8,
+  4 / 16 and 8 / 32 (128-512 particles), the excess is +109%, +92% and +100%. With fewer columns per particle, batch 2
+  at virtual 16 / 32 (fill 0.38 / 0.19), it is +20% and +10%.
+- **Layer-average transient.** The statistic is the RMS over layers. A stream whose blocks add coherent changes carries
+  the factor √((L+1)(2L+1)/6L²) of the layer positions. Executed `res_mlp` / final-stream change at L = 1, 2, 4, 8, 16,
+  32, 256: 1, 0.78, 0.68, 0.63, 0.61, 0.60, 0.59; the factor is 1, 0.79, 0.68, 0.63, 0.60, 0.59, 0.58. The slope is
+  -0.19 over L = 1..16 at every step, in the network itself.
+
+Slopes over L = 1..16, step 4, mean ± SD over 3 seeds:
+
+| run | `res_attn` | `res_mlp` | final stream |
+|---|---:|---:|---:|
+| limit, virtual 8 (reported) | -0.13 ± 0.03 | -0.28 ± 0.03 | -0.10 ± 0.03 |
+| limit, virtual 128 (fill 0.05) | -0.06 ± 0.01 | -0.21 ± 0.01 | -0.03 ± 0.01 |
+| executed, r = 16 (float64 probe; `--finite 16`: -0.04, -0.19) | -0.04 ± 0.03 | -0.19 ± 0.02 | -0.02 ± 0.02 |
+
+At virtual 128 the limit matches the executed network within 6% at every depth.
+
+`tp_depth --depths 32 64 128 256 --steps 4 --finite 16 --seeds 3` (the shipped executed path, float32) gives slopes
+`res_attn` -0.01 / -0.01 and `res_mlp` -0.02 / -0.01 (layer mean / last layer). Their two-sided permutation p-values
+(depth labels permuted within each seed) are 0.28 / 0.56 and 0.085 / 0.32; no shown tensor has p < 0.08. Over
+L = 1..16 the same test fires on `res_mlp`'s layer mean (-0.19, p = 1e-4, its floor) and not on its last layer
+(-0.02, p = 0.40). The float64 probe gives the same slopes at steps 1-4. The κ values come from that probe, not from
+the experiment. Block contributions stay coherent (κ/2L → 0.35 by L = 64), as the stated "depth coherence policy"
+assumes for own changes. No engine rule or stated assumption changes.
+
+`experiments/tp_depth.py` now prints the fill and a last-layer (fixed relative depth) reading. It adds within-seed
+permutation p-values against the engine's exponent and `--finite R` for the executed network.
+
+Open:
+- The calculator reports its in-sample error (`Trace.fill`, a `compare` row); it does not correct or bound it.
+- `res_attn`'s small-L shape in the executed network (up from L = 1 to 2, down to 16, flat from 32) is described, not
+  derived.
+- Checked only Adam at base lr 0.02 with the engine's ε (ε-dominated here: updates ~7% of a sign step), for four steps.
+- Frontier replica runs saturate the fill (findings 2026-10-14 'Frontier TP runs saturate the fill; replica table
+  stale').
+
+## 2026-10-14 — Hard use counts cap Muon rank
+
+Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the
+axes over which a parameter is broadcast; parameter dimensions match input dimensions from the right, consuming
+repeated occurrences.
+
+## 2026-10-14 — CompleteP literal score scaling changes the query/key rules
+
+CompleteP's literal attention score factor $1/N$, with fixed head dimension, changes the engine's query/key rules from
+the shared hidden-weight row in Table 1. At $\alpha=1/2$, the engine derives query/key LR
+$\min(L^{-1/2},N^{-1})$, epsilon $L^{-1/2}N^{-2}$, decay $\max(L^{1/2},N)$, and query/key-bias LR
+$\min(L^{-1/2}N,1)$. At $\alpha=1$, query/key epsilon is $L^{-1}N^{-2}$. These exact symbolic differences are
+conditional on the fixture, which cannot yet represent ALiBi's width-varying head table.
+
+## 2026-10-14 — CompleteP and engine differ on α = ½ hidden decay
+
+CompleteP prescribes hidden AdamW lr proportional to L^-½ n^-1 but decay λ proportional to n, so lr·λ is
+proportional to L^-½. The engine prescribes weight decay proportional to L^½ n and therefore keeps lr·wd
+depth-independent. This is a differing decay desideratum, not an engine bug or a reason to special-case the engine:
+CompleteP explicitly chooses no depth correction to λ, whereas the engine's update-radius rule keeps the decay step
+commensurate with the learned step. At α = 1 the factors agree.
+
+## 2026-10-13 — Expert granularity moves routed-expert initialization
+
+Adding expert granularity changes routed input initialization by g^-1/2 and routed output initialization by g^1/2,
+where g is expert granularity; RoPE changes no exponent. The corrected replicas' derived rows were regenerated, while
+preregistered rows remain unchanged.
+
+## 2026-10-12 — Activation correlation quadrature must scale with the feature RMS
+
+A fixed integration window truncates the Gaussian mass when an activation's input RMS is large. Dimensionless
+quadrature around declared activation kinks restores the large-scale ReLU correlation to its arc-cosine value. The
+correction moves unit-scaling constants and consequently the execution golden; that golden remains for regeneration
+on the reference Windows machine.
+
+## 2026-10-13 — Imposed scales respect additive forward maxima
+
+An imposed op scale constrains the maximum over its marked input's forward alternatives. A negative initialization
+exponent on one additive branch is valid when another branch remains at exponent zero; an alternative that raises the
+maximum conflicts. Normalised-residual learned-step initialization remains unresolved (P0.1).
+
+## 2026-10-14 — Executed AdamW witnesses require positive epsilon
+
+The fixed-head trained-transformer theorem now requires positive Adam epsilon. At zero epsilon, an all-zero gradient
+has real-model direction zero but the shipped floating-point optimizer computes `0 / 0`; it is therefore not an
+executed-network witness. The constructed positive-epsilon history proves hypothesis satisfiability and nonzero
+parameter steps, but no positive transformer-stream displacement.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its
@@ -140,75 +339,8 @@ derive coherence for momentum, decoupled decay, or stale optimizer histories. Se
 
 ## 2026-10-12 — Scales are piecewise monomials
 
-A scale is its exponent on each scaling ray (axes' log-sizes growing at rates w >= 0): a continuous piecewise-linear
-function of w, i.e. a max of mins of monomials (`exponents.Envelope`; a `Mono` where one monomial holds on every ray).
-Exact as Theta at every size, not only asymptotically: products, ratios, powers, sums of positive terms (max, within a
-factor 2) and saturations (min). Upper bounds only: signed sums (`ADD_BOUND`) and unattained claims. Projection to one
-exponent along a ray is always exact; a scale is one monomial exactly where it is linear. Comparisons are decided
-exactly by a linear program over the cone (`witness` returns a ray where they fail).
+Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima: coupled rules are sampled (2026-10-14 'Coupled rules are sampled, not exact'). Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
 
-The monomial engine took the componentwise max: exact on the coordinate rays, an over-estimate inside the cone, and an
-under-estimate once divided by. Per-axis LPs stayed sound for stability (a max of linear functions peaks on the
-axes) but not for ratios, mins or lower bounds. Counterexamples, now exact: normalised routing over scores
-width^-1 + depth^-1 under a bias step width^-1 depth^-1 changes by min(width^-1, depth^-1) (was width^-1 depth^-1); a
-norm over input width^-1 whose bias (init width^-1) moves by depth^-1 changes by min(1, width / depth) (was Theta(1));
-a GELU reading width^-1 + depth^-1 is linearised on the ray width = depth (was passed per axis).
-
-In the LP a min is a disjunction: a row takes x where it is provably the min, else the cap. A forward scale read
-negatively takes the previous solve's exact scale (frozen rows; was a free upper bound for route's normaliser and the
-residual depth bound, and `ctx.exact` for the norm only); a change read negatively is an error. Desiderata are pruned
-of alternatives and desiderata that remove no feasible point.
-
-Degenerate reads (trained scale, init or change, vanishing on some ray: the op stays linear in training) are issues,
-evaluated at the rules `derive` returns (its coupled envelopes, not the per-axis product). Statically unit-scaled
-attention's scores vanish along seq.
-
-Hidden couplings surface. A routed block's router changes by max(width^-1/2, experts^-1/2): Theta(1) on each axis,
-vanishing where both grow; per ray its lr is min(n^-1/2, experts^1/2 n^-1). QK-Clip's factor on a score n^1/2 L^-1 is
-min(1, L n^-1/2), not n^-1/2. Init-reading weight decay over envelope lrs is exact on every ray. `derive` evaluates the
-graph at the rules it returns, so gradients, scales, issues and degenerate reads follow them exactly (the sampled
-gradient search fell back silently to the per-axis product where its backward did not settle; it is gone).
-
-A coupling envelope is solved on sampled rays, never as a whole: it is returned only if the exact evaluation at it is
-as clean as the per-axis product's, else the product is kept and `coupled` says why. This catches real failures. The
-pre-registered `moe_granularity` / Adam rules (embed lr 1 beside the narrow experts' coupled down-projection lr) are
-unstable inside the cone: W_gate's change grows as min(granularity^1/4, n^1/4); the derivation now shrinks embed / ln
-to max(granularity^-1/2, n^-1/2) there, and its exact evaluation is clean. In DeepSeek-V4 / V4.1 and Kimi K3 under Muon
-the router's envelope lr is not returned: at it the residual-stream gradient grows every sweep. Mechanism (traced on
-Kimi K3 along width = experts): the route's score gradient reads <g, v_e - u> as aligned over width (the training
-alignment assumption, an upper bound), n (k / N)^1/2 / sum s; at the envelope lr the router's grown weights have
-Theta(1) operator norm and pass it back whole, +1/2 per layer, +2 per 4-layer block; at n^-1 they shrink it to gain 0.
-Scale-invariant updates keep every change O(1), so the LP accepts the envelope, but the gradient is no longer the same
-at every block (the typical-layer reading fails). Under that assumption nondegenerate routing and a depth-stationary
-gradient conflict. They keep n^-1, at which the router's input vanishes in training where width and the experts grow
-together, reported as degenerate. The MoE block and
-`moe_granularity` / Muon keep the envelope (clean).
-
-The Lean rule model stays on single power laws and verifies the engine ray by ray: on one ray every scale is one power
-law, and the engine's evaluation read on a ray equals the evaluation of the graph grown along it (tested on derived
-couplings, routing, the norm and the interior GELU). The differential test compares a piecewise call along rays; the one
-Lean-defined example whose engine scales are piecewise (rank-capped Muon, max(n^-1/2, positions^-1/2)) is checked as a
-bound: its componentwise values (a true theorem, now not tight) bound the engine's on every ray.
-
-Not every fixed point is a piecewise power law. A residual stream whose change climbs by a ray-dependent step per sweep
-until a norm caps it (`slow_stream`: width^1/8 depth^-1/2 per sweep) reaches the cap above width = 4 depth and never
-moves below it: discontinuous on the cone. Its symbolic sweep loop cannot settle; the evaluation stops at its cap,
-reports it (`Derivation.settled`), and reads propagation shares as the whole change built rather than deriving them from
-it (before, those rounds compounded the unsettled exponents 200-fold and normalisation stalled). Along any ray it is exact.
-
-A scale needing more than 32 monomials raises `ScaleTooComplex` (derivations need at most 10): Kimi K3's share iteration
-over envelope rules built ever larger ones (exponents doubling each round) and stalled for hours; it now falls back to
-the whole change built, reported.
-
-Derivation golden (no coefficient changes, checked with member order canonicalised): `deep_modern_tied_pos`, all five
-optimizers: tensor gradients follow the returned residual multiplier min(L^-1/2, L^-1 positions^1/2) (were the product
-L^-1 n^-1; `grad tokens` max(n^-1/2, positions^-1/2), was 1). Both LoRA presets now derive (master: case-split limit),
-with non-laziness of the frozen base's bias outputs along depth certified unattainable. Pre-registered propagation
-predictions (tests/golden/propagation_preregistered.json): DeepSeek-V4 / V4.1 and Kimi K3 (both) under Muon keep their
-router lr and now report the routers' degenerate reads, their output change printed as max(experts^-1/2, n^-1/2);
-moe_granularity: Muon router lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) (output change 1 at it), Adam embed / ln
-lr max(granularity^-1/2, n^-1/2); explained in the test's tables. The Tensor Programs verdict sections are untouched. Execution golden: not regenerated (byte-identical to
-master's dump on this machine; both differ from the Windows golden in table hashes).
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

@@ -13,7 +13,8 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`);
+  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``), and the scale of
+  what a fixed epsilon is added to (`eps_moment`, `solve`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
@@ -92,10 +93,17 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
 
+    def validate_shape(self, op, ctx) -> None:
+        """Reject an op whose concrete feature dimensions violate its execution contract."""
+
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
+
+    def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
+        """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+        return None
 
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""
@@ -168,6 +176,10 @@ class Primitive:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
         unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
+        return ()
+
+    def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
         return ()
 
     def stream_depth(self, op: Op):
