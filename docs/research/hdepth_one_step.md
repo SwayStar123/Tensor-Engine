@@ -226,6 +226,17 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   a_l(0) ~ 1): the one-step stream movement lies between depth-independent multiples of the base lr λ, and the second
   step stays bounded. Ordinary MLP stacks are conditional on a pathwise transport bound. A saturating bound
   (‖Δh‖ ≤ 2) must not be read as infeasibility.
+- **Checked here (2026-10-14), exponent level.** Init overlap A^L = exp(−Ls²/2 + O(Ls³)) (a0 = 1: 0.597 at L = 4096
+  vs e^−½ = 0.607); (2) has an O(s³) remainder (n = 4096); C2, d* and the λ bound reproduce. With δ_F ~ nη_W per block
+  and a coherent own channel, a bounded, lr-linear stream response needs Lc(a0 nη_W + η_a) = Θ(1): the α = ½ rates;
+  matched ε is the gradient size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the
+  α = 1 column. Not checked: the structured-block theorem and the MLP transport bound (now an engine assumption).
+- **Shipped path** (`experiments/normalized_stream_depth.py`, MLP stack, n = 64 / 128, L = 16 / 64 / 256, three
+  seeds): the α = ½ rules give own-change slopes −0.49 / −0.50 and depth-stable movement. At base lr 0.5 the
+  preregistered lr-linearity (halving ratio ≥ 1.8) failed in every arm (α = ½: 1.37–1.56, α = 1: 1.56–1.60; movement
+  ≈ 0.8 on the unit sphere); post hoc at base lr 0.05 (preregistered before that run): α = ½ 1.94–1.98 at every L,
+  depth-independent rates 1.72 → 1.32 at L = 16 → 256 with movement 0.50 → 0.92 (saturation). α = ½ movement
+  L = 256 / L = 16: 0.95 / 0.84 at base lr 0.5, 0.74 / 0.70 at 0.05 (inside [0.67, 1.5], but drifting down).
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 

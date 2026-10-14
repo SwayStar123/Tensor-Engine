@@ -215,6 +215,11 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+NORMALIZED_STREAM_TRANSPORT = Stated(
+    "normalised-stream transport",
+    "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "
+    "suffix tangent transport is O(1) uniformly in depth")
+
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
     "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "

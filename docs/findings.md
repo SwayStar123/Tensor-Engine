@@ -10,6 +10,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [α = ½ depth coherence: the prefix bound holds, the cross conditions are width-first](findings_log.md#2026-10-14--α--½-depth-coherence-the-prefix-bound-holds-the-cross-conditions-are-width-first)
+
+- [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
+- [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
+- [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
+- [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
+
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
 - [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)
@@ -141,9 +147,17 @@ when those coordinates retain independent parameter slices through reshapes, but
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
 
+Four-step attention and MLP residual changes of the pre-norm transformer (Adam) have depth order zero, as the engine
+predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
+factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
+The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
+rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
+([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
-Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
-residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
+Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
+change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
+depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.

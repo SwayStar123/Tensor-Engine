@@ -29,6 +29,119 @@ Lean: under AdamW the displacement follows from P's prefix bound and the own sum
 α = ½); both are unproved for gradient histories. The init maps' cross terms vanish in expectation when the history
 ignores each block's last init matrix (`prenorm_transformer_alpha_half_sym_prefix`).
 
+## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
+
+The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
+so the first solve set W_o / W_down init to L^−½ under a unit-scale belief, and the next solve saturated the norm and
+summed Θ(1) per block over depth. A norm's change is min(relative, saturated), now solved exactly as a disjunction; the
+nGPT stream with imposed α = ½ derives step init 1, lr L^−½, ε L^−½/n and block lr L^−½/n, ε L^−½/n (the external
+ninth follow-up's α = ½ column), with block internals non-lazy-unmet at L^−½ and the transport hypothesis stated. On the
+shipped path (three seeds) the own normalised-branch change scales as L^−0.49; lr-linearity failed its preregistered
+band at base lr 0.5 in every arm and passed post hoc at 0.05 (1.94–1.98), where depth-independent rates saturate.
+## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
+
+The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.
+- **The executed network agrees with the engine.** `tp_finite_slopes --model kimi_k3_residual --positions 8` (ratios
+  1-8, 3 seeds) gives init slopes `o_proj` -0.01, `rms_norm` -0.00 and `mul_1` -0.01, where the limit has r^-1/2.
+- **Mechanism.** Each flagged `rms_norm` normalises a `delta_rule` output of init scale n^-1/2 with torch's default eps,
+  1.19e-7. As r → ∞ at fixed eps the norm becomes eps-dominated: its output and its Jacobian lose r^1/2. The crossover
+  is at r ≈ ms₀ / eps ≈ 4e4.
+- **Decomposition.** With the norms' eps ≈ 0 and Adam's off, all 953 rows of the recorded configuration agree. With
+  Adam's engine-scale eps back on, 14 TP-smaller rows remain: first-step updates whose init gradient is below the
+  training scale (the retained-lower-order damping item, todo P0.5). The other 156 of the 170 come from the norm eps:
+  102 directly, 54 through Adam's eps acting on the attenuated gradients.
+- **The limit is inconsistent.** Whether it sees a norm's eps is set by `LimitModel.smooth`'s homogeneity probe (rtol
+  1e-9), not by a policy. K3's L2 `normalize` (eps 1e-12, the same n^-1/2 input over a fixed dim) passes as degree-0
+  and is read eps-free. Adam's and Muon's damping have an explicit reach rule (`updates.REACH`).
+
+Engine change: `Primitive.eps_moment` (norms, the normalised residual, depth reads' keys) and a new
+`Derivation.assumed` note every op whose fixed eps outgrows the init scale of the quantity it is added to, naming the
+axes. On K3 that is 10 ops along width, and the 4 MoE norms along granularity (the routed output starts at
+granularity^-3/2 under the expert-granularity rule). Elsewhere it is the attention-output norm along seq (derivation
+golden `attn_norm_unit`: an added `assumed` line), Block AttnRes's norms along depth (their reads are L^-1/2 at init)
+and the compression block's latent norms. The rules are unchanged: they hold under the stated `norm eps dominance`, now checked per op.
+The notes are not `issues`, whose consumers treat any entry as a failure (`rules_data` provenance, `uniqueness`).
+
+## 2026-10-14 — Frontier TP runs saturate the fill; replica table stale
+
+`tp_frontier_check` reports the fill as a `compare` row. Each position adds columns to the Gaussian bases, so the
+replica runs saturate the fill. K3 with a plain residual stream, Adam, two steps: fill 1.0 at the defaults (virtual 8,
+P = 32). At P = 8 it is 1.0 / 1.0 / 0.75 at virtual 2 / 8 / 16. The 2026-10-05 replica table ran at virtual 2.
+
+**Order verdicts barely depend on the fill.** At P = 2, two steps, fill 1.0 (virtual 2) against 0.094 (virtual 32;
+`tp_frontier_check --model kimi_k3_residual --optimizer adam --steps 2 --positions 2 --virtual 32`):
+- K3 residual / Adam: 185 → 179 TP-smaller rows of 1623.
+- K3 AttnRes / SGD: 353 → 347 of 1677.
+
+Every row that changes is a step-1 or step-2 gradient or update. They include `wkv_a`'s step-1 gradient (r^-1/2
+against the engine's r^0), the one TP-smaller row of the recorded two-step K3 AttnRes / SGD run, read then as "an
+init-scale gradient still present". At small fill it agrees, so it was a fill artifact.
+
+**The recorded replica table is stale for other reasons.** At its K3 residual / Adam configuration (one step, virtual 2,
+P = 8), `ea4d0a3` reproduces 917 rows, 915 agree. The current code gives 952 rows, 782 agree and 170 TP smaller. A
+bisect of `tp_frontier_check` finds two steps:
+- 0 → 102 at `267cda0` (2026-10-08, graph equals model). It fixed the trace: SDPA's 1/√head_dim, constant RMSNorm
+  gains and LayerNorm had been dropped or run as RMSNorm, so the 2026-10-05 table ran a mis-traced graph. The 102 are
+  step-0 rows: 20 forward scales of attention-path outputs (r^-1/2 against r^0) and 82 gradients.
+- 102 → 170 at `2dc3e02` (2026-10-10, engine-scale Adam ε in the limit). The 68 are step-1 Adam updates and deltas;
+  with `base_eps=None` the current code gives the 102.
+
+Neither is a fill effect (causes: the next entry above). The DeepSeek replicas are not re-measured (todo P0.5). At the replicas' own P,
+virtual 16 (K3, P = 8: fill 0.75) costs 6.4 GB; the virtual ≳ 100 a small fill needs was not run.
+
+## 2026-10-13 — Four-step TP depth slopes were a particle artifact and a layer-average transient
+
+(Revised 2026-10-14: numbers from the shipped commands; the fill-law paragraph.)
+
+The negative slopes of 2026-10-12 (`experiments/tp_depth.py`, Adam, steps 4, virtual 8, L = 1..16) are not an engine
+error: the executed network has depth order zero. Two measurement effects add up.
+
+- **Particle artifact.** The limit's Gaussian conditioning and Z-dot regressions are fitted in-sample over the
+  particles. After four steps at virtual 8 each matrix's bases span 0.75 of its 128 particles (`Trace.fill`, new).
+  The spurious part is independent per block: it decorrelates the block contributions and inflates the per-step change,
+  most at small L, since block-independent noise averages down along the stream. At L = 4, step 4, `res_attn`:
+  0.0437 / 0.0235 / 0.0209 / 0.0219 / 0.0211 at virtual 8 / 32 / 64 / 128 / 256 (fill 0.75 / 0.19 / 0.09 / 0.05 /
+  0.02); float64 `GraphModel` + `EngineOptimizer` at the same rules: 0.0205 (r = 64). Virtual-8 slopes over L = 1..16
+  match the executed network at step 1 and drift with the fill: `res_attn` -0.03, -0.08, -0.10, -0.13 at steps 1-4.
+  Gram ratio κ/2L of the 2L block contributions at L = 16, step 4: 0.07 at virtual 8, 0.375 executed.
+  The error is a function of the fill, not of the particle count. `tp_depth --depths 4 --steps 4 --seeds 3` gives the
+  step-4 `res_attn` excess over `--finite 16` at the same `--batch`. With fill 0.75-0.78 at batch / virtual 2 / 8,
+  4 / 16 and 8 / 32 (128-512 particles), the excess is +109%, +92% and +100%. With fewer columns per particle, batch 2
+  at virtual 16 / 32 (fill 0.38 / 0.19), it is +20% and +10%.
+- **Layer-average transient.** The statistic is the RMS over layers. A stream whose blocks add coherent changes carries
+  the factor √((L+1)(2L+1)/6L²) of the layer positions. Executed `res_mlp` / final-stream change at L = 1, 2, 4, 8, 16,
+  32, 256: 1, 0.78, 0.68, 0.63, 0.61, 0.60, 0.59; the factor is 1, 0.79, 0.68, 0.63, 0.60, 0.59, 0.58. The slope is
+  -0.19 over L = 1..16 at every step, in the network itself.
+
+Slopes over L = 1..16, step 4, mean ± SD over 3 seeds:
+
+| run | `res_attn` | `res_mlp` | final stream |
+|---|---:|---:|---:|
+| limit, virtual 8 (reported) | -0.13 ± 0.03 | -0.28 ± 0.03 | -0.10 ± 0.03 |
+| limit, virtual 128 (fill 0.05) | -0.06 ± 0.01 | -0.21 ± 0.01 | -0.03 ± 0.01 |
+| executed, r = 16 (float64 probe; `--finite 16`: -0.04, -0.19) | -0.04 ± 0.03 | -0.19 ± 0.02 | -0.02 ± 0.02 |
+
+At virtual 128 the limit matches the executed network within 6% at every depth.
+
+`tp_depth --depths 32 64 128 256 --steps 4 --finite 16 --seeds 3` (the shipped executed path, float32) gives slopes
+`res_attn` -0.01 / -0.01 and `res_mlp` -0.02 / -0.01 (layer mean / last layer). Their two-sided permutation p-values
+(depth labels permuted within each seed) are 0.28 / 0.56 and 0.085 / 0.32; no shown tensor has p < 0.08. Over
+L = 1..16 the same test fires on `res_mlp`'s layer mean (-0.19, p = 1e-4, its floor) and not on its last layer
+(-0.02, p = 0.40). The float64 probe gives the same slopes at steps 1-4. The κ values come from that probe, not from
+the experiment. Block contributions stay coherent (κ/2L → 0.35 by L = 64), as the stated "depth coherence policy"
+assumes for own changes. No engine rule or stated assumption changes.
+
+`experiments/tp_depth.py` now prints the fill and a last-layer (fixed relative depth) reading. It adds within-seed
+permutation p-values against the engine's exponent and `--finite R` for the executed network.
+
+Open:
+- The calculator reports its in-sample error (`Trace.fill`, a `compare` row); it does not correct or bound it.
+- `res_attn`'s small-L shape in the executed network (up from L = 1 to 2, down to 16, flat from 32) is described, not
+  derived.
+- Checked only Adam at base lr 0.02 with the engine's ε (ε-dominated here: updates ~7% of a sign step), for four steps.
+- Frontier replica runs saturate the fill (findings 2026-10-14 'Frontier TP runs saturate the fill; replica table
+  stale').
+
 ## 2026-10-14 — Hard use counts cap Muon rank
 
 Muon auto-rank uses the hard number of outer-product terms, not correlation-discounted P_eff. The count multiplies the

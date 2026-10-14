@@ -282,6 +282,10 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         out.append(Row("limit", "damping", 0, None, None, 0.0, "agree",
                        f"an optimizer damping exceeds its gradient only beyond r ~ {trace.damping:.0e}: those steps are the "
                        f"undamped ones (`updates.adam_direction`)"))
+    if trace.fill:
+        out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
+                       f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "
+                       "in-sample error that grows with it (`GaussianMatrix.fill`)"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

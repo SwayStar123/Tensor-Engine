@@ -4,6 +4,23 @@
   plus remainders or from a cumulative cross bound, the sign-symmetric case, and the rank obstruction to λ_max(B) ≤ K/L.
   `experiments/attention_coherence.py` measures every hypothesis on the shipped path, with and without the engine's
   decay (findings 2026-10-14). The two hypotheses stay unproved for gradient histories (todo P0.7.4).
+
+- **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
+  stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
+  `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
+  `experiments/normalized_stream_depth.py`.
+- **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
+  moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
+- **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
+  measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
+  table stale').
+- **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
+  (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
+
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.
