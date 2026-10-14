@@ -482,3 +482,16 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []
+
+
+@pytest.mark.parametrize("infeasible", [True, False])
+def test_a_search_leaf_lists_its_pins_in_the_order_lean_checks(infeasible):
+    """`lp.search_check` (Lean's `Solver.searchCheck`) reads a leaf's pins sorted; pinned in another order (b before a),
+    a feasible or an infeasible leaf's certificate must still pass it."""
+    from tensor_engine.lp import search_check
+    a, b, c = (Var("sigma", name) for name in "abc")
+    w = Affine(Mono.of(width=1))
+    rows = [(Affine.var(c) + w, "c <= -1")] + [(w - Affine.var(c), "c >= 1")] * infeasible
+    pinned = {b: F(0), a: F(0)}
+    search = solve._certify_branches(rows, [a, b, c], [c], "width", pinned, (), None if infeasible else {c: F(-1), **pinned})
+    assert bool(search.tree.leaf.infeasible) == infeasible and search_check(search)

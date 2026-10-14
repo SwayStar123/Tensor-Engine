@@ -710,7 +710,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result):
         empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
         certificate = SolveCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
                                        [str(why) for _, why in branch_rows], exact_rows,
-                                       list(requested_pins), empty_point, [], objectives=[],
+                                       sorted(requested_pins), empty_point, [], objectives=[],
                                        pin_values=requested_pins, weights=dict(weights), infeasible=witness)
         problems = verify_certificate(certificate, rows=exact_rows, objectives=[], pins=requested_pins)
         if problems:
@@ -870,7 +870,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             names=[f"{v.kind}[{v.owner}]" for v in variables],
             whys=[str(why) for _, why in rows],
             rows=exact_rows,
-            pins=[index[v] for v in pinned if v in index],
+            pins=sorted(index[v] for v in pinned if v in index),
             point=primal,
             steps=steps,
             objectives=list(requested_objectives),

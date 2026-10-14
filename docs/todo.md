@@ -529,11 +529,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Python, not in the solver certificates; (e) the router conflict under scale-invariant
        updates (findings 2026-10-12): it rests on the score gradient's aligned sum over width; measure that alignment
        on the shipped path (router gradient vs. width = experts) before reading it as a property of real MoE training.
-       Nondegeneracy as a primitive rule: done 2026-10-14. Open: (a) a norm's rules assume eps dominance from init
-       (violated at init by `attention_block("norm", unit=True)` along seq); a saturating forward would derive it;
-       (b) norm reads are reported, not enforced: enforcing them turns DeepTiedAdam's certified embedding gauge into a
-       trade-off (settle with (a), then regenerate the solver certificates); (c) no read for the normalised
-       residual's renormalised lerp or for parameters (sink logit, positional bias, depth_read's query logits).
+       Nondegeneracy as a primitive rule: done 2026-10-14. Open: (a) norm reads are reported on the trained scale, not
+       enforced. A norm's rules (output = gain, gradient / rms) need eps dominance from step 0, so the criterion is its
+       init scale. Enforced so (prototyped), all 85 grid rules are unchanged, DeepTiedAdam's embedding scale is
+       determined (the trained criterion made it an order-dependent trade-off), and DeepGqaAdam's `k_norm` reads keys
+       n^-1/2 at init that no stable parameterization avoids. Needs the 8 solver certificates regenerated and built in
+       Lean (no toolchain here). (b) no read for the normalised residual's renormalised lerp or for parameters (sink
+       logit, positional bias, depth_read's query logits).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

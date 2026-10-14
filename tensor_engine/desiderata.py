@@ -30,7 +30,7 @@ class Read:
     @property
     def enforced(self) -> bool:
         """A nondegeneracy desideratum (`Assumptions.desiderata`): a saturating read through attained claims. A norm's
-        read is reported only (enforcing it breaks a certified gauge, todo P0.10.1 nondegeneracy (b)); one through an
+        read is reported only (its criterion is its init scale, todo P0.10.1 nondegeneracy (a)); one through an
         unattained claim too (enforcing the Sinkhorn logits under mHC moves the residual multiplier, measured wrong)."""
         return self.saturates and self.attained
 
