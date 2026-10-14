@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Retained-series VJPs expose both tied-attention norm delays](findings_log.md#2026-10-14--retained-series-vjps-expose-both-tied-attention-norm-delays)
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
@@ -152,7 +153,8 @@ before they are relied on.
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
   the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
-  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
+  result undetermined. The TP limit now finds both tied-head `q_norm` and `k_norm` delayed through the first update;
+  their finite-width damping discrepancy and PR #5's damped mHC recovery remain unexplained.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.

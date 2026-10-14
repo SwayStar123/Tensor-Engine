@@ -275,6 +275,8 @@ class LimitModel:
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
+        from ..onset import first_block_null
+        self.first_block_null = first_block_null(graph)
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self._fluct_step = 0
@@ -412,7 +414,9 @@ class LimitModel:
     def param(self, op: Op, layer: int):
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
         value = self.params[self._param_key(op, layer)]
-        if op.attrs.get("parameter_detached"):
+        if not self._accumulate_param_gradient(op, layer):
+            if self.is_grown(value):
+                return value
             value = self.tape.detach(value, f"{op.param.name}.detach")
         parameter_map = op.attrs.get("parameter_map")
         if parameter_map is None:
@@ -423,6 +427,11 @@ class LimitModel:
         degree, odd = symmetry(fn, value.shape, self.dtype)
         return self.tape.smooth(fn, [value], [degree], value.axes, odd=odd,
                                 name=f"{op.param.name}.map")
+
+    def _accumulate_param_gradient(self, op: Op, layer: int) -> bool:
+        """Whether this parameter use contributes to its shared gradient state."""
+        return not (op.attrs.get("parameter_detached")
+                    or (op in self.in_block and layer == 0 and op.param.name in self.first_block_null))
 
     def _param_key(self, op: Op, layer: int) -> str:
         """Depth ties reuse both the weight and its accumulated gradient/update state."""
@@ -502,11 +511,12 @@ class LimitModel:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best
 
-    def grown(self, w, x: Node, transpose: bool, out_dims, axes, name, batched: bool | None = None) -> Node:
+    def grown(self, w, x: Node, transpose: bool, out_dims, axes, name, batched: bool | None = None,
+              accumulate: bool = True) -> Node:
         """W x (or W^T x) of a weight whose two sides grow, recording its gradient factors for the update. A stack
         (`GroupedMatrix`) applies each member to the shared input or, ``batched``, to its own slice of it."""
         if isinstance(w, GroupedMatrix):
-            return self._grown_stack(w, x, axes, name, bool(batched))
+            return self._grown_stack(w, x, axes, name, bool(batched), accumulate)
         m = math.prod(x.shape[:2])
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(x.shape[:2]) + tuple(self.layout.vsize(d) for d in out_dims)
@@ -516,12 +526,13 @@ class LimitModel:
 
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
-            w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
+            if accumulate:
+                w.pairs.append((x_lead, g_cols) if transpose else (g_cols, x_lead))
             back = w.act(g_cols, not transpose)
             return [back.map(lambda c: c.T.reshape(x.shape))]
         return self.tape.record(node, [x], vjp)
 
-    def _grown_stack(self, w: GroupedMatrix, x: Node, axes, name, batched: bool) -> Node:
+    def _grown_stack(self, w: GroupedMatrix, x: Node, axes, name, batched: bool, accumulate: bool) -> Node:
         """y[g] = W[g] x (or x[g]) for the members of a stack: member g's columns are the positions' vectors of its
         input; its output and its input's gradient are placed in slot g of (batch x positions, G, features)."""
         members = len(w.members)
@@ -548,7 +559,8 @@ class LimitModel:
             back = Series()
             for g, member in enumerate(w.members):
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
-                member.pairs.append((g_cols, x_leads[g]))
+                if accumulate:
+                    member.pairs.append((g_cols, x_leads[g]))
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))

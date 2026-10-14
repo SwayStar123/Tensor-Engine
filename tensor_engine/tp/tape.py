@@ -4,8 +4,8 @@ Every value is a `Node` holding a `Series` and the axes of its arrays: "B" (batc
 also the query positions of attention scores), "K" (key positions), or a graph `Dim`. A width-growing
 dim (exponent 1 in width) has a *virtual* size (its particles); fixed dims keep their size.
 
-Backward passes use each op's derivative at its leading-order inputs (the Master Theorem limit of
-the gradient), applied to every order of the incoming gradient. Exponent bookkeeping:
+Backward passes differentiate each op's width series, so lower-order changes of its inputs also
+change its derivative. Exponent bookkeeping:
 * a sum over a width-growing dim of true size base * r is ``base * mean`` over its particles, one
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
@@ -19,8 +19,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
-                     par_even, par_generic, par_mul, smooth as series_smooth)
+from .series import (Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear, odd_product, par_mul,
+                     smooth as series_smooth)
 from .nulltest import Resolution
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
@@ -329,24 +329,20 @@ class Tape:
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
-        bases = base_points([x.value for x in inputs], degrees)
-        arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
-        pars = [t.parity if t is not None else {} for _, t in bases]
-        out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
-                                      Fraction(0))
-        if linear is None:
-            jac_pars = [par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)] * len(inputs)
-        else:       # d fn / d (the linear input) has no part in it; the others' derivatives are linear in it
-            rest = par_generic(*(p for j, p in enumerate(pars) if j != linear))
-            jac_pars = [rest if i == linear else par_mul(pars[linear], rest) for i in range(len(inputs))]
-
         def vjp(g: Series):
-            _, back = torch.func.vjp(fn, *arrays)
-            outs = [Series() for _ in inputs]
-            for eg, tg in g.terms.items():
-                for cg, pg in tg.parts():
-                    for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
+            outs = []
+            for i, x in enumerate(inputs):
+                def backward_input(*args, _i=i):
+                    *values, grad = args
+                    _, back = torch.func.vjp(fn, *values)
+                    return back(grad)[_i]
+
+                vjp_degrees = list(degrees)
+                if vjp_degrees[i] is not None:
+                    vjp_degrees[i] -= 1
+                outs.append(series_smooth(backward_input, [n.value for n in inputs] + [g],
+                                          vjp_degrees + [1], shift=shift, like=likes + [node.zeros(self.dtype)],
+                                          linear=len(inputs), even_input=0 if odd and len(inputs) == 1 else None))
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 

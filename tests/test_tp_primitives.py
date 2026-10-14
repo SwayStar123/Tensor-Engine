@@ -163,19 +163,43 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
     graph = conformance_graph(random_biases=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
+    steps = 3
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
-                       seed=0, base_eps=None).train(tokens, targets, 1)
+                       seed=0, base_eps=None).train(tokens, targets, steps)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
     from tensor_engine.onset import first_block_null
     null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}
-    assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
+    for step, updates in enumerate(trace.updates):
+        for name in null:
+            assert updates[f"{name}__0"] is None, (step, name)
+        assert updates["S_pre__1"] is not None
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
-    # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
-    # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
-    # lower orders; `docs/findings_log.md`)
+
+
+def test_depth_tied_first_block_null_keeps_later_block_gradient():
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.program import LimitModel
+
+    graph = conformance_graph(random_biases=True)
+    null = {"S_pre", "W_pre", "S_res", "W_res"}
+    graph.tie_depth(*null)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    tokens, targets, _ = data(positions=2)
+    base = {"vocab": 16, "d": 8, "n": 2, "d_ff": 16}
+    model = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02,
+                       virtual=16, sample=64, seed=0, base_eps=None)
+    model.forward(tokens)
+    model.backward(targets)
+    for name in null:
+        gradient = model.params[f"{name}__0"].grad
+        assert gradient is not None and not gradient.is_zero, name
+    updates = model.step(1)
+    for name in null:
+        assert updates[f"{name}__0"] is not None, name
 
 
 def test_expand_over_growing_heads_limit():

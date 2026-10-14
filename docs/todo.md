@@ -159,9 +159,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
-       break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
-       hold at every step;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the

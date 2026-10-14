@@ -1,4 +1,5 @@
 # Done
+- **P0.5 retained-series TP backward (2026-10-14).** Smooth VJPs include retained input corrections through the existing second-order window; derived first-block-null contributions are omitted algebraically per parameter use and representation.
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined

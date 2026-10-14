@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Retained-series VJPs expose both tied-attention norm delays
+
+Including retained input corrections in TP VJPs makes both `q_norm` and `k_norm` updates
+order width^-1/2 at the first tied-head step; both reach the engine's order-zero prediction from step 2. This remains a
+limit result, not a finite-width explanation of the tied-head damping discrepancy.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its

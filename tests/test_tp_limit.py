@@ -234,7 +234,8 @@ def test_tied_head_logits_are_order_one_at_init():
     tokens, targets = _tf_data()
     bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+        ("update", name, 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")
+        for name in ("k_norm", "q_norm")}
 
 
 def test_unit_scaled_tied_head_is_stable():
@@ -244,7 +245,8 @@ def test_unit_scaled_tied_head_is_stable():
     bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
                          targets, steps=1))
     assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+        ("update", name, 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")
+        for name in ("k_norm", "q_norm")}
 
 
 def test_shared_qk_scores_are_order_one_at_init():
