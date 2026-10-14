@@ -63,7 +63,7 @@ class Offset(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return xs[0] + _constant(op, xs[0])
+        return xs[0] + _constant(op, xs[0], ctx)
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
@@ -96,10 +96,21 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def _constant(op, like=None):
+def _constant(op, like=None, ctx=None):
     """Return the scalar or recorded table offset."""
     if "value" in op.attrs:
         return float(op.attrs["value"])
+    if "table_values" in op.attrs and like is not None and ctx is not None:
+        import torch
+        size = ctx.size(op.attrs["table_axis"])
+        matches = [value for value, extent in zip(op.attrs["table_values"], op.attrs["table_sizes"])
+                   if extent == size]
+        if len(matches) != 1:
+            raise ValueError(f"{op.output.name}: no unique fixed table for axis size {size}")
+        table = torch.as_tensor(matches[0], dtype=like.dtype, device=like.device)
+        shape = [1] * like.ndim
+        shape[op.attrs["table_broadcast_axis"]] = table.numel()
+        return table.reshape(shape)
     if "table_value" in op.attrs and like is not None:
         import torch
         return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)

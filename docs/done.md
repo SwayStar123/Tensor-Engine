@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 attention and eval BatchNorm, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked
+  cross-attention with equal query/key/value feature widths and returned per-head weights. Eval BatchNorm executes each
+  traced width's running statistics as fixed tables while retaining trainable affine maps.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
