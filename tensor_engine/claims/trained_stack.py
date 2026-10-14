@@ -378,7 +378,7 @@ SUBSTACK_STREAM_BOUND = Claim(
                "(4 mxs s_0 + 4 c2) exp(4 c1) <= S0 with c1 >= k² L² Λ and c2 >= k² L² (U0 + U1), then mxs s_j <= (4 mxs s_0 + 4 c2) "
                "exp(4 c1) for every j <= L: uniform in the depth when k² L² = O(1) (alpha = 1: k = c/L) and the constants are O(1). "
                "(2) the base-point stream stays bounded, mxs x_j <= 2 mxs x_0 + 2 k² L² F, when the output bound holds. alpha = 1/2 is "
-               "not covered (it needs the incoherence of the propagated changes, `prenorm_transformer_alpha_half_reduction`)."),
+               "not covered (it needs the incoherence of the propagated changes, `prenorm_transformer_alpha_half_trained`)."),
     terms=(),
     lean_identity="""(∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ S0 c1 c2 : ℝ) (L : ℕ),
     0 < L → 0 ≤ U0 → 0 ≤ U1 → 0 ≤ Λ → k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1 → k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2 →
@@ -595,13 +595,10 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
                "INIT sublayers on the moved inputs, Q_l = out_l^init(x_l^trained) - out_l^init(x_l^init), are prefix-"
                "incoherent with K0, and every sublayer's remainder (its prop change minus γ Q_l, one scalar γ for all "
                "sublayers) obeys mxs <= R mxs s_l with k² L² R <= KE, then the trained stream's displacement is at most "
-               "(4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded here: "
-               "alpha = 1/2 holds whenever they are O(1). Open: Q_l's prefix bound for gradient histories; R = O(1/L) "
-               "(needs steps O(L^-1/2) and second-order smoothness of the sublayers); O(1) own sums (coherent only for "
-               "steps O(L^-1/2)). The engine's alpha = 1/2 decay (lr wd depth-independent) moves every weight by an O(1) "
-               "fraction: decaying W_o, W_v alone gives exactly (P_o P_v - γ) Q_l, absorbed by γ = P_o P_v only if the "
-               "MLP's decay product coincides; the decay of W_q, W_k, W_up and the norm gains is not a multiple of Q_l, so "
-               "R = O(1/L) fails under it; in the own sums decaying W_o, W_down alone by one P gives (P - 1)(x_j - x_0)."),
+               "(4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded here. "
+               "R = O(1/L) needs steps O(L^-1/2) and second-order smoothness; under the engine's alpha = 1/2 decay "
+               "(lr wd depth-independent) it fails: decaying W_o, W_v alone gives exactly (P_o P_v - γ) Q_l, the other "
+               "decays are O(1) and not multiples of Q_l. `prenorm_transformer_alpha_half_trained` avoids the split."),
     terms=(),
     lean_identity="""∀ (Ω : ℝ → Type) (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (ω : Ω N)
     (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ), 0 < L → ∀ (c2 γ K0 R KE : ℝ), 0 ≤ K0 → 0 ≤ R →
@@ -625,8 +622,8 @@ PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
 ALPHA_HALF_CERTIFICATE_DEPTH = Claim(
     name="alpha_half_certificate_depth",
     used_by=("which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L "
-             "(`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width, the prefix "
-             "bound of `prenorm_transformer_alpha_half_reduction` is the target"),
+             "(`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width; the prop "
+             "channel's prefix bound of `prenorm_transformer_alpha_half_trained` is the target"),
     statement=("Deterministic. For L sequences u_l of T tokens of width n (u_l = Q_l / D_l, the input-normalised propagated "
                "changes, B_ij = <u_i, u_j> over all tokens and features), if every weighting obeys |Σ y_l u_l|² <= (K/L) "
                "Σ y_l² (lambda_max(B) <= K/L) and tr B = Σ |u_l|² >= β > 0, then L <= K T n / β (B has rank <= T n). A "
@@ -641,9 +638,9 @@ ALPHA_HALF_CERTIFICATE_DEPTH = Claim(
 
 ALPHA_HALF_PREFIX_FROM_CROSS = Claim(
     name="alpha_half_prefix_from_cross",
-    used_by=("the prefix bound of `prenorm_transformer_alpha_half_reduction` from a Lipschitz bound and a cumulative cross "
-             "bound, for the base maps on the moved input (hypothesis (a)) or the prop channel itself "
-             "(`tf_trained_half_cross`); measured as `b_cum` in experiments/attention_coherence.py"),
+    used_by=("a width-first sufficient condition for the prefix bounds of `prenorm_transformer_alpha_half_trained` "
+             "(the prop channel, `tf_trained_half_cross`) and `prenorm_transformer_alpha_half_reduction` (the init "
+             "maps); measured as `b_cum` in experiments/attention_coherence.py"),
     statement=("Deterministic, any exact sublayer stack (`Sub`), one draw, any changes v_l. " + _HALF + "Write q_j = k v_j "
                "at token i and S_j = Σ_{l<j} q_l. If at every token ms(q_j) <= (a/L) mxs s_j and the cumulative cross "
                "terms obey Σ_{j<J} <S_j, q_j>_n <= (b/L) Σ_{j<J} √(mxs s_j) √(ms S_j) for every J <= L, then v is "
@@ -702,9 +699,9 @@ PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
 
 PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
     name="prenorm_transformer_alpha_half_sym_prefix",
-    used_by=("hypothesis (a) of `prenorm_transformer_alpha_half_reduction` for histories that ignore each block's last "
-             "init matrix, in expectation at one token: the init maps' version only, not the executed prop channel, the "
-             "maximum over tokens or a pathwise bound"),
+    used_by=("the init maps' prefix bound of `prenorm_transformer_alpha_half_reduction` for histories that ignore each "
+             "block's last init matrix, in expectation at one token only (not the executed prop channel, the maximum "
+             "over tokens or a pathwise bound)"),
     statement=("The exact transformer `PNTf` at one width N on a probability space, one token i of one input. For each "
                "sublayer l < J a measure-preserving map τ_l of the draws fixing an event E (`TfSym`): it fixes the "
                "embedding's init, grown part and step, the init and trained parameters of every earlier sublayer, and "
@@ -712,7 +709,7 @@ PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
                "point and the later sublayers are free. Then k Q_l (`kQ`, Q_l the init sublayer on the trained minus on "
                "the init stream) is odd under τ_l and every earlier k Q is even, so E[1_E ms(Σ_{l<J} k Q_l)] = "
                "Σ_{l<J} E[1_E ms(k Q_l)] (`orth_prefix`); with ms(k Q_l) <= (a/L) mxs s_l on E it is at most "
-               "(a/L) Σ_{l<J} E[1_E mxs s_l], hypothesis (a) in expectation with K = a. The symmetry holds for histories "
+               "(a/L) Σ_{l<J} E[1_E mxs s_l], the init maps' prefix bound in expectation with K = a. The symmetry holds for histories "
                "independent of those init matrices, not for gradient histories (their gradients pass through W_o and "
                "W_down); measurability and integrability are hypotheses; no witness of the symmetry is constructed."),
     terms=(),

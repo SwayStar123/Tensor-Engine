@@ -1010,7 +1010,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     stream-displacement conclusion).
   - α = ½ (`HalfStack.lean`, `HalfSym.lean`, `HalfTf.lean`, `HalfWitness.lean`): `prenorm_transformer_alpha_half_trained`
     (AdamW: displacement from the prop channel's prefix bound and the own sums, both hypotheses),
-    `prenorm_transformer_alpha_half_satisfiable` (the PR #14 witness with branch multiplier N^-1/2 meets the network
+    `prenorm_transformer_alpha_half_satisfiable` (`TfWitness.netHalf`, branch multiplier N^-1/2, meets the network
     hypotheses), `prenorm_transformer_alpha_half_reduction` (prefix bound from the init maps and remainders),
     `alpha_half_prefix_from_cross` (prefix bound from a Lipschitz and a cumulative cross bound; width-first),
     `prenorm_transformer_alpha_half_sym_prefix` (sign-symmetric histories: the init maps' cross terms vanish in
@@ -1021,7 +1021,8 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   with growing heads, the α = ½ transformer's prefix bound for gradient histories and its own sums, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
   Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
-  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1).
+  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1;
+  α = ½ given the prop channel's prefix bound and the own sums).
 - Verification: a full `lake build` completes with no error; every theorem's axiom list is [propext, Classical.choice, Quot.sound].
 
 T2 (attention):
