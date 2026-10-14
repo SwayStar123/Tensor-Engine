@@ -1,12 +1,11 @@
 /- Proofs of the generated claim statements of area TrainedStack (`TensorEngine/Generated/TrainedStack.lean`, generated
    from `tensor_engine/claims/trained_stack.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedStack/`. -/
-import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedStack
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedStack.Witness
 import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.WitnessGain
-import TensorEngine.Proofs.TrainedStack.MixedStack
+import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
 
 open MeasureTheory ProbabilityTheory
@@ -58,17 +57,35 @@ theorem prenorm_gain_trained_nonvacuous_identity_holds : prenorm_gain_trained_no
       Rules.TrainedDeep.Witness.witness_half_muon_gain hb1 hb hb2 hε ht c⟩
 
 theorem substack_stream_bound_identity_holds : substack_stream_bound_identity :=
-  ⟨fun _ S k x0 s0 _ _ _ _ _ _ _ L hL hU0 hU1 hΛ hc1 hc2 hS hOK =>
+  ⟨fun _ _ S k x0 s0 _ _ _ _ _ _ _ L hL hU0 hU1 hΛ hc1 hc2 hS hOK =>
       Rules.TrainedDeep.substack_ss_uniform S k x0 s0 L hL hU0 hU1 hΛ hc1 hc2 hS hOK,
-    fun _ S k x0 s0 _ _ _ _ L hF hOK _ hj => Rules.TrainedDeep.substack_xs_bound S k x0 s0 L hF hOK hj⟩
+    fun _ _ S k x0 s0 _ _ _ _ L hF hOK _ hj => Rules.TrainedDeep.substack_xs_bound S k x0 s0 L hF hOK hj⟩
 
-theorem prenorm_attn_mixed_stream_identity_holds : prenorm_attn_mixed_stream_identity :=
-  ⟨fun _ _ _ _ _ M heps _ ω X k x0 s0 L _ _ _ _ _ _ _ _ _ _ _ hg hFa hU0a hU1a hΛa hU0 hU1 hG hS hX =>
-      Rules.TrainedDeep.mixed_ss_bound M heps ω X k x0 s0 L hg hFa hU0a hU1a hΛa hU0 hU1 hG hS hX,
-    fun _ _ _ _ _ M heps _ ω X k x0 s0 L _ _ _ _ _ _ _ _ _ _ _ hg hFa hU0a hU1a hΛa hU0 hU1 hG hS hX hgg _ hj =>
-      Rules.TrainedDeep.mixed_xs_bound M heps ω X k x0 s0 L hg hFa hU0a hU1a hΛa hU0 hU1 hG hS hX hgg hj⟩
+theorem attention_ops_global_identity_holds : attention_ops_global_identity :=
+  ⟨fun n eps heps x y => Rules.TrainedDeep.ms_rmsnorm_lip n eps heps x y,
+    fun _ i a d m M hd => Rules.TrainedDeep.csr_l1_osc i a d m M hd⟩
+
+theorem attention_score_features_identity_holds : attention_score_features_identity :=
+  ⟨fun _ => ⟨Rules.TrainedDeep.featG_id, Rules.TrainedDeep.featS_id⟩,
+    fun _ _ _ e _ heps _ _ _ _ hγ hδ => ⟨Rules.TrainedDeep.featG_qkNorm e heps hγ, Rules.TrainedDeep.featS_qkNorm e heps hδ⟩⟩
+
+theorem attention_sublayer_bounds_identity_holds : attention_sublayer_bounds_identity :=
+  fun _ _ _ _ c e θ θ' _ hE x s i =>
+    ⟨fun a => Rules.TrainedDeep.attnSub_sum c e θ θ' x s i a, Rules.TrainedDeep.attn_bounds (e := e) hE x s i⟩
+
+theorem mlp_sublayer_bounds_identity_holds : mlp_sublayer_bounds_identity :=
+  ⟨⟨Rules.TrainedDeep.actOK_relu, Rules.TrainedDeep.actOK_gelu⟩,
+    fun _ _ _ c φ θ θ' _ hE => ⟨fun x s i a => Rules.TrainedDeep.mlpSub_sum c φ θ θ' x s i a,
+      Rules.TrainedDeep.mlpSub_bound hE⟩⟩
+
+theorem prenorm_transformer_trained_alpha_one_identity_holds : prenorm_transformer_trained_alpha_one_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ _ _ _ Ht _ hg hz Cx => Rules.TrainedDeep.tf_trained_one_natural hr Ht hg hz Cx
+
+theorem prenorm_transformer_hypotheses_satisfiable_identity_holds : prenorm_transformer_hypotheses_satisfiable_identity :=
+  fun H hH _ _ _ hb1 hb hb2 hε _ ht c w _ hqk _ _ hφ Cx =>
+    Rules.TrainedDeep.TfWitness.tf_hypotheses_satisfiable H c w hH hb1 hb hb2 hε ht hqk hφ Cx
 
 theorem substack_nonvacuous_identity_holds : substack_nonvacuous_identity :=
-  fun n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub n L hL heps c x0 s0
+  fun T n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub T n L hL heps c x0 s0
 
 end TensorEngine

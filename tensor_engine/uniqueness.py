@@ -182,7 +182,8 @@ class Space:
     def __init__(self, cert: sc.Certificate):
         self.cert = cert
         self.n = len(cert.names)
-        self.poly = Polyhedron(cert.rows, self.n)
+        self.rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
+        self.poly = Polyhedron(self.rows, self.n)
         self.x = cert.point
         self.pins = {i: self.x[i] for i in cert.pins}
         self.lps = 0
@@ -225,7 +226,7 @@ class Space:
             if not exact:
                 return ("leaf", None)
             dual = sc.exact_dual(self.poly, fixed, form, added)
-            if dual is None or sc._bound_problems(self.cert.rows + added, self.x, set(fixed), form, dual, "leaf"):
+            if dual is None or sc._bound_problems(self.rows + added, self.x, set(fixed), form, dual, "leaf"):
                 raise ValueError(f"no exact dual certifies {form} <= {limit} (float optimum {result.value})")
             return ("leaf", dual)
         unbounded = not result.optimal
@@ -251,7 +252,7 @@ class Space:
     def _farkas(self, fixed, added: list[Row]) -> dict[int, Fraction]:
         """Multipliers y >= 0 with sum y_r form_r vanishing off the fixed variables and sum y_r b_r below the fixed
         variables' part: the rows and the fixing are inconsistent."""
-        rows = self.cert.rows + added
+        rows = self.rows + added
         m = len(rows)
         free = [i for i in range(self.n) if i not in fixed]
         # variables y_r >= 0, sum_r y_r form_r[i] = 0 off the fixed variables (two inequalities), sum y <= 1;
@@ -335,8 +336,8 @@ def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | 
     free = set(cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: sc._rational(unproved.point[i]) for i in free}}
     try:
-        chosen = sc._carriers(cert.rows, space.n, fixed, cert.disjunctions)
-        return sc._complete_point(cert.rows + chosen, space.n, fixed)
+        chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
+        return sc._complete_point(space.rows + chosen, space.n, fixed)
     except ValueError:
         return None
 
@@ -420,9 +421,14 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
     if point is None or not point[p] < x[p] or not point[v] > x[v]:
         raise ValueError(f"no exact witness for the choice at {names[p]}")
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    gain = None
-    if not outcome.unbounded:
-        gain = sc._rational(space.poly.maximize({v: 1.0}, space.fixed(others)).value)
+    pending = tuple(solve.Desideratum(d.family, tuple(alt + sc._shift(call, level) for alt in d.alternatives), d.why)
+                    for d, level in zip(call.desiderata, cert.levels))
+    fixed = {names[i]: value for i, value in space.fixed(others).items()}
+    try:
+        maximum = solve._enforce(call.rows, names, [names[v]], call.axis, fixed, pending)
+        gain = maximum[names[v]]
+    except solve.Unbounded:
+        gain = None
     report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
                       {u: c for u, c in change.items() if c < 0},
                       {u: c for u, c in change.items() if c > 0 and u != names[p]})
