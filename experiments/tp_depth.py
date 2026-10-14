@@ -8,7 +8,8 @@ Also runs the engine with an imposed alpha = 1/2 branch multiplier (Depth-muP) f
 Read the slopes with `Trace.fill` (printed) small, and mind that the RMS over layers of a coherently accumulating
 stream drifts with L at small depth (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a
 layer-average transient'). ``--seeds`` > 1 adds a p-value per slope against the engine's exponent (depth labels
-permuted within each seed); ``--finite R`` runs the executed network (`tp.finite`) at width ratio R instead.
+permuted within each seed); ``--finite R`` runs the executed network (`tp.finite`) at width ratio R instead;
+``--batch`` sets the sequences per step (each adds columns to the Gaussian bases, so fill).
 
     python -m experiments.tp_depth --opt adam
 """
@@ -49,7 +50,7 @@ class Reading(NamedTuple):
 
 
 def run(opt_name: str, alpha: str | None, depths, steps: int, virtual: int, sample: int, seed: int,
-        finite: float | None = None):
+        finite: float | None = None, batch: int = 2):
     """Per depth: {tensor: Reading} of the order-0 change made by update ``steps``, and the run's `Trace.fill` (None at
     finite width, where the tensors read are those the engine puts at width order 0)."""
     opt, lr = OPTS[opt_name]
@@ -57,8 +58,8 @@ def run(opt_name: str, alpha: str | None, depths, steps: int, virtual: int, samp
     d = derive_for(graph, opt, init_independent_of=("depth",))
     rules = parameterize(d, opt)
     gen = torch.Generator().manual_seed(0)
-    tokens = torch.randint(0, 16, (2, 4), generator=gen)
-    targets = torch.randint(0, 16, (2, 4), generator=gen)
+    tokens = torch.randint(0, 16, (batch, 4), generator=gen)
+    targets = torch.randint(0, 16, (batch, 4), generator=gen)
     data, fills = {}, {}
     for L in depths:
         if finite is None:
@@ -87,10 +88,10 @@ def run(opt_name: str, alpha: str | None, depths, steps: int, virtual: int, samp
 
 
 def slopes(runs: list, depths, expected: dict) -> dict:
-    """{(tensor, reading): (pooled slope, p-value or None)} over ``runs`` (one data dict per seed) for the tensors with
-    a positive reading at every depth and seed. The p-value tests the slope ``expected[tensor]``: the depth labels are
-    permuted within each seed against the residuals about it (approximate: residuals
-    are larger at small L)."""
+    """{(tensor, reading): (pooled slope or None for one depth, p-value or None)} over ``runs`` (one data dict per
+    seed) for the tensors with a positive reading at every depth and seed. The p-value tests the slope
+    ``expected[tensor]``: the depth labels are permuted within each seed against the residuals about it (approximate:
+    residuals are larger at small L)."""
     out = {}
     x = np.log(np.array(depths, dtype=float))
     rng = np.random.default_rng(0)
@@ -101,9 +102,9 @@ def slopes(runs: list, depths, expected: dict) -> dict:
         for reading in READINGS:
             y = np.log([[getattr(r, reading) for r in rs] for rs in cells])
             xs = np.tile(x, len(runs))
-            pooled = float(np.polyfit(xs, y.ravel(), 1)[0])
+            pooled = float(np.polyfit(xs, y.ravel(), 1)[0]) if len(depths) > 1 else None
             p = None
-            if len(runs) > 1:
+            if pooled is not None and len(runs) > 1:
                 resid = (y - slope * x).ravel()
                 obs = abs(pooled - slope)
                 null = [abs(np.polyfit(np.concatenate([rng.permutation(x) for _ in runs]), resid, 1)[0])
@@ -123,11 +124,12 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--seeds", type=int, default=1)
     ap.add_argument("--finite", type=float, default=None)
+    ap.add_argument("--batch", type=int, default=2)
     args = ap.parse_args()
     where = "in the infinite-width limit" if args.finite is None else f"at width ratio {args.finite:g}"
     for alpha in (None, "1/2"):
-        results = [run(args.opt, alpha, args.depths, args.steps, args.virtual, args.sample, args.seed + s, args.finite)
-                   for s in range(args.seeds)]
+        results = [run(args.opt, alpha, args.depths, args.steps, args.virtual, args.sample, args.seed + s, args.finite,
+                       args.batch) for s in range(args.seeds)]
         d, _, fills = results[0]
         runs = [r[1] for r in results]
         label = "engine-derived residual multiplier" if alpha is None else "imposed alpha = 1/2"
@@ -144,8 +146,8 @@ def main():
                     continue
                 pooled, p = sl[(name, reading)]
                 vals = " ".join(f"{np.mean([getattr(r[L][name], reading) for r in runs]):8.4f}" for L in args.depths)
-                print(f"{name:10s} {reading:4s} {vals}  {pooled:+.2f}  {'-' if p is None else f'{p:.3f}':5s}  "
-                      f"{expected[name]:+}")
+                print(f"{name:10s} {reading:4s} {vals}  {'-' if pooled is None else f'{pooled:+.2f}':5s}  "
+                      f"{'-' if p is None else f'{p:.3f}':5s}  {expected[name]:+}")
 
 
 if __name__ == "__main__":

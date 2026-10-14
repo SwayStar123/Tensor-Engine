@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
 - [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
@@ -126,6 +127,9 @@ explicitly unsupported by the TP limit.
 Four-step attention and MLP residual changes of the pre-norm transformer (Adam) have depth order zero, as the engine
 predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
 factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
+The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
+rows (unexplained). The replica runs saturate the fill, which moves only a few later-step verdicts
+([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).

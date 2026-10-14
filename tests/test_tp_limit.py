@@ -385,6 +385,21 @@ def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
     assert all(r.step <= 1 for r in rows if r.quantity != "update")
 
 
+def test_compare_reports_the_runs_fill():
+    """One row carries the compared run's `Trace.fill`, which every step raises."""
+    g = mlp(depth=2)
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    fills = []
+    for steps in (1, 2):
+        rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, steps, base_lr=0.02, virtual=16, sample=64)
+        (row,) = [r for r in rows if r.quantity == "limit" and r.name == "fill"]
+        trace = LimitModel(g, d, rules, ADAM, MLP_BASE, base_lr=0.02, virtual=16, sample=64).train(TOKENS, TARGETS, steps)
+        assert row.coef == trace.fill
+        fills.append(row.coef)
+    assert 0 < fills[0] < fills[1]
+
+
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
 def test_update_null_tests_run_on_the_update_sums(opt):
     """``test_updates=True`` tests the update rules' sums (SGD's finite-rank moments, Adam's incremental totals,

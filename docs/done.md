@@ -1,4 +1,7 @@
 # Done
+- **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
+  measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
+  table stale').
 - **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
   (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
   (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').

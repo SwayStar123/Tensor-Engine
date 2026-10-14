@@ -141,7 +141,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        built term undetermined;
      - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
 
-   - longer-horizon depth checks in the limit, after explaining the measured residual slopes below;
+   - longer-horizon depth checks in the limit, at a small `Trace.fill` (the four-step slopes are explained, findings
+     2026-10-13);
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
@@ -164,17 +165,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        hold at every step;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
-     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins
-       only beyond `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank
-       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+     - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
+       'Frontier TP runs saturate the fill; replica table stale'); explain K3's 102 step-0 TP-smaller rows since the
+       faithful trace (267cda0) and its 68 eps-dominated first-step Adam rows (2dc3e02);
+       re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
+       with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
+       `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons
        and ε, not for the projections' step;
      - a limit computation that reaches hundreds of steps: the particles must resolve every Gaussian direction the run creates
-       (`Trace.fill`: on `Trace` only, not in `compare` rows, which would change the preregistered x/y summaries; not
-       corrected; at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13 'Four-step TP depth slopes
-       were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
+       (`Trace.fill`, reported, not corrected: at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13
+       'Four-step TP depth slopes were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
        functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
        (TinyStories) instead of a bigram chain.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
