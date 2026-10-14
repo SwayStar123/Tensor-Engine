@@ -1,5 +1,5 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
-from .. import provenance, rules
+from .. import provenance, rulelang
 from .base import passes
 from .reshape import Reshape
 from .position_mean import fixed_reduction_dims, reduction_shape
@@ -65,7 +65,7 @@ class SpatialPool(Reshape):
     kind = "spatial_pool"
     builders = ("spatial_pool",)
 
-    claims = ()
+    claims = ()                             # no reshape claim: a pool is not a regrouping
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
@@ -83,14 +83,7 @@ class SpatialPool(Reshape):
     def keeps_entries(self, op):
         return False
 
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.identity("spatial_pool")
 
     def invariance(self, op, out, copies):
         return [passes(out)]

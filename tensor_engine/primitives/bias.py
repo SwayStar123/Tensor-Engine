@@ -1,18 +1,15 @@
 """bias: x + b with a learned vector b, shared across the dims of x it does not vary along."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
-from ..exponents import ONE
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor
+from ..rulelang import COPIES, DX, G, ONE_, X, Else, Need, Var, claim, pick, present
 from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
 class Bias(Primitive):
     kind = "bias"
     equivariant = True
-
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("bias",)
 
@@ -26,17 +23,13 @@ class Bias(Primitive):
                          uses=graph._parameter_uses(x, varying, name=name))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size
-        return ADD_FORWARD.exponent(a=xs[0], b=p.grown if p.sigma is None else p.sigma)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(ADD_BOUND, a=dxs[0], b=p.mu if p else None)
-
-    def backward(self, op, xs, g, p, factor, a):
-        return ADD_BACKWARD.exponent(g=g)
-
-    def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
-        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a)
+    # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies
+    # (claims.BROADCAST_BACKWARD_SUM)
+    rule_set = rulelang.RuleSet(
+        "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
+        delta=present("ADD_BOUND", a=DX, b=Var("mu")), backward=(claim("ADD_BACKWARD", g=G),),
+        param_activation=pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     def carried(self, op):
         return op.inputs

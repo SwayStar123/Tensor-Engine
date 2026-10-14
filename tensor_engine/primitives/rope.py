@@ -1,8 +1,9 @@
 """rope: rotary position embedding, rotating pairs of the last dim by position-dependent angles."""
 from __future__ import annotations
 
-from ..claims import ROPE_ROTATION
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor
+from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
 
 
@@ -14,8 +15,6 @@ def rotary(x, inverse: bool = False, position_scale: float = 1):
 
 class Rope(Primitive):
     kind = "rope"
-
-    claims = ("ROPE_ROTATION",)
 
     builders = ("rope",)
 
@@ -60,14 +59,9 @@ class Rope(Primitive):
                                     position_scale=position_scale), list(x.axes))
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ROPE_ROTATION.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return [] if dxs[0] is None else ROPE_ROTATION.exponent(x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.RuleSet(
+        "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0,)  # a rotation

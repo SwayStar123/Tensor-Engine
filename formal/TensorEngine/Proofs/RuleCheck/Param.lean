@@ -4,6 +4,7 @@
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Model
 
 set_option linter.unusedSimpArgs false

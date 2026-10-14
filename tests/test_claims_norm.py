@@ -10,13 +10,19 @@ from tensor_engine import Graph, Mono, rules
 from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.graph import total_size
-from tensor_engine.primitives.norm import l2_shift as _l2_shift
+from tensor_engine.primitives.norm import L2_SHIFT
+from tensor_engine.rulelang.semantics import quantity
 from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tests.patching import patch_claim
 
 F = Fraction
 X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
 A = rules.Assumptions()
+
+
+def _l2_shift(op):
+    """The norm's unit-L2 shift (its rule set's `L2_SHIFT`)."""
+    return quantity(L2_SHIFT, op)
 
 
 def _with_terms(claim, terms):

@@ -31,7 +31,7 @@ theorem backward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : o
           ("g", g), ("factor", k)]).run s := by
     rcases hno with hno | rfl
     · have hb : (a.gradientScale == "training") = false := by simpa using hno
-      cases gr <;> simp [backward, hk, hst, hb, need]
+      cases gr <;> simp [backward, hk, hst, hb, hno, need]
     · simp [backward, hk, hst, need]
   rw [heq] at h
   obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h

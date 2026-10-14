@@ -3,17 +3,14 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
-from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
-from ..exponents import ONE
+from .. import provenance, rulelang
 from ..graph import Graph, Tensor
+from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import Primitive
 
 
 class Offset(Primitive):
     kind = "offset"
-
-    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
 
     builders = ("offset",)
 
@@ -28,14 +25,10 @@ class Offset(Primitive):
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
     # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return ADD_FORWARD.exponent(a=xs[0], b=ONE)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(ADD_BOUND, a=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return ADD_BACKWARD.exponent(g=g)
+    rule_set = rulelang.RuleSet(
+        "offset", forward=claim("ADD_FORWARD", a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
+        backward=(claim("ADD_BACKWARD", g=G),))
+    claims = rule_set.claims()
 
     def keeps_entries(self, op):
         return True

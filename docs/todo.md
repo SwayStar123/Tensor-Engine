@@ -322,8 +322,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
-8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
-   second implementation of `rules.py`, tied to it by a differential test (~159k queries), not by construction.
+8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
+   from the engine's rule sets for 21 of the 36 kinds (P0.8.2); for the others it is a second implementation of
+   `rules.py`, tied to it by a differential test (~154k queries), not by construction.
    Coverage is gated: every registered kind and activation is now modelled.
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
@@ -338,9 +339,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
-      arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
-      it, as the claims already are. "The engine is what we proved" then holds by construction.
+   2. **One source for the rules** (first fragment done 2026-10-14: 21 kinds; `done.md`). Open:
+      - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
+        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
+        shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
+      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
+        attribute reads need `OpInfo` to carry an attribute map (a protocol change);
+      - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
+        evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
+      - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there); the norm delta's
+        symbolic arms are tested in Python only;
+      - soundness (`LangSound.lean`): `reads_sound` is instantiated for every activation, identity rules and the
+        linear op at init; the other ported forward rules, and every ported delta / backward rule, are covered by
+        their per-op theorems (which run the generated rules), not by `Reads` derivations; multi-term claim arguments
+        (update gains) are read only through a leaf; the leaves are the claims' real inequalities as hypotheses,
+        derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
    3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
       vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
       headline theorem:

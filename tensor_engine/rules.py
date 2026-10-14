@@ -29,7 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagation, Structure, coherence
+from .assumptions import (USES_RANK, Assumptions, Choice, Coherence, GradientScale, Propagation, Structure,
+                          coherence)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -161,6 +162,12 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     return Coherence.INDEPENDENT
 
 
+def copy_common(op: Op, assumptions: Assumptions) -> bool:
+    """Whether training built a part of the gradients of ``op``'s copies they share (`Assumptions.copy_common`;
+    underived assumptions read every sum over copies as having one)."""
+    return assumptions.copy_common is None or op.output.name in assumptions.copy_common
+
+
 def stream_depth_tied(op, assumptions) -> bool:
     """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
@@ -235,15 +242,23 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
 
 
+def param_structure(op: Op, a: Assumptions) -> Structure | str:
+    """The update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
+    matrices, Adam for the head)."""
+    return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def update_rank(op: Op, a: Assumptions) -> Mono | None:
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `USES_RANK`: this use's hard
+    outer-product count, an unconditional bound on the rank of their sum)."""
+    cap = dict(a.update_ranks).get(op.param.name)
+    return op.attrs.get("uses", ONE) if cap == USES_RANK else cap
+
+
 def built_share(a: Assumptions, op: Op) -> Mono | None:
     """The exponent of the part of op's input change that was built through its weight's transpose, relative to the
     change (`Assumptions.propagation`; underived assumptions read it as the whole change, `Propagation`'s default)."""
     return (a.propagation or Propagation()).share(op.output.name)
-
-
-def _broadcast(op: Op) -> Mono:
-    """Size of the dims a vector parameter is shared (broadcast) across."""
-    return op.output.size - op.param.fan_out
 
 
 def _bounded(ctx: Context, op: Op, x, what: str) -> None:
@@ -274,14 +289,6 @@ def _present(claim, **inputs) -> list:
 def _pick(terms: list, a: "Assumptions"):
     """Of a sum's coherent (training) and independent (CLT) terms, the one the assumptions select."""
     return terms[0] if a.gradient_scale == GradientScale.TRAINING else terms[1]
-
-
-def pick_copy_sum(terms: list, a: "Assumptions", name: str):
-    """A sum over copies (``Primitive.copy_axes``): the coherent term when training has built a part of the copies' gradients
-    that they share (``name`` in `Assumptions.copy_common`; underived assumptions read every sum as having one) and the
-    gradient scale is the training one, else the CLT term."""
-    common = a.copy_common is None or name in a.copy_common
-    return terms[0] if common and a.gradient_scale == GradientScale.TRAINING else terms[1]
 
 
 def _product_delta(a, da, b, db, gain: Mono) -> list:

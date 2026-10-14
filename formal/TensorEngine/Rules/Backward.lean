@@ -1,12 +1,8 @@
 /- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
-import TensorEngine.Rules.Claims.ActBackward
-import TensorEngine.Rules.Claims.ActSoftplusBackward
-import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AttendBackwardProbs
 import TensorEngine.Rules.Claims.AttendBackwardValues
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
-import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
@@ -18,28 +14,15 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.DoublyStochasticContraction
 import TensorEngine.Rules.Claims.DropoutForward
-import TensorEngine.Rules.Claims.GainBackward
-import TensorEngine.Rules.Claims.KeymaskRestriction
-import TensorEngine.Rules.Claims.L2NormBackward
-import TensorEngine.Rules.Claims.LerpBackward
-import TensorEngine.Rules.Claims.LinearBackwardAligned
-import TensorEngine.Rules.Claims.LinearBackwardRandom
-import TensorEngine.Rules.Claims.MulBackward
-import TensorEngine.Rules.Claims.NormalizedResidualBackward
-import TensorEngine.Rules.Claims.ReshapeForward
-import TensorEngine.Rules.Claims.ResidualBackward
-import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkhornStepDerivative
-import TensorEngine.Rules.Claims.SoftmaxDerivative
-import TensorEngine.Rules.Claims.SparseAlignedSum
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Claims.WeightedSumVjp
-import TensorEngine.Rules.Read
+import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 
@@ -51,96 +34,13 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   let kind := op.kind
   let training := a.gradientScale == "training"
-  if kind == "linear" || (kind == "grouped" && op.batched) then
-    let (fi, fo) := fans op
-    let structure_ ← structureOf op a
-    let p ← need p "op.param"
-    let mut terms := []
-    if let some sigma := p.sigma then
-      terms := terms ++ (← LINEAR_BACKWARD_RANDOM.exponent
-        [("sigma", sigma), ("fan_out", fo), ("g", g), ("factor", ← need factor "factor")])
-    if let some grown := p.grown then
-      if training || p.sigma.isNone then
-        if let some over := op.routedOutput then
-          let active ← need op.support "attrs[support]"
-          let summed ← SPARSE_ALIGNED_SUM.exponent [
-            ("active", active), ("total", over), ("x", g)]
-          let gains ← updateGains (fo.sub over) fi structure_ (backwardPositionsOf op) (← rankOf op a)
-          for s in summed do
-            for gain in gains do
-              terms := terms ++ [((s.add grown).add (← need factor "factor")).add gain]
-        else if structure_ == "aligned" then
-          terms := terms ++ (← LINEAR_BACKWARD_ALIGNED.exponent
-            [("grown", grown), ("fan_out", fo), ("g", g), ("factor", ← need factor "factor")])
-        else
-          let k ← need factor "factor"
-          terms := terms ++ (← updateGains fo fi structure_ (backwardPositionsOf op) (← rankOf op a)).map fun gain =>
-            ((g.add k).add grown).add gain
-    return [Exp.maxList terms]
-  if kind == "grouped" then
-    if op.routedGroup != 0 && op.routedGroup != 1 then throw "invalid grouped routing"
-    let p ← need p "op.param"
-    let members ← need op.group "the parameter's group"
-    let mut terms := []
-    if let some sigma := p.sigma then
-      terms := terms ++ (← LINEAR_BACKWARD_RANDOM.exponent
-        [("sigma", sigma), ("fan_out", members.add op.paramFanOut), ("g", g),
-         ("factor", ← need factor "factor")])
-    if let some grown := p.grown then
-      if training || p.sigma.isNone then
-        let active ← if op.routedGroup == 1 then need op.support "attrs[support]" else pure members
-        let summed ← SPARSE_ALIGNED_SUM.exponent [("active", active), ("total", members), ("x", g)]
-        let gains ← updateGains op.paramFanOut op.paramFanIn (← structureOf op a)
-          (backwardPositionsOf op) (← rankOf op a)
-        for s in summed do
-          for gain in gains do
-            terms := terms ++ [((s.add grown).add (← need factor "factor")).add gain]
-    return [Exp.maxList terms]
+  if let some rs := Gen.backwardRules kind then return ← rs.runBackward op xs g p factor a
   let somes (ts : List Exp) : List (Option Exp) := ts.map some
-  if kind == "bias" then return somes (← ADD_BACKWARD.exponent [("g", g)])
-  if kind == "act" then
-    let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_BACKWARD else ACT_BACKWARD
-    return somes (← claim.exponent [("g", g)])
-  if kind == "reshape" then return somes (← RESHAPE_FORWARD.exponent [("x", g)])
-  if kind == "stream" || kind == "rope" then return [some g]
   if kind == "concat" then
     let slices ← op.inputSizes.mapM fun _ => do maxOf (← RESHAPE_FORWARD.exponent [("x", g)])
     if !training then return somes slices
     let cat ← maxOf (← concat op (xs.map some))
     return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
-  if kind == "expand" then
-    let copies := op.outputSize.sub (← nth op.inputSizes 0 "inputs[0]")
-    return [some (← pickCopySum (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a
-      op.outputName)]
-  if kind == "softmax" then
-    return somes (← SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", ← need op.keys "attrs[keys]")])
-  if kind == "residual" then
-    let claim := if op.normalized then NORMALIZED_RESIDUAL_BACKWARD else RESIDUAL_BACKWARD
-    let k ← residualFactor op p (← need factor "factor")
-    return somes ((← ADD_BACKWARD.exponent [("g", g)]) ++ (← claim.exponent [("g", g), ("factor", k)]))
-  if kind == "norm" then
-    let gain ← match p with
-      | some p => need p.sigma "the gain's sigma"
-      | none => pure Exp.one
-    let x ← nth xs 0 "xs[0]"
-    if op.normKind == "l2" then
-      return somes (← L2_NORM_BACKWARD.exponent [("g", g), ("gain", gain), ("size", ← need op.over "attrs[over]"),
-                                                 ("x", x)])
-    return somes (← RMS_NORM_BACKWARD.exponent [("g", g), ("gain", gain), ("x", x)])
-  if kind == "gain" then
-    let p ← need p "op.param"
-    return somes (← GAIN_BACKWARD.exponent [("g", g), ("sigma", ← need p.sigma "sigma")])
-  if kind == "lerp" then
-    let p ← need p "op.param"
-    match ← LERP_BACKWARD.exponent [("g", g), ("sigma", ← need p.sigma "sigma")] with
-    | [toEnd] => return [some (g.max toEnd), some toEnd]
-    | _ => throw "lerp backward: not one term"
-  if kind == "offset" then return somes (← ADD_BACKWARD.exponent [("g", g)])
-  if kind == "add" then return somes ((← ADD_BACKWARD.exponent [("g", g)]) ++ (← ADD_BACKWARD.exponent [("g", g)]))
-  if kind == "mul" then
-    return somes ((← MUL_BACKWARD.exponent [("g", g), ("other", ← nth xs 1 "xs[1]")])
-                  ++ (← MUL_BACKWARD.exponent [("g", g), ("other", ← nth xs 0 "xs[0]")]))
-  if kind == "scale" then return somes (← GAIN_BACKWARD.exponent [("g", g), ("sigma", ← need factor "factor")])
   if kind == "contract" then
     let keys := op.keys.getD Exp.one
     let common := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
@@ -164,8 +64,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "dropout" then    -- m g / q: the same identity as the forward
     return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
   if kind == "depth_stack" then return [some g]
-  if kind == "stop_gradient" then return []
-  if kind == "keymask" then return somes (← KEYMASK_RESTRICTION.exponent [("x", g)])
   if kind == "pool" then
     let size ← need op.block "attrs[block].size"
     let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"

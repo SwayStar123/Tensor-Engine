@@ -1,0 +1,298 @@
+/- The rule language's semantics: the Lean counterpart of `tensor_engine/rulelang` (its evaluator `evaluate`).
+
+   A primitive's rules are written once, as data, in `tensor_engine/primitives` (`Primitive.rule_set`); the generator
+   (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
+   runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
+   outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
+   `RuleM` in evaluation order. Only `Mono` evaluation is modelled: `isMono` holds (the solver's symbolic pass is not).
+   The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
+   Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
+   Lean core only (linked into the `rulecheck` executable). -/
+import TensorEngine.Rules.Read
+
+namespace TensorEngine.Rules
+
+/-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
+inductive Var
+  | sigma | mu | grown | grad | factor | exact | paramFanIn | paramFanOut | outputSize | inputSize | overSize
+  | routedOutput | group | activeMembers | rank | share
+
+/-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
+inductive Attr
+  | positions | actionPositions | backwardActionPositions | depth | support | keys
+
+/-- `rulelang.STRS`: string quantities. -/
+inductive StrVar
+  | structure | depthHow | gradientScale | channel | fn | normKind
+
+/-- `rulelang.FLAGS`: boolean quantities. -/
+inductive Flag
+  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon
+
+inductive Str
+  | var (v : StrVar)
+  | lit (s : String)
+
+mutual
+/-- `rulelang.Expr`; n-ary Python nodes are emitted as left-nested binary ones (`Sum(a, b, c)` is
+    `sum (sum a b) c`, `Cat()` is `none`). -/
+inductive Expr
+  | input (i : Nat)
+  | change (i : Nat)
+  | var (v : Var)
+  | attr (a : Attr)
+  | unit
+  | none
+  | sum (a b : Expr)
+  | sub (a b : Expr)
+  | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
+  | cat (a b : Expr)
+  | maxOf (e : Expr)
+  | orElse (a b : Expr)
+  | claim (c : Claim) (args : Args) (present : Bool)
+  | term (e : Expr) (i : Nat) (count : Option Nat)
+  | ite (c : Cond) (a b : Expr)
+  | case (s : Str) (cases : Cases)
+  | need (e : Expr) (what : String)
+  | letE (name : String) (value body : Expr)
+  | ref (name : String)
+  | require (e : Expr)
+  | emit (channel : String) (e : Expr)
+  | seq (effect next : Expr)
+  | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
+  | sumGains (size : Expr) (how : Str)
+  | propagationGain (fanIn fanOut share : Expr)
+
+/-- A claim's named arguments, in order. -/
+inductive Args
+  | nil
+  | cons (name : String) (e : Expr) (rest : Args)
+
+/-- A `case`'s alternatives: the strings each one lists and its expression. -/
+inductive Cases
+  | nil
+  | cons (values : List String) (e : Expr) (rest : Cases)
+
+inductive Cond
+  | absent (e : Expr)
+  | flag (f : Flag)
+  | strIn (s : Str) (values : List String)
+  | le (a b : Expr)
+  | isMono (e : Expr)
+  | isOne (e : Expr)
+  | not (c : Cond)
+  | and (a b : Cond)
+  | or (a b : Cond)
+end
+
+/-- `rulelang.RuleSet`: `backward` has one expression per input (each read as the max of its terms). -/
+structure RuleSet where
+  forward : Expr
+  delta : Expr
+  backward : List Expr
+  paramActivation : Option Expr := none
+
+/-- What a rule reads (`rulelang._Env`): for backward and param_activation, `ctx` carries the assumptions and the
+    `factor` argument. -/
+structure Env where
+  op : OpInfo
+  xs : List Exp
+  dxs : List (Option Exp) := []
+  g : Option Exp := Option.none
+  p : Option ParamScales
+  ctx : Ctx
+  bound : List (String × List Exp) := []
+
+def oneTerm (terms : List Exp) : RuleM Exp :=
+  match terms with
+  | [t] => pure t
+  | _ => throw s!"expected one term, got {terms.length}"
+
+def optTerm (terms : List Exp) : RuleM (Option Exp) :=
+  match terms with
+  | [] => pure Option.none
+  | ts => some <$> oneTerm ts
+
+def Env.var (env : Env) : Var → RuleM (List Exp)
+  | .sigma => do return (← need env.p "op.param").sigma.toList
+  | .mu => do return (← need env.p "op.param").mu.toList
+  | .grown => do return (← need env.p "op.param").grown.toList
+  | .grad => do return [← need env.g "grad"]
+  | .factor => do return [← need env.ctx.factor "factor"]
+  | .exact => pure env.ctx.exact.toList
+  | .paramFanIn => pure [env.op.paramFanIn]
+  | .paramFanOut => pure [env.op.paramFanOut]
+  | .outputSize => pure [env.op.outputSize]
+  | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
+  | .overSize => do return [← need env.op.over "attrs[over]"]
+  | .routedOutput => pure env.op.routedOutput.toList
+  | .group => pure env.op.group.toList
+  | .activeMembers => match env.op.routedGroup with
+    | 0 => pure env.op.group.toList
+    | 1 => pure env.op.support.toList
+    | _ => throw "invalid grouped routing"
+  | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
+  | .share => pure (shareOf env.op env.ctx.assumptions).toList
+
+def Env.attr (env : Env) : Attr → List Exp
+  | .positions => env.op.positions.toList
+  | .actionPositions => env.op.actionPositions.toList
+  | .backwardActionPositions => env.op.backwardActionPositions.toList
+  | .depth => env.op.depth.toList
+  | .support => env.op.support.toList
+  | .keys => env.op.keys.toList
+
+def Env.str (env : Env) : Str → RuleM String
+  | .lit s => pure s
+  | .var .structure => structureOf env.op env.ctx.assumptions
+  | .var .depthHow => pure (opDepthCoherencePolicy env.op env.ctx.assumptions env.ctx.channel)
+  | .var .gradientScale => pure env.ctx.assumptions.gradientScale
+  | .var .channel => pure env.ctx.channel
+  | .var .fn => pure env.op.fn
+  | .var .normKind => pure env.op.normKind
+
+def Env.flag (env : Env) : Flag → Bool
+  | .hasParam => env.p.isSome
+  | .initCoherent => initCoherent env.op env.ctx.assumptions
+  | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
+  | .selects => env.op.selects
+  | .transpose => env.op.transpose
+  | .normalized => env.op.normalized
+  | .batched => env.op.batched
+  | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
+
+/-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
+def combinations : List (String × List Exp) → List (List (String × Exp))
+  | [] => [[]]
+  | (_, []) :: rest => combinations rest
+  | (name, ts) :: rest => ts.flatMap fun t => (combinations rest).map ((name, t) :: ·)
+
+/-- A claim's terms for every combination of its arguments' terms (`rulelang._claim`). -/
+def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) : RuleM (List Exp) :=
+  (combinations args).foldlM (init := []) fun acc env => do
+    let ts ← if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env
+    return acc ++ ts
+
+def requireAll : List Exp → RuleM Unit
+  | [] => pure ()
+  | t :: ts => do requireLe t Exp.one; requireAll ts
+
+def emitAll (channel : String) : List Exp → RuleM Unit
+  | [] => pure ()
+  | t :: ts => do emit channel t; emitAll channel ts
+
+mutual
+/-- `rulelang.evaluate`: the terms of an expression (their max is its value). -/
+def eval (env : Env) : Expr → RuleM (List Exp)
+  | .input i => do return [← nth env.xs i "xs[i]"]
+  | .change i => do return (← nth env.dxs i "dxs[i]").toList
+  | .var v => env.var v
+  | .attr a => pure (env.attr a)
+  | .unit => pure [Exp.one]
+  | .none => pure []
+  | .sum a b => do
+    let xs ← eval env a
+    let ys ← eval env b
+    return xs.flatMap fun x => ys.map x.add
+  | .sub a b => do
+    let xs ← eval env a
+    let y ← oneTerm (← eval env b)
+    return xs.map (·.sub y)
+  | .scale c name e => do
+    let ts ← eval env e
+    let q ← c.value name
+    return ts.map (·.smul q)
+  | .cat a b => do
+    let xs ← eval env a
+    let ys ← eval env b
+    return xs ++ ys
+  | .maxOf e => do return (Exp.maxList (← eval env e)).toList
+  | .orElse a b => do
+    let xs ← eval env a
+    if xs.isEmpty then eval env b else pure xs
+  | .claim c args present => do claimTerms c (← evalArgs env args) present
+  | .term e i count => do
+    let ts ← eval env e
+    if let some n := count then
+      if ts.length != n then throw s!"term {i}: {ts.length} terms, expected {n}"
+    return [← nth ts i s!"term {i}"]
+  | .ite c a b => do if (← holds env c) then eval env a else eval env b
+  | .case s cases => do evalCase env (← env.str s) cases
+  | .need e what => do
+    let ts ← eval env e
+    if ts.isEmpty then throw s!"missing {what}"
+    return ts
+  | .letE name value body => do
+    let v ← eval env value
+    eval { env with bound := (name, v) :: env.bound } body
+  | .ref name => need ((env.bound.find? (·.1 == name)).map (·.2)) s!"bound {name}"
+  | .require e => do requireAll (← eval env e); return []
+  | .emit channel e => do emitAll channel (← eval env e); return []
+  | .seq effect next => do
+    let _ ← eval env effect
+    eval env next
+  | .updateGains fi fo how positions rank => do
+    let fi ← oneTerm (← eval env fi)
+    let fo ← oneTerm (← eval env fo)
+    let how ← env.str how
+    let positions ← oneTerm (← eval env positions)
+    let rank ← optTerm (← eval env rank)
+    updateGains fi fo how positions rank
+  | .sumGains size how => do sumGains (← oneTerm (← eval env size)) (← env.str how)
+  | .propagationGain fi fo share => do
+    let fi ← oneTerm (← eval env fi)
+    let fo ← oneTerm (← eval env fo)
+    let share ← optTerm (← eval env share)
+    return [← propagationGain fi fo share]
+
+def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
+  | .nil => pure []
+  | .cons name e rest => do
+    let ts ← eval env e
+    return (name, ts) :: (← evalArgs env rest)
+
+/-- The first alternative listing `v` (`rulelang.Case`). -/
+def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
+  | .nil => throw s!"no rule for '{v}'"
+  | .cons values e rest => if values.contains v then eval env e else evalCase env v rest
+
+def holds (env : Env) : Cond → RuleM Bool
+  | .absent e => do return (← eval env e).isEmpty
+  | .flag f => pure (env.flag f)
+  | .strIn s values => do return values.contains (← env.str s)
+  | .le a b => do
+    let x ← oneTerm (← eval env a)
+    let y ← oneTerm (← eval env b)
+    return x.le y
+  | .isMono e => do
+    let _ ← oneTerm (← eval env e)
+    return true
+  | .isOne e => do return (← oneTerm (← eval env e)) == Exp.one
+  | .not c => do return !(← holds env c)
+  | .and a b => do if (← holds env a) then holds env b else pure false
+  | .or a b => do if (← holds env a) then pure true else holds env b
+end
+
+namespace RuleSet
+
+def runForward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
+    RuleM (List Exp) :=
+  eval { op, xs, p, ctx } rs.forward
+
+def runDelta (rs : RuleSet) (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : RuleM (List Exp) :=
+  eval { op, xs, dxs, p, ctx } rs.delta
+
+def runBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales)
+    (factor : Option Exp) (a : Assumptions) : RuleM (List (Option Exp)) :=
+  rs.backward.mapM fun e => do
+    return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor } } e)
+
+def runParamActivation (rs : RuleSet) (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp) :
+    RuleM Exp := do
+  let e ← need rs.paramActivation "a parameter rule"
+  oneTerm (← eval { op, xs, p := Option.none, ctx := { assumptions := a, factor := some factor } } e)
+
+end RuleSet
+
+end TensorEngine.Rules

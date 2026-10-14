@@ -47,12 +47,13 @@ def test_backward_linear_soundness_tracks_model_positions_and_routing():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
-                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
+                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
+                  "position_mean", "spatial_pool"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"position_mean", "spatial_pool"}
+NOT_YET_MODELLED_KINDS: set = set()
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
@@ -206,13 +207,18 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
     ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
      "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
     ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _NO_DECAY_GAP,
+}
+
+# The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
+# (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
+UNEXERCISED_RULE_ARMS = {
+    ("norm", "delta", '(.isMono (.change 0))', "false"): _LP,
+    ("norm", "delta", '(.isOne (.ref "exact"))', "true"): _LP,
+    ("norm", "delta", '(.isOne (.ref "exact"))', "false"): _LP,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

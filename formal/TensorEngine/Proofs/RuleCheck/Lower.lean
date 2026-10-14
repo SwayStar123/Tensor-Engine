@@ -66,7 +66,7 @@ theorem forward_act_relu_lower (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
+  simp [forwardPrim, hk, hf, nth, need, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm

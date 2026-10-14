@@ -33,6 +33,7 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import importlib
@@ -67,6 +68,9 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
+from tensor_engine.primitives.position_mean import conformance_graph as position_mean_graph
+from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
+from tensor_engine.rulelang import semantics, vocabulary
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -183,6 +187,27 @@ def structural() -> Graph:
     return g
 
 
+def zero_init_tied_graph() -> Graph:
+    """A zero-initialised weight also used transposed, on parallel paths (in sequence the two zeros would be an exact
+    saddle): the transposed use's forward reads the transposed fans for the grown size."""
+    g = Graph()
+    d_in, h = g.dim("in", width=1), g.dim("hidden", width=2)
+    x = g.input("x", d_in, encoding="dense")
+    hidden = g.linear(x, h, "V")
+    down = g.linear(g.linear(hidden, d_in, "W", zero_init=True), h, "U")
+    up = g.linear(x, h, "W_t", shared="W")
+    g.loss(g.linear(g.add(g.add(down, up, "both"), hidden, "sum"), g.dim("classes"), "W_out"))
+    return g
+
+
+def l2_norm_gain_graph() -> Graph:
+    """A unit-L2 norm with a gain: its gain's gradient reads the L2 shift."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
+    g.loss(g.linear(g.norm(h, "n", kind="l2"), g.dim("classes"), "W_out"))
+    return g
+
+
 def grouped_routed_graph(*, zero_init: bool = False) -> Graph:
     """A routed broadcast group with independently growing member and support sizes."""
     g = Graph()
@@ -290,6 +315,8 @@ GRAPHS = {
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
+    "frontier_position_mean": position_mean_graph,
+    "frontier_spatial_pool": spatial_pool_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -299,6 +326,8 @@ GRAPHS = {
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
+    "zero_init_tied": zero_init_tied_graph,
+    "l2_norm_gain": l2_norm_gain_graph,
     # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
     # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
     "two_heads": lambda: M.two_heads(),
@@ -344,7 +373,7 @@ ASSUME = {
 
 }
 # also run with every assumption set
-FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_heads",
+FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_heads", "deep_normalized_logit",
         "lookup_growing", "frontier_pool", "frontier_pool_random_bias", "frontier_attnres", "frontier_mix",
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
         "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",
@@ -519,6 +548,20 @@ def _axes(op, *monos) -> list[str]:
     return sorted(found)
 
 
+_RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_attribute_corpus`)
+
+
+@contextlib.contextmanager
+def _rule_window():
+    """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
+    with window(), semantics.record_branches() as taken:
+        try:
+            yield
+        finally:
+            for sink in _RULE_ARMS:
+                sink |= taken
+
+
 def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
     has_factor = "factor" in op.attrs
@@ -530,20 +573,20 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
             fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None),
                           exact=_o(exact))
             if fn == "forward":
-                with window():
+                with _rule_window():
                     out = impl["forward"](op, xs, p, ctx)
             else:
                 fields.update(dxs=_l(dxs))
-                with window():
+                with _rule_window():
                     out = impl["delta"](op, xs, dxs, p, ctx)
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
             fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
-            with window():
+            with _rule_window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
             fields.update(factor=_m(factor))
-            with window():
+            with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         expected = ERROR
@@ -871,7 +914,7 @@ def collected():
     """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    queries, failed, arms, _ = _attribute_corpus()
+    queries, failed, arms, *_ = _attribute_corpus()
     return queries, failed, arms
 
 
@@ -885,7 +928,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
+    assert {"rules.py", "attend.py", "dropout.py", "pool.py"} <= files, files
     missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
     unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
     assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
@@ -894,6 +937,28 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
     assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
     assert all(UNEXERCISED_BRANCHES.values())
+
+
+def test_every_rule_set_branch_is_exercised():
+    """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
+    answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
+    rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them."""
+    from tensor_engine.rulelang.lean import arms, rule_sets
+    from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
+    owners: dict = {}
+    for rs in rule_sets():
+        for (_, direction, node, arm), (name, _, text, _) in arms(rs).items():
+            names, _ = owners.get((direction, node, arm), ((), text))
+            owners[direction, node, arm] = (names + (name,), text)
+    labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
+    taken = {key[1:] for key in _attribute_corpus()[4]}
+    assert taken <= set(labels)
+    missing = {labels[key] for key in set(labels) - taken}
+    unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))
+    assert not unlisted, "rule-set branches no differential query reaches:\n" + "\n".join(map(str, unlisted))
+    stale = sorted(set(UNEXERCISED_RULE_ARMS) - missing)
+    assert not stale, f"UNEXERCISED_RULE_ARMS lists arms that are exercised or gone: {stale}"
+    assert all(UNEXERCISED_RULE_ARMS.values())
 
 
 @pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
@@ -1008,7 +1073,7 @@ def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in queries())
     assert any(" cc=- " in q and " kind=expand " in q for q in queries()), "no copy sum without a common part"
     with monkeypatch.context() as m:
-        m.setattr(rules, "pick_copy_sum", lambda terms, a, name: terms[0])       # every sum read as having a common part
+        m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
         assert _mismatches(queries())
     from tensor_engine.primitives import residual
     with monkeypatch.context() as m:
@@ -1273,6 +1338,9 @@ def _frontier_variant_queries() -> dict:
         dxs = [None] * len(xs)
         dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
         queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
+    # a lerp's step gradient at init (no derivation evaluates a lerp graph at that gradient scale)
+    queries.update(_direct_query(M.hdit_graph(), "lerp", "param_activation",
+                                 [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(1, 5))], assumptions=init))
     return queries
 
 
@@ -1650,6 +1718,8 @@ def _attribute_corpus():
         return result
 
     module._call = record
+    rule_arms: set = set()
+    _RULE_ARMS.append(rule_arms)
     try:
         if HAVE_MONITORING:
             modules, functions = recorder_scope()
@@ -1661,12 +1731,13 @@ def _attribute_corpus():
             arms = None
     finally:
         module._call = real
-    return queries, failed, arms, tuple(calls.values())
+        _RULE_ARMS.remove(rule_arms)
+    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms)
 
 
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries, _, _, calls = _attribute_corpus()
+    queries, _, _, calls, _ = _attribute_corpus()
     assert _attribute_corpus() is _attribute_corpus()
     assert collected()[0] is queries
     assumptions = [args[-2] for args, _ in calls]
@@ -1808,10 +1879,10 @@ def _assert_attribute_encoding(witnesses):
 
 
 def _isolated_attribute_corpus():
-    queries, failed, arms, calls = _attribute_corpus()
+    queries, failed, arms, calls, rule_arms = _attribute_corpus()
     isolated_calls = tuple((args, {owner: set(attrs) for owner, attrs in reads.items()})
                            for args, reads in calls)
-    return queries, list(failed), arms, isolated_calls
+    return queries, list(failed), arms, isolated_calls, rule_arms
 
 
 def _isolated_attribute_supplemental_calls():
@@ -2017,9 +2088,7 @@ def test_attribute_witness_search_restores_owner_attributes():
 
 @pytest.mark.slow
 def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
-    from tensor_engine.primitives import linear
-
-    real = linear._rank
+    real = rules.update_rank
 
     def rank(op, assumptions):
         cap = real(op, assumptions)
@@ -2027,7 +2096,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
             return cap + op.attrs.get("helper_finite_rank", Mono())
         return cap
 
-    monkeypatch.setattr(linear, "_rank", rank)
+    monkeypatch.setattr(rules, "update_rank", rank)
     witnesses = _attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
@@ -2039,9 +2108,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
 
 @pytest.mark.slow
 def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
-    from tensor_engine.primitives import linear
-
-    real = linear._structure
+    real = rules.param_structure
 
     def structure(op, assumptions):
         if op.kind == "linear" and assumptions.gradient_scale == "init":
@@ -2049,7 +2116,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
             return "aligned" if extra == Mono() else "flat"
         return real(op, assumptions)
 
-    monkeypatch.setattr(linear, "_structure", structure)
+    monkeypatch.setattr(rules, "param_structure", structure)
     witnesses = _attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
@@ -2061,11 +2128,10 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
 @pytest.mark.slow
 @pytest.mark.parametrize("access", ("get", "subscript", "contains"))
 def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
-    from tensor_engine.primitives import linear
+    real = vocabulary.VARS["param_fan_in"]
 
-    real = linear._positions
-
-    def positions(op):
+    def fan_in(env):
+        op = env.op
         if access == "get":
             extra = op.attrs.get("helper_only", Mono())
         elif access == "subscript":
@@ -2075,9 +2141,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
                 extra = Mono()
         else:
             extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
-        return real(op) + extra
+        return real(env) + extra
 
-    monkeypatch.setattr(linear, "_positions", positions)
+    monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
             _attribute_encoding_witnesses()
@@ -2303,10 +2369,10 @@ def _lookup_queries() -> dict:
 def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
     sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""
-    from tensor_engine.primitives import linear
+    from tensor_engine import param_geometry
     assert not _mismatches(_lookup_queries())
     with monkeypatch.context() as m:
-        m.setattr(linear, "_selects", lambda op: False)
+        patch_everywhere(m, "is_lookup_input", param_geometry.is_lookup_input, lambda t: False)
         assert _mismatches(_lookup_queries())
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))

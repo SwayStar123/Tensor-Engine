@@ -3,6 +3,7 @@ import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Rule
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false

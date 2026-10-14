@@ -6,17 +6,15 @@ to the input's (or at the same place counted from the right) repeats it (each fe
 torch.repeat_interleave), any other output dim is a new axis of copies."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor
+from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import Primitive
 
 
 class Expand(Primitive):
     kind = "expand"
     equivariant = True
-
-    claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("expand",)
 
@@ -27,18 +25,13 @@ class Expand(Primitive):
         return graph._op(Expand.kind, (x,), dims, name)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return EXPAND_FORWARD.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(EXPAND_FORWARD, x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
-        # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
-        copies = op.output.size - op.inputs[0].size
-        terms = BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g)
-        return [rules.pick_copy_sum(terms, a, op.output.name)]
+    # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
+    # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
+    rule_set = rulelang.RuleSet(
+        "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
+        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")),
+                                  mean=G, noise=G), Flag("copy_common")),))
+    claims = rule_set.claims()
 
     def carried(self, op):
         return op.inputs

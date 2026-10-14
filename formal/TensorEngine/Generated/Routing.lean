@@ -81,7 +81,7 @@ def sparse_rms_scaling : Prop :=
 
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient; the members' grown parts act along the shared input's directions, so their contributions are aligned.
-    Read by (generated): primitives.linear.sparse_grown, primitives.grouped.Grouped. -/
+    Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
@@ -94,7 +94,7 @@ def sparse_aligned_sum_scaling : Prop :=
 
 /-- softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z), as executed. Per entry: softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). The output's scale is O(1) (exponent 0) whatever the input's scale, like the sigmoid's: softplus 0 = log 2, it does not shrink with a small input. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Real.log (1 + Real.exp z) ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Real.log (1 + Real.exp z) ∧
@@ -111,7 +111,7 @@ def act_softplus_forward_scaling : Prop :=
 
 /-- softplus is 1-Lipschitz (its derivative is the sigmoid, in (0, 1)) and sqrt_softplus is 1/2-Lipschitz (its derivative sigmoid z / (2 sqrt(softplus z)) is at most sqrt(sigmoid z) / 2 <= 1/2, because softplus z >= sigmoid z: log(1 + u) >= u / (1 + u)). Hence for every x and change d: sum_i (softplus(x_i + d_i) - softplus x_i)^2 <= sum_i d_i^2 and the same with (1/2)^2 for sqrt_softplus. Deterministic. The delta rule's [dx] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_softplus_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2 ≤ ∑ i, d i ^ 2 ∧
@@ -124,7 +124,7 @@ def act_softplus_lipschitz_scaling : Prop :=
 
 /-- The derivatives as executed: softplus' z = 1 / (1 + e^-z) in (0, 1] and sqrt_softplus' z = softplus' z / (2 sqrt(softplus z)) in (0, 1/2] (HasDerivAt). So the backward map dy -> dy f'(x) obeys sum_i (dy_i f'(x_i))^2 <= c^2 sum_i dy_i^2 with c = 1, 1/2. Deterministic. The rule's [g] is an upper bound, attained where f' is bounded below on the input's range (an O(1) input).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).
-    Read by (generated): primitives.act.Act. -/
+    Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_softplus_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt (fun t => Real.log (1 + Real.exp t)) (1 / (1 + Real.exp (-z))) z ∧
       0 < 1 / (1 + Real.exp (-z)) ∧ 1 / (1 + Real.exp (-z)) ≤ 1) ∧

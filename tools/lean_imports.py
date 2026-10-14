@@ -2,8 +2,9 @@
 constants each declaration uses.
 
 A module needs the modules defining the project constants its declarations use, plus what proof terms do not record:
-the modules of rfl `@[simp]` lemmas about constants it uses (`simp` applies them definitionally) and of the names in
-its simp-family argument lists and `unfold`s (they must resolve even when unused). Its project imports must be exactly
+the modules of rfl `@[simp]` lemmas about constants it uses (`simp` applies them definitionally), of `attribute [simp]`
+declarations on constants it uses (its simp calls may unfold them), and of the names in its simp-family argument lists
+and `unfold`s (they must resolve even when unused). Its project imports must be exactly
 these, transitively reduced: importing a module only to pass a needed one through rebuilds it whenever the larger
 module changes. Areas' proof roots (they also gather what `Axioms/<Area>` checks) and modules without declarations
 are not checked; generated modules are reported, to be fixed in their source.
@@ -40,6 +41,7 @@ PRIVATE = re.compile(r"^_private\.[\w.']+?\.0\.")
 SIMP_ARGS = re.compile(r"\b(?:simp|simp_all|dsimp|simp_rw|norm_num|field_simp|simpa)[?!]?\b[^\[\n]*\[([^\]]*)\]"
                        r"|\b(?:unfold|delta)\s+([^\n]*?)(?:\s+at\b|$)", re.M)
 IDENT = re.compile(r"[A-Za-z_][\w.'₀-₉]*")
+SIMP_ATTRIBUTE = re.compile(r"^attribute\s+\[simp\]\s+((?:[^\n]*\n?)(?:[ \t]+[^\n]*\n?)*)", re.M)
 
 
 def modules() -> dict[str, Path]:
@@ -133,12 +135,21 @@ def needed(uses: Uses, paths: dict[str, Path], closure) -> dict[str, set[str]]:
             if "@[simp" in head and re.search(r":=\s*(by\s+)?rfl\b", text):
                 rfl_simp.append(c)
     decl = {c for c in uses.module if uses.owner(c) == c}
+    attributed = defaultdict(set)    # constant -> modules declaring it `simp` after the fact
+    for module, lines in sources.items():
+        text = "\n".join(lines)
+        prefixes = scopes(text)
+        for names in SIMP_ATTRIBUTE.findall(text):
+            for name in IDENT.findall(names):
+                attributed.update({c: attributed[c] | {module} for prefix in prefixes
+                                   if (c := f"{prefix}.{name}" if prefix else name) in decl})
     for m in out:
         reach = closure(m)
         for lemma in rfl_simp:
             home = uses.module[lemma]
             if home in reach and uses.uses(lemma) & used[m]:
                 out[m].add(home)
+        out[m] |= {home for c in used[m] for home in attributed.get(c, ()) if home in reach}
         text = "\n".join(sources.get(m, []))
         prefixes = scopes(text)
         for args in SIMP_ARGS.findall(text):

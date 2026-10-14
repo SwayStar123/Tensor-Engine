@@ -1,10 +1,6 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
-import TensorEngine.Rules.Claims.ActLipschitz
-import TensorEngine.Rules.Claims.ActSoftplusLipschitz
-import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
-import TensorEngine.Rules.Claims.BoundedInput
 import TensorEngine.Rules.Claims.DeltaRuleStateBound
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
@@ -12,20 +8,12 @@ import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.DoublyStochasticContraction
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.DropoutNoise
-import TensorEngine.Rules.Claims.ExpandForward
-import TensorEngine.Rules.Claims.GainDelta
-import TensorEngine.Rules.Claims.GainForward
 import TensorEngine.Rules.Claims.HyperStreamDeviation
-import TensorEngine.Rules.Claims.KeymaskRestriction
-import TensorEngine.Rules.Claims.LerpDelta
-import TensorEngine.Rules.Claims.ReshapeForward
-import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
 import TensorEngine.Rules.Claims.SinkhornStepDerivative
-import TensorEngine.Rules.Claims.SoftmaxDerivative
-import TensorEngine.Rules.Read
+import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 
@@ -35,79 +23,19 @@ open Claims
     change in this channel). -/
 def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     RuleM (List Exp) := do
+  if let some rs := Gen.deltaRules op.kind then return ← rs.runDelta op xs dxs p ctx
   let a := ctx.assumptions
   let x ← nth xs 0 "xs[0]"
   let dx ← nth dxs 0 "dxs[0]"
   let mu := p.bind (·.mu)
   let kind := op.kind
-  if kind == "linear" || kind == "grouped" then
-    let (fi, fo) := fans op
-    let k ← ctxFactor ctx
-    let p ← need p "op.param"
-    let updates := (← updateGains fi fo (← structureOf op a) (positionsOf op) (← rankOf op a)).map (·.add k)
-    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo (shareOf op a)), dx, some k]
-    if ctx.channel == "shared" then
-      if let some r := random then
-        emit "local" r
-        random := none
-    return keep (updates.map (fun u => sumOpt [mu, some u, some x]) ++ [random]
-                 ++ updates.map (fun u => sumOpt [p.grown, some u, dx]))
-  if kind == "bias" then return ← ADD_BOUND.present [("a", dx), ("b", mu)]
-  if kind == "act" then
-    if let some d := dx then
-      if BOUNDED_INPUT.contains op.fn then bounded d
-    let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_LIPSCHITZ else ACT_LIPSCHITZ
-    return ← claim.present [("dx", dx)]
-  if kind == "norm" then
-    let xExact ← need ctx.exact "ctx.exact"
-    let gain ← normOutput op p
-    -- the relative change if it is below the saturated bound on every axis, else the saturated bound
-    let change := dx.map fun d =>
-      let relative := (gain.add d).sub xExact
-      if relative.le gain then relative else gain
-    return keep [change, mu]
-  if kind == "add" then return ← ADD_BOUND.present [("a", dx), ("b", ← nth dxs 1 "dxs[1]")]
-  if kind == "gain" then
-    let p ← need p "op.param"
-    return ← GAIN_DELTA.present [("sigma", p.sigma), ("dx", dx), ("mu", mu), ("x", some x), ("grown", p.grown)]
-  if kind == "lerp" then
-    let p ← need p "op.param"
-    return ← LERP_DELTA.present [("da", dx), ("db", ← nth dxs 1 "dxs[1]"), ("sigma", p.sigma), ("mu", mu),
-                                 ("a", some x), ("b", some (← nth xs 1 "xs[1]")), ("grown", p.grown)]
-  if kind == "offset" then return ← ADD_BOUND.present [("a", dx)]
-  if kind == "mul" then return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") Exp.one
-  if kind == "scale" then return ← GAIN_FORWARD.present [("sigma", some (← ctxFactor ctx)), ("x", dx)]
-  if kind == "rope" then
-    match dx with
-    | none => return []
-    | some d => return ← ROPE_ROTATION.exponent [("x", d)]
-  if kind == "stream" then return keep [dx]
-  if kind == "reshape" then return ← RESHAPE_FORWARD.present [("x", dx)]
-  if kind == "expand" then return ← EXPAND_FORWARD.present [("x", dx)]
   if kind == "concat" then return ← concat op dxs
   if kind == "contract" then
     let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "softmax" then
-    if let some d := dx then bounded d
-    match dx with
-    | none => return []
-    | some d => return ← SOFTMAX_DERIVATIVE.exponent [("v", d), ("keys", ← need op.keys "attrs[keys]")]
   if kind == "attend" then
     let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
     return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
-  if kind == "residual" then
-    let streamChange := dx
-    let branchChange ← nth dxs 1 "dxs[1]"
-    let how := opDepthCoherencePolicy op a ctx.channel
-    let overDepth ← sumGains (← need op.depth "attrs[depth]") how Exp.one
-    let factor ← ctxFactor ctx
-    let k ← residualFactor op p factor
-    let own := match mu with
-      | none => []
-      | some m => overDepth.flatMap fun gain => xs.map fun x' =>
-        sumOpt [some factor, some m, some gain, some x']
-    return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
   if kind == "dropout" then
     let r ← ctxFactor ctx
     if noiseChannels.contains ctx.channel then
@@ -125,8 +53,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
     let w ← nth weight 0 "weight"
     return keep [dx.map fun d => d.add w]
-  if kind == "stop_gradient" then return keep [dx]
-  if kind == "keymask" then return ← KEYMASK_RESTRICTION.present [("x", dx)]
   if kind == "pool" then
     let dz ← nth dxs 1 "dxs[1]"
     let db := p.bind (·.mu)

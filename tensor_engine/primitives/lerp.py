@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
-from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
-from ..exponents import ONE, mono_max
+from .. import provenance, rulelang
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, claim, pick, present
 from .base import Primitive
+
+
+# the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
+TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 
 class Lerp(Primitive):
     kind = "lerp"
     sums_operands = True
-
-    claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("lerp",)
 
@@ -28,22 +30,14 @@ class Lerp(Primitive):
                          uses=graph._parameter_uses(a, dims, name=param_name))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        (a, b), (da, db) = xs, dxs
-        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu, a=a, b=b,
-                              grown=p.grown)
-
-    def backward(self, op, xs, g, p, factor, a):
-        # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
-        (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
-        return [g.max(to_end), to_end]
-
-    def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
-                                                        noise=ONE), a)
+    rule_set = rulelang.RuleSet(
+        "lerp", forward=claim("LERP_FORWARD", a=X, b=Input(1), sigma=SIGMA),
+        delta=present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
+                      grown=Var("grown")),
+        backward=(MaxOf(Cat(G, TO_END)), TO_END),
+        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
+                                    noise=ONE_)))
+    claims = rule_set.claims()
 
     def carried(self, op):
         return op.inputs

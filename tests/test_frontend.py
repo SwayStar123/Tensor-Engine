@@ -18,6 +18,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.linear import read_fans
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -4166,7 +4167,7 @@ def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parame
     assert [traced.base_sizes[d.name] for d in expand.inputs[0].dims] == [1]
     assert [traced.base_sizes[d.name] for d in expand.output.dims] == [3]
     gain = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
-    assert traced.graph.fans(gain) == (Mono(), Mono())
+    assert read_fans(gain) == (Mono(), Mono())
     model = Model(4)
     inputs = (torch.randn(2, 1),)
     gm = _symbolic_trace(model, inputs)
@@ -4199,11 +4200,11 @@ def test_functional_linear_maps_only_last_feature_axis(check, bias):
     assert [traced.base_sizes[d.name] for d in p.in_dims] == [4]
     assert [traced.base_sizes[d.name] for d in p.out_dims] == [6]
     linear = next(op for op in traced.graph.ops if op.param is p)
-    assert traced.graph.fans(linear) == (Mono(), n(1))
+    assert read_fans(linear) == (Mono(), n(1))
     assert [traced.base_sizes[d.name] for d in linear.output.dims] == [2, 3, 6]
     assert linear.attrs["uses"] == Mono.of(head_a=1, head_b=1)
     downstream = next(op for op in traced.graph.ops if op.param is traced.graph.params["read"])
-    assert traced.graph.fans(downstream) == (n(1), Mono())
+    assert read_fans(downstream) == (n(1), Mono())
     assert [traced.base_sizes[d.name] for d in downstream.output.dims] == [2, 3, 2]
     model = Model(6, 2, 3)
     inputs = example(model)

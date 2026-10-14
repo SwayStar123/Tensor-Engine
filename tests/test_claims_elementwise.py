@@ -23,7 +23,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.primitives.norm import l2_shift as _l2_shift
+from tests.test_claims_norm import _l2_shift
 from tests.patching import patch_claim
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
 
@@ -34,6 +34,12 @@ DX, DY = Mono.of(width=F(-1, 2), depth=F(1, 7)), Mono.of(width=F(1, 5))
 G = Mono.of(width=F(-1, 2), depth=F(1, 5))
 SIGMA, MU = Mono.of(width=F(-1, 4)), Mono.of(width=F(-1, 3), depth=F(-1, 6))
 TRAINING, INIT = rules.Assumptions(), rules.Assumptions(gradient_scale="init")
+
+
+def _copies(op):
+    """The dims a vector parameter of ``op`` is shared across, read off the graph (not the rule's `COPIES`)."""
+    return op.output.size - op.param.fan_out
+
 
 
 def _with_terms(claim, terms):
@@ -265,22 +271,22 @@ def test_claim_exponent_equals_rule_backward():
 
 def test_claim_exponent_equals_rule_param_activation():
     for assumptions, index in ((TRAINING, 0), (INIT, 1)):
-        copies = rules._broadcast(BIAS_OP)
+        copies = _copies(BIAS_OP)
         assert copies != ONE and copies == Mono.of(width=1)
         assert rules.param_activation(BIAS_OP, [X], assumptions) == \
             BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=ONE, noise=ONE)[index]
-        copies = rules._broadcast(GAIN_OP)
+        copies = _copies(GAIN_OP)
         assert rules.param_activation(GAIN_OP, [X], assumptions) == \
             GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[index]
         assert rules.param_activation(LERP_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
+            copies=_copies(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
         assert rules.param_activation(NORMALIZED_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
+            copies=_copies(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
     # a norm's gain: the normalised input's entry scale (1 for an RMSNorm)
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
-                and rules._broadcast(op) != ONE)
+                and _copies(op) != ONE)
     assert rules.param_activation(norm, [X], TRAINING) == GAIN_PARAM_GRADIENT.exponent(
-        copies=rules._broadcast(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
+        copies=_copies(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
 
 
 # ----- (b) the rule computes from the claim (fail until the rule reads rules.<CLAIM>) --------------------------------------
@@ -376,7 +382,7 @@ def test_gain_delta_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", _scaled(BROADCAST_BACKWARD_SUM, 0, "copies", 2))
-    copies = rules._broadcast(BIAS_OP)
+    copies = _copies(BIAS_OP)
     assert rules.param_activation(BIAS_OP, [X], TRAINING) == copies * 2
     big = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
     assert rules.backward(EXPAND_OP, [X], G, None, None, TRAINING) == [G + big * 2]
@@ -385,7 +391,7 @@ def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", _scaled(GAIN_PARAM_GRADIENT, 0, "copies", 2))
-    assert rules.param_activation(GAIN_OP, [X], TRAINING) == X + rules._broadcast(GAIN_OP) * 2
+    assert rules.param_activation(GAIN_OP, [X], TRAINING) == X + _copies(GAIN_OP) * 2
 
 
 # needs rule integration

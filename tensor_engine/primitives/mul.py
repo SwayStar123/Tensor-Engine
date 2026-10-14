@@ -1,18 +1,16 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
-from .. import provenance, rules
-from ..claims import MUL_BACKWARD, MUL_FORWARD
-from ..exponents import ONE, mono_max
+from .. import provenance, rulelang
+from ..exponents import mono_max
 from ..graph import Graph, Tensor
+from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import Primitive
 
 
 class Mul(Primitive):
     kind = "mul"
     equivariant = True
-
-    claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     builders = ("mul",)
 
@@ -23,14 +21,12 @@ class Mul(Primitive):
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return MUL_FORWARD.exponent(a=xs[0], b=xs[1])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
+    # its change: da b + a db + da db (claims.MUL_DELTA)
+    rule_set = rulelang.RuleSet(
+        "mul", forward=claim("MUL_FORWARD", a=X, b=Input(1)),
+        delta=present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)),
+        backward=(claim("MUL_BACKWARD", g=G, other=Input(1)), claim("MUL_BACKWARD", g=G, other=X)))
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0, 1)

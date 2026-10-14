@@ -1,5 +1,5 @@
 """Fixed-count position means: scale-preserving linear reductions."""
-from .. import rules
+from .. import rulelang
 from .base import POSITION, Primitive, passes
 
 
@@ -39,14 +39,7 @@ class PositionMean(Primitive):
         return graph._op(PositionMean.kind, (x,), x.dims, name, mean_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced)
 
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.identity("position_mean")
 
     def homogeneous(self, op):
         return (0,)

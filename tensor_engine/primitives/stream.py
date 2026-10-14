@@ -1,7 +1,7 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
-from .. import rules
+from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from .base import Primitive
@@ -11,8 +11,6 @@ class Stream(Primitive):
     kind = "stream"
     equivariant = True
     stream_role = "start"
-
-    claims = ()
 
     builders = ("stream",)
 
@@ -27,14 +25,7 @@ class Stream(Primitive):
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.identity("stream")
 
     def stream_depth(self, op):
         return op.attrs["depth"]

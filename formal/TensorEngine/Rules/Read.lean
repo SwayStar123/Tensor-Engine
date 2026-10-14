@@ -1,10 +1,7 @@
-/- The rule model's readers of an op and its context (structure, positions, rank, fans, the norms' output,
-   concatenation, multipliers) and the stated depth-coherence policy. Lean core only. -/
+/- The rule model's readers of an op and its context (structure, positions, rank, concatenation, multipliers) and
+   the stated depth-coherence policy. Lean core only. -/
 import TensorEngine.Rules.Claims.ConcatForward
-import TensorEngine.Rules.Claims.L2NormOutput
-import TensorEngine.Rules.Claims.LinearLookup
 import TensorEngine.Rules.Claims.MulDelta
-import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Gains
 import TensorEngine.Rules.Op
@@ -61,32 +58,6 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   | some (_, s) => s
   | none => a.propagation.default
 
-/-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/
-def lookupFanIn : Rat := ((LINEAR_LOOKUP.constants.find? (·.1 == "fan_in")).map (·.2)).getD 0
-
-/-- `primitives.linear.read_fans`: `Graph.fans` (fan_in, fan_out) as used, with a lookup's (a one-hot graph input's)
-    fan-in replaced by the one nonzero term of its sum. -/
-def fans (op : OpInfo) : Exp × Exp :=
-  let (fi, fo) := if op.transpose then (op.paramFanOut, op.paramFanIn) else (op.paramFanIn, op.paramFanOut)
-  if op.selects then (fi.smul lookupFanIn, fo) else (fi, fo)
-
-/-- `rules._l2_shift`. -/
-def l2Shift (op : OpInfo) : RuleM Exp := do
-  if op.kind == "norm" && op.normKind == "l2" then
-    match ← L2_NORM_OUTPUT.exponent [("gain", Exp.one), ("size", ← need op.over "attrs[over]")] with
-    | [s] => return s
-    | _ => throw "l2 shift: not one term"
-  return Exp.one
-
-/-- `rules._norm_output`. -/
-def normOutput (op : OpInfo) (p : Option ParamScales) : RuleM Exp := do
-  let gain ← match p with
-    | some p => need p.sigma "the norm gain's sigma"
-    | none => pure Exp.one
-  match ← RMS_NORM_OUTPUT.exponent [("gain", gain)] with
-  | [out] => return out.add (← l2Shift op)
-  | _ => throw "norm output: not one term"
-
 /-- `rules.concat_total`: the largest part's size, which must be one of the parts' sizes. -/
 def concatTotal (op : OpInfo) : RuleM Exp := do
   let total ← maxOf op.inputSizes
@@ -124,11 +95,6 @@ def copyCommonAt (a : Assumptions) (name : String) : Bool :=
   | none => true
   | some l => l.contains name
 
-/-- `rules.pick_copy_sum`: the coherent term of a sum over copies when training has built a common part of the copies'
-    gradients (`copyCommonAt`) and the gradient scale is the training one, else the CLT term. -/
-def pickCopySum (terms : List Exp) (a : Assumptions) (name : String) : RuleM Exp :=
-  need (if copyCommonAt a name && a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
-
 /-- `rules._product_delta` (claims.MUL_DELTA). -/
 def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
@@ -140,13 +106,6 @@ def routeWeights (op : OpInfo) (score : Exp) : RuleM (Exp × Option Exp) := do
   let terms ← ROUTE_NORMALIZER.exponent [("top", ← need op.top "attrs[top]"), ("score", score)]
   let normalizer ← need terms[0]? "normalizer"
   return (score.sub normalizer, some normalizer)
-
-/-- `rules._residual_factor`. -/
-def residualFactor (op : OpInfo) (p : Option ParamScales) (factor : Exp) : RuleM Exp := do
-  if op.normalized then
-    let p ← need p "the residual's step parameter"
-    return factor.add (← need p.sigma "the step's sigma")
-  return factor
 
 def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
 

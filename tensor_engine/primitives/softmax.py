@@ -5,21 +5,20 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..assumptions import SPREAD_ATTENTION
-from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
+from ..rulelang import DX, G, NOTHING, X, Absent, Attr, Do, If, Need, Require, claim
 from .base import KEYS, Primitive, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
+VISIBLE = Need(Attr("keys"), "attrs[keys]")
 
 
 class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
-
-    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
 
     builders = ("softmax",)
 
@@ -33,24 +32,17 @@ class Softmax(Primitive):
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
+    rule_set = rulelang.RuleSet(
+        "softmax",
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
-        return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        dx = dxs[0]
-        if dx is not None:
-            rules._bounded(ctx, op, dx, "input change")
+        forward=Do(Require(X, "input of {kind} {name} must be O(1)"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
         # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
+        delta=If(Absent(DX), NOTHING, Do(Require(DX, "input change of {kind} {name} must be O(1)"),
+                                         claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
-        return [] if dx is None else SOFTMAX_DERIVATIVE.exponent(v=dx, keys=op.attrs["keys"])
-
-    def backward(self, op, xs, g, p, factor, a):
-        # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
-        # gives O(v)
-        return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
+        backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
+    claims = rule_set.claims()
 
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)

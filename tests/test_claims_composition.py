@@ -25,7 +25,6 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Mono, derive_for, rules
 from tensor_engine.claims import (ACT_RELU_FORWARD, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD, MLP_INIT_BACKWARD,
                                   MLP_INIT_FORWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD,
                                   RESIDUAL_STREAM_FILTRATION, RMS_NORM_OUTPUT)
-from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
@@ -80,7 +79,7 @@ def test_engine_forward_scales_equal_composed_claim(depth, optimizer, assumption
     with the engine's own sigmas, fans, factors and input scale (linear_init_forward -> relu -> linear)."""
     d, pairs = _layer_pairs(depth, optimizer, assumptions)
     for l1, l2 in pairs:
-        (fan_in, _), (fan_mid, _) = Graph.fans(l1), Graph.fans(l2)
+        (fan_in, _), (fan_mid, _) = read_fans(l1), read_fans(l2)
         (claim,) = MLP_INIT_FORWARD.exponent(
             sigma2=d.params[l2.param.name].sigma, fan_mid=fan_mid, sigma1=d.params[l1.param.name].sigma,
             fan_in=fan_in, x=d.forward[l1.inputs[0].name], factor1=_factor(d, l1), factor2=_factor(d, l2))
@@ -95,7 +94,7 @@ def test_engine_init_gradients_equal_composed_claim(depth, optimizer):
     (linear_backward_random -> relu backward -> linear_backward_random)."""
     d, pairs = _layer_pairs(depth, optimizer, Assumptions(gradient_scale="init"))
     for l1, l2 in pairs:
-        (_, fan_mid), (_, fan_out) = Graph.fans(l1), Graph.fans(l2)
+        (_, fan_mid), (_, fan_out) = read_fans(l1), read_fans(l2)
         (claim,) = MLP_INIT_BACKWARD.exponent(
             sigma1=d.params[l1.param.name].sigma, fan_mid=fan_mid, sigma2=d.params[l2.param.name].sigma,
             fan_out=fan_out, g=d.grad[l2.output.name], factor1=_factor(d, l1), factor2=_factor(d, l2))
@@ -107,7 +106,7 @@ def test_training_gradients_are_at_least_the_init_reading():
     be larger than the init reading; at the network input of a 1-hidden-layer MLP it is (the init hypothesis,
     dy independent of the weights, is exactly what training breaks)."""
     d, ((l1, l2),) = _layer_pairs(1, ADAM, Assumptions())
-    (_, fan_mid), (_, fan_out) = Graph.fans(l1), Graph.fans(l2)
+    (_, fan_mid), (_, fan_out) = read_fans(l1), read_fans(l2)
     (claim,) = MLP_INIT_BACKWARD.exponent(
         sigma1=d.params[l1.param.name].sigma, fan_mid=fan_mid, sigma2=d.params[l2.param.name].sigma,
         fan_out=fan_out, g=d.grad[l2.output.name], factor1=_factor(d, l1), factor2=_factor(d, l2))
@@ -209,6 +208,7 @@ import torch  # noqa: E402
 
 from tensor_engine import torch_ops
 from tensor_engine.claims import DEEP_MLP_INIT, RESIDUAL_ATTENTION_STREAM, RESIDUAL_MLP_STREAM  # noqa: E402
+from tensor_engine.primitives.linear import read_fans
 
 DT = torch.float64
 

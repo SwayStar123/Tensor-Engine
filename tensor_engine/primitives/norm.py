@@ -4,14 +4,21 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rules
+from .. import rulelang
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
-from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono
-from ..graph import Dim, Graph, Tensor, total_size
+from ..graph import Dim, Graph, Tensor
+from ..rulelang import (DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, IsMono, IsOne, Le, Let, Need, Ref, Str, Sub,
+                        Sum, Term, Var, claim, pick, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
+
+HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
+GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
+# a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
+L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
+# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
+OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
 
 def _eps(op, ctx):
@@ -29,7 +36,29 @@ class Norm(Primitive):
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
                       "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"))
 
-    claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
+    rule_set = rulelang.RuleSet(
+        "norm",
+        forward=OUTPUT,
+        # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
+        # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
+        # output bounds any change of it): the relative change where it is below that on every axis, else the
+        # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
+        # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
+        # the relative change for an input at unit scale, else the saturated bound.
+        delta=Let("exact", Var("exact"), Let("gain", OUTPUT, Cat(
+            If(Absent(DX), NOTHING,
+               If(IsMono(DX), Let("relative", Sub(Sum(Ref("gain"), DX), Ref("exact")),
+                                  If(Le(Ref("relative"), Ref("gain")), Ref("relative"), Ref("gain"))),
+                  If(IsOne(Ref("exact")), Sum(Ref("gain"), DX), Ref("gain")))),
+            If(HAS_GAIN, Var("mu"), NOTHING)))),
+        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
+        # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
+        backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
+                     claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
+        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
+        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=Sub(Var("output_size"), Var("param_fan_out")),
+                                    x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     builders = ("norm",)
 
@@ -58,42 +87,6 @@ class Norm(Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return [_output(op, p)]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # A norm divides by its input's scale, so it passes on the *relative* change.
-        # Using that needs the input scale exactly, not just an upper bound.
-        # Its output lies on a sphere, so the change saturates at a full rotation.
-        dx = dxs[0]
-        x_exact = ctx.exact(op, xs[0])
-        gain = _output(op, p)            # also bounds any change of the output (claims.RMS_NORM_OUTPUT)
-        if dx is None:
-            change = None
-        elif isinstance(dx, Mono):
-            relative = gain + dx - x_exact
-            # the min of two power laws is a power law only when they are ordered on every axis; otherwise read
-            # the saturated bound (a componentwise min would under-estimate on rays where both axes grow)
-            change = relative if relative.le(gain) else gain
-        elif x_exact == ONE:
-            change = gain + dx
-        else:
-            change = gain   # LP with an input not at unit scale: use the saturated bound
-        return rules._keep(change, p.mu if p else None)
-
-    def backward(self, op, xs, g, p, factor, a):
-        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
-        # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
-        gain = p.sigma if p else ONE
-        if op.attrs.get("norm_kind") == "l2":
-            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
-        return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
-
-    def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
-                                                        noise=ONE), a)
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
@@ -222,18 +215,3 @@ def _feature_statistics(op) -> None:
     """Prediction and first-step coefficients currently require feature statistics."""
     if op.attrs.get("stats", "features") != "features":
         raise NotImplementedError(f"norm {op.output.name} with {op.attrs['stats']} statistics")
-
-
-def l2_shift(op) -> Mono:
-    """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). (Also read as `rules._l2_shift`.)"""
-    if op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
-        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=total_size(op.attrs["over"]))
-        return shift
-    return ONE
-
-
-def _output(op, p):
-    """Output scale of a norm: its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion for
-    an "l2" norm."""
-    (out,) = RMS_NORM_OUTPUT.exponent(gain=p.sigma if p else ONE)
-    return out + l2_shift(op)

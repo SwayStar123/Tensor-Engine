@@ -4,6 +4,7 @@
    about the first part that needs its own checks to hold (`forward_residual_sound`) gets them from the whole run's. -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
@@ -83,12 +84,36 @@ theorem kr_forIn {α β : Type} (xs : List α) (init : β) (f : α → β → Ru
     | done acc => exact kr_pure acc
     | yield acc => exact ih acc
 
+theorem kr_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KR (f b a)) :
+    ∀ (l : List α) (b : β), KR (l.foldlM f b) := by
+  intro l
+  induction l with
+  | nil => intro b; exact kr_pure _
+  | cons a l ih => intro b; rw [List.foldlM_cons]; exact kr_bind (hf b a) ih
+
+theorem kr_requireAll : ∀ ts, KR (requireAll ts) := by
+  intro ts
+  induction ts with
+  | nil => exact kr_pure _
+  | cons t ts ih => exact kr_bind (kr_requireLe _ _) fun _ => ih
+
+theorem kr_emitAll (channel : String) : ∀ ts, KR (emitAll channel ts) := by
+  intro ts
+  induction ts with
+  | nil => exact kr_pure _
+  | cons t ts ih => exact kr_bind (kr_emit _ _) fun _ => ih
+
+theorem kr_oneTerm (ts : List Exp) : KR (oneTerm ts) := by
+  unfold oneTerm
+  split <;> first | exact kr_pure _ | exact kr_throw _
+
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
-  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _
+  | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ | exact kr_emitAll _ _
+  | exact kr_oneTerm _
   | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
-  | refine kr_forIn _ _ _ (fun _ _ => ?_) | split
+  | refine kr_forIn _ _ _ (fun _ _ => ?_) | refine kr_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
 
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _
@@ -153,6 +178,170 @@ theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Opt
   have := kr_updateGains
   kr_tac
 
+theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
+  have := kr_structureOf
+  cases s with
+  | lit s => exact kr_pure _
+  | var v => cases v <;> first | exact kr_structureOf _ _ | exact kr_pure _
+
+theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by
+  have := kr_rankOf
+  cases v <;> simp only [Env.var] <;> kr_tac
+
+theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
+  unfold Claim.value
+  split <;> first | exact kr_pure _ | exact kr_throw _
+
+theorem kr_optTerm (ts : List Exp) : KR (optTerm ts) := by
+  unfold optTerm
+  split <;> first | exact kr_pure _ | exact kr_map _ (kr_oneTerm _)
+
+theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
+    KR (claimTerms c args present) := by
+  unfold claimTerms
+  refine kr_foldlM _ (fun b a => ?_) _ _
+  have := kr_exponent c
+  have := kr_present c
+  kr_tac
+
+set_option maxHeartbeats 1000000 in
+mutual
+/-- Evaluating a rule expression only appends `require_le` checks. -/
+theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
+  | .input i => by simp only [eval]; kr_tac
+  | .change i => by simp only [eval]; kr_tac
+  | .var v => by simp only [eval]; exact kr_envVar env v
+  | .attr a => by simp only [eval]; exact kr_pure _
+  | .unit => by simp only [eval]; exact kr_pure _
+  | .none => by simp only [eval]; exact kr_pure _
+  | .sum a b => by
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [eval]; kr_tac
+  | .sub a b => by
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [eval]; kr_tac
+  | .scale c name e => by
+    have := kr_eval env e
+    have := kr_claimValue c name
+    simp only [eval]; kr_tac
+  | .cat a b => by
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [eval]; kr_tac
+  | .maxOf e => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .orElse a b => by
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [eval]; kr_tac
+  | .claim c args present => by
+    have := kr_evalArgs env args
+    have := kr_claimTerms c
+    simp only [eval]; kr_tac
+  | .term e i count => by
+    have := kr_eval env e
+    simp only [eval]
+    cases count <;> simp only [] <;> kr_tac
+  | .ite c a b => by
+    have := kr_holds env c
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [eval]; kr_tac
+  | .case s cases => by
+    have := kr_envStr env s
+    simp only [eval]; kr_tac
+    exact kr_evalCase env _ cases
+  | .need e what => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .letE name value body => by
+    have := kr_eval env value
+    have := kr_eval { env with bound := (name, []) :: env.bound } body
+    simp only [eval]; kr_tac
+    exact kr_eval _ body
+  | .ref name => by simp only [eval]; exact kr_need _ _
+  | .require e => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .emit channel e => by
+    have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .seq effect next => by
+    have := kr_eval env effect
+    have := kr_eval env next
+    simp only [eval]; kr_tac
+  | .updateGains fi fo how positions rank => by
+    have := kr_eval env fi
+    have := kr_eval env fo
+    have := kr_eval env positions
+    have := kr_eval env rank
+    have := kr_envStr env how
+    simp only [eval]; kr_tac
+    all_goals exact kr_optTerm _
+  | .sumGains size how => by
+    have := kr_eval env size
+    have := kr_envStr env how
+    have := kr_sumGains
+    simp only [eval]; kr_tac
+  | .propagationGain fi fo share => by
+    have := kr_eval env fi
+    have := kr_eval env fo
+    have := kr_eval env share
+    simp only [eval]; kr_tac
+    all_goals first | exact kr_optTerm _ | exact kr_propagationGain _ _ _
+
+theorem kr_evalArgs (env : Env) : ∀ a : Args, KR (evalArgs env a)
+  | .nil => by simp only [evalArgs]; exact kr_pure _
+  | .cons name e rest => by
+    have := kr_eval env e
+    have := kr_evalArgs env rest
+    simp only [evalArgs]; kr_tac
+
+theorem kr_evalCase (env : Env) (v : String) : ∀ cs : Cases, KR (evalCase env v cs)
+  | .nil => by simp only [evalCase]; exact kr_throw _
+  | .cons values e rest => by
+    have := kr_eval env e
+    have := kr_evalCase env v rest
+    simp only [evalCase]; kr_tac
+
+theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
+  | .absent e => by
+    have := kr_eval env e
+    simp only [holds]; kr_tac
+  | .flag f => by simp only [holds]; exact kr_pure _
+  | .strIn s values => by
+    have := kr_envStr env s
+    simp only [holds]; kr_tac
+  | .le a b => by
+    have := kr_eval env a
+    have := kr_eval env b
+    simp only [holds]; kr_tac
+  | .isMono e => by
+    have := kr_eval env e
+    simp only [holds]; kr_tac
+  | .isOne e => by
+    have := kr_eval env e
+    simp only [holds]; kr_tac
+  | .not c => by
+    have := kr_holds env c
+    simp only [holds]; kr_tac
+  | .and a b => by
+    have := kr_holds env a
+    have := kr_holds env b
+    simp only [holds]; kr_tac
+  | .or a b => by
+    have := kr_holds env a
+    have := kr_holds env b
+    simp only [holds]; kr_tac
+end
+
+/-- The generated delta rules only append `require_le` checks. -/
+theorem kr_runDelta (op : OpInfo) (rs : RuleSet) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : KR (rs.runDelta op xs ds p ctx) := kr_eval _ _
+
 /-- The delta rule of every op kind only appends `require_le` checks. -/
 theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
     KR (delta op xs ds p ctx) := by
@@ -174,7 +363,9 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h15 := kr_propagationGain
   have h16 := kr_depthReadLogitChanges
   kr_tac
-  all_goals first | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _
+  all_goals first
+    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _
+    | exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/
 theorem get_maxList_le_of {ts : List Exp} {m t : Exp} (h : maxList ts = some m)

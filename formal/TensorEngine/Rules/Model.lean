@@ -1,9 +1,11 @@
 /- The Lean model of the engine's per-op exponent rules (`tensor_engine/rules.py`), on exponent vectors (`Exp`).
 
-   One function per rule, mirroring the Python case by case (same op kinds, same branches, same claims read
-   with the same input names), so that a wiring bug in either shows up as a disagreement in
-   `tests/test_rulecheck_differential*.py`, which compares this model with `rules.py` on every op of real
-   derivations. One module per rule, so a proof imports only the rules it is about: `Forward.lean`
+   The kinds whose primitive writes its rules in the rule language (`Primitive.rule_set`; `Gen.forwardTable` and its
+   siblings list them) run the generated rule sets (`Rules/Gen.lean`, semantics in `Rules/Lang.lean`): one source for
+   the Python rule and this model. The other kinds are hand-written, one function per rule mirroring the Python case
+   by case (same branches, same claims read with the same input names), so a wiring bug in either shows up as a
+   disagreement in `tests/test_rulecheck_differential*.py`, which compares this model with `rules.py` on every op of
+   real derivations. One module per rule, so a proof imports only the rules it is about: `Forward.lean`
    (`primitive.forward` ↦ `forwardPrim`), `Delta.lean` (`delta`, `deltaChannels`), `Backward.lean` (`backward`) and
    this file (`forward`, `param_activation` ↦ `paramActivation`); their shared helpers are in `Gains.lean` and
    `Read.lean`, the records they read in `Op.lean`. The claims' coefficients are not restated: each rule imports the
@@ -12,11 +14,8 @@
 
    Python name ↦ Lean name: `sum_gains` ↦ `sumGains`, `_effective_count` ↦ `effectiveCount`, `_prune` ↦ `prune`,
    `aligned_gain` ↦ `alignedGain`, `update_gains` ↦ `updateGains`, `propagation_gain` ↦ `propagationGain`,
-   `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
-   `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`. Lean core only (linked into the
-   `rulecheck` executable). -/
-import TensorEngine.Rules.Claims.BroadcastBackwardSum
-import TensorEngine.Rules.Claims.GainParamGradient
+   `_concat` / `concat_total` ↦ `concat` / `concatTotal`, `_product_delta` ↦ `productDelta`. Lean core only (linked
+   into the `rulecheck` executable). -/
 import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
 
@@ -38,26 +37,8 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
 def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
-  if op.kind == "linear" || op.kind == "grouped" then return (← nth xs 0 "xs[0]").add factor
+  if let some rs := Gen.paramActivationRules op.kind then return ← rs.runParamActivation op xs a factor
   let _ ← need op.paramName "op.param"
-  let copies := op.outputSize.sub op.paramFanOut
-  let one := Exp.one
-  if op.kind == "bias" then
-    return ← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", one), ("noise", one)]) a
-  if op.kind == "norm" then
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← l2Shift op), ("mean", one),
-                                                     ("noise", one)]) a
-  if op.kind == "gain" then
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
-                                                     ("noise", one)]) a
-  if op.kind == "lerp" then
-    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
-    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
-  if op.kind == "residual" then
-    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
-    let activation ← pick (← GAIN_PARAM_GRADIENT.exponent
-      [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
-    return factor.add activation
   if op.kind == "pool" then
     return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
       [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"

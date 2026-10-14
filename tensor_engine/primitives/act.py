@@ -1,12 +1,45 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-from .. import claims as all_claims
-from .. import provenance, rules
+import functools
+
+from .. import provenance, rulelang
 from ..activations import ACTIVATIONS
-from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..graph import Graph, Tensor
+from ..rulelang import NOTHING, And, Case, Change, Do, If, Input, Require, Str, StrIn, Var, claim, present, present_
 from .base import Primitive
+
+FN = Str("fn")
+
+
+def _by_fn(table: tuple, read, body) -> Case:
+    """One case per claim the activations name (``read(activation)``), each listing the activations that name it."""
+    groups: dict = {}
+    for fn, activation in table:
+        groups.setdefault(read(activation), []).append(fn)
+    return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
+
+
+@functools.cache
+def _rule_set(table: tuple) -> rulelang.RuleSet:
+    """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
+    (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
+    bounded = tuple(fn for fn, a in table if a.scale == "bounded_input")
+    return rulelang.RuleSet(
+        "act",
+        forward=Do(If(StrIn(FN, bounded), Require(Input(0), "input of {kind} {name} must be O(1)"), NOTHING),
+                   # no forward claim: output ~ input (identity; sin at an O(1) input)
+                   _by_fn(table, lambda a: a.forward_claim, lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
+        delta=Do(If(And(present_(Change(0)), StrIn(FN, bounded)),
+                    Require(Change(0), "input change of {kind} {name} must be O(1)"), NOTHING),
+                 _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ", lambda c: present(c, dx=Change(0)))),
+        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
+
+
+def _registered() -> rulelang.RuleSet:
+    """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
+    Lean rule cover the registry at import and generation time)."""
+    return _rule_set(tuple(sorted(ACTIVATIONS.items())))
 
 
 class Act(Primitive):
@@ -14,11 +47,11 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
-    # and the activations' own claims (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``), read from
-    # the claims package by name
-    claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({
-        name for a in ACTIVATIONS.values() for name in (a.forward_claim, a.lipschitz_claim, a.backward_claim)
-        if name is not None}))
+    @property
+    def rule_set(self):
+        return _registered()
+
+    claims = _registered().claims()
 
     builders = ("act",)
 
@@ -31,27 +64,6 @@ class Act(Primitive):
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        activation = ACTIVATIONS[op.attrs["fn"]]
-        if activation.scale == "bounded_input":
-            rules._bounded(ctx, op, xs[0], "input")
-        if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
-            return [xs[0]]
-        # read at call time from the claims package, so a patched claim is seen
-        return getattr(all_claims, activation.forward_claim).exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        dx = dxs[0]
-        if dx is not None and ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input":
-            rules._bounded(ctx, op, dx, "input change")
-        own = ACTIVATIONS[op.attrs["fn"]].lipschitz_claim
-        return rules._present(ACT_LIPSCHITZ if own is None else getattr(all_claims, own), dx=dx)
-
-    def backward(self, op, xs, g, p, factor, a):
-        own = ACTIVATIONS[op.attrs["fn"]].backward_claim
-        return (ACT_BACKWARD if own is None else getattr(all_claims, own)).exponent(g=g)
 
     def variant(self, op):
         return op.attrs["fn"]

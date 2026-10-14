@@ -188,7 +188,7 @@ def claim_readers() -> dict[str, set[str]]:
     """Claim (Lean name) -> labels of the engine functions that read it, over every tensor_engine module."""
     import tensor_engine
     from tensor_engine import claims
-    from tensor_engine.claim_readers import claim_names, function_names, module_functions
+    from tensor_engine.claim_readers import claim_names, function_names, module_functions, readers
     names = claim_names()
     found: dict[str, set[str]] = defaultdict(set)
     for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
@@ -202,6 +202,8 @@ def claim_readers() -> dict[str, set[str]]:
                 continue
             for name in used:
                 found[getattr(claims, name).name].add(label)
+    for claim, labels in readers().items():         # rule sets name their claims as data (`rulelang`)
+        found[claim].update(label for label in labels if ".rule_set." in label)
     return found
 
 

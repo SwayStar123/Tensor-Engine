@@ -21,8 +21,8 @@ import torch
 from tensor_engine import Mono, derive, rules, torch_ops
 from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMIT, MLP_LAYER_CONCENTRATION,
                                   NETSOR_MASTER_THEOREM)
-from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.primitives.linear import read_fans
 from tests.patching import patch_claim
 from tests.quadrature import gauss_avg
 
@@ -77,7 +77,7 @@ def test_engine_init_scales_of_mlps_match_the_limit():
                 d = derive(g)
                 assert d.issues == []
                 for op in _hidden_linears(g):
-                    fan_in, _ = Graph.fans(op)
+                    fan_in, _ = read_fans(op)
                     sigma = d.params[op.param.name].sigma
                     factor = d.factors.get(op.output.name, Mono())
                     x = d.forward[op.inputs[0].name]

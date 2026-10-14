@@ -6,19 +6,18 @@ trained on detached features (DeepSeek-V3.2's lightning indexer, trained by a KL
 MTP-style heads that must not train the trunk), target networks and stop-gradient branches (BYOL, SimSiam, EMA
 teachers), straight-through tricks. The frontend traces ``x.detach()`` (and `stop_gradient`) to it.
 
-No claim: every rule is the identity (``passthrough``) or empty (the backward).
+No claim: the identity forward and change, no backward.
 """
 from __future__ import annotations
 
-from .. import rules
+from .. import rulelang
 from ..graph import Graph, Tensor
+from ..rulelang import DX, X
 from .base import Primitive
 
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
-
-    claims = ()
 
     builders = ("stop_gradient",)
 
@@ -28,14 +27,7 @@ class StopGradient(Primitive):
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
 
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return []                           # no gradient reaches the input through this op
+    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=())
 
     def carried(self, op):
         return op.inputs

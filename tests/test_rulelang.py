@@ -1,0 +1,220 @@
+"""The rule language (`tensor_engine.rulelang`): the generated Lean rules are fresh, the Lean semantics reads the same
+vocabulary, the ported kinds have no hand-written rule left on either side, and the evaluator's algebra is the one the
+rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
+evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
+import re
+
+import pytest
+
+from tensor_engine import Mono, rules
+from tensor_engine.exponents import Affine, Var as LPVar
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
+                                    Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
+from tensor_engine.rulelang.semantics import delta as run_delta
+from tensor_engine.rulelang.semantics import forward as run_forward
+from tensor_engine.rulelang.semantics import record_branches
+from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, STRS, VARS
+from tests import gen_rulecheck_claims as gen
+
+LANG = TARGET.with_name("Lang.lean")
+W, L = Mono.of(width=1), Mono.of(depth=1)
+
+
+def test_generated_rules_are_fresh():
+    assert TARGET.read_text(encoding="utf-8") == render(), \
+        "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
+
+
+def _constructors(inductive: str) -> set[str]:
+    text = LANG.read_text(encoding="utf-8")
+    body = re.search(rf"inductive {inductive}\n((?:  \|[^\n]*\n)+)", text).group(1)
+    return set(re.findall(r"\|\s*(\w+)", body))
+
+
+@pytest.mark.parametrize("inductive,names", [("Var", VARS), ("Attr", ATTRS), ("StrVar", STRS), ("Flag", FLAGS)])
+def test_the_lean_semantics_reads_the_same_vocabulary(inductive, names):
+    assert _constructors(inductive) == {camel(n) for n in names}
+
+
+def _model_function(name: str) -> str:
+    """The hand-written rule ``name`` of the Lean rule model (comments removed)."""
+    return re.search(rf"\ndef {name} .*?(?=\n(?:def|theorem|end) )", gen.model_source(), flags=re.DOTALL).group(0)
+
+
+LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward",
+              "param_activation": "paramActivation"}
+
+
+# the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
+_PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset",
+           "position_mean", "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "stop_gradient", "stream"}
+_PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
+PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
+
+
+@pytest.mark.parametrize("direction", sorted(LEAN_RULES))
+def test_a_ported_kind_has_no_hand_written_rule_left(direction):
+    """A kind whose primitive runs its rule set for a direction has neither a Python method nor a Lean branch of its own
+    for it: the generated rule is the only one."""
+    from tensor_engine.primitives import PRIMITIVES, Primitive
+    # the kinds the hand-written rule names (an `nth` / `need` message and a claim input's name are not kinds)
+    body = re.sub(r'\b(?:nth|need)\b[^"\n]*"[^"]*"|\("[^"]*",', "", _model_function(LEAN_RULES[direction]))
+    assert set(dispatch()[direction]) == PORTED[direction]
+    for kind in PORTED[direction]:
+        assert getattr(type(PRIMITIVES[kind]), direction) is getattr(Primitive, direction), kind
+        assert f'"{kind}"' not in body, f"Rules/Model.lean still has a hand-written {direction} rule for {kind}"
+
+
+# ----- the evaluator --------------------------------------------------------------------------------------------------
+
+class _Op:
+    kind, attrs, param, inputs = "test", {}, None, ()
+
+    class output:
+        name = "y"
+
+
+class _Ctx:
+    def __init__(self, channel=rules.Channel.SHARED):
+        self.channel, self.calls = channel, []
+
+    def require_le(self, expr, bound, why):
+        self.calls.append(("require", expr, why))
+
+    def emit(self, channel, term):
+        self.calls.append(("emit", channel, term))
+
+    def factor(self, op):
+        return Mono()
+
+
+def _forward(e, xs=(), ctx=None):
+    return run_forward(RuleSet("t", e, NOTHING, ()), _Op(), list(xs), None, ctx or _Ctx())
+
+
+def test_sum_adds_every_combination_first_operand_outermost():
+    assert _forward(Sum(Cat(Input(0), Input(1)), Cat(ONE_, Input(0))), [W, L]) == [W, W * 2, L, W + L]
+
+
+def test_an_absent_quantity_is_the_empty_list():
+    """`rules._sum` / `_keep`: a sum with an absent part is absent, a concatenation drops it."""
+    def delta(e, dxs):
+        return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+    assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
+    assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [L]) == [L + W, W]
+
+
+def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not():
+    def delta(e, dxs):
+        return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+    assert delta(present("ADD_BOUND", a=Change(0), b=Input(0)), [None]) == [W]
+    assert delta(present("ADD_BOUND", a=Change(0), b=Input(0)), [L]) == [L, W]
+    with pytest.raises(KeyError):
+        delta(claim("ADD_BOUND", a=Change(0), b=Input(0)), [None])
+
+
+def test_a_claims_multi_term_argument_is_iterated_outside_its_terms():
+    # ADD_BOUND = [a, b]: for each a-term, both claim terms
+    assert _forward(claim("ADD_BOUND", a=Cat(Input(0), Input(1)), b=ONE_), [W, L]) == [W, Mono(), L, Mono()]
+
+
+def test_effects_run_in_evaluation_order_and_have_no_terms():
+    ctx = _Ctx()
+    out = _forward(Do(Cat(Require(Input(0), "{kind} {name}"), Emit("local", Input(1))), Input(1)), [W, L], ctx)
+    assert out == [L]
+    assert ctx.calls == [("require", W, "test y"), ("emit", rules.Channel.LOCAL, L)]
+
+
+def test_term_checks_its_count_and_sub_needs_one_term():
+    with pytest.raises(ValueError):
+        _forward(Term(Cat(Input(0), Input(0)), 0, 1), [W])
+    assert _forward(Term(Cat(Input(0), Input(1)), 1, 2), [W, L]) == [L]
+    with pytest.raises(ValueError):
+        _forward(Sub(Input(0), Cat(Input(0), Input(0))), [W])
+
+
+def test_let_maxof_and_case():
+    assert _forward(Let("a", Cat(Input(0), Input(1)), MaxOf(Ref("a"))), [W, L]) == [W + L]
+    assert _forward(MaxOf(NOTHING)) == []
+    rs = RuleSet("t", Case(Str("fn"), ((("a", "b"), Input(0)), (("c",), ONE_))), NOTHING, ())
+
+    def with_fn(fn):
+        op = _Op()
+        op.attrs = {"fn": fn}
+        return run_forward(rs, op, [W], None, _Ctx())
+    assert with_fn("b") == [W] and with_fn("c") == [Mono()]
+    with pytest.raises(NotImplementedError):
+        with_fn("d")
+
+
+def test_is_mono_separates_the_solvers_symbolic_exponents():
+    """The solver's linear-program pass runs the same rules on `Affine` exponents (`IsMono` false there); the Lean
+    semantics models `Mono` evaluation only."""
+    rs = RuleSet("t", If(IsMono(Input(0)), ONE_, NOTHING), NOTHING, ())
+    assert run_forward(rs, _Op(), [W], None, _Ctx()) == [Mono()]
+    assert run_forward(rs, _Op(), [Affine.var(LPVar("s", "p"))], None, _Ctx()) == []
+
+
+def test_the_branches_taken_are_recorded_by_arm():
+    rs = RuleSet("t", NOTHING, If(Absent(Change(0)), ONE_, NOTHING), ())
+    labels = arms(rs)
+    with record_branches() as taken:
+        run_delta(rs, _Op(), [W], [None], None, _Ctx())
+    assert [labels[key][2:] for key in taken] == [("(.absent (.change 0))", "true")]
+    with record_branches() as taken:
+        run_delta(rs, _Op(), [W], [L], None, _Ctx())
+    assert [labels[key][2:] for key in taken] == [("(.absent (.change 0))", "false")]
+    assert {label[2:] for label in labels.values()} == {("(.absent (.change 0))", arm) for arm in ("true", "false")}
+
+
+def test_a_shared_branch_is_recorded_per_direction():
+    """A node used by two rules counts once per rule: an arm taken in one direction is not exercised in the other."""
+    from tensor_engine.rulelang import Flag
+    from tensor_engine.rulelang.semantics import param_activation as run_param
+    shared = If(Flag("has_param"), ONE_, NOTHING)
+    rs = RuleSet("t", shared, NOTHING, (), param_activation=Cat(shared, ONE_))
+    with record_branches() as taken:
+        run_param(rs, _Op(), [W], None)
+    assert {key[1] for key in taken} == {"param_activation"}
+    with record_branches() as taken:
+        run_forward(rs, _Op(), [W], None, _Ctx())
+    assert {key[1] for key in taken} == {"forward"}
+    assert {label[1] for label in arms(rs).values()} == {"forward", "param_activation"}
+
+
+
+def test_a_max_does_not_commute_with_negation():
+    """A multi-term argument read with a negative coefficient, or scaled by a negative number, is refused (its max would
+    become a min)."""
+    with pytest.raises(ValueError, match="negative coefficient"):
+        _forward(claim("RMS_NORM_BACKWARD", g=ONE_, gain=ONE_, x=Cat(Input(0), Input(1))), [W, L])
+    assert _forward(claim("RMS_NORM_BACKWARD", g=ONE_, gain=ONE_, x=Input(0)), [W]) == [W * -1]
+
+
+def test_let_is_lexical():
+    with pytest.raises(KeyError):
+        _forward(Cat(Let("a", Input(0), Ref("a")), Ref("a")), [W])
+
+
+def test_the_norm_delta_reads_the_solvers_symbolic_change_in_each_arm():
+    """The linear-program pass (`Affine` changes, not modelled in Lean): the relative change for an input at unit scale,
+    else the saturated bound, the norm's gain."""
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.rulelang.semantics import delta as rule_delta
+    op = _Op()
+    op.attrs = {"norm_kind": "rms"}
+    dx = Affine.var(LPVar("mu", "W"))
+
+    class Exact(_Ctx):
+        def __init__(self, exact):
+            super().__init__()
+            self._exact = exact
+
+        def exact(self, op, x):
+            return self._exact
+    rs = Norm().rule_set
+    assert rule_delta(rs, op, [W], [dx], None, Exact(Mono())) == [dx]          # gain 1 + dx - 1
+    assert rule_delta(rs, op, [W], [dx], None, Exact(W)) == [Mono()]           # the saturated bound
+    assert rule_delta(rs, op, [W], [L], None, Exact(W)) == [Mono()]            # Mono: min(L - W, 1) is not ordered
+    assert rule_delta(rs, op, [W], [W * -1], None, Exact(W)) == [W * -2]       # Mono: ordered, the relative change

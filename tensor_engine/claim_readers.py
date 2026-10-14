@@ -5,8 +5,8 @@ duration rules `sde`; `calculus`, whose optimizer descriptors read claims too, e
 
 The claims' generated Lean files print it under each claim (`claims.core.Claim.lean`), so the link from a proved claim
 to the code that reads it cannot drift: a reader is a function whose code names the claim (found by parsing it, not by
-matching text, so comments and docstrings do not count). A claim a primitive declares but reads only indirectly (e.g.
-the act primitive's per-activation forward claims, looked up from `activations`) is read by the primitive's class.
+matching text, so comments and docstrings do not count). A claim a primitive's rule set names (`rulelang`) is read by
+that rule (``<Class>.rule_set.<direction>``); one a primitive declares but reads only indirectly, by its class.
 """
 from __future__ import annotations
 
@@ -71,8 +71,8 @@ def claim_names() -> set[str]:
 @cache
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
-    ``primitives.linear.Linear.forward``)."""
-    from . import calculus, claims, rules, step_constants
+    ``primitives.linear.Linear.rule_set.forward``)."""
+    from . import calculus, claims, rulelang, rules, step_constants
     from .primitives import PRIMITIVES
     names = claim_names()
     found: dict[str, list[str]] = {}
@@ -96,6 +96,11 @@ def readers() -> dict[str, tuple[str, ...]]:
             read |= scan(f"{prefix}.{cls.__name__}.{name}", fn)
         for name, fn in functions(module):
             read |= scan(f"{prefix}.{name}", fn)
+        if "rule_set" in vars(cls):                   # its rules in the rule language (`rulelang`) name claims as data
+            for direction in rulelang.DIRECTIONS:
+                for claim in primitive.rule_set.claims(direction):
+                    found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}.rule_set.{direction}")
+                    read.add(claim)
         for claim in set(cls.claims) - read:          # declared, read indirectly
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
     for name, fn in functions(rules):

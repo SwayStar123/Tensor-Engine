@@ -1,10 +1,9 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
-from ..exponents import ONE
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Var, claim, pick, present
 from .base import POSITION, Primitive, mapped_parameter, passes
 
 
@@ -25,8 +24,6 @@ class Gain(Primitive):
     kind = "gain"
     equivariant = True
 
-    claims = ("GAIN_FORWARD", "GAIN_DELTA", "GAIN_BACKWARD", "GAIN_PARAM_GRADIENT")
-
     builders = ("gain",)
 
     @staticmethod
@@ -40,17 +37,12 @@ class Gain(Primitive):
                          uses=graph._parameter_uses(x, dims, name=name))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0], grown=p.grown)
-
-    def backward(self, op, xs, g, p, factor, a):
-        return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
-
-    def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a)
+    rule_set = rulelang.RuleSet(
+        "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
+        delta=present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
+        backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
+        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0, "param")  # x * w

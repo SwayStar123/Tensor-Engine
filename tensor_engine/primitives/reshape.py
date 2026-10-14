@@ -3,16 +3,14 @@ from __future__ import annotations
 
 import math
 
-from .. import rules
-from ..claims import RESHAPE_FORWARD
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor, total_size
+from ..rulelang import DX, G, X, claim, present
 from .base import POSITION, Primitive, passes
 
 
 class Reshape(Primitive):
     kind = "reshape"
-
-    claims = ("RESHAPE_FORWARD",)
 
     builders = ("reshape", "slice")
 
@@ -34,14 +32,10 @@ class Reshape(Primitive):
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return RESHAPE_FORWARD.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(RESHAPE_FORWARD, x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return RESHAPE_FORWARD.exponent(x=g)
+    rule_set = rulelang.RuleSet(
+        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
+        backward=(claim("RESHAPE_FORWARD", x=G),))
+    claims = rule_set.claims()
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")

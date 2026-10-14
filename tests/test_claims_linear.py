@@ -8,13 +8,13 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Mono, rules
+from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
                                   LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
-from tensor_engine.primitives import linear as linear_module
+from tensor_engine.primitives.linear import read_fans
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
@@ -29,7 +29,7 @@ def _with_terms(claim, terms):
 def _linear_ops():
     """Linear ops of a small transformer with different fans (fan_in != fan_out somewhere)."""
     ops = [op for op in transformer(n_layers=1).ops if op.kind == "linear"]
-    assert any(Graph.fans(op)[0] != Graph.fans(op)[1] for op in ops)
+    assert any(read_fans(op)[0] != read_fans(op)[1] for op in ops)
     return ops
 
 
@@ -53,7 +53,7 @@ def test_backward_claims_have_no_extra_terms():
 def test_claim_exponent_equals_rule_backward_random_part():
     """rules.backward (random part): g + factor + sigma + init_gain(fan_out) is the claim's exponent."""
     for op in _linear_ops():
-        _, fo = Graph.fans(op)
+        _, fo = read_fans(op)
         p = rules.ParamScales(SIGMA, None)
         (got,) = rules.backward(op, [X], G, p, K, rules.Assumptions(gradient_scale="init"))
         (claim,) = LINEAR_BACKWARD_RANDOM.exponent(sigma=SIGMA, fan_out=fo, g=G, factor=K)
@@ -64,7 +64,7 @@ def test_claim_exponent_equals_rule_backward_aligned_part():
     """rules.backward (grown part, aligned update structure; zero init so only the grown part acts):
     g + factor + grown + update_gains(fan_out, fan_in) is the claim's exponent."""
     for op in _linear_ops():
-        _, fo = Graph.fans(op)
+        _, fo = read_fans(op)
         p = rules.ParamScales(None, None, GROWN)
         (got,) = rules.backward(op, [X], G, p, K, rules.Assumptions(update_alignment="aligned"))
         (claim,) = LINEAR_BACKWARD_ALIGNED.exponent(grown=GROWN, fan_out=fo, g=G, factor=K)
@@ -73,7 +73,7 @@ def test_claim_exponent_equals_rule_backward_aligned_part():
 
 def test_backward_is_the_max_of_both_parts():
     for op in _linear_ops():
-        _, fo = Graph.fans(op)
+        _, fo = read_fans(op)
         p = rules.ParamScales(SIGMA, None, GROWN)
         (got,) = rules.backward(op, [X], G, p, K, rules.Assumptions())
         parts = (LINEAR_BACKWARD_RANDOM.exponent(sigma=SIGMA, fan_out=fo, g=G, factor=K)
@@ -83,8 +83,8 @@ def test_backward_is_the_max_of_both_parts():
 
 # needs rule integration
 def test_backward_random_claim_drives_the_rule(monkeypatch):
-    op = next(op for op in _linear_ops() if Graph.fans(op)[1] != Mono())
-    _, fo = Graph.fans(op)
+    op = next(op for op in _linear_ops() if read_fans(op)[1] != Mono())
+    _, fo = read_fans(op)
     p = rules.ParamScales(SIGMA, None)
     a = rules.Assumptions(gradient_scale="init")
     changed = _with_terms(LINEAR_BACKWARD_RANDOM, ((("sigma", F(1)), ("fan_out", F(1, 3)), ("g", F(1)),
@@ -95,8 +95,8 @@ def test_backward_random_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_backward_aligned_claim_drives_the_rule(monkeypatch):
-    op = next(op for op in _linear_ops() if Graph.fans(op)[1] != Mono())
-    _, fo = Graph.fans(op)
+    op = next(op for op in _linear_ops() if read_fans(op)[1] != Mono())
+    _, fo = read_fans(op)
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_BACKWARD_ALIGNED, ((("grown", F(1)), ("fan_out", F(1, 2)), ("g", F(1)),
                                                      ("factor", F(1))),))
@@ -133,7 +133,7 @@ def test_zero_init_forward_is_the_grown_reading():
     """rules.forward (zero init): one term grown + gain + x + factor per update gain of the layer's structure."""
     from tensor_engine.param_geometry import is_lookup_input
     for op, structure in [(op, s) for op in _linear_ops() if not is_lookup_input(op.inputs[0]) for s in STRUCTURES]:
-        fi, fo = Graph.fans(op)       # (a one-hot input's lookup is `linear_lookup`, below)
+        fi, fo = read_fans(op)       # (a one-hot input's lookup is `linear_lookup`, below)
         p = rules.ParamScales(None, None, GROWN)
         got = rules.forward(op, [X], p, _Ctx(structure))
         gains = rules.update_gains(fi, fo, structure, op.attrs.get("positions", Mono()))
@@ -166,8 +166,8 @@ def test_zero_init_grown_identity_on_the_executed_linear():
 
 # needs rule integration
 def test_zero_init_grown_claim_drives_the_rule(monkeypatch):
-    op = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
-    fi, fo = Graph.fans(op)
+    op = next(op for op in _linear_ops() if read_fans(op)[0] != Mono())
+    fi, fo = read_fans(op)
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_ZERO_INIT_GROWN, ((("grown", F(1)), ("gain", F(1, 2)), ("x", F(1)),
                                                     ("factor", F(1))),))
@@ -217,8 +217,8 @@ class _CoherentCtx(_Ctx):
 
 # needs rule integration
 def test_coherent_init_claim_drives_the_rule(monkeypatch):
-    op = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
-    fi, _ = Graph.fans(op)
+    op = next(op for op in _linear_ops() if read_fans(op)[0] != Mono())
+    fi, _ = read_fans(op)
     p = rules.ParamScales(SIGMA, None, None)
     assert rules.forward(op, [X], p, _CoherentCtx(())) == [SIGMA + fi / 2 + X + K]          # CLT, as before
     assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi + X + K]
@@ -417,18 +417,18 @@ def test_lookup_rule_is_the_entry_for_every_structure():
             assert rules.forward(op, [Mono()], rules.ParamScales(None, None, GROWN), ctx) == [GROWN + K]
             assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), ctx) == [GROWN + K]
             assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, None), ctx) == []   # frozen: no step
-    dense = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
-    fi, _ = Graph.fans(dense)
+    dense = next(op for op in _linear_ops() if read_fans(op)[0] != Mono())
+    fi, _ = read_fans(dense)
     assert rules.forward(dense, [X], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 2 + X + K]
 
 
 # needs rule integration
 def test_lookup_claim_drives_the_rule(monkeypatch):
     _, op = _lookup_op()
-    fi, _ = Graph.fans(op)
+    fi = op.param.fan_in          # the stored fan-in, which the lookup reads as 1
     assert fi == Mono.of(width=1)
     changed = LINEAR_LOOKUP.__class__(**{**LINEAR_LOOKUP.__dict__, "constants": (("fan_in", F(1, 3)),)})
-    patch_claim(monkeypatch, linear_module, "LINEAR_LOOKUP", changed)
+    patch_claim(monkeypatch, claims, "LINEAR_LOOKUP", changed)
     assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 6 + K]
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]
 
