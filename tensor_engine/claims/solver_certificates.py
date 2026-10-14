@@ -117,15 +117,12 @@ def _weights(call: LexSolve) -> dict:
 def _row_of(expr: Affine, index: dict[Var, int], weights: dict, shift: Fraction = Fraction(0)) -> Row:
     """``expr <= 0`` along ``weights`` as form . x <= bound (``shift``: the relaxation, expr + shift <= 0)."""
     form = {index[v]: Fraction(c) for v, c in expr.coeffs}
-    return form, -sum(w * expr.const.get(a) for a, w in weights.items()) - shift
+    return form, -expr.const.at(weights) - shift
 
 
 def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
     weights = _weights(call)
     return [_row_of(expr, index, weights) for expr, _ in call.rows]
-
-
-MAX_CASES = 500
 
 
 def _shift(call: LexSolve, level: Fraction) -> Mono:
@@ -152,8 +149,8 @@ def _levels(call: LexSolve) -> list[Fraction]:
         pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
                                             this.why)]
         caps = [(Affine.var(slack), "the violation is nonnegative")]
-        solution = solve._split(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed, pending,
-                                [MAX_CASES])
+        solution = solve._solve_axis(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed,
+                                     tuple(pending))
         levels[k] = solution[slack]
     return levels
 
@@ -596,8 +593,7 @@ class EnvelopeRule:
     samples: list[tuple[int, int, list[Fraction]]]   # (certificate index, variable index, rate per axis)
 
     def value(self, weights: list[Fraction]) -> Fraction:
-        values = [sum(w * t.get(a) for a, w in zip(self.axes, weights)) for t in self.rule.terms]
-        return min(values) if self.rule.kind == "min" else max(values)
+        return self.rule.at(dict(zip(self.axes, weights)))
 
 
 def envelope_rules(derivation, calls: list[LexSolve]) -> list[EnvelopeRule]:
@@ -748,7 +744,7 @@ def _uniqueness_controls(us: list[UniquenessCertificate]) -> None:
 def render_lean_file(name: str, description: str, derivation, calls: list[LexSolve],
                      certs: list[Certificate], uniqueness: list[UniquenessCertificate]) -> str:
     """formal/TensorEngine/Proofs/Solver/<name>.lean for a certified derivation (``description``: how it is
-    called), after verifying its certificates, envelope rules and uniqueness data (``uniqueness``: one per call,
+    called), after verifying its certificates, sampled envelope rules and uniqueness data (``uniqueness``: one per call,
     `uniqueness.analyse(...).certificate`)."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:

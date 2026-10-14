@@ -520,13 +520,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
-       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
-       Parked 2026-10-11 after eight rounds (branch `w-nondeg`, not merged). Missing: region-wise change scales through
-       negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
-       dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
-       update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit.
+       Piecewise representation and algebra are done (`docs/done.md`). Coupled-rule discovery has no global cone
+       coverage certificate, so the engine keeps the per-axis product and reports multi-axis rules as undetermined.
+       Open: exact parametric-LP/polyhedral coverage; then exercise shipped `derive_for` in the Lean comparison using
+       its certificates, including an adversarial primitive that differs only on a narrow cone missed by the sampled
+       rays and a mutation that removes or alters a coupled piece;
+       (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
+       terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
+       division by them is neither stated nor checked; (b) the frozen-row fixed point is not
+       shown to be the lexicographic maximum or start-independent; (c) `saturate` picks the cap for every axis when
+       x <= cap fails on any ray (sound, possibly not maximal on the other axes); (d) desiderata pruning is argued in
+       Python, not in the solver certificates; (e) the router conflict under scale-invariant
+       updates (findings 2026-10-12): it rests on the score gradient's aligned sum over width; measure that alignment
+       on the shipped path (router gradient vs. width = experts) before reading it as a property of real MoE training.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

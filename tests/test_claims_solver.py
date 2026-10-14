@@ -100,13 +100,13 @@ def _along(rule, weights):
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
-    """Per solve: the certified point is the engine's solution. And `derive`'s returned rules (sigma, mu,
-    multipliers; envelope rules where axes couple) reproduce the certified optimum on every solved axis and
-    every ray `_couplings` solved, including its finite-difference points."""
+    """Each certified point is the engine solution; returned products reproduce the certified coordinate solves."""
     _, d, calls, certs = CERTS[name]
     for call, cert in zip(calls, certs):
         values = sc.certified_values(call, cert)
         assert values == {v: call.solution[v] for v in values}
+        if not isinstance(call.axis, str):
+            continue
         weights = {call.axis: F(1)} if isinstance(call.axis, str) else call.axis
         for v, x in values.items():
             if v.kind == "alpha":
@@ -118,24 +118,8 @@ def test_certified_optima_are_the_engines(name):
             assert _along(rule, weights) == x, (call.axis, v, rule)
 
 
-def test_envelope_rules_reproduce_the_certified_solves():
-    """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
-    its envelopes match every solve that maximises their variable (also checked by Lean's `envelopes_check`);
-    with a piece moved, they do not."""
-    _, d, calls, certs = CERTS["MlpPositionsAdam"]
-    assert isinstance(d.params["W_h"].mu, Envelope)
-    envelopes = sc.envelope_rules(d, calls)
-    assert {str(e.var) for e in envelopes} == {"mu[W_h]", "mu[W_out]"}
-    for env in envelopes:
-        assert len(env.samples) == len(calls)       # every solve, single axes and rays
-        assert sc.verify_envelope(env, certs) == []
-        first, *rest = env.rule.terms
-        moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
-        assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
-    with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
-                      for name in CERTIFIED}
-    assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()
-                              for name in CERTIFIED}
+def test_uncertified_envelopes_are_not_in_solver_certificates():
+    assert all(sc.envelope_rules(CERTS[name][1], CERTS[name][2]) == [] for name in CERTIFIED)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
