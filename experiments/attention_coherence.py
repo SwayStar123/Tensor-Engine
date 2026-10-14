@@ -13,8 +13,9 @@ Lean's norm mxs is the largest token mean square of one sample; ratios are maxim
 * ``KE`` / ``KE_decay``: L_all^2 max_l mxs(P_l - g Q_l) / mxs(s_l) at g = 1 and at g = P^2, P = (1 - decay)^steps
   (hypothesis (b): k^2 L^2 R);
 * ``c2``: max over J of mxs(sum_{l<J} own_l) (hypothesis (c));
-* ``b_max`` / ``b_mean``: over blocks j >= 1, L_all <S_j, Q_j> / (|s_j| |S_j|), S_j = sum_{l<j} Q_l, norms over the whole
-  batch: the per-block cross coefficient whose O(1) bound gives (a) (Lean `prefix_of_cross`);
+* ``b_cum_Q`` / ``b_cum_P``: Lean's cumulative cross coefficient (`prefix_of_cross`) for V = Q / P, the max over
+  samples, tokens and J of L_all sum_{j<J} <S_j, V_j>_n / sum_{j<J} sqrt(mxs s_j) sqrt(ms S_j), S_j = sum_{l<j} V_l at
+  the token; ``b_max``: its per-block worst case over the whole batch, max_j L_all <S_j, Q_j> / (|s_j| |S_j|);
 * attention writes only, norms over the whole batch, D_l = |s_l|: ``K`` (max over J) and ``K_L`` of
   L |sum_{l<J} Q_l|^2 / sum_{l<J} D_l^2, ``null`` (mean K_L with random signs on the Q_l), ``lam`` = L lambda_max(B)
   with B_ij = <Q_i, Q_j> / (D_i D_j), ``control`` (K with every write's init map replaced by write 0's: coherent when
@@ -76,6 +77,15 @@ def cross_coefficients(Q, D2):
     return len(Q) * (S * Q[1:]).sum(1) / (D2[1:].sqrt() * S.norm(dim=1))
 
 
+def cumulative_cross(V, s_mxs):
+    """Max over samples, tokens and J >= 2 of L sum_{j<J} <S_j, V_j>_n / sum_{j<J} sqrt(mxs s_j) sqrt(ms S_j), V of shape
+    (L, samples, positions, features), s_mxs of shape (L, samples)."""
+    S = V.cumsum(0) - V
+    num = (S * V).mean(-1).cumsum(0)
+    den = (s_mxs.sqrt()[..., None] * S.square().mean(-1).sqrt()).cumsum(0)
+    return (len(V) * num[1:] / den[1:]).amax().item()
+
+
 def measure(width: int, depth: int, seed: int, steps: int, lr: float, decay: float = 0.0) -> dict:
     """The statistics of the module docstring after ``steps`` Adam steps on one batch."""
     model, optimizer = build("transformer", "B", "adam", depth, seed, width=width / BASES["transformer"]["d_model"])
@@ -107,7 +117,8 @@ def measure(width: int, depth: int, seed: int, steps: int, lr: float, decay: flo
     return {"width": width, "L": L, "seed": seed, "steps": steps, "lr": lr, "decay": decay,
             "K_Q": K_Q.amax().item(), "K_Q_L": K_Q[-1].amax().item(), "K_P": K_P.amax().item(),
             "K_P_L": K_P[-1].amax().item(), "KE": remainder(1.0), "KE_decay": remainder((1 - decay) ** (2 * steps)),
-            "c2": mxs(ch["own"].cumsum(0)).amax().item(), "b_max": b.max().item(), "b_mean": b.mean().item(),
+            "c2": mxs(ch["own"].cumsum(0)).amax().item(), "b_max": b.max().item(),
+            "b_cum_Q": cumulative_cross(ch["Q"], mxs(ch["S"])), "b_cum_P": cumulative_cross(ch["P"], mxs(ch["S"])),
             "K": prefix_ratio(Q, D2).max().item(), "K_L": prefix_ratio(Q, D2)[-1].item(),
             "null": torch.stack([prefix_ratio(e * Q, D2)[-1] for e in signs]).mean().item(),
             "lam": L * torch.linalg.eigvalsh(B)[-1].item(), "control": prefix_ratio(C, D2).max().item(),

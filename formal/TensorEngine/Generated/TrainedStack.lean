@@ -10,6 +10,7 @@ import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 import TensorEngine.Proofs.TrainedStack.HalfSym
+import TensorEngine.Proofs.TrainedStack.HalfTf
 open MeasureTheory
 open ProbabilityTheory
 
@@ -373,18 +374,18 @@ def alpha_half_certificate_depth_identity : Prop :=
       ≤ K / L * ∑ l ∈ Finset.range L, y l ^ 2) →
     (L : ℝ) ≤ K * T * n / β
 
-/-- Deterministic, any exact sublayer stack (`Sub`), one draw. Over L exact sublayers with branch multiplier k, base stream x_l, change s_l (`subx`, `subs`), PREFIX incoherence of changes v_l with constant K (`Prefix`) is k² mxs(Σ_{l<j} v_l) <= (K/L) Σ_{l<j} mxs s_l for every j <= L. Write q_j = k Q_j at token i (Q_j = `initProp`, the base map on the moved input) and S_j = Σ_{l<j} q_l. If at every token ms(q_j) <= (a/L) mxs s_j (the base maps' Lipschitz bound) and <S_j, q_j>_n <= (b/L) √(mxs s_j) √(ms S_j), then the base maps are prefix-incoherent with K = (b + √(b² + a))², the root of K = a + 2 b √K (`prefix_closure`: the prefix sums of the earlier prefixes are at most K Σ mxs s, and 2 d √X <= r d² + X/r). The cross condition is one-sided and per block: an O(1/√L) correlation of k Q_j with the earlier sum. Not proved for gradient histories.
-    Used by: hypothesis (a) of `prenorm_transformer_alpha_half_reduction` from per-block quantities: the depth-coherence question reduced to each block's cross term with the earlier ones (measured as `b` in experiments/attention_coherence.py). -/
+/-- Deterministic, any exact sublayer stack (`Sub`), one draw, any changes v_l. Over L exact sublayers with branch multiplier k, base stream x_l, change s_l (`subx`, `subs`), PREFIX incoherence of changes v_l with constant K (`Prefix`) is k² mxs(Σ_{l<j} v_l) <= (K/L) Σ_{l<j} mxs s_l for every j <= L. Write q_j = k v_j at token i and S_j = Σ_{l<j} q_l. If at every token ms(q_j) <= (a/L) mxs s_j and the cumulative cross terms obey Σ_{j<J} <S_j, q_j>_n <= (b/L) Σ_{j<J} √(mxs s_j) √(ms S_j) for every J <= L, then v is prefix-incoherent with K = (b + √(b² + a))², the root of K = a + 2 b √K (`prefix_closure`: the earlier prefixes sum to at most K Σ mxs s, and 2 d √X <= r d² + X/r). The cross condition allows cancellation between blocks (a per-block worst case is not uniform in L at fixed width) and is not proved for gradient histories.
+    Used by: the prefix bound of `prenorm_transformer_alpha_half_reduction` from a Lipschitz bound and a cumulative cross bound, for the base maps on the moved input (hypothesis (a)) or the prop channel itself (`prenorm_transformer_alpha_half_cross`); measured as `b_cum` in experiments/attention_coherence.py. -/
 def alpha_half_prefix_from_cross_identity : Prop :=
-  ∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (L : ℕ), 0 < L →
-    ∀ (a b : ℝ), 0 ≤ a → 0 ≤ b →
-    (∀ j < L, ∀ i, Rules.TrainedDeep.ms n (fun c => k * Rules.TrainedDeep.initProp S k x0 s0 j i c)
+  ∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
+      (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ), 0 < L → ∀ (a b : ℝ), 0 ≤ a → 0 ≤ b →
+    (∀ j < L, ∀ i, Rules.TrainedDeep.ms n (fun c => k * v j i c)
       ≤ a / L * Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j)) →
-    (∀ j < L, ∀ i, Rules.TrainedDeep.crossN (fun c => ∑ l ∈ Finset.range j, k * Rules.TrainedDeep.initProp S k x0 s0 l i c)
-        (fun c => k * Rules.TrainedDeep.initProp S k x0 s0 j i c)
-      ≤ b / L * Real.sqrt (Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j))
-        * Real.sqrt (Rules.TrainedDeep.ms n (fun c => ∑ l ∈ Finset.range j, k * Rules.TrainedDeep.initProp S k x0 s0 l i c))) →
-    Rules.TrainedDeep.Prefix S k x0 s0 (Rules.TrainedDeep.initProp S k x0 s0) L ((b + Real.sqrt (b ^ 2 + a)) ^ 2)
+    (∀ J ≤ L, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN (fun c => ∑ l ∈ Finset.range j, k * v l i c)
+        (fun c => k * v j i c)
+      ≤ b / L * ∑ j ∈ Finset.range J, Real.sqrt (Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j))
+        * Real.sqrt (Rules.TrainedDeep.ms n (fun c => ∑ l ∈ Finset.range j, k * v l i c))) →
+    Rules.TrainedDeep.Prefix S k x0 s0 v L ((b + Real.sqrt (b ^ 2 + a)) ^ 2)
 
 /-- The exact transformer `PNTf` at one width N on a probability space, one token i of one input. For each sublayer l < J a measure-preserving map τ_l of the draws fixing an event E (`TfSym`): it fixes the embedding's init, grown part and step, the init and trained parameters of every earlier sublayer, and negates sublayer l's last init matrix (W_o of attention block l/2, W_down of MLP block l/2); its trained point and the later sublayers are free. Then k Q_l (`kQ`, Q_l the init sublayer on the trained minus on the init stream) is odd under τ_l and every earlier k Q is even, so E[1_E ms(Σ_{l<J} k Q_l)] = Σ_{l<J} E[1_E ms(k Q_l)] (`orth_prefix`); with ms(k Q_l) <= (a/L) mxs s_l on E it is at most (a/L) Σ_{l<J} E[1_E mxs s_l], hypothesis (a) in expectation with K = a. The symmetry holds for histories independent of those init matrices, not for gradient histories (their gradients pass through W_o and W_down); measurability and integrability are hypotheses; no witness of the symmetry is constructed.
     Used by: hypothesis (a) of `prenorm_transformer_alpha_half_reduction` in expectation for sign-symmetric histories: the independent reading of `rules.depth_coherence` derived for the transformer's attention and MLP blocks when the history does not depend on their last init matrices. -/
@@ -404,5 +405,26 @@ def prenorm_transformer_alpha_half_sym_prefix_identity : Prop :=
       ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range J, Mt.kQ N ω X i l c)) ω
         ≤ a / L * ∑ l ∈ Finset.range J, ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.mxs T (n N)
           (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) ω
+
+/-- alpha = 1/2, trained by AdamW (any gradients, decay included), Gaussian init, the executed trained network. `PNTf` is the exact fixed-head pre-norm attention/MLP stack. `PTAdamW` assumes the engine's fixed-head scales with the branch multiplier k² = O(L^-1), positive norm and Adam epsilons, bounded AdamW schedules, and Gaussian initialization on `PTEvent`. Steps of bounded gains (2 val mu + 2 val width <= 0, e.g. the engine's hidden lr L^-1/2 n^-1) and gains' rates O(1). For constants Cx, c2, b >= 0 there is S such that at every width, draw of the operator-norm event, length T and bounded tokens: if the own channels' depth sums are at most c2 and the prop channel P_l = `PNTf.prop` (the trained sublayer's change when the stream moves) obeys the cumulative cross bound of `alpha_half_prefix_from_cross` with b over the 2L sublayers, the trained stream stays within mxs <= S of the init stream at every sublayer. The prop channel's Lipschitz bound (`attention_sublayer_bounds`, `mlp_sublayer_bounds`) and k² L = O(1) supply the diagonal; the cross bound and the own sums are the only hypotheses on the history. No alpha = 1/2 witness of `PTAdamW` is constructed.
+    Used by: solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must deliver for the executed network, both measured in experiments/attention_coherence.py (`b_cum_P`, `c2`). -/
+def prenorm_transformer_alpha_half_cross_identity : Prop :=
+  ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+      (mu : Rules.Exp), 2 * Rules.Exp.val A r mu + 2 * Rules.Exp.val A r (Rules.PreNorm.width 1) ≤ 0 →
+    Rules.TrainedDeep.PTAdamW Mt Lb A r mu (Rules.PreNorm.depth (-1/2)) 0 → Rules.TrainedDeep.PTHop Mt Lb E →
+    ∀ (Cx c2 b : ℝ), 0 ≤ b →
+    ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
+      (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
+      (∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+          (Mt.emb false N ω X) (Mt.s0 N ω X) j 0)
+        + Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+          (Mt.emb false N ω X) (Mt.s0 N ω X) j 1) ≤ c2) →
+      (∀ J ≤ 2 * Lb N, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN
+          (fun c => ∑ l ∈ Finset.range j, Mt.kres N * Mt.prop N ω X l i c) (fun c => Mt.kres N * Mt.prop N ω X j i c)
+        ≤ b / ((2 * Lb N : ℕ) : ℝ) * ∑ j ∈ Finset.range J, Real.sqrt (Rules.TrainedDeep.mxs T (n N) (Mt.chg N ω X j))
+          * Real.sqrt (Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range j, Mt.kres N * Mt.prop N ω X l i c))) →
+      ∀ j ≤ 2 * Lb N, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a) ≤ S
 
 end TensorEngine

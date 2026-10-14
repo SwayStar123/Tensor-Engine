@@ -114,11 +114,13 @@ theorem mxs_smul (X : Fin T → Fin n → ℝ) : mxs T n (fun i a => k * X i a) 
   rw [Real.mul_iSup_of_nonneg (sq_nonneg k)]
   exact iSup_congr fun i => ms_smul n k (X i)
 
-/-- **Closure**: if X_0 = 0, X_(j+1) = X_j + 2 c_j + m_j with m_j ≤ (a/L) d_j² and c_j ≤ (b/L) d_j √X_j, then
-    X_J ≤ (K/L) Σ_{j<J} d_j² for J ≤ L, with √K = b + √(b² + a), the root of K = a + 2 b √K. -/
+/-- **Closure**: if X_0 = 0, X_(j+1) = X_j + 2 c_j + m_j with m_j ≤ (a/L) d_j² and the cumulative cross bound
+    Σ_{j<J} c_j ≤ (b/L) Σ_{j<J} d_j √X_j, then X_J ≤ (K/L) Σ_{j<J} d_j² for J ≤ L, with √K = b + √(b² + a), the root of
+    K = a + 2 b √K. -/
 theorem prefix_closure {X c m d : ℕ → ℝ} {a b : ℝ} {L : ℕ} (hL : 0 < L) (ha : 0 ≤ a) (hb : 0 ≤ b)
     (hX0 : X 0 = 0) (hX : ∀ j, 0 ≤ X j) (hstep : ∀ j < L, X (j + 1) = X j + 2 * c j + m j)
-    (hm : ∀ j < L, m j ≤ a / L * d j ^ 2) (hc : ∀ j < L, c j ≤ b / L * d j * Real.sqrt (X j)) :
+    (hm : ∀ j < L, m j ≤ a / L * d j ^ 2)
+    (hc : ∀ J ≤ L, ∑ j ∈ range J, c j ≤ b / L * ∑ j ∈ range J, d j * Real.sqrt (X j)) :
     ∀ J ≤ L, X J ≤ (b + Real.sqrt (b ^ 2 + a)) ^ 2 / L * ∑ j ∈ range J, d j ^ 2 := by
   have hLR : (0 : ℝ) < L := by exact_mod_cast hL
   set s := Real.sqrt (b ^ 2 + a) with hs
@@ -152,9 +154,10 @@ theorem prefix_closure {X c m d : ℕ → ℝ} {a b : ℝ} {L : ℕ} (hL : 0 < L
       rw [hΔJ, Finset.mul_sum]
       exact Finset.sum_le_sum fun j hj => hm j (by have := Finset.mem_range.1 hj; omega)
     rcases hb.eq_or_lt with hb0 | hbpos
-    · have hcJ : ∑ j ∈ range J, 2 * c j ≤ 0 := Finset.sum_nonpos fun j hj => by
-        have := hc j (by have := Finset.mem_range.1 hj; omega)
-        rw [← hb0, zero_div, zero_mul, zero_mul] at this
+    · have hcJ : ∑ j ∈ range J, 2 * c j ≤ 0 := by
+        have := hc J hJ
+        rw [← hb0, zero_div, zero_mul] at this
+        rw [← Finset.mul_sum]
         linarith
       have hr2 : r ^ 2 = a := by rw [hK, ← hb0]; ring
       rw [Finset.sum_add_distrib, hr2]
@@ -162,17 +165,17 @@ theorem prefix_closure {X c m d : ℕ → ℝ} {a b : ℝ} {L : ℕ} (hL : 0 < L
     · have hrpos : 0 < r := by rw [hr]; linarith
       -- 2 d √X ≤ r d² + X / r
       have hcJ : ∑ j ∈ range J, 2 * c j ≤ b / L * (r * Δ + (∑ j ∈ range J, X j) / r) := by
-        rw [hΔJ, Finset.mul_sum, Finset.sum_div, ← Finset.sum_add_distrib, Finset.mul_sum]
-        refine Finset.sum_le_sum fun j hj => ?_
-        have hcj := hc j (by have := Finset.mem_range.1 hj; omega)
-        have hq := Real.sq_sqrt (hX j)
-        have hsq : 2 * (d j * Real.sqrt (X j)) ≤ r * d j ^ 2 + X j / r := by
+        have hsq : 2 * ∑ j ∈ range J, d j * Real.sqrt (X j) ≤ r * Δ + (∑ j ∈ range J, X j) / r := by
+          rw [hΔJ, Finset.mul_sum, Finset.mul_sum, Finset.sum_div, ← Finset.sum_add_distrib]
+          refine Finset.sum_le_sum fun j _ => ?_
+          have hq := Real.sq_sqrt (hX j)
           rw [div_eq_mul_inv]
           have hinv : r * r⁻¹ = 1 := mul_inv_cancel₀ hrpos.ne'
           nlinarith [sq_nonneg (r * d j - Real.sqrt (X j)), inv_pos.2 hrpos, mul_nonneg (inv_pos.2 hrpos).le
             (sq_nonneg (r * d j - Real.sqrt (X j)))]
         have hbL : 0 ≤ b / L := by positivity
-        nlinarith [mul_le_mul_of_nonneg_left hsq hbL]
+        rw [← Finset.mul_sum]
+        nlinarith [hc J hJ, mul_le_mul_of_nonneg_left hsq hbL]
       have hXr : (∑ j ∈ range J, X j) / r ≤ r * Δ := by
         rw [div_le_iff₀ hrpos]; nlinarith [hXs]
       have hfin : b / L * (r * Δ + (∑ j ∈ range J, X j) / r) ≤ 2 * b * r / L * Δ := by
@@ -186,36 +189,35 @@ theorem prefix_closure {X c m d : ℕ → ℝ} {a b : ℝ} {L : ℕ} (hL : 0 < L
 section
 variable (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
 
-/-- **Prefix incoherence from per-block cross bounds**: if at every token i the init-map change of sublayer j obeys
-    ms(k Q_j) ≤ (a/L) mxs s_j and its cross term with the earlier sum S_j = Σ_{l<j} k Q_l obeys
-    ⟨S_j, k Q_j⟩_n ≤ (b/L) √(mxs s_j) √(ms S_j), the base maps are prefix-incoherent with K = (b + √(b² + a))². -/
-theorem prefix_of_cross {L : ℕ} (hL : 0 < L) {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b)
-    (hm : ∀ j < L, ∀ i, ms n (fun c => k * initProp S k x0 s0 j i c) ≤ a / L * mxs T n (subs S k x0 s0 j))
-    (hc : ∀ j < L, ∀ i, crossN (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c)
-        (fun c => k * initProp S k x0 s0 j i c)
-      ≤ b / L * Real.sqrt (mxs T n (subs S k x0 s0 j))
-        * Real.sqrt (ms n (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c))) :
-    Prefix S k x0 s0 (initProp S k x0 s0) L ((b + Real.sqrt (b ^ 2 + a)) ^ 2) := by
+/-- **Prefix incoherence from cumulative cross bounds**, for any changes v_l (the base maps on the moved input, or the
+    prop channel itself): if at every token i, q_j = k v_j obeys ms(q_j) ≤ (a/L) mxs s_j (a Lipschitz bound) and the
+    cross terms with the earlier sums S_j = Σ_{l<j} q_l obey Σ_{j<J} ⟨S_j, q_j⟩_n ≤ (b/L) Σ_{j<J} √(mxs s_j) √(ms S_j) for
+    every J ≤ L, then v is prefix-incoherent with K = (b + √(b² + a))². -/
+theorem prefix_of_cross (v : ℕ → Fin T → Fin n → ℝ) {L : ℕ} (hL : 0 < L) {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (hm : ∀ j < L, ∀ i, ms n (fun c => k * v j i c) ≤ a / L * mxs T n (subs S k x0 s0 j))
+    (hc : ∀ J ≤ L, ∀ i, ∑ j ∈ range J, crossN (fun c => ∑ l ∈ range j, k * v l i c) (fun c => k * v j i c)
+      ≤ b / L * ∑ j ∈ range J, Real.sqrt (mxs T n (subs S k x0 s0 j))
+        * Real.sqrt (ms n (fun c => ∑ l ∈ range j, k * v l i c))) :
+    Prefix S k x0 s0 v L ((b + Real.sqrt (b ^ 2 + a)) ^ 2) := by
   intro J hJ
-  have hLR : (0 : ℝ) < L := by exact_mod_cast hL
   have hd : ∀ j, Real.sqrt (mxs T n (subs S k x0 s0 j)) ^ 2 = mxs T n (subs S k x0 s0 j) :=
     fun j => Real.sq_sqrt (mxs_nonneg _)
   rw [← mxs_smul]
   have hsum0 : 0 ≤ ∑ l ∈ range J, mxs T n (subs S k x0 s0 l) := Finset.sum_nonneg fun l _ => mxs_nonneg _
   refine mxs_le (fun i => ?_) (by positivity)
-  have hcl := prefix_closure (X := fun j => ms n (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c))
-    (c := fun j => crossN (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c) (fun c => k * initProp S k x0 s0 j i c))
-    (m := fun j => ms n (fun c => k * initProp S k x0 s0 j i c)) (d := fun j => Real.sqrt (mxs T n (subs S k x0 s0 j)))
+  have hcl := prefix_closure (X := fun j => ms n (fun c => ∑ l ∈ range j, k * v l i c))
+    (c := fun j => crossN (fun c => ∑ l ∈ range j, k * v l i c) (fun c => k * v j i c))
+    (m := fun j => ms n (fun c => k * v j i c)) (d := fun j => Real.sqrt (mxs T n (subs S k x0 s0 j)))
     hL ha hb (by simp [ms_zero']) (fun j => ms_nonneg _ _)
     (fun j _ => by
-      have e : (fun c => ∑ l ∈ range (j + 1), k * initProp S k x0 s0 l i c)
-          = fun c => (∑ l ∈ range j, k * initProp S k x0 s0 l i c) + k * initProp S k x0 s0 j i c := by
+      have e : (fun c => ∑ l ∈ range (j + 1), k * v l i c)
+          = fun c => (∑ l ∈ range j, k * v l i c) + k * v j i c := by
         funext c; rw [Finset.sum_range_succ]
       simp only [e]
       exact ms_add_eq _ _)
-    (fun j hj => by simp only [hd]; exact hm j hj i) (fun j hj => hc j hj i) J hJ
+    (fun j hj => by simp only [hd]; exact hm j hj i) (fun J hJ => hc J hJ i) J hJ
   simp only [hd] at hcl
-  have e : (fun a => k * ∑ l ∈ range J, initProp S k x0 s0 l i a) = fun a => ∑ l ∈ range J, k * initProp S k x0 s0 l i a :=
+  have e : (fun a => k * ∑ l ∈ range J, v l i a) = fun a => ∑ l ∈ range J, k * v l i a :=
     funext fun a => Finset.mul_sum _ _ _
   simp only [e]
   exact hcl

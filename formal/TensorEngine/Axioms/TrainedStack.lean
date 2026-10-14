@@ -26,6 +26,7 @@ namespace TensorEngine
 #print axioms alpha_half_certificate_depth_identity_holds
 #print axioms alpha_half_prefix_from_cross_identity_holds
 #print axioms prenorm_transformer_alpha_half_sym_prefix_identity_holds
+#print axioms prenorm_transformer_alpha_half_cross_identity_holds
 #print axioms Rules.TrainedDeep.muonStep_opBound
 #print axioms Rules.TrainedDeep.ms_linear_le_of_actOpBound
 #print axioms Rules.TrainedDeep.gains_of_opb
@@ -155,5 +156,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNTf.TfSym.fwd
 #print axioms Rules.TrainedDeep.PNTf.TfSym.out_flip
 #print axioms Rules.TrainedDeep.PNTf.sym_prefix
+#print axioms Rules.TrainedDeep.tf_trained_half_cross
 
 end TensorEngine
