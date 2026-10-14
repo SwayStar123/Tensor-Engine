@@ -141,6 +141,8 @@ class Derivation(DesiderataReport):
     own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
     grad: dict[str, Mono | None]
     issues: list[str] = field(default_factory=list)       # violated checks after solving
+    # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
+    assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
     # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
@@ -1665,7 +1667,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
@@ -1750,6 +1752,20 @@ def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
     order."""
     return tuple(dict.fromkeys([*graph.stated,
                                 *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
+
+
+def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
+    """Where a fixed epsilon outgrows, along an axis, the init scale of the quantity it is added to
+    (`Primitive.eps_moment`): the stated `norm eps dominance` then holds only below a crossover set by base constants."""
+    notes = []
+    for op in graph.ops:
+        moment = primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])
+        axes = sorted(a for a in (moment.axes if moment is not None else ()) if moment.get(a) < 0)
+        if axes:
+            notes.append(f"{op.output.name} adds a fixed eps to a moment of init scale {moment}, which it outgrows "
+                         f"along {', '.join(axes)} (stated `norm eps dominance`): its rules hold at init only below a "
+                         "crossover set by base constants")
+    return notes
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

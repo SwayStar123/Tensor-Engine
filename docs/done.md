@@ -4,6 +4,17 @@
   correction) or undetermined. They come from per-primitive input-law rules and the loss's position invariances.
   The external sixth and seventh follow-ups were checked, and shipped-path κ_in was measured on three frontier
   replicas.
+- **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
+  moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
+- **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
+  measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
+  table stale').
+- **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
+  (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
+
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
 
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.

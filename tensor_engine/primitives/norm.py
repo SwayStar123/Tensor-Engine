@@ -130,6 +130,12 @@ class Norm(Primitive):
     def eps_dominated(self, op, z):
         return z[0]
 
+    def eps_moment(self, op, ins):
+        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+            return None
+        moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
+        return moment + total_size(op.attrs["over"]) if op.attrs.get("norm_kind", "rms") == "l2" else moment
+
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
 
