@@ -1,4 +1,6 @@
 # Done
+- **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
+  moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
   measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
   table stale').

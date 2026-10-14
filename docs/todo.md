@@ -168,8 +168,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
-       'Frontier TP runs saturate the fill; replica table stale'); explain K3's 102 step-0 TP-smaller rows since the
-       faithful trace (267cda0) and its 68 eps-dominated first-step Adam rows (2dc3e02);
+       'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
+       crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
+       rows are a fixed norm eps; ...'); K3's 14 first-step Adam-eps rows are the retained-lower-order damping item;
+       export `Derivation.assumed` in `rules_data` (a schema bump, with the frozen `execution_rules.json`);
        re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
        with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
        `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;

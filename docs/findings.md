@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
 - [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
@@ -128,7 +129,8 @@ Four-step attention and MLP residual changes of the pre-norm transformer (Adam) 
 predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
 factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
 The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
-rows (unexplained). The replica runs saturate the fill, which moves only a few later-step verdicts
+rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
 ([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a

@@ -71,6 +71,16 @@ def test_replica_derives_without_issues(model, optimizer):
     assert set(r) == names
 
 
+def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():
+    """K3's head-wise RMS norms read the delta rule's n^-1/2 output, `kv_norm` a low-rank latent, and the L2 normalises
+    n^-1/2 features over a fixed head dim: exactly these get the note (findings 2026-10-14 'K3's step-0 TP rows are a
+    fixed norm eps; ...')."""
+    d, _ = rules("kimi_k3_residual", "adam")
+    assert d.issues == [] and sorted(i.split()[0] for i in d.assumed) == [
+        "blocks.0.layers.3.mixer.kv_norm.weight", *(f"normalize{s}" for s in ("", "_1", "_2", "_3", "_4", "_5")),
+        "rms_norm", "rms_norm_1", "rms_norm_2"]
+
+
 def test_expert_eps_carries_the_exposure():
     """Each expert sees k / N of the tokens: Adam's eps for the expert stacks goes as (k / N)^1/2 along experts, the
     shared expert's does not (no special case: the route primitive's sparse values gradient)."""

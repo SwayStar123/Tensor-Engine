@@ -13,7 +13,7 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`);
+  (`own_through`, `solve`), and the scale of what a fixed epsilon is added to (`eps_moment`, `solve`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
@@ -96,6 +96,10 @@ class Primitive:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes
+
+    def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
+        """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+        return None
 
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""

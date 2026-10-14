@@ -3,6 +3,29 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
+
+The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.
+- **The executed network agrees with the engine.** `tp_finite_slopes --model kimi_k3_residual --positions 8` (ratios
+  1-8, 3 seeds) gives init slopes `o_proj` -0.01, `rms_norm` -0.00 and `mul_1` -0.01, where the limit has r^-1/2.
+- **Mechanism.** Each flagged `rms_norm` normalises a `delta_rule` output of init scale n^-1/2 with torch's default eps,
+  1.19e-7. As r → ∞ at fixed eps the norm becomes eps-dominated: its output and its Jacobian lose r^1/2. The crossover
+  is at r ≈ ms₀ / eps ≈ 4e4.
+- **Decomposition.** With the norms' eps ≈ 0 and Adam's off, all 953 rows of the recorded configuration agree. With
+  Adam's engine-scale eps back on, 14 TP-smaller rows remain: first-step updates whose init gradient is below the
+  training scale (the retained-lower-order damping item, todo P0.5). The other 156 of the 170 come from the norm eps:
+  102 directly, 54 through Adam's eps acting on the attenuated gradients.
+- **The limit is inconsistent.** Whether it sees a norm's eps is set by `LimitModel.smooth`'s homogeneity probe (rtol
+  1e-9), not by a policy. K3's L2 `normalize` (eps 1e-12, the same n^-1/2 input over a fixed dim) passes as degree-0
+  and is read eps-free. Adam's and Muon's damping have an explicit reach rule (`updates.REACH`).
+
+Engine change: `Primitive.eps_moment` (norms, the normalised residual, depth reads' keys) and a new
+`Derivation.assumed` note every op whose fixed eps outgrows the init scale of the quantity it is added to, naming the
+axes. On K3 that is 10 ops. Elsewhere it is the attention-output norm along seq (derivation golden `attn_norm_unit`:
+an added `assumed` line), Block AttnRes's norms along depth (their reads are L^-1/2 at init) and the compression
+block's latent norms. The rules are unchanged: they hold under the stated `norm eps dominance`, now checked per op.
+The notes are not `issues`, whose consumers treat any entry as a failure (`rules_data` provenance, `uniqueness`).
+
 ## 2026-10-14 — Frontier TP runs saturate the fill; replica table stale
 
 `tp_frontier_check` reports the fill as a `compare` row. Each position adds columns to the Gaussian bases, so the
@@ -27,7 +50,7 @@ bisect of `tp_frontier_check` finds two steps:
 - 102 → 170 at `2dc3e02` (2026-10-10, engine-scale Adam ε in the limit). The 68 are step-1 Adam updates and deltas;
   with `base_eps=None` the current code gives the 102.
 
-Neither is a fill effect. Their causes and the DeepSeek replicas are open (todo P0.5). At the replicas' own P,
+Neither is a fill effect (causes: the next entry above). The DeepSeek replicas are not re-measured (todo P0.5). At the replicas' own P,
 virtual 16 (K3, P = 8: fill 0.75) costs 6.4 GB; the virtual ≳ 100 a small fill needs was not run.
 
 ## 2026-10-13 — Four-step TP depth slopes were a particle artifact and a layer-average transient

@@ -4,12 +4,14 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.claims import solver_certificates as sc
 
-from tensor_engine.model_zoo.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
+                                           dropout_stack, mlp)
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -82,6 +84,40 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
     assert on.update["embed"] == 1 and on.never == []
     assert on.eps_dominated == ["ln_attn", "q_norm", "k_norm", "ln_mlp", "ln_f"]
     assert nd.onset(deep_transformer()).eps_dominated == []
+
+
+def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
+    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys), so its fixed eps
+    outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
+    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    assert d.issues == [] and len(d.assumed) == 1
+    assert d.assumed[0].startswith("attn_norm adds a fixed eps") and "along seq" in d.assumed[0]
+    assert derive_for(deep_transformer(), ADAM).assumed == []
+
+
+@pytest.mark.parametrize("kind, grows, moment", [("rms", True, "n^-1"), ("l2", True, "1"), ("l2", False, "n^-1")])
+def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, grows, moment):
+    """RMS adds eps to the mean square, L2 to the sum over the normalised dims: over a growing dim the sum keeps an
+    n^-1/2 input's moment at order one."""
+    g = Graph()
+    over = g.dim("d", width=1) if grows else g.dim("d")
+    op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind).producer
+    assert str(primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")])) == moment
+
+
+def test_renormalising_ops_add_eps_to_their_sources_moments():
+    """nGPT's normalised residual renormalises the stream; a depth read's keys normalise each source (the smallest moment
+    decides); a plain residual and a norm with eps = 0 add no eps."""
+    small, unit = Mono.of(width="-1/2"), Mono()
+    normalized = next(op for op in deep_transformer(stream="normalized").ops if op.kind == "residual")
+    plain = next(op for op in deep_transformer().ops if op.kind == "residual")
+    read = next(op for op in attnres_graph().ops if op.kind == "depth_read" and len(op.inputs) == 2)
+    g = Graph()
+    exact = g.norm(g.input("x", g.dim("d", width=1), encoding="dense"), "y", gain=False, eps=0).producer
+    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit])) == "n^-1"
+    assert str(primitives.of(read).eps_moment(read, [unit, small])) == "n^-1"
+    assert primitives.of(plain).eps_moment(plain, [small, unit]) is None
+    assert primitives.of(exact).eps_moment(exact, [small]) is None
 
 
 def test_unknown_zero_parameter():
