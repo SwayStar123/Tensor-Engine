@@ -83,9 +83,11 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        # the renormalisation divides by sqrt(ms + eps)
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
+
+    def eps_moment(self, op, ins):
+        return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
 
     def carried(self, op):
         return op.inputs

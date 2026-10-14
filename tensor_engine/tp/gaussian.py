@@ -194,6 +194,13 @@ class GaussianMatrix:
         along_in, along_out = along or (None, None)
         self.fwd, self.bwd = _Family(c_in, c_out, dtype, along_in), _Family(c_out, c_in, dtype, along_out)
 
+    @property
+    def fill(self) -> float:
+        """The largest fraction of a side's particles spanned by its conditioning or Z-dot regression basis, both fitted
+        in-sample (least squares on s of n directions absorbs s / n of an unrelated input's mean square)."""
+        return max(b.size / b.cols.data.shape[0] for f in (self.fwd, self.bwd)
+                   for b in (f.basis, f.regression) if b is not None)
+
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""
         return _total(self.parts(x, parity))

@@ -28,10 +28,11 @@ large source cannot dominate the weights), values the raw sources. With n = the 
 """
 from __future__ import annotations
 
+import functools
 import math
 
 from .. import provenance, rules
-from ..assumptions import TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..assumptions import NORM_EPS_DOMINANCE, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -67,7 +68,7 @@ class DepthRead(Primitive):
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (UNCORRELATED, QUERY_UPDATE)
+    assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS", "DEPTHMIX_MEAN", "DEPTHMIX_SPREAD_WEIGHTS", "DEPTHMIX_CONVEX_BOUND")
 
@@ -78,6 +79,9 @@ class DepthRead(Primitive):
         update = ((TESTED_USE_NONCANCELLATION,)
                   if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN else ())
         return self.assumes + update
+
+    def eps_moment(self, op, ins):
+        return functools.reduce(Mono.min, ins) * 2      # each source's keys divide by sqrt(ms + eps): the smallest
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
