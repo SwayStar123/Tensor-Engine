@@ -1,4 +1,11 @@
 # Done
+- **P0.2 trained transformer stack in Lean (2026-10-14).** Attention (plain or QK-norm, fixed heads) and MLP (relu or gelu)
+  as exact sublayers on the shipped ops; at α = 1 with Gaussian init and positive-epsilon AdamW, the executed
+  trained stream stays within O(1) of the init stream uniformly in width, depth and length
+  (`prenorm_transformer_trained_alpha_one`). Its hypotheses are satisfiable for any gradient history; the exhibited
+  nonzero parameter steps do not prove a positive stream displacement. The scales are the engine's for
+  `deep_transformer(scale_heads=False)` (tested). The constants are uniform but numerically useless.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
@@ -428,7 +435,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
-      attention sublayer's as a stated hypothesis;
+      attention sublayer's as a stated hypothesis (proved since P0.2);
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event

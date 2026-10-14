@@ -46,7 +46,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
-   - the trained-stack leftovers of round 6 (HDEPTH for gradient-based histories, the attention sublayer's own bounds,
+   - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
      solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
@@ -272,17 +272,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           external one-step boundary rates, non-lazy through a coherent direct channel, `hdepth_one_step.md` fifth and
           sixth follow-ups), other losses under Adam, the joint ray
           L ≍ n, and a Lean version.
-        - the attention sublayer's four bounds (output F, shared U0, local U1, prop-Lipschitz Λ) inside the depth
-          recursion are a stated hypothesis in Lean. Verify and formalize the external fixed-head prefix-norm bounds
-          (`hdepth_one_step.md` eighth follow-up) and connect them to the executed Q/K/V/O telescope. Growing-head rules
-          (external: Λ ≳ log n at fixed head size) remain open. α = ½ attention coherence (external, tenth follow-up):
-          the changing Q/K/V/O and gains contribute an O(1/L) input-normalised Gram pathwise; what remains is the
-          initial map on the actual moved inputs, ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init;
+        - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
+          upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
+          routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
+          normalisation fixes it); α = ½ (external, tenth follow-up: the changing Q/K/V/O and gains contribute an
+          O(1/L) input-normalised Gram pathwise; what remains is the initial map on the actual moved inputs,
+          ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init); a positive executed stream-displacement
+          witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
+          and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
+          separate network implementation, while the shipped-path probe is only exploratory); Muon for the transformer's matrices; RoPE;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
-          gains; a learned gain on the attention sublayer's norms; a model with a separate gain channel (the engine's gain
+          gains; a model with a separate gain channel (the engine's gain
           graph puts the gain's change in the norm's shared channel, the absorbed model in the next layer's shared
           channel, so the engine's per-channel table is not what is bounded);
         - HPOS for t ≥ 1 of `prenorm_t_steps_eps0` (positivity of the limit norm moments along training): a stated
