@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 7%** (9630 of 133740 lines); **claim-count share: 25%** (130 of 521 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 25%** (33018 of 133740 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The four engine-related bridges total 32%; 32% including TP. Generated Lean is not counted: 22163 lines.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The four engine-related bridges total 32%; 32% including TP. Generated Lean is not counted: 22162 lines.
 
 ### Volume by bridge
 
@@ -126,7 +126,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Dropout | 379 | 36% | research | 2 / 4 | primitives | 79 |
 | Norm | 344 | 93% | rule | 4 / 7 | primitives | 112 |
 | Compression | 324 | 100% | rule | 6 / 6 | primitives | 106 |
-| Capture | 309 | 73% | rule | 2 / 5 | capture | 48 |
+| Capture | 309 | 73% | rule | 2 / 5 | capture | 47 |
 | Linear | 292 | 82% | rule | 6 / 7 | primitives, rules | 133 |
 | Routing | 290 | 52% | rule | 6 / 9 | primitives | 113 |
 | shared: ActLower, AdamRelu, Attention, AttentionHeads, AttentionLimit, BatchLimit, Blocks, Coefficients, Elementwise, NonSmooth, NormLimit, Positivity, PreNormLimit, Programs, RatesPair, ResidualLimit, RuleBundles, RuleCheck, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom | 284 | 35% | extra | - | - | 0 |
