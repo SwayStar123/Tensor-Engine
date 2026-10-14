@@ -1,9 +1,11 @@
 """Which sums of the limit are told from zero, and how many are tested: the null test of the law-of-large-numbers sums.
 
 A sum over the particles of a growing dim is base * mean: one power of r per dim. When its mean is exactly zero (an
-integrand odd under an init source, or zero by a rule parity cannot see: E[g x] = sigma^2 E[g'] = O(1/n) by Stein's
-lemma) the sampled mean is Monte Carlo noise that the power of r would turn into a spurious larger order of the limit. Parity
-removes the zeros it can prove; the rest is tested. For an entry S = sum_v x_v of m terms the statistic is self-normalised,
+integrand odd under an init source, or zero by a rule parity cannot see, e.g. Stein's E[g x] = sigma^2 E[g'] for a
+gradient against the activation it is a function of) the sampled mean is Monte Carlo noise that the
+power of r would turn into a spurious larger order of the limit. Parity removes the zeros it can prove, and a normaliser's
+radial identity those of a weighted sum against the vector it normalises (`tape.Tape._weighted`, never sampled); the rest
+is tested. For an entry S = sum_v x_v of m terms the statistic is self-normalised,
 
     T = S / sqrt(sum_v x_v^2),
 

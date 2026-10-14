@@ -8,8 +8,8 @@ and use the same representation without particles.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
 ``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
-value). Smooth nonlinear maps expand to second order around their base point, which keeps every
-kept order exact up to fluctuation corrections. Fluctuation (CLT) corrections of moments, relative
+value). Smooth nonlinear maps normally expand to second order around their base point; callers that
+need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
 moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
 logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
@@ -23,6 +23,8 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
+import itertools
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -279,27 +281,51 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
 
 
 def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like: list | None = None,
-           window: Fraction = WINDOW, linear: int | None = None) -> Series:
+           window: Fraction = WINDOW, linear: int | None = None, even: int | None = None,
+           all_orders: bool = False) -> Series:
     """Second-order expansion of a smooth map ``fn(*arrays)`` of series.
 
     ``degrees[i]``: fn is positively homogeneous of that degree in input i (e.g. relu: 1, a norm: 0),
     so the expansion is around the input's leading order; None: a general map, expanded around order
     0 (its input must stay O(1)). ``shift``: an extra fixed exponent of the output. ``odd``: fn is an
     odd function of its single input (parity is kept). ``linear``: fn is linear in that input (odd, degree 1, the
-    others fixed), so a term keeps the parity of that input's part times a generic function of the others'."""
+    others fixed), so a term keeps the parity of that input's part times a generic function of the others'.
+    ``even``: fn is even in that input (its odd-order derivatives are odd functions of it, the even-order ones even).
+    ``all_orders`` expands every Taylor combination contributing within ``window`` instead of stopping at degree two."""
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
     out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
     pars = [t.parity if t is not None else {} for _, t in bases]
-    def parity(args: list) -> dict:
-        if linear is None:
-            return par_generic(*args)
-        return par_mul(args[linear], par_generic(*(a for j, a in enumerate(args) if j != linear)))
+    roles = [None] * len(xs)
+    if odd and len(xs) == 1:
+        roles[0] = "odd"
+    if linear is not None:
+        roles[linear] = "linear"
+    if even is not None:
+        roles[even] = "even"
 
-    zeroth_par = pars[0] if (odd and len(xs) == 1) else parity(pars)
+    def parity(tangents: dict) -> dict:
+        """Parity of fn's derivative at the base points along ``tangents`` (input -> its tangents' parities). A
+        generic input (and an odd one beyond first order) is a generic function of its base point and its tangents."""
+        out = {}
+        for k, (p, role) in enumerate(zip(pars, roles)):
+            ts = tangents.get(k, [])
+            if role == "linear":
+                factor = p if not ts else ts[0]
+            elif role == "even":
+                factor = par_even(p) if len(ts) % 2 == 0 else p
+                for t in ts:
+                    factor = par_mul(factor, t)
+            elif role == "odd" and len(ts) < 2:
+                factor = par_mul(ts[0], par_even(p)) if ts else p
+            else:
+                factor = par_generic(p, *ts)
+            out = par_mul(out, factor)
+        return out
+
     out = Series()
-    out.add_term(out_e, fn(*arrays), zeroth_par)
+    out.add_term(out_e, fn(*arrays), parity({}))
     corrections = []          # (relative order, input index, tangent, parity)
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         for e, t in x.terms.items():
@@ -309,14 +335,10 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()
         _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        if linear is not None:
-            term_par = parity([par if j == i else p for j, p in enumerate(pars)])
-        else:
-            term_par = par_generic(par, *pars) if not odd else par_mul(par, par_even(pars[0]))
-        out.add_term(out_e + delta, d1, term_par)
+        out.add_term(out_e + delta, d1, parity({i: [par]}))
     for d_k, i, u, pu in corrections:
         for d_l, j, v, pv in corrections:
-            if d_k + d_l < -window:
+            if d_k + d_l < -window or i == j == linear:      # (the second derivative in a linear input is zero)
                 continue
             tu = [torch.zeros_like(a) for a in arrays]
             tv = [torch.zeros_like(a) for a in arrays]
@@ -326,13 +348,33 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 return torch.func.jvp(fn, args, _tu)[1]
 
             _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            if linear is None or i == j == linear:      # (the second derivative in a linear input is zero)
-                term_par = par_generic(pu, pv, *pars)
-            elif i == j:
-                term_par = parity([par_generic(pu, pv, pars[i]) if m == i else p for m, p in enumerate(pars)])
-            else:
-                term_par = parity([pu if m == i else pv if m == j else p for m, p in enumerate(pars)])
-            out.add_term(out_e + d_k + d_l, 0.5 * d2, term_par)
+            out.add_term(out_e + d_k + d_l, 0.5 * d2, parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}))
+    if all_orders and corrections:
+        def directional(function, directions):
+            def derivative(*args):
+                return torch.func.jvp(function, args, directions)[1]
+            return derivative
+
+        max_degree = int(window / min(-d for d, *_ in corrections))
+        for degree in range(3, max_degree + 1):
+            for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
+                selected = [corrections[k] for k in chosen]
+                delta = sum((d for d, *_ in selected), Fraction(0))
+                if delta < -window:
+                    continue
+                inputs = [i for _, i, _, _ in selected]
+                if linear is not None and inputs.count(linear) > 1:
+                    continue
+                derivative = fn
+                tangent_parities = {}
+                for _, i, tangent, part in selected:
+                    directions = [torch.zeros_like(a) for a in arrays]
+                    directions[i] = tangent.contiguous()
+                    derivative = directional(derivative, tuple(directions))
+                    tangent_parities.setdefault(i, []).append(part)
+                multiplicities = (chosen.count(k) for k in set(chosen))
+                divisor = math.prod(math.factorial(n) for n in multiplicities)
+                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities))
     return out.prune(window)
 
 

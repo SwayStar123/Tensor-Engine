@@ -1,0 +1,285 @@
+"""Exact zeros of the Tensor Programs limit at a normaliser (`tensor_engine.tp.tape`).
+
+A normaliser's input gradient is its exact VJP at the input's full series, passed back with its radial moment
+x . J^T g = share(x) f(x) . g in closed form (`primitives.norm.radial_share`, share = eps / (ms + eps)). A weighted sum
+producing the normalised vector reads its weights' gradient from that moment and the values' exact pairwise deviations
+(`Tape._weighted`), so the moment against the normalised vector is never sampled: with eps = 0 the weights of copies, or
+a single weight per entry, get exactly no gradient at every step; with eps > 0 they get the eps term.
+"""
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.primitives import of
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.norm import radial_share
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.tape import Layout, Node, Pull, Tape
+
+from .tp_checks import limit_vs_finite
+
+
+def _norm(kind: str, eps: float):
+    g = Graph()
+    d = g.dim("d")
+    g.norm(g.input("x", d, encoding="dense"), "y", gain=False, kind=kind, eps=eps)
+    return g, d, g.ops[-1]
+
+
+def _random(shape, seed):
+    return torch.randn(shape, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+@pytest.mark.parametrize("eps", [0.0, 1e-3])
+def test_radial_share_is_the_executed_norms_radial_derivative(kind, eps):
+    """x . J^T g of the executed norm (autograd) is share(x) f(x) . g: exactly zero at eps = 0, the eps term otherwise."""
+    _, _, op = _norm(kind, eps)
+    x, g = _random((3, 5, 8), 0), _random((3, 5, 8), 1)
+    f, back = torch.func.vjp(lambda a: of(op).run(op, [a], None, None), x)
+    radial = (x * back(g)[0]).sum(-1, keepdim=True)
+    share = radial_share(op, x, None)
+    if eps == 0:
+        assert torch.equal(share, torch.zeros_like(share))
+        assert float(radial.abs().max()) < 1e-13                 # the executed map's rounding, not a moment
+    else:
+        torch.testing.assert_close(radial, share * (f * g).sum(-1, keepdim=True), rtol=1e-9, atol=0)
+
+
+def _orders(shape, seed, exponents):
+    """A series whose orders' coefficients are independent draws."""
+    return Series({Fraction(e): Term(_random(shape, seed + i), {}) for i, e in enumerate(exponents)})
+
+
+def _moment(cov: Series, x: Series, e) -> torch.Tensor:
+    return sum((cov.terms[a].coef * x.terms[b].coef).sum(-1, keepdim=True)
+               for a in cov.terms for b in x.terms if a + b == e)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
+    """With dense independent orders in the normaliser's input, the input gradient expanded at the full series satisfies
+    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E; the derivative at the leading
+    order alone (the executed path) breaks it below the leading order."""
+    graph, d, op = _norm(kind, 1e-3)
+    layout = Layout(graph, {"d": 8}, 1)
+    axes, shape = ("B", "P", d), (2, 3, 8)
+
+    def normalise(a):
+        return of(op).run(op, [a], None, None)
+    x = Node(_orders(shape, 0, (0, Fraction(-1, 6), Fraction(-1, 3), Fraction(-1, 2))), axes, shape, "x")
+    g = _orders(shape, 10, (0, Fraction(-1, 6)))
+    tape = Tape(layout)
+    out = tape.smooth(normalise, [x], [0], axes, odd=True, radial=(lambda a: radial_share(op, a, None), (2,)))
+    out.accept(Pull([(g, None)]))
+    (pull,) = tape.entries[-1].vjp(out)
+    radial = sum((moment() for moment in pull.rad), Series())
+    for e, term in radial.terms.items():
+        torch.testing.assert_close(_moment(pull.cov, x.value, e), term.coef, rtol=1e-8, atol=1e-14)
+    assert float(radial.terms[Fraction(-1, 2)].coef.abs().max()) > 1e-6
+    assert float(radial.terms[Fraction(-2, 3)].coef.abs().max()) > 1e-6
+    leading = Tape(layout)
+    plain = leading.smooth(normalise, [x], [0], axes, odd=True)
+    (gx,) = leading.entries[-1].vjp(g)
+    below = _moment(gx, x.value, Fraction(-1, 2)) - radial.terms[Fraction(-1, 2)].coef
+    assert plain.value.terms.keys() == out.value.terms.keys()
+    assert float(below.abs().max()) > 0.1                       # the identity broken at the next order
+
+
+def _mhc(eps: float):
+    graph = conformance_graph(random_biases=True)
+    for op in graph.ops:
+        if op.kind == "norm":
+            op.attrs["eps"] = eps
+    return graph
+
+
+def _tokens(positions=6):
+    gen = torch.Generator().manual_seed(0)
+    return torch.randint(0, 16, (2, positions), generator=gen), torch.randint(0, 16, (2, positions), generator=gen)
+
+
+MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
+def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
+    """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
+    A, and the gates that make them, get exactly no gradient and no update at any step, read from the closed-form
+    radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
+    coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there)."""
+    graph = _mhc(0.0)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    tokens, targets = _tokens()
+    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, MHC_BASE, {"stream": 2}, {"depth": 1.0},
+                       base_lr=lr, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 2)
+    read = trace.values[0][("read", 0)]
+    assert sorted(read.terms) == [-1, Fraction(-1, 2), 0]
+    top, lower = (read.terms[e].coef.flatten() for e in (0, Fraction(-1, 2)))
+    assert float(torch.dot(top, lower).abs() / (top.norm() * lower.norm())) < 0.9
+    for step, (grads, updates) in enumerate(zip(trace.grads, trace.updates)):
+        assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre")), step
+        assert updates["S_pre__0"] is None and updates["W_pre__0"] is None, step
+        assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None, step
+    assert "A@0" not in trace.resolution.floors and "A@1" in trace.resolution.floors
+
+
+@pytest.mark.slow
+def test_the_first_read_gate_gradient_is_the_eps_term():
+    """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
+    network computes (three seeds, width ratio 32), at the first and the second step."""
+    tokens, targets = _tokens()
+    graph = conformance_graph()
+    for op in graph.ops:
+        if op.kind == "norm":
+            op.attrs["eps"] = 1e-2
+    cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
+                          gradients=True, ratios=(32,))
+    for key in [(t, (f"grad {name}", 0)) for t in (0, 1) for name in ("A", "S_pre")]:
+        row = cmp.rows[key]
+        assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key), key
+
+
+def _gated(eps: float) -> Graph:
+    """A scalar gate on a hidden vector before an RMS norm: one weight per entry."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
+    h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d_ff, "W_up"), "relu", name="act")
+    y = g.norm(g.gain(g.linear(h, d, "W_down"), "gate", ()), "ln", gain=False, eps=eps)
+    g.loss(g.linear(y, vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_gate_before_a_norm_moves_only_by_the_eps_term(optimizer):
+    """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0 (no update at any step), the eps term
+    otherwise (SGD: an update of order eps)."""
+    tokens, targets = _tokens()
+    sizes = {}
+    for eps in (0.0, 1e-12):
+        graph = _gated(eps)
+        d = derive_for(graph, optimizer)
+        trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
+                           base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
+        sizes[eps] = [u["gate__0"] for u in trace.updates]
+        assert ("gate", 0) in trace.grads[0]        # the normaliser's input has a gradient; the gate's weight not
+    assert sizes[0.0] == [None] * 3
+    assert all(u is not None for u in sizes[1e-12])
+    if optimizer is SGD:
+        assert all(c < 1e-10 for _, c in sizes[1e-12])
+
+
+def _weighted_case(weights):
+    """mix(w, v) into an RMS norm over a fixed dim (plain sums, nothing sampled): the weights' gradient through the
+    radial moment (``weighted=0``) or executed (None)."""
+    graph, d, op = _norm("rms", 1e-3)
+    n = graph.dim("n")
+    tape = Tape(Layout(graph, {"d": 8, "n": 3}, 1))
+    w = Node(Series.of(weights), ("B", "P", n), weights.shape, "w")
+    v = Node(Series.of(_random((2, 3, 3, 8), 0)), ("B", "P", n, d), (2, 3, 3, 8), "v")
+    return tape, w, v, op, d
+
+
+@pytest.mark.parametrize("radial", [True, False])
+def test_the_weights_gradient_from_the_radial_moment_is_the_executed_one(radial):
+    """Over a fixed dim (no sampling) the weights' gradient read from the radial moment and the values' pairwise
+    deviations equals the executed one to rounding, for distinct values; where the weights sum to zero, or nearly (no
+    conditioned S to divide by), the executed one is taken; a normaliser without its radial moment leaves every slice
+    executed."""
+    from tensor_engine.primitives.mix import mix
+    weights = _random((2, 3, 3), 2)
+    weights[0, 1] = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64)          # sum zero, read nonzero
+    weights[1, 2] = torch.tensor([0.5, 0.25, -0.75 + 1e-13], dtype=torch.float64)  # a sum 1 / S would amplify
+    grads = []
+    for declared in (0, None):
+        tape, w, v, op, d = _weighted_case(weights)
+        x = tape.bilinear(mix, w, v, ("B", "P", d), weighted=declared)
+        y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
+                        radial=(lambda a: radial_share(op, a, None), (2,)) if radial else None)
+        tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
+        assert (x.cov is not None) == radial
+        grads.append(w.grad.terms[0].coef)
+    torch.testing.assert_close(grads[0], grads[1], rtol=1e-10, atol=1e-13)
+
+
+def test_a_zero_weight_leaves_the_normaliser_on_the_executed_path():
+    """A single weight that is exactly zero makes its slice of the normaliser's input zero, where eps is the scale: the
+    radial moment is not taken and the weight's gradient is the executed one, nonzero."""
+    graph, d, op = _norm("rms", 1e-6)
+    tape = Tape(Layout(graph, {"d": 8}, 1))
+    v = Node(Series.of(_random((2, 3, 8), 0)), ("B", "P", d), (2, 3, 8), "v")
+    w = Node(Series.of(torch.tensor([[1.0, 0.0, 2.0], [1.0, 3.0, 0.5]], dtype=torch.float64)[..., None]),
+             ("B", "P", graph.dim("one")), (2, 3, 1), "w")
+    x = tape.bilinear(lambda a, b: a * b, v, w, ("B", "P", d), weighted=1)
+    y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
+                    radial=(lambda a: radial_share(op, a, None), (2,)))
+    tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
+    assert x.cov is None and float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
+
+
+def _copies_case(eps, values, growing=False):
+    """mix(w, v) of values ``values`` (B, P, n, d) halved (a scale) into an RMS norm: the weights' gradient."""
+    graph, d, op = _norm("rms", eps)
+    d, n = graph.dim("dg", width=1) if growing else d, graph.dim("n")
+    tape = Tape(Layout(graph, {"dg": 8, "d": 8, "n": 3}, 4 if growing else 1))
+    from tensor_engine.primitives.mix import mix
+    from tensor_engine.tp.series import Scalar
+    shape = values.terms[0].coef.shape
+    w = Node(Series.of(_random((2, 3, 3), 2).abs() + 0.1), ("B", "P", n), (2, 3, 3), "w")
+    v = Node(values, ("B", "P", n, d), shape, "v")
+    x = tape.scale(tape.bilinear(mix, w, v, ("B", "P", d), weighted=0), Scalar(0.5), "x")
+    y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
+                    radial=(lambda a: radial_share(op, a, None), (2,)))
+    tape.backward([(y, Series.of(_random((2, 3, shape[-1]), 1)))])
+    return tape, w
+
+
+def test_a_scale_between_the_weighted_sum_and_the_norm_keeps_the_radial_moment():
+    """x = s mix(w, copies): x . J^T g is unchanged through the scale, so the weights' gradient is still read from the
+    radial moment (only the norm's moment is tested, not the weights' sums) and is the eps term."""
+    copies = _random((2, 3, 1, 32), 0).expand(2, 3, 3, 32).clone()
+    tape, w = _copies_case(1e-3, Series.of(copies), growing=True)
+    assert w.grad is not None and "w" not in tape.resolution.floors and "x" in tape.resolution.floors
+
+
+@pytest.mark.parametrize("eps, reported", [(1e-12, True), (1e-2, False)])
+def test_an_eps_term_beyond_reach_is_retained_and_reported(eps, reported):
+    """Copies at order 0 and distinct values at r^-1/2: the deviation moment carries the weights' gradient at r^-1/2 and
+    the eps term R / S sits at r^0. It is always retained; a crossover beyond `updates.REACH` is only reported."""
+    from tensor_engine.tp.updates import take_unreached
+    take_unreached()
+    copies = _random((2, 3, 1, 8), 0).expand(2, 3, 3, 8).clone()
+    tape, w = _copies_case(eps, Series({Fraction(0): Term(copies, {}),
+                                        Fraction(-1, 2): Term(_random((2, 3, 3, 8), 5), {})}))
+    unreached = take_unreached()
+    assert w.grad.lead == 0
+    assert float(w.grad.terms[0].coef.abs().max()) > 0
+    assert bool(unreached) == reported and all(r > 1e6 for r in unreached)
+
+
+def test_a_second_normaliser_over_other_axes_is_an_ordinary_contribution():
+    """A node normalised over two different sets of axes keeps the first one's covered part and radial moment; the
+    second's covered part joins the plain gradient (its moment is over other axes)."""
+    _, d, _ = _norm("rms", 0.0)
+    node = Node(Series.of(_random((2, 8), 0)), ("B", d), (2, 8), "x")
+    first, second = Series.of(_random((2, 8), 1)), Series.of(_random((2, 8), 2))
+    node.accept(Pull([], first, [Series], (1,)))
+    node.accept(Pull([], second, [Series], (0, 1)))
+    assert node.cov is first and node.rad == [Series] and node.over == (1,)
+    torch.testing.assert_close(node.grad.terms[0].coef, second.terms[0].coef)
+
+
+def test_a_purely_radial_cotangent_leaves_no_rounding_gradient():
+    """g = 2 f(x) at eps = 0 has J^T g = 0 exactly: the covered cotangent's rounding is flushed against g, as the
+    executed path's is, so no residue reaches the input (Adam would normalise it to O(1))."""
+    graph, d, op = _norm("rms", 0.0)
+    tape = Tape(Layout(graph, {"d": 8}, 1))
+    x = Node(Series.of(_random((2, 3, 8), 0)), ("B", "P", d), (2, 3, 8), "x")
+    y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
+                    radial=(lambda a: radial_share(op, a, None), (2,)))
+    tape.backward([(y, y.value.scale(2.0))])
+    assert x.cotangent() is None
