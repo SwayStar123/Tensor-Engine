@@ -28,6 +28,13 @@ An imposed op scale constrains the maximum over its marked input's forward alter
 exponent on one additive branch is valid when another branch remains at exponent zero; an alternative that raises the
 maximum conflicts. Normalised-residual learned-step initialization remains unresolved (P0.1).
 
+## 2026-10-14 — Executed AdamW witnesses require positive epsilon
+
+The fixed-head trained-transformer theorem now requires positive Adam epsilon. At zero epsilon, an all-zero gradient
+has real-model direction zero but the shipped floating-point optimizer computes `0 / 0`; it is therefore not an
+executed-network witness. The constructed positive-epsilon history proves hypothesis satisfiability and nonzero
+parameter steps, but no positive transformer-stream displacement.
+
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
 
 The fixed-dominant damping regime cannot overwrite a learning-rate exponent solved from co-scaled response data. Its
