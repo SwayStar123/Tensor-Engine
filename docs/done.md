@@ -8,6 +8,9 @@
   (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
   (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
 
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.
