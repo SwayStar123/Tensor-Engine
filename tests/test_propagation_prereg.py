@@ -27,10 +27,19 @@ OLD, DERIVED = DATA["old"], DATA["derived"]
 STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
                  "transpose: none of the input's change is built through it, W acts on it with the CLT gain fan_in/2 "
                  "(not the coherent fan_in) and the largest stable init is n^-1/2, not n^-1")
+INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
+V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
+V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
 EXPERT_INPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
                 "narrows along that axis, so its input matrix gains the granularity^-1/2 init factor")
 EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
                  "narrows along that axis, so its output matrix gains the granularity^1/2 factor")
+# DeepSeek's expert gate / up: the built share of their input's change along granularity is read per axis (its fixed
+# point jumps inside the cone, findings 2026-10-14 'Built shares can jump inside the cone'): g^-1/2 under Adam, g^-1/4
+# under Muon, so the granularity^-1/2 init factor drops to 1 (Adam: the old default's init, nothing to explain) or g^-1/4
+NARROW_INPUT = ("the expert narrows along granularity (corrected replica commit 40898d0) and the built share of its "
+                "input's change along granularity is g^-1/4 under Muon (read per axis): the input matrix's init "
+                "factor is granularity^-1/4")
 V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
 V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
 K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
@@ -40,12 +49,18 @@ def expert_changes(names: list[str]) -> dict[str, str]:
     return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
 
 
+def narrow_expert_changes(names: list[str], opt: str) -> dict[str, str]:
+    """DeepSeek's experts: the output matrix as `expert_changes`; the inputs per `NARROW_INPUT` (none under Adam)."""
+    return {name: EXPERT_OUTPUT if name.endswith("w_down") else NARROW_INPUT for name in names
+            if name.endswith("w_down") or opt == "muon"}
+
+
 CHANGED = {
     "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
     "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
-    **{f"deepseek_v4/{opt}": expert_changes(V4_EXPERTS)
+    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **narrow_expert_changes(V4_EXPERTS, opt)}
        for opt in ("adam", "muon")},
-    **{f"deepseek_v41/{opt}": expert_changes(V41_EXPERTS)
+    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER}, **narrow_expert_changes(V41_EXPERTS, opt)}
        for opt in ("adam", "muon")},
     **{f"{model}/{opt}": expert_changes(K3_EXPERTS)
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
@@ -118,10 +133,15 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
+# Besides NARROW_EXPERTS, the sampled coupled rules: under Muon the router's change vanishes where width and the experts
+# (granularity) grow together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is
+# clean, so it is returned; under Adam the narrow experts' sampled down-projection lr makes their change grow where
+# width and granularity grow together unless the stream's own change shrinks there: embed and ln take
+# max(g^-1/2, n^-1/2) (exact evaluation; findings 2026-10-12).
 POSTHOC_CHANGED = {
-    "moe_granularity/adam": {"W_gate", "W_up", "W_down"},
+    "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
-    "moe_granularity/muon": {"W_gate", "W_up"},
+    "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
     **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
 }
