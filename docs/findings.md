@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [α = ½ depth-coherence measurements are finite-range evidence](findings_log.md#2026-10-14--α--½-depth-coherence-measurements-are-finite-range-evidence)
+
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
@@ -123,8 +125,9 @@ Expert granularity changes routed input initialization by g^-1/2 and routed outp
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
 recorded, while preregistered rows remain unchanged.
 
-The fixed-head trained-transformer bound matches executed AdamW only at positive epsilon. Its constructed history
-establishes hypothesis satisfiability and nonzero parameter steps, not a positive transformer-stream displacement.
+The α = ½ trained-transformer theorem is conditional on prefix and own-channel bounds that remain unproved for
+gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
+witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined.
@@ -246,7 +249,10 @@ before they are relied on.
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
-    propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
+    propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
+    ≤ K/L or per-block cross bounds, which all fluctuate at fixed width), with O(1) own-change depth sums (Lean, AdamW
+    transformer). Finite-range measurements through depth 128 are consistent with both bounds; neither is established
+    depth-uniform. For gradient histories neither is proved. The shipped
     α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply

@@ -275,11 +275,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
-          normalisation fixes it); α = ½ (external, tenth follow-up: the changing Q/K/V/O and gains contribute an
-          O(1/L) input-normalised Gram pathwise; what remains is the initial map on the actual moved inputs,
-          ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init); a positive executed stream-displacement
-          witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
-          and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
+          normalisation fixes it); α = ½ (`prenorm_transformer_alpha_half_trained`: the AdamW-trained transformer from the
+          prop channel's prefix bound and O(1) own-change depth sums, both still hypotheses): prove them for gradient
+          histories. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
+          sign-symmetric init-map case, and the fixed-rank obstruction. Existing measurements are finite-range evidence
+          only (findings 2026-10-14); add a preregistered slope test with uncertainty and held-out depths. Cross-type
+          conditions appear width-first; the sign-symmetric
+          case is proved only for the init maps in expectation; the own sums need O(L^-½) steps, and under the
+          engine's decay an init-forward bound; a positive executed stream-displacement
+          witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
+          nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
