@@ -1,11 +1,13 @@
-"""`experiments.attention_coherence`: Q_l / P_l / own_l are `depth_coherence.decompose`'s families on the shipped path,
-the statistics are the stated ratios, and the prefix statistic fires (grows like L) on a stack made coherent by
-construction."""
+"""`experiments.attention_coherence`: the changes are `depth_coherence.decompose`'s families on the shipped path, the
+statistics are the stated ratios, the engine's decay gives every group the same lr wd, and the prefix statistic fires
+(grows like L) on a stack made coherent by construction."""
 import pytest
 import torch
 
 from experiments import attention_coherence as ac
 from experiments import depth_coherence as dc
+from tensor_engine.torch_model import param_groups
+from tensor_engine.validate import BASE_EPS
 
 D = torch.float64
 
@@ -17,13 +19,41 @@ def test_prefix_ratio_is_the_partial_depth_ratio():
     torch.testing.assert_close(ac.prefix_ratio(V, D2), expected, rtol=1e-14, atol=0)
 
 
-def test_cumulative_cross_is_lean_s_ratio():
-    # two writes, one sample, one token, two features: S_1 = V_0, so the J = 2 ratio is 2 <V_0, V_1>_n / (√mxs s_1 √ms V_0)
+def test_mxs_statistics_are_lean_s_ratios():
+    # two writes, one sample, two tokens, two features
+    V = torch.tensor([[[1.0, 1.0], [0.0, 2.0]], [[1.0, -1.0], [0.0, 2.0]]], dtype=D).reshape(2, 1, 2, 2)
+    S = torch.tensor([[[2.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 4.0]]], dtype=D).reshape(2, 1, 2, 2)
+    torch.testing.assert_close(ac.mxs(V), torch.tensor([[2.0], [2.0]], dtype=D))
+    torch.testing.assert_close(ac.mxs(S), torch.tensor([[2.0], [8.0]], dtype=D))
+    # prefix sums: mxs(V_0) = 2, mxs(V_0 + V_1) = max(ms(2, 0), ms(0, 4)) = 8
+    torch.testing.assert_close(ac.prefix_mxs(V, S), torch.tensor([[2 * 2 / 2], [2 * 8 / 10]], dtype=D))
+    assert ac.remainder(V, V, S, 1.0) == 0
+    assert ac.remainder(V, torch.zeros_like(V), S, 1.0) == 4 * 1.0
+    assert ac.own_sums(V, V) == 16.0
+
+
+def test_cross_coefficients_are_per_block_ratios():
+    Q = torch.tensor([[1.0, 0.0], [1.0, 1.0], [0.0, -2.0]], dtype=D)
+    D2 = torch.tensor([1.0, 4.0, 1.0], dtype=D)
+    # j = 1: S = (1, 0), <S, Q_1> = 1; j = 2: S = (2, 1), <S, Q_2> = -2
+    expected = torch.tensor([3 * 1 / (2 * 1), 3 * -2 / (1 * 5 ** 0.5)], dtype=D)
+    torch.testing.assert_close(ac.cross_coefficients(Q, D2), expected, rtol=1e-14, atol=0)
+
+
+def test_cumulative_cross_is_lean_s_ratio_and_reports_its_depth():
+    # two writes, one sample, one token: S_1 = V_0, so the J = 2 ratio is 2 <V_0, V_1>_n / (√mxs s_1 √ms V_0)
     V = torch.tensor([[1.0, 1.0], [2.0, -1.0]], dtype=D).reshape(2, 1, 1, 2)
     s_mxs = torch.tensor([[1.0], [4.0]], dtype=D)
-    expected = 2 * ((1 * 2 + 1 * -1) / 2) / (2.0 * 1.0)
-    assert abs(ac.cumulative_cross(V, s_mxs) - expected) < 1e-15
-    torch.testing.assert_close(ac.mxs(V), torch.tensor([[1.0], [2.5]], dtype=D))
+    value, J = ac.cumulative_cross(V, s_mxs)
+    assert abs(value - 2 * ((1 * 2 + 1 * -1) / 2) / (2.0 * 1.0)) < 1e-15
+    assert J == 2
+
+
+def test_the_engine_s_decay_gives_every_group_the_same_product():
+    model, optimizer = dc.build("transformer", "B", "adam", 8, 0)
+    groups = param_groups(model, 0.003, BASE_EPS, optimizer=optimizer, base_weight_decay=0.1 / 0.003)
+    products = {g["lr"] * g["weight_decay"] for g in groups if not g["name"].startswith(dc.OLD)}
+    assert max(products) - min(products) < 1e-12 and abs(min(products) - 0.1) < 1e-12
 
 
 @pytest.mark.slow
@@ -34,10 +64,13 @@ def test_changes_are_the_decomposition_families():
     dc.stepper(model, optimizer, 0.003)(batch)
     flat, change, _ = dc.decompose(model, batch, us)
     ch = ac.changes(model, batch, us)
-    for key, family in (("Q", "prop0"), ("P", "prop"), ("own", "own")):
+    for key, family in (("Q", "prop0"), ("P", "prop")):
         torch.testing.assert_close(ch[key].flatten(1), flat[family], rtol=1e-12, atol=1e-14)
-    torch.testing.assert_close(ch["S"][-1].flatten() + (ch["P"][-1] + ch["own"][-1]).flatten(), change.flatten(),
-                               rtol=1e-12, atol=1e-14)
+    torch.testing.assert_close((ch["shared"] + ch["local"]).flatten(1), flat["own"], rtol=1e-12, atol=1e-14)
+    mlp = [k for k, u in enumerate(us) if u.residual.output.name != ac.ATTN]
+    assert ch["local"][mlp].abs().max() == 0 and ch["shared"][mlp].abs().max() > 0
+    torch.testing.assert_close(ch["S"][-1] + ch["P"][-1] + ch["shared"][-1] + ch["local"][-1],
+                               change.reshape(ch["S"][-1].shape), rtol=1e-12, atol=1e-14)
 
 
 @pytest.mark.slow
