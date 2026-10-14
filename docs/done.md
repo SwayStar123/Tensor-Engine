@@ -6,6 +6,10 @@
 
 - **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation validates its exact
   axis across builds, carries sliced source extents, and executes changed extents with value and gradient checks.
+
+- **P0.5 TP limit: fixed-output norm radial reads (2026-10-14).** The radial VJP retains epsilon terms and expands
+  through Taylor degree eight; denser orders fail before derivative work. Growing L2 remains open.
+
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill

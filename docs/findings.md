@@ -10,6 +10,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
+
+- [Full-order radial VJPs retain epsilon past diagnostic crossovers](findings_log.md#2026-10-14--full-order-radial-vjps-retain-epsilon-past-diagnostic-crossovers)
+- [A normaliser's radial identity makes weighted reads of its input exact](findings_log.md#2026-10-14--a-normalisers-radial-identity-makes-weighted-reads-of-its-input-exact)
+
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
 - [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
@@ -118,6 +122,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-14)
+
+For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
+epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity
+cannot prove remain on the executed or null-tested paths.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
