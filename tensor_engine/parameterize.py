@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from .assumptions import Stated
+from .capture import Capture
 from .calculus import DecayRadius, MemoryClass, Optimizer
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
@@ -63,6 +64,7 @@ class Rule:
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
     augmented_state: str | None = field(default=None, kw_only=True)
+    capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
@@ -132,6 +134,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                   else wd + extra.weight_decay)
             eps = (None if eps is None else extra.eps if isinstance(extra.eps, Undetermined)
                    else eps + extra.eps)
+        capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
@@ -142,7 +145,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            corrector_status=None if extra is None else extra.corrector_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
-                           plain_step=plain)
+                           capture=capture, plain_step=plain)
     return rules
 
 

@@ -1,0 +1,100 @@
+"""Formal claims supporting Muon input-capture certificates."""
+from __future__ import annotations
+
+from .core import F, Claim, claim_exports
+
+AREA = "Capture"
+LEAN_IMPORTS = ("Mathlib.Analysis.Normed.Module.Basic", "Mathlib.Analysis.SpecificLimits.Normed",
+                "TensorEngine.OpsReal.Updates")
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+CAPTURE_FRAME = Claim(
+    name="capture_frame",
+    used_by=("capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); "
+             "calculus.ORTHOGONAL_INPUT_CAPTURE"),
+    statement=("The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; "
+               "a row-wise input-frame gap yields the stated aggregate capture bound."),
+    terms=(),
+    constants=(("lower", F(17, 25)), ("upper", F(121, 100))),
+    lean_identity="""
+∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps →
+  (∀ u : Fin n → ℝ,
+    {k_lower} ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
+        ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧
+      ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ {k_upper} ^ 2 * ∑ l, u l ^ 2) ∧
+  ((∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2) →
+    {k_lower} ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
+      ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
+""",
+)
+
+CAPTURE_DESCENT = Claim(
+    name="capture_descent",
+    used_by="capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents)",
+    statement="The executed Muon direction has the stated positive inner-product lower bound.",
+    terms=(),
+    constants=(("lower", F(17, 25)),),
+    lean_identity="""
+∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
+  {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
+    ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
+""",
+)
+
+LEDGER_BOUND = Claim(
+    name="momentum_ledger",
+    used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`)",
+    statement="Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.",
+    terms=(),
+    lean_identity="""
+∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (μ qmax dmax : ℝ) (T : ℕ) (G : ℕ → E) (P : E →ₗ[ℝ] E)
+    (q d : ℕ → ℝ), 0 ≤ μ → μ < 1 →
+  (1 - μ) • (G T + μ • ∑ s ∈ Finset.range (T + 1), μ ^ (T - s) • G s)
+      = (1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s ∧
+  (P (G T) = 0 → (∀ s ∈ Finset.range (T + 1), ‖P (G s)‖ ≤ q s * ∑ k ∈ Finset.Ioc s T, d k) →
+    ‖P ((1 - μ) • G T + μ • ∑ s ∈ Finset.range (T + 1), ((1 - μ) * μ ^ (T - s)) • G s)‖
+      ≤ μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)) ∧
+  ((∀ s, 0 ≤ q s ∧ q s ≤ qmax) → (∀ k, 0 ≤ d k ∧ d k ≤ dmax) →
+    μ * ∑ s ∈ Finset.range (T + 1), (1 - μ) * μ ^ (T - s) * (q s * ∑ k ∈ Finset.Ioc s T, d k)
+      ≤ μ ^ 2 / (1 - μ) * qmax * dmax)
+""",
+)
+
+KEY_POSITION_NULL = Claim(
+    name="key_position_null",
+    used_by=("primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on "
+             "the keys' operand), which `onset.invariances` composes into capture's ``position_null``"),
+    statement=("Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant "
+               "input directions."),
+    terms=(),
+    lean_identity="""
+(∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
+  Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
+∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ) (v : Fin n → ℝ) (c : ℝ),
+  (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+  (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
+  (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
+  (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
+""",
+)
+
+CONE_BOUND = Claim(
+    name="depth_cone",
+    used_by="capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption)",
+    statement="The weighted Kantorovich inequality gives the stated cone-coherence bound.",
+    terms=(),
+    lean_identity="""
+∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
+  4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
+""",
+)
+
+
+def ledger(mu: float) -> float:
+    """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
+    return mu ** 2 / (1 - mu)
+
+
+CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND)
+
+__all__ = claim_exports(globals())

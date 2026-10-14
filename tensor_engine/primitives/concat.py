@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
+from ..capture import join_scaled
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, visible_keys
+from .base import SHIFTS, Primitive, passes, visible_keys
 
 
 class Concat(Primitive):
@@ -36,6 +37,15 @@ class Concat(Primitive):
                 attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
         return graph._op(Concat.kind, tuple(xs), dims, name)
+
+    def invariance(self, op, out, copies):
+        # along features a shift of one part, the same at every position, is one of the output; along positions not
+        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
+
+    def capture_law(self, op, laws, scales):
+        # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
+        return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
+                                  for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
