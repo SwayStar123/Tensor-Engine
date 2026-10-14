@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+import torch.nn.functional as F
+
 from .. import rules
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
@@ -79,6 +81,14 @@ class Reshape(Primitive):
     def run(self, op, xs, w, ctx):
         if op.attrs.get("physical_identity"):
             return xs[0]
+        transform = op.attrs.get("spatial_transform")
+        if transform is not None:
+            if transform[0] == "pad":
+                _, pad, value = transform
+                return F.pad(xs[0], pad, mode="constant", value=value)
+            if transform[0] == "interpolate":
+                return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
+            raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
         sizes = [ctx.size(d) for d in op.output.dims]
         if "order" in op.attrs:
             return xs[0].permute(op.attrs["order"])

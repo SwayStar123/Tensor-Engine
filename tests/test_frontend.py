@@ -5081,3 +5081,56 @@ def test_runtime_ids_reshape_noncanonical_embedding_rejects(check, shape):
 
     with pytest.raises(FrontendError, match="reshape.*integer.*layout"):
         trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"ids": "BT"}, check=check)
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operation):
+    class SpatialTransform(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Conv2d(2, width, 1, bias=False)
+
+        def forward(self, x):
+            x = self.projection(x)
+            if operation == "pad":
+                return F.pad(x, (1, 2, 3, 0), mode="constant", value=0.25)
+            return F.interpolate(x, scale_factor=(2, 3), mode="nearest")
+
+    def example(model):
+        return (torch.randn(2, 2, 4, 5),)
+
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, check=True)
+    model = SpatialTransform(5).double()
+    inputs = (torch.randn(3, 2, 7, 6, dtype=torch.double),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    module_input = inputs[0].detach().clone().requires_grad_()
+    graph_input = inputs[0].detach().clone().requires_grad_()
+    expected = model(module_input)
+    _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
+    actual = values[traced.graph.return_inputs[0].name][-1]
+    projection = torch.randn_like(expected)
+    expected_input, expected_parameter = torch.autograd.grad(
+        (expected * projection).sum(), (module_input, model.projection.weight))
+    actual_input, actual_parameter = torch.autograd.grad(
+        (actual * projection).sum(), (graph_input, engine.params["projection.weight__0"]))
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual_input, expected_input)
+    torch.testing.assert_close(actual_parameter.reshape_as(expected_parameter), expected_parameter)
+
+
+def test_spatial_extent_transform_rejects_inexact_options():
+    class Unsupported(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.interpolate(x, size=(self.width, self.width), mode="nearest")
+
+    with pytest.raises(FrontendError, match="interpolation literals differ between builds"):
+        trace(Unsupported, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})

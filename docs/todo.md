@@ -536,7 +536,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
        feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
-       (unfold, padding, interpolation and transposed convolution),
+       (unfold and transposed convolution),
        noncanonical reduction layout support,
        growing-count scaling rules,
        concatenation over physical axes,
