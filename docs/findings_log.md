@@ -12,6 +12,9 @@ and reads through unattained claims included. Over the derivation grid (85), the
   L^-1/2 at init and per step (max(L^-1/2, n^-1/2) with depth-independent inits): the mixing is linearised around its
   init in the depth limit. Reported, not enforced: enforcing it moves the residual multiplier and fails measurement
   (`test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim`).
+  Measured on GraphModel (hyper-residual conformance settings, depth ratios 1-8, 3 seeds): the logits' depth slope
+  is -0.51 after 1, 10 and 40 steps (Adam and Muon), a Theta(1) gate's ~0
+  (`test_the_mhc_mixing_logits_measured_vanish_with_depth`).
 - The routers under orthogonalised updates (findings 2026-10-12): unchanged.
 - No other read vanishes in training. One norm input vanishes at init only (`attn_norm_unit`, merged values,
   seq^-1/2): eps-dominated there in the limit, which the norm's rules assume away (todo P0.10.1).
