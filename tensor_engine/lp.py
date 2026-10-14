@@ -19,7 +19,7 @@ TOL = 1e-7
 
 @dataclass
 class Certificate:
-    """Exact certificate for one lexicographic LP, in the solver-certificate format."""
+    """Exact lexicographic LP certificate; rows after base_row_count restrict it to a union piece."""
 
     label: str
     names: list[str]
@@ -39,6 +39,7 @@ class Certificate:
     infeasible: dict[int, Fraction] = field(default_factory=dict)
     samples: dict[str, Fraction] = field(default_factory=dict)
     sample_inputs: dict[str, dict[int, Fraction]] = field(default_factory=dict)
+    base_row_count: int | None = None
 
     @property
     def order(self) -> list[int]:
@@ -69,6 +70,9 @@ class SearchCertificate:
     tree: SearchNode
     result: list[Fraction] | None
     levels: list[Fraction] = field(default_factory=list)
+    weights: dict[str, Fraction] = field(default_factory=dict)
+    samples: dict[str, Fraction] = field(default_factory=dict)
+    sample_inputs: dict[str, dict[int, Fraction]] = field(default_factory=dict)
 
     @property
     def point(self) -> list[Fraction]:
@@ -190,11 +194,13 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
 
 def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] | None = None,
            objectives: Sequence[int] | None = None, pins: dict[int, Fraction] | None = None,
-           ) -> list[str]:
-    """Check primal feasibility, dual feasibility, and strong duality in exact rationals."""
+           piece: bool = False) -> list[str]:
+    """Check exact LP or exhaustive search optimality; piece=True checks only the selected rows."""
     if isinstance(certificate, SearchCertificate):
         return _verify_search(certificate, rows=rows, objectives=objectives, pins=pins)
     problems = []
+    if not piece and certificate.base_row_count is not None and certificate.base_row_count < len(certificate.rows):
+        problems.append("piece certificate: union optimality requires a matching union proof")
     point = certificate.point
     expected_rows = list(rows) if rows is not None else certificate.rows
     expected_objectives = list(objectives) if objectives is not None else certificate.objectives

@@ -1,0 +1,84 @@
+import math
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from experiments import normalized_stream_depth as experiment
+from tensor_engine.model_zoo.models import prenorm_mlp_stack
+
+
+@pytest.mark.parametrize("arm", experiment.ARMS)
+def test_rules_are_asserted_for_each_arm(monkeypatch, arm):
+    experiment.build_case(8, 4, 0, arm)
+    parameterize = experiment.parameterize
+
+    def wrong_rules(*args, **kwargs):
+        rules = parameterize(*args, **kwargs)
+        rule = rules["W_a"]
+        rules["W_a"] = SimpleNamespace(init_std=experiment.Mono(), lr=rule.lr, eps=rule.eps)
+        return rules
+
+    monkeypatch.setattr(experiment, "parameterize", wrong_rules)
+    with pytest.raises(AssertionError, match="W_a"):
+        experiment.build_case(8, 4, 0, arm)
+
+
+@pytest.mark.parametrize("arm", experiment.ARMS)
+def test_embedding_and_readout_stay_frozen(arm):
+    model, x, groups, _ = experiment.build_case(8, 4, 0, arm)
+    frozen = {group["name"]: group for group in groups
+              if group["name"].rsplit("__", 1)[0] in {"W_e", "W_out"}}
+    assert {name.rsplit("__", 1)[0] for name in frozen} == {"W_e", "W_out"}
+    before = {}
+    for name, group in frozen.items():
+        assert group["lr"] == 0
+        before[name] = [param.detach().clone() for param in group["params"]]
+    optimizer = experiment.EngineOptimizer(groups, betas=(0.9, 0.99))
+    experiment._one_step(model, x, optimizer)
+    for name, group in frozen.items():
+        for old, param in zip(before[name], group["params"], strict=True):
+            assert torch.equal(old.view(torch.uint8), param.detach().view(torch.uint8))
+
+
+def test_depth_independent_rates_only_rescale_block_groups():
+    _, _, half, _ = experiment.build_case(8, 4, 0, "alpha_half")
+    _, _, independent, _ = experiment.build_case(8, 4, 0, "depth_independent_rates")
+    half = {group["name"]: group for group in half}
+    independent = {group["name"]: group for group in independent}
+    assert half.keys() == independent.keys()
+    assert {name.rsplit("__", 1)[0] for name in half} == {"W_e", "W_out", "step", "W_a", "W_b"}
+    for name, group in half.items():
+        factor = math.sqrt(4) if name.rsplit("__", 1)[0] in {"step", "W_a", "W_b"} else 1
+        assert independent[name]["lr"] == group["lr"] * factor
+
+
+@pytest.mark.parametrize("arm", experiment.ARMS)
+def test_run_case_moves_and_responds_to_learning_rate(arm):
+    full = experiment.run_case(8, 4, 0, arm)
+    half = experiment.run_case(8, 4, 0, arm, lr_factor=0.5)
+    for result in (full, half):
+        for name in ("movement_1", "own_change"):
+            assert math.isfinite(result[name]) and result[name] > 0
+        assert math.isfinite(result["local_coherence_over_L"])
+        assert "coherence_over_L" not in result
+    assert full["movement_1"] != pytest.approx(half["movement_1"])
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"seeds": 0}, "seeds must be at least 1"),
+    ({"depths": [4]}, "depths must be at least two distinct"),
+    ({"depths": [4, 4]}, "depths must be at least two distinct"),
+    ({"base_lr": 0}, "base_lr must be finite and positive"),
+    ({"base_lr": -1}, "base_lr must be finite and positive"),
+])
+def test_measurement_rejects_invalid_inputs(options, message):
+    with pytest.raises(ValueError, match=message):
+        experiment.measurement(**options)
+
+
+@pytest.mark.parametrize("options", [{"gain": True}, {"final_gain": True},
+                                      {"gain": True, "final_gain": True}])
+def test_normalized_stream_rejects_gains(options):
+    with pytest.raises(ValueError, match="normalized stream does not support gain or final_gain"):
+        prenorm_mlp_stack(stream="normalized", **options)

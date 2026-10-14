@@ -221,7 +221,7 @@ def test_gaussian_product_resets_own_parities():
 
 def test_odd_activations_keep_parity_sin_included():
     """A tied head reading h * phi(h) of its own embedding h: for an odd phi (tanh, sin) the product is even under
-    the embedding's sign flip, so E[w h phi(h)] = 0 and the head's init contraction is a CLT sum (forward n^-1/2).
+    the embedding's sign flip, so E[w h phi(h)] = 0 and the head's init contraction is a CLT sum (sigma[E] = n^-1/2, forward 1).
     sin is odd (`activations.Activation.odd`, checked against torch); before the registry only tanh and the
     identity were, so this graph read sin's output as mixed parity and the head as coherent (forward 1)."""
     import torch
@@ -237,9 +237,14 @@ def test_odd_activations_keep_parity_sin_included():
     for fn in ("sin", "tanh"):
         (c,) = init_coherence(tied(fn))
         assert not c.coherent, fn
-        assert str(derive_for(tied(fn), ADAM).forward["head"]) == "n^(-1/2)"
+        d = derive_for(tied(fn), ADAM)
+        assert d.params["E"].sigma == Mono.of(width="-1/2")
+        assert d.forward["s"] == Mono.of(width=-1) and d.delta["s"] == Mono.of(width="-3/2")
+        assert d.delta["n"] == Mono.of(width="-1/2") and d.forward["head"] == Mono()
     (c,) = init_coherence(tied("silu"))                    # not odd: h * silu(h) has a nonzero mean
     assert c.coherent
+    d = derive_for(tied("silu"), ADAM)
+    assert d.params["E"].sigma == Mono.of(width=-1) and d.forward["head"] == Mono()
     w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
     assert abs((w * w * torch.sin(w)).mean().item()) < 5e-3 < (w * w * torch.nn.functional.silu(w)).mean().item()
 

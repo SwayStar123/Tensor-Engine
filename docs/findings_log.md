@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
+
+The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
+so the first solve set W_o / W_down init to L^−½ under a unit-scale belief, and the next solve saturated the norm and
+summed Θ(1) per block over depth. A norm's change is min(relative, saturated), now solved exactly as a disjunction; the
+nGPT stream with imposed α = ½ derives step init 1, lr L^−½, ε L^−½/n and block lr L^−½/n, ε L^−½/n (the external
+ninth follow-up's α = ½ column), with block internals non-lazy-unmet at L^−½ and the transport hypothesis stated. On the
+shipped path (three seeds) the own normalised-branch change scales as L^−0.49; lr-linearity failed its preregistered
+band at base lr 0.5 in every arm and passed post hoc at 0.05 (1.94–1.98), where depth-independent rates saturate.
 ## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
 
 The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.

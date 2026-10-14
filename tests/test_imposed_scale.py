@@ -107,6 +107,32 @@ def test_normalized_residual_imposed_scale_rejects_step_init():
         derive_for(graph, ADAM, init={"step_attn": HALF})
 
 
+def test_normalized_residual_half_scale_uses_saturated_change_piece():
+    derivation = derive_for(deep_transformer(branch_scale=HALF, stream="normalized"), ADAM)
+    rules = parameterize(derivation, ADAM)
+    for name in ("step_attn", "step_mlp"):
+        assert rules[name].init_std == Mono.of()
+        assert rules[name].lr == Mono.of(depth="-1/2")
+        assert rules[name].eps == Mono.of(depth="-1/2", width=-1)
+    for name in ("W_v", "W_o", "W_up", "W_down"):
+        assert rules[name].init_std == Mono.of(width="-1/2")
+        assert rules[name].lr == Mono.of(depth="-1/2", width=-1)
+        assert rules[name].eps == Mono.of(depth="-1/2", width=-1)
+
+
+def test_normalized_stream_transport_is_structural_and_parameter_visible():
+    from tensor_engine.roles import blocks
+
+    normalized = derive_for(deep_transformer(stream="normalized"), ADAM)
+    plain = derive_for(deep_transformer(), ADAM)
+    assumption = next(item for item in normalized.stated if item.name == "normalised-stream transport")
+    expected = {op.param.name for block in blocks(normalized.graph).values()
+                for op in block.ops if op.param is not None}
+    assert {name for name, rule in parameterize(normalized, ADAM).items() if assumption in rule.assumes} == expected
+    assert all(item.name != assumption.name for item in plain.stated)
+    assert all(assumption not in rule.assumes for rule in parameterize(plain, ADAM).values())
+
+
 def _additive_branch_graph():
     graph = Graph()
     model = graph.dim("model")
@@ -165,3 +191,20 @@ def test_imposed_scale_derives_balanced_sum_of_64_writers():
     assert derivation.params["W_0"].sigma.get("depth") == 0
     assert derivation.params["W_63"].mu.get("depth") == Fraction(-1, 2)
     assert derivation.forward["sum_5_0"].get("depth") == 0
+
+
+def test_normalised_stream_transport_reaches_exactly_repeated_block_parameters():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.assumptions import NORMALIZED_STREAM_TRANSPORT
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.roles import blocks
+
+    graph = deep_transformer(stream="normalized")
+    derivation = derive_for(graph, ADAM)
+    repeated = {op.param.name for block in blocks(graph).values() for op in block.ops if op.param is not None}
+    carrying = {name for name, stated in derivation.param_stated.items()
+                if NORMALIZED_STREAM_TRANSPORT in stated}
+    assert carrying == repeated
+
+    prenorm = derive_for(deep_transformer(stream="prenorm"), ADAM)
+    assert all(NORMALIZED_STREAM_TRANSPORT not in stated for stated in prenorm.param_stated.values())

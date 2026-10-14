@@ -27,6 +27,9 @@ GRAPHS = {
     "pretrained_mlp": pretrained_mlp,
     "pretrained_deep": pretrained_deep,
     "pretrained_ngpt": pretrained_ngpt,
+    "deep_normalized_alpha_half": lambda: M.deep_transformer(
+        stream="normalized", branch_scale=Mono.of(depth="-1/2")
+    ),
 }
 
 OPTIMIZERS = {
