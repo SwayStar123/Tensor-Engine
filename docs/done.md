@@ -4,10 +4,20 @@
   covers distinct and repeated matrix axes. Fixed positive epsilon's forward scale and growing-depth
   transfer are reported undetermined; the quantitative entry floor and positive-epsilon replica rules remain open.
 
+- **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
+  interpolation with exact execution and extent tracking; covariance-based statistics remain open.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
   `experiments/normalized_stream_depth.py`.
+
+- **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation validates its exact
+  axis across builds, carries sliced source extents, and executes changed extents with value and gradient checks.
+
+- **P0.5 TP limit: fixed-output norm radial reads (2026-10-14).** The radial VJP retains epsilon terms and expands
+  through Taylor degree eight; denser orders fail before derivative work. Growing L2 remains open.
+
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
 - **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill

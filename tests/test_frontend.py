@@ -11,13 +11,15 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
 from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
-from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
-                                    _symbolic_trace, trace)
+from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
+                                    _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
+                                    trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -3733,6 +3735,12 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
             return y.reshape(y.shape[0], y.shape[1], self.proj.out_features)
 
     traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=False)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("slice", ("input", "x", 1), 1, None, None),
+        ("slice", ("input", "x", 1), None, 2, None),
+    )
     model = Model(4)
     for positions in (6, 9):
         inputs = (torch.randn(2, positions, 3),)
@@ -3740,6 +3748,104 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
         recorder = _Recorder(gm)
         recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize(("axis", "base_shapes", "changed_shapes"), [
+    (0, ((2, 4, 3), (3, 4, 3)), ((4, 7, 3), (1, 7, 3))),
+    (1, ((2, 2, 3), (2, 3, 3)), ((3, 5, 3), (3, 2, 3))),
+])
+def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axis, base_shapes, changed_shapes):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, left, right):
+            return torch.cat((self.proj(left), self.proj(right)), dim=axis)
+
+    example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis
+    assert concat.attrs["source_extent"] == (
+        "add", ("input", "left", axis), ("input", "right", axis))
+    assert traced.graph.return_inputs[0].producer is concat
+
+    model = Model(4)
+    inputs = tuple(torch.randn(shape) for shape in changed_shapes)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.top_proj = nn.Conv2d(3, width, 1, bias=False)
+            self.bottom_proj = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, top, bottom):
+            return torch.cat((self.top_proj(top), self.bottom_proj(bottom)), dim=2)
+
+    example = lambda _: (torch.randn(2, 3, 2, 5), torch.randn(2, 3, 3, 5))  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == 2
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("input", "top", 2),
+        ("input", "bottom", 2),
+    )
+
+    model = Model(4)
+    inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            return torch.cat((y[:1], y[1:]), dim=0)
+
+    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("slice", ("input", "x", 0), None, 1, None),
+        ("slice", ("input", "x", 0), 1, None, None),
+    )
+
+    model = Model(4)
+    inputs = (torch.randn(7, 5, 3),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_concat_dimension_must_match_exactly_across_builds(check):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.axis = 0 if width == 4 else 1
+
+        def forward(self, left, right):
+            return torch.cat((left, right), dim=self.axis)
+
+    example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
+    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1\)"):
+        trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 
 def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
@@ -4604,14 +4710,13 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "dropout", "concat", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"offset", "detach", "dropout", "repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "slice", "feature_slice"}
-    if operation in {"concat", "repeat"}:
+    if operation == "repeat":
         native = Model(4)(*inputs)
-        expected = inputs[0].repeat(1, 2, 1) if operation == "concat" else inputs[0].repeat_interleave(2, dim=2)
+        expected = inputs[0].repeat_interleave(2, dim=2)
         torch.testing.assert_close(native, expected)
-        named_op = "cat" if operation == "concat" else "repeat_interleave"
-        with pytest.raises(FrontendError, match=rf"{named_op}: .*non-token physical layout"):
+        with pytest.raises(FrontendError, match=r"repeat_interleave: .*non-token physical layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     elif operation in rejected:
         with pytest.raises(FrontendError, match="non-token physical layout|position axis|position permutation|"
@@ -4802,7 +4907,7 @@ def test_position_mean_owns_reduction_and_statistical_rejection():
 
 @pytest.mark.parametrize("axis", [1, 2, -2])
 @pytest.mark.parametrize("check", [False, True])
-def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
+def test_cat_multiple_position_axes_records_physical_axis(axis, check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4811,8 +4916,9 @@ def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
             return torch.cat((x, x + 1), dim=axis).flatten(1, 2)
 
     x = torch.arange(48, dtype=torch.float32).reshape(2, 2, 3, 4)
-    with pytest.raises(FrontendError, match="cat: concatenation requires a single physical position axis"):
-        trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    traced = trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis % x.ndim
 
 
 @pytest.mark.parametrize("physical", [False, True])
@@ -5081,3 +5187,215 @@ def test_runtime_ids_reshape_noncanonical_embedding_rejects(check, shape):
 
     with pytest.raises(FrontendError, match="reshape.*integer.*layout"):
         trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"ids": "BT"}, check=check)
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operation):
+    class SpatialTransform(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Conv2d(2, width, 1, bias=False)
+
+        def forward(self, x):
+            x = self.projection(x)
+            if operation == "pad":
+                x = F.pad(x, (-1, 2, -2, 1), mode="constant", value=0.25)
+            else:
+                x = F.interpolate(x, scale_factor=(2, 3), mode="nearest")
+            x = x.permute(2, 0, 3, 1)
+            return x.reshape(x.shape[0], x.shape[1], x.shape[2], self.projection.out_channels)
+
+    def example(model):
+        return (torch.randn(2, 2, 4, 5),)
+
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, check=True)
+    transform = next(op for op in traced.graph.ops if op.kind == "spatial_transform")
+    primitive = of(transform)
+    assert not primitive.keeps_entries(transform)
+    assert primitive.value_preserving_inputs(transform) == ()
+    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*moment"):
+        primitive.predict(transform, [(1.0, 0.0)], None)
+    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*first-step"):
+        primitive.first_step(transform, [], None, None)
+    spatial = (("add", ("input", "x", 2), -1), ("add", ("input", "x", 3), 1)) if operation == "pad" else (
+        ("mul", ("input", "x", 2), 2), ("mul", ("input", "x", 3), 3))
+    assert transform.attrs["physical_shape"][2:] == spatial
+    downstream = [op for op in traced.graph.ops if op.kind == "reshape" and "physical_shape" in op.attrs][-1]
+    assert downstream.attrs["physical_shape"][:3] == (spatial[0], "batch", spatial[1])
+
+    model = SpatialTransform(5).double()
+    inputs = (torch.randn(3, 2, 7, 6, dtype=torch.double),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    module_input = inputs[0].detach().clone().requires_grad_()
+    graph_input = inputs[0].detach().clone().requires_grad_()
+    expected = model(module_input)
+    _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
+    actual = values[traced.graph.return_inputs[0].name][-1]
+    projection = torch.randn_like(expected)
+    expected_input, expected_parameter = torch.autograd.grad(
+        (expected * projection).sum(), (module_input, model.projection.weight))
+    actual_input, actual_parameter = torch.autograd.grad(
+        (actual * projection).sum(), (graph_input, engine.params["projection.weight__0"]))
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual_input, expected_input)
+    torch.testing.assert_close(actual_parameter.reshape_as(expected_parameter), expected_parameter)
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+@pytest.mark.parametrize("trace_path", ["export", "fallback"])
+def test_exported_spatial_extent_transform_executes_with_gradients(operation, trace_path):
+    class SpatialTransform(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if trace_path == "fallback":
+                assert x.shape[2] <= 8
+            if operation == "pad":
+                return F.pad(x, (-1, 2, -2, 1), mode="constant", value=0.25)
+            return F.interpolate(x, scale_factor=(2, 3), mode="nearest")
+
+    def example(model):
+        return (torch.randn(2, 3, 4, 5),)
+
+    use_export = trace_path == "export"
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, use_export=use_export)
+    model = SpatialTransform(5).double()
+    module_input = torch.randn(3, 3, 7, 6, dtype=torch.double, requires_grad=True)
+    graph_input = module_input.detach().clone().requires_grad_()
+    inputs = (graph_input,)
+    gm = _symbolic_trace(model, inputs, use_export=use_export)
+    spatial_node = next(node for node in gm.graph.nodes
+                        if _is_pad_target(node.target) or _is_interpolate_target(node.target))
+    assert (_is_pad_target(spatial_node.target) if operation == "pad"
+            else _is_interpolate_target(spatial_node.target))
+    if trace_path == "fallback" and operation == "pad":
+        assert spatial_node.target is torch._C._nn.pad
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    expected = model(module_input)
+    _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
+    actual = values[traced.graph.return_inputs[0].name][-1]
+    projection = torch.randn_like(expected)
+    expected_input, = torch.autograd.grad((expected * projection).sum(), (module_input,))
+    actual_input, = torch.autograd.grad((actual * projection).sum(), (graph_input,))
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual_input, expected_input)
+
+
+@pytest.mark.parametrize("operation, first, second", [
+    ("pad", ((1, 0), 0.25), ((2, 0), 0.25)),
+    ("pad", ((1, 0), 0.25), ((1, 0), 0.5)),
+    ("pad", ((1, 0, 0, 0), "constant", 0.25), ((1, 0, 0, 0), "reflect", 0.25)),
+    ("interpolate", (2, "nearest", None, None, False), (3, "nearest", None, None, False)),
+    ("interpolate", (2, "bilinear", False, None, False), (2, "bilinear", True, None, False)),
+    ("interpolate", (2, "nearest", None, None, False), (2, "nearest", None, False, False)),
+    ("interpolate", (2, "bilinear", False, None, False), (2, "bilinear", False, None, True)),
+])
+def test_spatial_extent_transform_rejects_differing_literals(operation, first, second):
+    class Differing(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            option = first if self.width == 3 else second
+            if operation == "pad":
+                pad, mode, value = option if len(option) == 3 else (option[0], "constant", option[1])
+                return F.pad(x, pad, mode=mode, value=value if mode == "constant" else None)
+            scale, mode, align, recompute, antialias = option
+            return F.interpolate(x, scale_factor=scale, mode=mode, align_corners=align,
+                                 recompute_scale_factor=recompute, antialias=antialias)
+
+    message = "padding" if operation == "pad" else "interpolation"
+    with pytest.raises(FrontendError, match=message + " literals differ"):
+        trace(Differing, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+def test_spatial_extent_transform_accepts_same_literals_across_builds(operation):
+    class Same(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if operation == "pad":
+                return F.pad(x, (-1, 2), value=0.25)
+            return F.interpolate(x, scale_factor=(2, 3), mode="nearest", recompute_scale_factor=False)
+
+    trace(Same, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("scale", [True, (2, True)])
+def test_spatial_interpolate_rejects_boolean_scale_factor(scale):
+    class BooleanScale(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.interpolate(x, scale_factor=scale, mode="nearest")
+
+    with pytest.raises(FrontendError, match="fixed positive integer"):
+        trace(BooleanScale, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("pad", [True, (1, True)])
+def test_spatial_pad_rejects_boolean_amount(pad):
+    class BooleanPad(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.pad(x, pad)
+
+    with pytest.raises(FrontendError, match="integer padding"):
+        trace(BooleanPad, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+def test_spatial_pad_rejects_nonpositive_traced_extent():
+    class EmptyCrop(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.pad(x, (-3, -3))
+
+    with pytest.raises(FrontendError, match="pad.*positive output spatial extents"):
+        trace(EmptyCrop, lambda model: (torch.randn(2, 3, 4, model.width + 3),),
+              (3, 4), {"x": "BCHW"})
+
+
+def test_spatial_pad_rejects_constant_only_output_axis():
+    class ConstantOnly(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.pad(x, (-4, 1), value=0.0)
+
+    with pytest.raises(
+            FrontendError,
+            match=r"pad.*cropping removes every source entry on spatial axis 3 in a build"):
+        trace(ConstantOnly, lambda _: (torch.randn(2, 3, 4, 4),), (3, 5), {"x": "BCHW"})
+
+
+def test_pure_crop_ignores_its_pad_value():
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives.spatial_transform import SpatialTransform
+    g = Graph()
+    x = g.input("x", (g.dim("width", width=1),), encoding="dense")
+    crop = g.spatial_transform(x, "crop", ("pad", (-1, 0), 0.25)).producer
+    pad = g.spatial_transform(x, "pad", ("pad", (1, 0), 0.25)).producer
+    rule = SpatialTransform()
+    assert rule.homogeneous(crop) == (0,) and rule.homogeneous(pad) == ()
+    assert rule.coordinate_scale_input(crop, None) == 0 and rule.coordinate_scale_input(pad, None) is None
+    assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)

@@ -253,7 +253,8 @@ class Mix(Primitive):
         pairs = op.attrs.get("keys") is not None
         axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output.dims)
         fn = model.fn(op)
-        node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name)
+        node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
+                                   weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims
         f = model.factor(op)
         if grows and model.at_init and node.value.is_zero:
             best = model.moment_fluctuation(fn, weights.value, values.value, grows)

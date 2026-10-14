@@ -317,6 +317,25 @@ def test_score_clip_uses_each_primitives_coordinate_route():
                 assert torch.allclose(ratio, expected)
 
 
+@pytest.mark.parametrize("transform", [("interpolate", (2, 3)), ("pad", (1, 0), 0)])
+def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform):
+    """Nearest resize and zero padding preserve each feature row's independent scale."""
+    from tensor_engine.score_clip import clip_plan
+
+    g = Graph()
+    source, heads, feature = g.dim("source"), g.dim("heads"), g.dim("feature")
+    x = g.input("x", source, encoding="dense")
+    operands = []
+    for side in "qk":
+        value = g.linear(x, (heads, feature), f"W_{side}")
+        operands.append(g.spatial_transform(value, f"{side}_spatial", transform))
+    score = g.contract(*operands, over=feature, name="score", scale=ONE)
+    g.loss(score)
+
+    assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == [
+        ("W_q", 0.5, True), ("W_k", 0.5, True)]
+
+
 def _scores(model, tokens):
     with torch.no_grad():
         _, rec = model(tokens, record=True)

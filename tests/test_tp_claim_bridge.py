@@ -203,7 +203,8 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     audited = [
         "gaussian.py:GaussianMatrix._apply_unit", "gaussian.py:GaussianMatrix._zdot",
         "nulltest.py:threshold", "nulltest.py:resolution_floor", "nulltest.py:Resolution.level",
-        "select.py:topk_mask", "series.py:bilinear", "series.py:smooth", "tape.py:Tape._summed",
+        "select.py:topk_mask", "series.py:bilinear", "series.py:smooth", "tape.py:Tape._summed", "tape.py:Tape._radial",
+        "tape.py:Tape._weighted",
         "updates.py:AdamRunning.push",
         "updates.py:newton_schulz_core", "updates.py:AdamPairs.apply",
     ]

@@ -233,10 +233,13 @@ class Norm(Primitive):
         def normalise(a):
             return self.run(op, [a], None, model.ctx)
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
-        if op.attrs.get("norm_kind", "rms") == "l2" and grows:
+        if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             coef, power = model.layout.sum_factor(grows)
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
+        elif op.attrs.get("stats", "features") == "features":     # its exact input gradient (`Tape.smooth`'s radial)
+            over = tuple(range(len(axes) - len(op.attrs["over"]), len(axes)))
+            out = model.smooth(normalise, op, xs[0], axes, name, radial=(lambda a: radial_share(op, a, model.ctx), over))
         else:
             out = model.smooth(normalise, op, xs[0], axes, name)
         if op.param is not None:
@@ -244,6 +247,16 @@ class Norm(Primitive):
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
+
+def radial_share(op, x, ctx):
+    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
+    dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))
+    kind = op.attrs.get("norm_kind", "rms")
+    if kind == "layer":
+        x = x - x.mean(dims, keepdim=True)
+    ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
+    eps = _eps(op, ctx)
+    return eps / (ms + eps)
 
 
 def _feature_statistics(op) -> None:
