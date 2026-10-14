@@ -125,3 +125,18 @@ def test_every_saturating_primitive_declares_its_read(kind, what, attained):
     d = derive_for(PRIMITIVES[kind].conformance_case().graph(), ADAM)
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in d.reads if r.kind == kind} == {
         (what, True, attained, attained)}
+
+
+def test_a_read_of_anything_but_an_input_scale_is_an_error(monkeypatch):
+    """A rule declaring a read of a derived expression would lose it silently (no report, no desideratum)."""
+    from tensor_engine import rules
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.act import Act
+    forward = Act.forward
+
+    def shifted(self, op, xs, p, ctx):
+        rules._regime(ctx, op, xs[0] + ONE, "input")
+        return forward(self, op, xs, p, ctx)
+    monkeypatch.setattr(Act, "forward", shifted)
+    with pytest.raises(DerivationError, match="not an input's scale"):
+        derive_for(_act_on("gelu", ONE), ADAM)
