@@ -23,6 +23,10 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        from ..copies import bilinear_centered
+        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
+
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities

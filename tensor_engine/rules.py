@@ -48,6 +48,9 @@ class Channel(Choice):
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
     NOISE = "noise"                     # a mask per coordinate: independent through every sum
     EXAMPLE_NOISE = "example_noise"     # a mask per example, shared over its positions and features (drop-path)
+    # Not a change either: a tensor's deviation from its copies' symmetric point (`copies`), the change rules read on
+    # the inputs' and the per-copy parameters' deviations.
+    DEVIATION = "deviation"
 
 
 CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
@@ -82,6 +85,7 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
 class Context(Protocol):
     assumptions: Assumptions
     channel: Channel   # see `delta`
+    deviation_axis: str | None    # in `Channel.DEVIATION`: the copy axis the deviation is along (`copies`)
 
     def emit(self, channel: Channel, term: Any) -> None: ...
 
@@ -92,6 +96,8 @@ class Context(Protocol):
     def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
 
     def factor(self, op: Op) -> Any: ...
+
+    def deviation(self, t, axis: str) -> list | None: ...   # t's trained deviation along a copy axis (`copies`)
 
 
 @dataclass(frozen=True)
@@ -155,8 +161,9 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
     coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
     propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
-    blocks share their weights (``tied``); a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+    blocks share their weights (``tied``); the copies' deviations the updates cause ("deviation") add as the updates
+    do; a noise drawn per block is independent."""
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.DEVIATION) or (tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
@@ -333,6 +340,13 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
              a: Assumptions) -> list[Mono]:
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output (`Primitive.backward`)."""
     return primitives.of(op).backward(op, xs, g, p, factor, a)
+
+
+def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions,
+                  sym) -> tuple[list, list]:
+    """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
+    (`copies.OpSymmetry`; `Primitive.copy_backward`)."""
+    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, sym)
 
 
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:
