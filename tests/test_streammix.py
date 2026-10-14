@@ -334,7 +334,7 @@ def test_positive_epsilon_hyper_residual_reads_eps_within_the_leak_budget():
     """Positive eps: no exact copies, the column sums' eps-scaled variation in the rules, and a derivation."""
     g, stream, mixing, write, branch = _positive_eps_stream()
     result = g.hyper_residual(stream, mixing, write, branch, "res")
-    assert not result.producer.attrs["fixed_mixing_sum"] and result.producer.attrs["defect"] == Mono.of(depth=-1)
+    assert result.producer.attrs["defect"] == Mono.of(depth=-1)
     g.loss(result)
     assert {"finite Sinkhorn mixing with eps", "sinkhorn eps scale"} <= {s.name for s in derive(g).stated}
 

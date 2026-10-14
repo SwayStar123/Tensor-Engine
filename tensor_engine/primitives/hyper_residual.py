@@ -106,8 +106,8 @@ class HyperResidual(Primitive):
                 f"{bound.defect}, which leaks the stream by (1 - eta)^L over its {depth} blocks: its depth transfer is "
                 "undetermined (the defect must be O(L^-1))")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
-                         free_axes=free_axes, stream=start.name, depth=depth, fixed_mixing_sum=bound.defect is None,
-                         defect=bound.defect, mixing_bound=bound.stated)
+                         free_axes=free_axes, stream=start.name, depth=depth, defect=bound.defect,
+                         mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
@@ -116,7 +116,7 @@ class HyperResidual(Primitive):
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
         write vector and the branch are also identical along the stream axis."""
-        if not op.attrs["fixed_mixing_sum"]:
+        if op.attrs["defect"] is not None:
             return frozenset()
         out = {d.name for d in op.output.dims}
         keep = set(copies[0])
@@ -129,7 +129,7 @@ class HyperResidual(Primitive):
         mixing's gradient <g_k, x_j> is the same for every source j, which the fixed-sum projection removes)."""
         n = op.output.dims[0].name
         operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
-        if op.attrs["fixed_mixing_sum"] and n in copies[0]:
+        if op.attrs["defect"] is None and n in copies[0]:
             operands[1] = ALL
         return operands
 

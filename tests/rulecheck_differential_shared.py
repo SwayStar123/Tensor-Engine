@@ -427,7 +427,7 @@ def _op_fields(op) -> dict:
         op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
-    f["fixed_mixing_sum"] = "1" if at.get("fixed_mixing_sum") else "0"
+    f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -1268,22 +1268,19 @@ def _frontier_variant_queries() -> dict:
 
 
 def _hyper_residual_queries() -> dict:
-    """Fixed-sum mixing with an explicit stream deviation, including the geometric-memory channel."""
+    """Exact (eps = 0) and executed (eps > 0, a column defect) mixing with an explicit stream deviation, in the shared
+    and the geometric-memory deviation channel."""
     queries = {}
-    graph = hyper_residual_graph()
-    op = next(op for op in graph.ops if op.kind == "hyper_residual")
-    axis = op.inputs[0].dims[0].name
     xs = [Mono.of(width=Fraction(-1, 5)), Mono(), Mono.of(depth=Fraction(-1, 7)),
           Mono.of(width=Fraction(1, 9))]
     dxs = [Mono.of(batch=Fraction(-1, 3)), Mono.of(width=Fraction(-2, 7)), None, None]
-    queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs,
-                                 deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
-    queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
-                                 deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
-    ordinary = hyper_residual_graph()
-    ordinary_op = next(op for op in ordinary.ops if op.kind == "hyper_residual")
-    ordinary_op.attrs["fixed_mixing_sum"] = False
-    queries.update(_direct_query(ordinary, "hyper_residual", "delta", xs, dxs=dxs))
+    for eps in (0.0, 1e-6):
+        graph = hyper_residual_graph(eps=eps)
+        axis = next(op for op in graph.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
+        for channel in ("shared", "deviation"):
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel=channel,
+                                         deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
+        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs))
     return queries
 
 

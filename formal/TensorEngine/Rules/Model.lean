@@ -91,7 +91,7 @@ structure OpInfo where
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
   streamSize : Option Exp := none    -- hyper_residual: number of streams
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
-  fixedMixingSum : Bool := false     -- hyper_residual: mixing changes have zero column sum
+  defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -506,6 +506,19 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     return [stream]
   throw s!"NotImplementedError {kind}"
 
+/-- `HyperResidual._mixed`: sum_j dM_jk X_j over the deviations (FIXED_SUM_ANNIHILATION) and, for a column-sum defect,
+    over the means (HYPER_STREAM_DEVIATION), each plus the sources' gain. -/
+def hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
+    RuleM (List Exp) := do
+  let some dm := dMixing | return []
+  let mut out := []
+  for dev in deviations do
+    out := out ++ (← FIXED_SUM_ANNIHILATION.exponent [("change", dm), ("deviation", dev)])
+  if let some e := op.defect then
+    for mean in means do
+      out := out ++ (← HYPER_STREAM_DEVIATION.exponent [("eps", e), ("change", dm), ("mean", mean)])
+  return out.map (·.add sources)
+
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
 def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
@@ -720,15 +733,9 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let factor ← ctxFactor ctx
     let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
     if ctx.channel == "deviation" && ctx.deviationAxis != "" then
-      let mut terms := match dStream with | some d => [d] | none => []
-      terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch factor)
-      let actedOn := if op.fixedMixingSum then dStream.toList else [some stream, dStream].filterMap id
-      for dev in actedOn do
-        if op.fixedMixingSum then
-          let mixed ← FIXED_SUM_ANNIHILATION.present [("change", dMixing), ("deviation", some dev)]
-          terms := terms ++ mixed.map (·.add sources)
-        else if let some dm := dMixing then terms := terms ++ [dm.add dev |>.add sources]
-      return terms
+      let terms := match dStream with | some d => [d] | none => []
+      let writes ← productDelta (some write) dWrite (some branch) dBranch factor
+      return terms ++ writes ++ (← hyperMixed op dMixing dStream.toList [stream] sources)
     let how := opDepthCoherencePolicy op a ctx.channel
     let depth ← need op.depth "attrs[depth]"
     let overDepth ← sumGains depth how Exp.one
@@ -737,15 +744,13 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       | none => pure []
     for gain in overDepth do
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
-    let deviation := if op.fixedMixingSum && ctx.deviationAxis != "" && ctx.deviation.isSome then
+    let trained := [some stream, dStream].filterMap id
+    let deviation := if dMixing.isSome && ctx.deviationAxis != "" && ctx.deviation.isSome then
         ctx.deviation.toList
-      else [some stream, dStream].filterMap id
+      else trained
+    let mixed ← hyperMixed op dMixing deviation trained sources
     for gain in overDepth do
-      for dev in deviation do
-        if op.fixedMixingSum then
-          let mixed ← FIXED_SUM_ANNIHILATION.present [("change", dMixing), ("deviation", some dev)]
-          terms := terms ++ mixed.map (fun t => (t.add gain).add sources)
-        else if let some dm := dMixing then terms := terms ++ [(((dm.add dev).add gain).add sources)]
+      terms := terms ++ mixed.map (·.add gain)
     return terms
   throw s!"NotImplementedError {kind}"
 

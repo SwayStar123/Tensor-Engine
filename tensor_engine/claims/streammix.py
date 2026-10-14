@@ -27,6 +27,7 @@ LEAN_IMPORTS = (
     "Mathlib.MeasureTheory.Integral.Bochner.Basic",
     "Mathlib.Probability.Independence.Basic",
     "Mathlib.Probability.Moments.Basic",
+    "TensorEngine.OpsReal.Sinkhorn",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -213,7 +214,9 @@ SINKHORN_EXECUTED = Claim(
     used_by=("the sinkhorn primitive as a stream mixing (`Sinkhorn.mixing_bound`): the entry floor and column defects "
              "of the executed eps-final map that `hyper_stream_deviation` and `column_substochastic_transport` read"),
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
-               "M_jk = y_jk / (s_k + eps) on its last column step, s_k = sum_i y_ik, where y = diag(a) K diag(b) "
+               "positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 "
+               "(proved on `Ops.sinkhorn` itself: it is M_jk = y_jk / (s_k + eps) on its last column step with y "
+               "positive of total at most n (1 + n eps)). Here s_k = sum_i y_ik and y = diag(a) K diag(b) "
                "(every step divides rows or columns by positive numbers) and K = exp(Z) + eps R 1^T up to a row "
                "scaling (softmax(Z) + eps, R the softmax denominators), whose entries lie within a factor kappa of "
                "each other for logits of range log kappa ((x + eps c) / (x' + eps c') <= max(x / x', c / c')). "
@@ -239,8 +242,11 @@ SINKHORN_EXECUTED = Claim(
   (∀ i j, (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) * (ρlo / (n * κ ^ 2 * ρhi))
       ≤ (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
   (∀ j, ε / (T + ε) ≤ 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
-  ∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → 0 < s t →
-    HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t
+  (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → 0 < s t →
+    HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t) ∧
+  ∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
+    (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
+    ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)
 """,
 )
 
@@ -319,13 +325,13 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
-    (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) → (∀ j r, |v j r| ≤ B) →
+    (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) → 0 ≤ B → (∀ j r, |v j r| ≤ B) →
     ∀ k r, |∑ j, M j k * v j r| ≤ B) ∧
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
     (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) →
     ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
   ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
-    (∀ i j, 0 ≤ P i j) → (∀ j, ∑ i, P i j ≤ a) → (∀ i j, 0 ≤ Q i j) → (∀ j, ∑ i, Q i j ≤ b) →
+    0 ≤ a → 0 ≤ b → (∀ i j, 0 ≤ P i j) → (∀ j, ∑ i, P i j ≤ a) → (∀ i j, 0 ≤ Q i j) → (∀ j, ∑ i, Q i j ≤ b) →
     (∀ i j, 0 ≤ ∑ k, P i k * Q k j) ∧ ∀ j, ∑ i, ∑ k, P i k * Q k j ≤ a * b
 """,
     lean_scaling="""

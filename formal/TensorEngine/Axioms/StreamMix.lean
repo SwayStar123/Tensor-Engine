@@ -18,15 +18,13 @@ namespace TensorEngine
 #print axioms sinkhorn_entries_scaling_holds
 #print axioms sinkhorn_step_derivative_identity_holds
 #print axioms sinkhorn_step_derivative_scaling_holds
-#print axioms doubly_stochastic_contraction_identity_holds
-#print axioms doubly_stochastic_contraction_scaling_holds
-#print axioms doubly_stochastic_product_identity_holds
-#print axioms doubly_stochastic_mean_identity_holds
-#print axioms hyper_stream_forward_identity_holds
-#print axioms hyper_stream_forward_scaling_holds
+#print axioms sinkhorn_executed_identity_holds
 #print axioms fixed_sum_annihilation_identity_holds
 #print axioms fixed_sum_annihilation_scaling_holds
 #print axioms hyper_stream_deviation_identity_holds
+#print axioms hyper_stream_deviation_scaling_holds
+#print axioms column_substochastic_transport_identity_holds
+#print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
 
