@@ -1,4 +1,30 @@
 # Done
+- **Joint-optimality diagnostic (2026-10-14).** Multi-axis derivations label the per-axis product as an uncertified
+  candidate whose joint optimality is not checked; they do not claim that coupling was detected.
+
+- **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
+  algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
+  discovery remains open in `todo.md` P0.10.1.
+
+- **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
+  position-scale changes between traced builds.
+
+- **Frontier validation fix (2026-10-14).** Replica granularity now rejects non-positive and inexact expert widths;
+  torch routing rejects invalid top-k counts at its shared execution boundary.
+
+- **Frontier eager Torch routing (2026-10-11).** Added eager Torch modules for validated frozen-table hash routing,
+  persistent Quantile Balancing, and explicit-scale aux-free bias state.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
+- **P0.3 witness provenance fix (2026-10-14).** Term rows resolve the op that produced their tensor, so existing
+  positivity claims are applied to the correct primitive.
+
+- **Imposed residual scales, pre-norm part of P0.1 (2026-10-13).** Imposed scales constrain the maximal forward input
+  scale; alternatives compose without expanding unrelated additive paths, and solver certificates retain the imposed
+  constraints. A subdominant initialized alternative remains free, while a dominating mismatch rejects.
+
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
   undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
@@ -495,8 +521,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
-    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
-    is non-lazy; the derivation dump is byte-identical.
+    `unmet()` says so) and a pinned SP init is non-lazy; the derivation dump is byte-identical.
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from

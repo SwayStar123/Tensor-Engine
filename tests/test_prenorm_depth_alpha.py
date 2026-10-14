@@ -314,40 +314,28 @@ def test_external_bisection_option_changes_only_named_factor(arm, allowed_change
     assert _snapshot_changes(baseline, changed) == allowed_changes
 
 
-def test_engine_rule_arms_change_derivation_not_external_options():
+def test_engine_rule_arm_uses_the_default_alpha_half_derivation():
     baseline = _external_snapshot()
-    common_eps = {
-        f"groups.{name}__{layer}.eps"
+    expected_changes = {
+        f"groups.{name}__{layer}.{field}"
         for name, count in (("W_e", 1), ("ln", 4), ("W_a", 4),
                             ("W_b", 4), ("W_out", 1))
         for layer in range(count)
-    }
-    half_changes = common_eps | {
+        for field in ("eps",)
+    } | {
         f"groups.{name}__{layer}.lr"
         for name in ("ln", "W_a", "W_b")
         for layer in range(4)
     }
-    default_changes = common_eps | {
-        f"groups.{name}__{layer}.lr"
-        for name in ("W_a", "W_b")
-        for layer in range(4)
-    } | {
-        *(f"parameters.W_b__{layer}" for layer in range(4)),
-        "rules.W_a", "rules.W_b", "rules.ln",
-    }
 
     assert _snapshot_changes(
-        baseline, _external_snapshot(rates="engine_alpha_half"),
-    ) == half_changes
-    assert _snapshot_changes(
-        baseline, _external_snapshot(rates="engine_default"),
-    ) == default_changes
+        baseline, _external_snapshot(rates="engine"),
+    ) == expected_changes
 
 
-@pytest.mark.parametrize("rates", ["engine_alpha_half", "engine_default"])
-def test_engine_arms_reject_external_rate_overrides(rates):
-    with pytest.raises(ValueError, match=f"rate arm '{rates}'.*a"):
-        _external_setup(8, 4, 0, rates=rates, a=0.5)
+def test_engine_arm_rejects_external_rate_overrides():
+    with pytest.raises(ValueError, match="rate arm 'engine'.*a"):
+        _external_setup(8, 4, 0, rates="engine", a=0.5)
 
 
 def test_external_bisection_rejects_empty_seeds():

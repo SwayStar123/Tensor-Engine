@@ -9,6 +9,13 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Multi-axis diagnostics do not detect coupling](findings_log.md#2026-10-14--multi-axis-diagnostics-do-not-detect-coupling)
+- [Coupled envelopes require global coverage](findings_log.md#2026-10-14--coupled-envelopes-require-global-coverage)
+- [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
+- [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
+
+- [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
+
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
@@ -27,6 +34,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
 - [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
+
+- [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -103,6 +112,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-13)
 
+Expert granularity changes routed input initialization by g^-1/2 and routed output
+initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
+recorded, while preregistered rows remain unchanged.
+
 Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined.
 When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
@@ -116,11 +129,19 @@ covariance but incoherent sign action. A checked conditional claim tied to the p
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
 
+Envelope algebra and comparisons are exact over nonnegative scaling rays. Without a global coverage certificate, the
+engine keeps the per-axis product as an uncertified candidate and reports that joint optimality is undetermined;
+finite-ray Lean comparisons do not certify coupled rules.
+
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
 
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
+
+Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
+Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
+residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.

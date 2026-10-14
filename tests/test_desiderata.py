@@ -173,6 +173,31 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
+def test_pruning_drops_only_what_changes_no_feasible_point():
+    """An alternative another one implies (b <= a everywhere), a desideratum some alternative of which always holds (an
+    upper-bound variable, <= 1 by its row, plus a constant <= 1) and a desideratum another implies are dropped."""
+    from tensor_engine.solve import _pruned
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - Mono.of(width=1)                      # mu <= n: implied by mu <= 1
+    first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
+    always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
+    implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
+    kept = _pruned([first, always, implied])
+    assert kept == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+
+
+def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeypatch):
+    """A search stopped at its case limit proves nothing: the order's (certified) solution is kept, the abandoned axis
+    is reported, and nothing is certified for the search (certifying it would rebuild the same over-limit tree)."""
+    from tensor_engine import desiderata
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(desiderata, "MAX_CASES", 0)
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
+    assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
+
+
 # ----- the case split ------------------------------------------------------------------------------------
 
 A, B = Var("mu", "a"), Var("mu", "b")
@@ -363,8 +388,10 @@ def test_derive_rejects_a_false_enforcement_rejection(monkeypatch):
         raise solve.Infeasible("mutated rejection")
 
     monkeypatch.setattr(solve, "_enforce", falsely_reject)
+    from tensor_engine.model_zoo.models import dropout_mlp
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     with pytest.raises(solve.CertificateValidationError, match="rejected search contains a feasible leaf"):
-        derive_for(prenorm_tanh_stack(F(1, 2)), SGD)
+        derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
 
 
 def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
@@ -397,16 +424,13 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
 
 
 @pytest.mark.parametrize("alpha", [F(1, 2), F(3, 4), F(1)])
-def test_an_imposed_alpha_below_one_moves_depth_into_the_blocks_init(alpha):
-    """An imposed residual multiplier L^-alpha with alpha < 1 makes the block lazy under the pure order (its own change
-    L^-alpha, its init contribution larger than the change a stable update can make). Non-laziness is met by lowering the
-    block matrix's init to L^(alpha - 1): the block's output, at init and in its change, is L^-1 whatever alpha is imposed
-    (CompleteP's per-block scale); alpha = 1 is untouched."""
+def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
+    """The imposed multiplier fixes the effective branch exponent, even when non-laziness cannot then be met."""
     on = derive_for(prenorm_tanh_stack(alpha), SGD)
     off = derive_for(prenorm_tanh_stack(alpha), SGD, OFF)
-    assert on.lazy() == {} and on.params["W"].sigma.get("depth") == alpha - 1
-    assert (set(off.lazy()) == {"W"} and off.params["W"].sigma.get("depth") == 0) == (alpha < 1)
-    assert on.enforced == (("depth",) if alpha < 1 else ())
+    assert on.params["W"].sigma.get("depth") == off.params["W"].sigma.get("depth") == 0
+    assert (set(on.lazy()) == set(off.lazy()) == {"W"}) == (alpha < 1)
+    assert on.enforced == ()
 
 
 def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
