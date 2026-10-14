@@ -139,6 +139,36 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     return g
 
 
+def completep_transformer(branch_scale=None) -> Graph:
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    d_ff = g.dim("d_ff", width=1)
+
+    def lin(x, out, name):
+        y = g.linear(x, out, name)
+        return g.bias(y, "b_" + name[2:] if name.startswith("W_") else name + "_b", zero_init=False)
+
+    def layer_norm(x, name):
+        return g.bias(g.norm(x, name, kind="layer"), f"b_{name}", zero_init=False)
+
+    def add(h, y, name):
+        return g.residual(h, y, name, scale=branch_scale)
+
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = layer_norm(h, "ln_attn")
+    q, k, v = (lin(a, (heads, head_dim), f"W_{name}") for name in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
+    scores = g.offset(scores, "scores_alibi", table="alibi")
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    h = add(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    m = layer_norm(h, "ln_mlp")
+    u = g.act(lin(m, d_ff, "W_up"), "relu", name="act")
+    h = add(h, lin(g.mul(u, u, "act_squared"), d, "W_down"), "res_mlp")
+    g.loss(g.linear(layer_norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
 def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads") -> Graph:
     """One pre-norm attention block over a growing number of positions (seq axis).
 
