@@ -523,12 +523,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Piecewise scales: done 2026-10-12 (`docs/done.md`, findings 2026-10-12; Lean verifies them ray by ray). Open:
-       (a) a divisor's forward scale is read as exact; it is only an upper bound where an unattained claim is on its
-       path (`normalized_residual_forward`): require attainment or state it; (b) the frozen-row fixed point is not
+       (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
+       terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
+       division by them is neither stated nor checked; (b) the frozen-row fixed point is not
        shown to be the lexicographic maximum or start-independent; (c) `saturate` picks the cap for every axis when
        x <= cap fails on any ray (sound, possibly not maximal on the other axes); (d) desiderata pruning is argued in
-       Python, not in the solver certificates; (e) residual-gradient growth per sweep (seen on sampled rays of routed
-       replicas): real backward gain > 1, or a reading of the aligned training-scale sums?
+       Python, not in the solver certificates; (e) the router conflict under scale-invariant
+       updates (findings 2026-10-12): it rests on the score gradient's aligned sum over width; measure that alignment
+       on the shipped path (router gradient vs. width = experts) before reading it as a property of real MoE training.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

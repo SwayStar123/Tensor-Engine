@@ -358,3 +358,17 @@ def test_a_coupled_rule_is_returned_only_if_its_evaluation_is_clean(monkeypatch)
     assert not isinstance(d.params["W_h"].mu, Envelope)
     assert d.params["W_h"].mu == d.scales["W_h"].mu
     assert any(c.startswith("coupled rules not returned") for c in d.coupled)
+
+
+def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
+    """The norm divides by its input's scale; when a claim on that input's path is only an upper bound (made unattained
+    here), the derivation states that it reads the divisor as attained."""
+    from dataclasses import replace
+    from tensor_engine import claims
+    from tests.patching import patch_everywhere
+    graph = _norm(gain=True)
+    assert not any(s.name == "attained divisors" for s in derive_for(graph, ADAM).stated)
+    patch_everywhere(monkeypatch, "GAIN_FORWARD", claims.GAIN_FORWARD,
+                     replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
+    (stated,) = [s for s in derive_for(_norm(gain=True), ADAM).stated if s.name == "attained divisors"]
+    assert "the forward scales of b," in stated.statement

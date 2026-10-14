@@ -119,9 +119,14 @@ as clean as the per-axis product's, else the product is kept and `coupled` says 
 pre-registered `moe_granularity` / Adam rules (embed lr 1 beside the narrow experts' coupled down-projection lr) are
 unstable inside the cone: W_gate's change grows as min(granularity^1/4, n^1/4); the derivation now shrinks embed / ln
 to max(granularity^-1/2, n^-1/2) there, and its exact evaluation is clean. In DeepSeek-V4 / V4.1 and Kimi K3 under Muon
-the router's envelope lr is not returned: at it the residual-stream gradient grows every sweep on rays where width
-outgrows depth and the experts (the engine's backward, not shown to be real). They keep n^-1, at which the router's
-input vanishes in training where width and the experts grow together, reported as degenerate. The MoE block and
+the router's envelope lr is not returned: at it the residual-stream gradient grows every sweep. Mechanism (traced on
+Kimi K3 along width = experts): the route's score gradient reads <g, v_e - u> as aligned over width (the training
+alignment assumption, an upper bound), n (k / N)^1/2 / sum s; at the envelope lr the router's grown weights have
+Theta(1) operator norm and pass it back whole, +1/2 per layer, +2 per 4-layer block; at n^-1 they shrink it to gain 0.
+Scale-invariant updates keep every change O(1), so the LP accepts the envelope, but the gradient is no longer the same
+at every block (the typical-layer reading fails). Under that assumption nondegenerate routing and a depth-stationary
+gradient conflict. They keep n^-1, at which the router's input vanishes in training where width and the experts grow
+together, reported as degenerate. The MoE block and
 `moe_granularity` / Muon keep the envelope (clean).
 
 The Lean rule model stays on single power laws and verifies the engine ray by ray: on one ray every scale is one power

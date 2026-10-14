@@ -64,7 +64,8 @@ import numpy as np
 from . import primitives, rules
 from .desiderata import MAX_CASES, Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
-from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
+from .assumptions import (DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
+                          attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -244,6 +245,8 @@ class _LPContext(_Channels):
         self.reads: list[Tensor] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
+        self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
+        self.divided: set[str] = set()     # those of them a rule reads negatively (divides by)
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -275,6 +278,7 @@ class _LPContext(_Channels):
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         self.used_known = self.used_known or bool(negative)
+        self.divided |= {v.owner for v in negative if v.owner in self.bounded}
         return _substitute(expr, negative)
 
     def saturate(self, x, cap):
@@ -361,7 +365,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
            with_desiderata: bool = False):
     """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
     ``with_desiderata``: they cost as much as the rows), the names of the tensors read through a saturating op and the
-    outputs of ops whose rules read an unattained claim (`Claim.unattained`: no desideratum applies to them), for
+    outputs of ops whose rules read an unattained claim (`Claim.unattained`: no desideratum applies to them), and the
+    tensors whose forward scale rests on such a claim that a rule divides by (`assumptions.attained_divisors`), for
     the LP of `_solve`.
 
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
@@ -401,8 +406,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         claims = ExitStack()
         used = claims.enter_context(claims_used())          # the claims this op's rules read
         ctx.used_known = False
+        before = len(used)
         forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
         forward_frozen = ctx.used_known
+        if any(c.unattained for c in used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
+            ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
         exact_inputs = [exact[t] for t in op.inputs]
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
@@ -482,7 +490,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
-    return ctx.rows, _pruned(desiderata), tuple(reads), tuple(exempt)
+    return ctx.rows, _pruned(desiderata), tuple(reads), tuple(exempt), frozenset(ctx.divided)
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -1219,7 +1227,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, _, reads, exempt = _build(graph, assumptions, known, zero, grown)
+    rows, _, reads, exempt, divided = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
@@ -1325,6 +1333,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     else:
         raise DerivationError("stream changes did not settle at their attained values")
     derivation.reads, derivation.exempt = reads, exempt
+    if divided:
+        derivation.stated += (attained_divisors(divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_builder = desiderata
