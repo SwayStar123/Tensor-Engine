@@ -7,7 +7,7 @@ import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
-import TensorEngine.Proofs.TrainedStack.HalfStack
+import TensorEngine.Proofs.TrainedStack.HalfSym
 
 open MeasureTheory ProbabilityTheory
 
@@ -94,5 +94,12 @@ theorem prenorm_transformer_alpha_half_reduction_identity_holds : prenorm_transf
 
 theorem alpha_half_certificate_depth_identity_holds : alpha_half_certificate_depth_identity :=
   fun _ _ L hL u _ _ hβ htr hcert => Rules.TrainedDeep.certificate_depth_le L hL u hβ htr hcert
+
+theorem alpha_half_prefix_from_cross_identity_holds : alpha_half_prefix_from_cross_identity :=
+  fun _ _ S k x0 s0 _ hL _ _ ha hb hm hc => Rules.TrainedDeep.prefix_of_cross S k x0 s0 hL ha hb hm hc
+
+theorem prenorm_transformer_alpha_half_sym_prefix_identity_holds : prenorm_transformer_alpha_half_sym_prefix_identity :=
+  fun _ _ _ _ _ _ _ Mt N E hE _ X i J L a τ hτ hτE hsym hm hi hs hdiag =>
+    Rules.TrainedDeep.PNTf.sym_prefix Mt N E hE X i J L a τ hτ hτE hsym hm hi hs hdiag
 
 end TensorEngine

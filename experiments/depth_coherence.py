@@ -111,9 +111,9 @@ def forward(model, batch: Batch, record: bool = False):
     return model(batch.tokens, record=record, inputs=batch.inputs)
 
 
-def stepper(model, optimizer, lr: float):
-    """A function taking one engine optimizer step on a batch."""
-    opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer))
+def stepper(model, optimizer, lr: float, weight_decay: float | None = None):
+    """A function taking one engine optimizer step on a batch (the engine's decay rules at base ``weight_decay``)."""
+    opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer, base_weight_decay=weight_decay))
 
     def step(batch: Batch) -> None:
         opt.zero_grad()

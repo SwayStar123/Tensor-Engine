@@ -24,6 +24,8 @@ namespace TensorEngine
 #print axioms substack_nonvacuous_identity_holds
 #print axioms prenorm_transformer_alpha_half_reduction_identity_holds
 #print axioms alpha_half_certificate_depth_identity_holds
+#print axioms alpha_half_prefix_from_cross_identity_holds
+#print axioms prenorm_transformer_alpha_half_sym_prefix_identity_holds
 #print axioms Rules.TrainedDeep.muonStep_opBound
 #print axioms Rules.TrainedDeep.ms_linear_le_of_actOpBound
 #print axioms Rules.TrainedDeep.gains_of_opb
@@ -138,5 +140,20 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNTf.tf_trained_half_of
 #print axioms Rules.TrainedDeep.gram_rank_obstruction
 #print axioms Rules.TrainedDeep.certificate_depth_le
+#print axioms Rules.TrainedDeep.ms_add_eq
+#print axioms Rules.TrainedDeep.mxs_smul
+#print axioms Rules.TrainedDeep.prefix_closure
+#print axioms Rules.TrainedDeep.prefix_of_cross
+#print axioms Rules.TrainedDeep.measurable_ms
+#print axioms Rules.TrainedDeep.measurable_crossN
+#print axioms Rules.TrainedDeep.orth_prefix
+#print axioms Rules.TrainedDeep.linear_neg
+#print axioms Rules.TrainedDeep.attn_flipO
+#print axioms Rules.TrainedDeep.mlp_flipB
+#print axioms Rules.TrainedDeep.PNTf.TfSym.out
+#print axioms Rules.TrainedDeep.PNTf.TfSym.emb_eq
+#print axioms Rules.TrainedDeep.PNTf.TfSym.fwd
+#print axioms Rules.TrainedDeep.PNTf.TfSym.out_flip
+#print axioms Rules.TrainedDeep.PNTf.sym_prefix
 
 end TensorEngine

@@ -99,6 +99,129 @@ theorem prefix_split {L : ℕ} (hL : 0 < L) {γ K0 R KE : ℝ}
 
 end
 
+/-! ### the prefix bound from per-block cross bounds -/
+
+theorem ms_add_eq {m : ℕ} (x y : Fin m → ℝ) : ms m (fun c => x c + y c) = ms m x + 2 * crossN x y + ms m y := by
+  simp only [ms, Ops.meanSquare_eq, crossN]
+  have e : ∑ c, (x c + y c) ^ 2 = ∑ c, x c ^ 2 + 2 * ∑ c, x c * y c + ∑ c, y c ^ 2 := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun c _ => by ring
+  rw [e]
+  ring
+
+theorem mxs_smul (X : Fin T → Fin n → ℝ) : mxs T n (fun i a => k * X i a) = k ^ 2 * mxs T n X := by
+  simp only [mxs]
+  rw [Real.mul_iSup_of_nonneg (sq_nonneg k)]
+  exact iSup_congr fun i => ms_smul n k (X i)
+
+/-- **Closure**: if X_0 = 0, X_(j+1) = X_j + 2 c_j + m_j with m_j ≤ (a/L) d_j² and c_j ≤ (b/L) d_j √X_j, then
+    X_J ≤ (K/L) Σ_{j<J} d_j² for J ≤ L, with √K = b + √(b² + a), the root of K = a + 2 b √K. -/
+theorem prefix_closure {X c m d : ℕ → ℝ} {a b : ℝ} {L : ℕ} (hL : 0 < L) (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (hX0 : X 0 = 0) (hX : ∀ j, 0 ≤ X j) (hstep : ∀ j < L, X (j + 1) = X j + 2 * c j + m j)
+    (hm : ∀ j < L, m j ≤ a / L * d j ^ 2) (hc : ∀ j < L, c j ≤ b / L * d j * Real.sqrt (X j)) :
+    ∀ J ≤ L, X J ≤ (b + Real.sqrt (b ^ 2 + a)) ^ 2 / L * ∑ j ∈ range J, d j ^ 2 := by
+  have hLR : (0 : ℝ) < L := by exact_mod_cast hL
+  set s := Real.sqrt (b ^ 2 + a) with hs
+  set r := b + s with hr
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs2 : s ^ 2 = b ^ 2 + a := Real.sq_sqrt (by positivity)
+  have hK : r ^ 2 = a + 2 * b * r := by rw [hr]; nlinarith [hs2]
+  have hsum : ∀ J ≤ L, X J = ∑ j ∈ range J, (2 * c j + m j) := fun J => by
+    induction J with
+    | zero => intro _; simp [hX0]
+    | succ J ih => intro hJ; rw [hstep J (by omega), ih (by omega), Finset.sum_range_succ]; ring
+  have hΔ : ∀ J, 0 ≤ ∑ j ∈ range J, d j ^ 2 := fun J => Finset.sum_nonneg fun j _ => sq_nonneg _
+  intro J
+  induction J using Nat.strong_induction_on with
+  | _ J ih =>
+    intro hJ
+    have hJL : (J : ℝ) ≤ L := by exact_mod_cast hJ
+    set Δ := ∑ j ∈ range J, d j ^ 2 with hΔJ
+    -- the earlier prefixes, summed: Σ_{j<J} X_j ≤ J (K/L) Δ ≤ K Δ
+    have hXs : ∑ j ∈ range J, X j ≤ r ^ 2 * Δ := by
+      have h1 : ∀ j ∈ range J, X j ≤ r ^ 2 / L * Δ := fun j hj => by
+        have hj := Finset.mem_range.1 hj
+        refine (ih j hj (by omega)).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+        exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.range_mono hj.le) fun _ _ _ => sq_nonneg _
+      calc _ ≤ ∑ _j ∈ range J, r ^ 2 / L * Δ := Finset.sum_le_sum h1
+        _ = J * (r ^ 2 / L * Δ) := by simp
+        _ ≤ L * (r ^ 2 / L * Δ) := mul_le_mul_of_nonneg_right hJL (by have := hΔ J; positivity)
+        _ = r ^ 2 * Δ := by field_simp
+    rw [hsum J hJ]
+    have hmJ : ∑ j ∈ range J, m j ≤ a / L * Δ := by
+      rw [hΔJ, Finset.mul_sum]
+      exact Finset.sum_le_sum fun j hj => hm j (by have := Finset.mem_range.1 hj; omega)
+    rcases hb.eq_or_lt with hb0 | hbpos
+    · have hcJ : ∑ j ∈ range J, 2 * c j ≤ 0 := Finset.sum_nonpos fun j hj => by
+        have := hc j (by have := Finset.mem_range.1 hj; omega)
+        rw [← hb0, zero_div, zero_mul, zero_mul] at this
+        linarith
+      have hr2 : r ^ 2 = a := by rw [hK, ← hb0]; ring
+      rw [Finset.sum_add_distrib, hr2]
+      linarith
+    · have hrpos : 0 < r := by rw [hr]; linarith
+      -- 2 d √X ≤ r d² + X / r
+      have hcJ : ∑ j ∈ range J, 2 * c j ≤ b / L * (r * Δ + (∑ j ∈ range J, X j) / r) := by
+        rw [hΔJ, Finset.mul_sum, Finset.sum_div, ← Finset.sum_add_distrib, Finset.mul_sum]
+        refine Finset.sum_le_sum fun j hj => ?_
+        have hcj := hc j (by have := Finset.mem_range.1 hj; omega)
+        have hq := Real.sq_sqrt (hX j)
+        have hsq : 2 * (d j * Real.sqrt (X j)) ≤ r * d j ^ 2 + X j / r := by
+          rw [div_eq_mul_inv]
+          have hinv : r * r⁻¹ = 1 := mul_inv_cancel₀ hrpos.ne'
+          nlinarith [sq_nonneg (r * d j - Real.sqrt (X j)), inv_pos.2 hrpos, mul_nonneg (inv_pos.2 hrpos).le
+            (sq_nonneg (r * d j - Real.sqrt (X j)))]
+        have hbL : 0 ≤ b / L := by positivity
+        nlinarith [mul_le_mul_of_nonneg_left hsq hbL]
+      have hXr : (∑ j ∈ range J, X j) / r ≤ r * Δ := by
+        rw [div_le_iff₀ hrpos]; nlinarith [hXs]
+      have hfin : b / L * (r * Δ + (∑ j ∈ range J, X j) / r) ≤ 2 * b * r / L * Δ := by
+        rw [show 2 * b * r / L * Δ = b / L * (r * Δ + r * Δ) by ring]
+        exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+      rw [Finset.sum_add_distrib, hK]
+      have e : (a + 2 * b * r) / L * Δ = a / L * Δ + 2 * b * r / L * Δ := by ring
+      rw [e]
+      linarith
+
+section
+variable (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
+
+/-- **Prefix incoherence from per-block cross bounds**: if at every token i the init-map change of sublayer j obeys
+    ms(k Q_j) ≤ (a/L) mxs s_j and its cross term with the earlier sum S_j = Σ_{l<j} k Q_l obeys
+    ⟨S_j, k Q_j⟩_n ≤ (b/L) √(mxs s_j) √(ms S_j), the base maps are prefix-incoherent with K = (b + √(b² + a))². -/
+theorem prefix_of_cross {L : ℕ} (hL : 0 < L) {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b)
+    (hm : ∀ j < L, ∀ i, ms n (fun c => k * initProp S k x0 s0 j i c) ≤ a / L * mxs T n (subs S k x0 s0 j))
+    (hc : ∀ j < L, ∀ i, crossN (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c)
+        (fun c => k * initProp S k x0 s0 j i c)
+      ≤ b / L * Real.sqrt (mxs T n (subs S k x0 s0 j))
+        * Real.sqrt (ms n (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c))) :
+    Prefix S k x0 s0 (initProp S k x0 s0) L ((b + Real.sqrt (b ^ 2 + a)) ^ 2) := by
+  intro J hJ
+  have hLR : (0 : ℝ) < L := by exact_mod_cast hL
+  have hd : ∀ j, Real.sqrt (mxs T n (subs S k x0 s0 j)) ^ 2 = mxs T n (subs S k x0 s0 j) :=
+    fun j => Real.sq_sqrt (mxs_nonneg _)
+  rw [← mxs_smul]
+  have hsum0 : 0 ≤ ∑ l ∈ range J, mxs T n (subs S k x0 s0 l) := Finset.sum_nonneg fun l _ => mxs_nonneg _
+  refine mxs_le (fun i => ?_) (by positivity)
+  have hcl := prefix_closure (X := fun j => ms n (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c))
+    (c := fun j => crossN (fun c => ∑ l ∈ range j, k * initProp S k x0 s0 l i c) (fun c => k * initProp S k x0 s0 j i c))
+    (m := fun j => ms n (fun c => k * initProp S k x0 s0 j i c)) (d := fun j => Real.sqrt (mxs T n (subs S k x0 s0 j)))
+    hL ha hb (by simp [ms_zero']) (fun j => ms_nonneg _ _)
+    (fun j _ => by
+      have e : (fun c => ∑ l ∈ range (j + 1), k * initProp S k x0 s0 l i c)
+          = fun c => (∑ l ∈ range j, k * initProp S k x0 s0 l i c) + k * initProp S k x0 s0 j i c := by
+        funext c; rw [Finset.sum_range_succ]
+      simp only [e]
+      exact ms_add_eq _ _)
+    (fun j hj => by simp only [hd]; exact hm j hj i) (fun j hj => hc j hj i) J hJ
+  simp only [hd] at hcl
+  have e : (fun a => k * ∑ l ∈ range J, initProp S k x0 s0 l i a) = fun a => ∑ l ∈ range J, k * initProp S k x0 s0 l i a :=
+    funext fun a => Finset.mul_sum _ _ _
+  simp only [e]
+  exact hcl
+
+end
+
 /-! ### the exact transformer -/
 
 namespace PNTf
