@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import Mono, calculus
+from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
@@ -424,7 +425,7 @@ def test_orthogonal_rank_cap(g, fans):
     if fi.min(fo) == ONE:
         assert entry == Orthogonal(rank="one").entry(g, fi, fo)
     else:
-        assert isinstance(entry, calculus.Envelope) and entry.kind == "min"
+        assert isinstance(entry, Envelope) and entry.kind == "min"
         assert set(entry.terms) == {_scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=r, fan_in=fi, fan_out=fo)
                                     for r in (own, fi.min(fo))}
 

@@ -151,7 +151,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 6
+    assert data["schema_version"] == 7
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -231,7 +231,7 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
             load_rules(data)
 
 
-def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
+def test_load_requires_referenced_base_and_nonempty_envelopes():
     derivation = derive(_hand_graph())
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["base_sizes"] = {}
@@ -243,8 +243,17 @@ def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
         load_rules(data)
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
-    with pytest.raises(ValueError, match="expected monomial"):
+    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain at least one term"):
         load_rules(data)
+
+
+def test_a_max_of_mins_round_trips():
+    """An envelope that is neither a min nor a max of monomials is a max of mins (`exponents.Envelope`)."""
+    from tensor_engine.exponents import mono_max, mono_min
+    from tensor_engine.rules_data import _decode_expression, _expression
+    n, L = Mono.of(width=1), Mono.of(depth=1)
+    rule = mono_max([mono_min([n, L]), n * 2 - L])
+    assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
 
 
 def test_mlp_entry_provenance():

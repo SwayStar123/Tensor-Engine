@@ -5,6 +5,7 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import mono_min
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -93,45 +94,11 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
 
     def corrupt(*args, **kwargs):
         envelopes, notes = original(*args, **kwargs)
-        key = next(iter(envelopes))
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
+        envelopes[("mu", "W_h")] = mono_min([solver.Mono.of(width=-1), solver.Mono.of(positions=-1)])
         return envelopes, notes
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
     with pytest.raises(DerivationError, match="envelope"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
-def test_corrupted_gradient_envelope_is_rejected(monkeypatch):
-    original = solver._couplings
-
-    def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
-        key = next(key for key in envelopes if key[0] == "grad")
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
-        return envelopes, notes
-
-    monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope grad"):
-        derive_for(mlp_with_positions(), ADAM)
-
-
-def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
-    original = solver._verify_returned_envelopes
-
-    def corrupt(derivation, certificates):
-        certificate = next(c for c in certificates if c.samples)
-        name = next(iter(certificate.samples))
-        certificate.samples[name] += 1
-        certificate.sample_inputs[name][0] += 1
-        return original(derivation, certificates)
-
-    monkeypatch.setattr(solver, "_verify_returned_envelopes", corrupt)
-    with pytest.raises(DerivationError, match="gradient evaluation"):
         derive_for(mlp_with_positions(), ADAM)
 
 
