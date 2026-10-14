@@ -11,8 +11,8 @@ optimality is undetermined. The diagnostic does not supply evidence of coupling.
 ## 2026-10-14 — Coupled envelopes require global coverage
 
 Fixed ray samples and finite differences cannot certify that a narrow binding cone was not omitted. Until exact
-parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the conservative
-per-axis product and reports multi-axis rules as undetermined. This supersedes the 2026-10-12 interpretation that
+parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the per-axis product
+as an uncertified candidate and reports that joint optimality is undetermined. This supersedes the 2026-10-12 interpretation that
 finite-ray reconstruction established coupled rules on every ray.
 
 ## 2026-10-13 — Fixed-dominant damping needs distinct response data
