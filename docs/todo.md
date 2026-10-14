@@ -16,13 +16,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **An imposed residual scale does not determine the effective branch scale** (findings 2026-10-13). Without
-   `init_independent_of=("depth",)` the solver adds L^−½ to the branch's init on top of an imposed L^−½ multiplier, so
-   the effective branch amplitude is L^−1 and "α = ½" graphs derive α = 1 networks
-   (`tests/derivation_grid.py`'s `deep_alpha_half`). Make the derivation honour or reject an imposed branch exponent
-   explicitly, and derive `deep_alpha_half` as α = ½. Add storage-covariance tests for the optimizer maps in
-   `hdepth_one_step.md`'s sixth follow-up. Normalised streams: the reported infeasibility stays open; verify the
-   external candidate rates and effective branch scale (ninth follow-up), including its transport hypothesis for MLP blocks.
+1. **Finish imposed-scale semantics** (findings 2026-10-13). Resolve the saturated-norm change bound that makes a
+   normalised residual's learned step infeasible at depth-independent initialization, while retaining unrelated
+   depth-dependent initializations. Add the optimizer-map storage-covariance tests from `hdepth_one_step.md`'s sixth
+   follow-up, and verify the external normalised-stream candidate rates, effective branch scale and MLP-block transport
+   hypothesis from its ninth follow-up.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -53,7 +51,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      with the residual multiplier frozen.
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - positivity lemmas that compose at init;
+   - remaining positivity lemmas that compose at init (witness rows now resolve their producing op structurally);
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
    - coefficient certificates: 83 of 92 limiting coefficients have kernel-checked interval certificates under stated

@@ -297,9 +297,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
+    imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[str] = []
     exempt: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
+    forward_alternatives: dict[Tensor, list] = {}
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     live = {}
     for name, p in graph.params.items():
@@ -316,6 +318,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
+            forward_alternatives[t] = [Affine(ONE)]
             noise[t], trained[t] = {c: None for c in noisy}, ONE
 
     for op in graph.ops:
@@ -327,6 +330,25 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         used = claims.enter_context(claims_used())          # the claims this op's rules read
         forward_terms = rules.forward(op, xs, live.get(name), ctx)
         forward_terms_of[out] = forward_terms
+        path_ctx = _LPContext(a, known)
+        alternatives = []
+        for path_inputs in itertools.product(*(forward_alternatives[t] for t in op.inputs)):
+            path_ctx.operands, path_ctx.reads = {id(x): tensor for tensor, x in zip(op.inputs, path_inputs)}, []
+            alternatives.extend(rules.forward(op, list(path_inputs), live.get(name), path_ctx))
+        forward_alternatives[out] = list(dict.fromkeys(alternatives))
+        for index in op.attrs.get("imposed_scale_inputs", ()):
+            terms = forward_alternatives[op.inputs[index]]
+            if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
+                    and live[name].sigma is not None):
+                terms = [term + live[name].sigma for term in terms]
+            parameters = sorted({var.owner for term in terms for var, coefficient in term.coeffs
+                                 if var.kind == "sigma" and coefficient})
+            label = "parameter" if len(parameters) == 1 else "parameters"
+            suffix = f" ({label} {', '.join(repr(name) for name in parameters)})" if parameters else ""
+            why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
+            for term in terms:
+                imposed.append((op.factor.axes, Desideratum("imposed_scale", (term,), why)))
+            imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
         exact_inputs = [exact[t] for t in op.inputs]
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
         exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
@@ -399,7 +421,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = N
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
-    return ctx.rows, tuple(desiderata), tuple(reads), tuple(exempt)
+    return ctx.rows, tuple(desiderata), tuple(reads), tuple(exempt), tuple(imposed)
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -663,8 +685,9 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result):
     alternatives = [[({index[v]: Fraction(c) for v, c in alt.coeffs},
                       -sum(w * alt.const.get(a) for a, w in weights.items())) for alt in item.alternatives]
                     for item in disjunctions]
-    result_point = None if result is None or best is None else [
-        result[v] if v in order or v in pinned else result.get(v, best[1][v]) for v in variables]
+    result_point = None if result is None or best is None else [best[1][v] for v in variables]
+    if result is not None and any(result[v] != value for v, value in pinned.items()):
+        raise CertificateValidationError(f"[{axis}] invalid search certificate: solver result violates a requested pin")
     search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
                                [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
                                alternatives, [item.why for item in disjunctions], tree, result_point,
@@ -678,7 +701,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result):
             raise CertificateValidationError(f"[{axis}] branch certificates contain no feasible leaf")
         certified = best[1]
         if any(certified[v] != result[v] for v in order if v not in pinned):
-            raise CertificateValidationError(f"[{axis}] solver result is not the certified maximum across branches")
+            raise CertificateValidationError(
+                f"[{axis}] invalid search certificate: solver result is not the certified maximum across branches")
     return search
 
 
@@ -863,9 +887,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         Primitive rules plus ``assumptions`` define the result. The solver reports
         undetermined or infeasible quantities rather than fitting or silently skipping them.
 
-    Initialization independence is a design choice, not a consequence of the desiderata: with it,
-    an imposed residual scale L^-1/2 gives Depth-muP / alpha=1/2; without it, the
-    engine may move depth scaling into the branch's last weight instead.
+    An axis-dependent multiplier marked by its primitive as imposed is an effective scale. Initialization
+    cannot absorb that exponent; an incompatible explicit initialization is rejected.
 
     Initialization overrides let you ask which learning rates follow from an existing init.
     Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
@@ -986,7 +1009,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                             pinned_factors=pinned_factors)
         if derivation.forward == known:
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
-                                                           fixed, grown, frozenset(), pinned_factors=pinned_factors)):
+                                                           fixed, grown, frozenset(),
+                                                           pinned_factors=pinned_factors)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 couplings=True, pinned_factors=pinned_factors)
@@ -1122,7 +1146,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, _, reads, exempt = _build(graph, assumptions, known, zero, grown)
+    rows, _, reads, exempt, imposed = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
@@ -1181,6 +1205,11 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
     wanted: list = []
 
+    def mandatory(axis) -> tuple[Desideratum, ...]:
+        if not isinstance(axis, str):
+            return ()
+        return tuple(item for axes, item in imposed if axis in axes)
+
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
             wanted.append(_build(graph, assumptions, known, zero, grown, True)[1])
@@ -1188,14 +1217,22 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
-            return _solve_axis(rows, variables, order, axis, pins(axis), desiderata() if mode[axis] == "enforced" else ())
+            requested = mandatory(axis)
+            if mode[axis] == "enforced":
+                requested += desiderata()
+            return _solve_axis(rows, variables, order, axis, pins(axis), requested)
         except CertificateValidationError:
             raise
-        except (CaseSplitLimitError, Infeasible, Unbounded):
+        except (CaseSplitLimitError, Infeasible, Unbounded) as error:
             if mode[axis] != "enforced":
+                required = mandatory(axis)
+                if required:
+                    why = next(item.why for item in required)
+                    reason = getattr(error, "reason", str(error))
+                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({reason})") from error
                 raise
             mode[axis] = "rejected"
-            return _solve_axis(rows, variables, order, axis, pins(axis))
+            return _solve_axis(rows, variables, order, axis, pins(axis), mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
@@ -1260,7 +1297,8 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
     return sorted(rays)
 
 
-def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None, unmet=None):
+def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
+               desiderata=None, violated=None, unmet=None):
     """Learning-rate, multiplier and gradient rules that are not a single power law.
 
     The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
