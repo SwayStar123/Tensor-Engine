@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms sinkhorn_step_derivative_identity_holds
 #print axioms sinkhorn_step_derivative_scaling_holds
 #print axioms sinkhorn_executed_identity_holds
+#print axioms sinkhorn_executed_scaling_holds
 #print axioms fixed_sum_annihilation_identity_holds
 #print axioms fixed_sum_annihilation_scaling_holds
 #print axioms hyper_stream_deviation_identity_holds

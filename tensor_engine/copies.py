@@ -183,7 +183,7 @@ class Symmetry:
             if op.param.name not in f.per_copy:
                 continue
             if op.param.zero_init and op.param.is_matrix and self.relative.get((op.param.name, f.axis)) is None:
-                raise RuntimeError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
                                    f"{op.param.name} is undetermined before that weight has grown")
             part = centered_out.get(f.axis)
             terms = [] if part is None else [part + activation]
@@ -206,7 +206,7 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
         rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
         if (primitive.affine and rho is None and op.param is not None and op.param.zero_init
                 and op.param.is_matrix and axis in sym.param_relative):
-            raise RuntimeError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+            raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
                                f"{op.param.name} is undetermined before that weight has grown")
         for i, g in enumerate(grads):
             if axis in sym.axes[i] and g is not None:

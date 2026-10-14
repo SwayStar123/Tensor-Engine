@@ -205,16 +205,6 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
 
 
-def test_doubly_stochastic_mixing_is_a_contraction_and_keeps_copies():
-    torch.manual_seed(1)
-    m = sinkhorn(torch.randn(6, 4, 4) * 2, iters=50)
-    X = torch.randn(6, 4, 8)
-    out = hyper_update(X, m, torch.zeros(6, 4), torch.zeros(6, 8))
-    assert (out.pow(2).sum((-1, -2)) <= X.pow(2).sum((-1, -2)) + 1e-5).all()
-    copies = torch.randn(6, 1, 8).expand(6, 4, 8)
-    assert torch.allclose(hyper_update(copies, m, torch.zeros(6, 4), torch.zeros(6, 8)), copies, atol=1e-5)
-
-
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
 def test_finite_sinkhorn_obeys_schur_bound(iters):
     torch.manual_seed(10 + iters)

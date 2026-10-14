@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..claims import SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE
-from ..exponents import Mono, mono_max
+from ..claims import SINKHORN_ENTRIES, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import MixingBound, Primitive
 
@@ -26,16 +26,12 @@ BOUNDED_LOGITS = Stated(
 
 EPS_SCALE = Stated(
     "sinkhorn eps scale",
-    "a positive eps is read at its declared scale along the scaling axes (`Graph.sinkhorn`'s eps_scale; default L^-1: "
-    "the leak budget eps L = O(1) of a stream mixed by it, `hyper_residual`). Its column sums fall short of one by "
-    "eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (claims.SINKHORN_EXECUTED), so a stream mixed over "
-    "L blocks keeps (1 - eta)^L of its copy-constant part: depth readings hold while eps L = O(1), and a fixed eps "
-    "with L >> 1/eps is outside every rule")
-
-EPS_AGAINST_SIDE = Stated(
-    "sinkhorn eps against a growing side",
-    "for a growing matrix side n and eps > 0 the entry floor of claims.SINKHORN_EXECUTED is n-uniform only while "
-    "n eps = O(1): the rules read the entries as Theta(1/n) under that condition")
+    "a positive eps is read at its declared scale along the scaling axes (`Graph.sinkhorn`'s eps_scale). The default "
+    "assumes only what a depth-uniform reading needs: L^-1, the leak budget eps L = O(1) of a stream mixed by it "
+    "(`hyper_residual`), and a constant along every other axis. Its column sums fall short of one by "
+    "eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (claims.SINKHORN_EXECUTED), so a stream mixed over L "
+    "blocks keeps (1 - eta)^L of its copy-constant part: a fixed eps with L >> 1/eps is outside every rule. Readings "
+    "that would be tighter for an eps smaller in width are pre-asymptotic at a width-constant eps")
 
 
 class Sinkhorn(Primitive):
@@ -60,7 +56,7 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: {logits.name}'s last two dims must be {(rows, cols)}, not "
                              f"{logits.dims}")
         if rows.size != cols.size:
-            raise ValueError(f"sinkhorn {name}: a doubly-stochastic matrix needs rows and cols of one size")
+            raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
         if iters < 1:
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
         if eps < 0:
@@ -68,14 +64,14 @@ class Sinkhorn(Primitive):
         if eps == 0 and eps_scale is not None:
             raise ValueError(f"sinkhorn {name}: eps_scale needs a positive eps")
         scale = None if eps == 0 else Mono.of(depth=-1) if eps_scale is None else eps_scale
+        if scale is not None and not (scale + rows.size).le(ONE):
+            raise ValueError(f"sinkhorn {name}: n eps grows ({rows.size} rows, eps at {scale}): the entry floor of "
+                             "claims.SINKHORN_EXECUTED is n-uniform only while n eps = O(1)")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps,
                          eps_scale=scale)
 
     def stated(self, op, assumptions=None):
-        if op.attrs["eps_scale"] is None:
-            return self.assumes
-        side = (EPS_AGAINST_SIDE,) if rules.sum_grows(op.attrs["rows"].size) else ()
-        return self.assumes + (EPS_SCALE,) + side
+        return self.assumes + (() if op.attrs["eps_scale"] is None else (EPS_SCALE,))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -117,21 +113,22 @@ class Sinkhorn(Primitive):
             "finite Sinkhorn mixing with eps",
             text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps) whose spread forces a deviation "
             "(eta_hi - eta_lo) |mean| per layer and through which a change of the mixing reaches the mean: both are "
-            f"eps times the mixing's variation, read at eps's scale {scale} (EPS_SCALE)"), scale)
+            f"eps times the mixing's variation, read at eps's scale {scale} (EPS_SCALE)"),
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)))
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):
-        """The final column normalisation's derivative passes the column-constant part of the gradient with the factor
-        eps (zero for eps = 0; claims.SINKHORN_EXECUTED): along a copy axis summed by it only the centered part passes
-        fully."""
+        """Along the copy axis it mixes, the centered part of the cotangent is its source-centered part (G_jk minus its
+        mean over the source j, what `hyper_residual` and `mix` report): the whole map factors through the column sums
+        s_k / (s_k + eps), so a source-constant cotangent passes only with the factor eps (zero for eps = 0;
+        claims.SINKHORN_EXECUTED) and the centered part passes fully. Other copy axes: the whole gradient."""
         grads = self.backward(op, xs, g, p, factor, a)
         axis, scale = op.attrs["rows"].name, op.attrs["eps_scale"]
-        if op.attrs["cols"].name != axis or axis not in sym.out_axes:
-            return grads, [dict.fromkeys(sym.axes[0], grads[0])]
-        part = sym.centered[axis]
-        terms = ([] if part is None else self.backward(op, xs, part, p, factor, a)) + (
-            [] if scale is None else [grads[0] + scale])
-        grads[0] = mono_max(terms) if terms else None
-        return grads, [{b: grads[0] if b == axis else None for b in sym.axes[0]}]
+        if op.attrs["cols"].name == axis and axis in sym.out_axes:
+            part = sym.centered[axis]
+            terms = ([] if part is None else self.backward(op, xs, part, p, factor, a)) + (
+                [] if scale is None else [grads[0] + scale])
+            grads[0] = mono_max(terms) if terms else None
+        return grads, [dict.fromkeys(sym.axes[0], grads[0])]
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates

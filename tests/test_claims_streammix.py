@@ -75,7 +75,7 @@ def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
-    assert SINKHORN_EXECUTED.terms == () and SINKHORN_EXECUTED.lean_scaling is None
+    assert SINKHORN_EXECUTED.exponent(eps=k) == [k]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
@@ -292,7 +292,7 @@ def test_mix_backward_drives_rule(monkeypatch):
 def test_sinkhorn_drives_rule(monkeypatch):
     g = Graph()
     n = g.dim("n", width=1)
-    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B").producer
+    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps_scale=Mono.of(width=-1)).producer
     patch_claim(monkeypatch, rules, "SINKHORN_ENTRIES", _with_terms(SINKHORN_ENTRIES, ((("size", F(-2)),),)))
     patch_claim(monkeypatch, rules, "SINKHORN_STEP_DERIVATIVE", _with_terms(
         SINKHORN_STEP_DERIVATIVE, ((("v", F(1)), ("size", F(-3))),)))
@@ -361,7 +361,9 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    assert "Ops." not in claim.lean_identity
+    # only the executed-map claim reads an executed op, the Lean `Ops.sinkhorn` checked against `torch_ops.sinkhorn`
+    assert ("Ops." in claim.lean_identity) == (claim is SINKHORN_EXECUTED)
+    assert "Ops." not in claim.lean_identity.replace("Ops.sinkhorn", "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     if claim.lean_scaling is not None:
         for i, term in enumerate(claim.terms):

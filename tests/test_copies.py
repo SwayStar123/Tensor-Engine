@@ -1,6 +1,7 @@
 """Exchangeable copies (`tensor_engine.copies`): the deviation from the symmetric point, derived from the graph and the
 primitives' own rules, never from the op that made the copies."""
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -26,24 +27,6 @@ def _width(m):
 def _derive(graph, **kwargs):
     d = derive_for(graph, ADAM, **kwargs)
     return d, derive_for(graph, ADAM, replace(d.assumptions, gradient_scale=INIT), **kwargs)
-
-
-def _rename_symbols(graph):
-    """Adversarially remove every tensor and parameter name while preserving graph structure."""
-    tensors = {}
-    for i, tensor in enumerate(graph.tensors.values()):
-        old = tensor.name
-        tensor.name = f"tensor_{i}"
-        tensors[old] = tensor.name
-    graph.tensors = {tensor.name: tensor for tensor in graph.tensors.values()}
-    params = {}
-    for i, param in enumerate(graph.params.values()):
-        old = param.name
-        param.name = f"parameter_{i}"
-        params[old] = param.name
-    graph.params = {param.name: param for param in graph.params.values()}
-    graph.depth_tied = {params[name] for name in graph.depth_tied}
-    return tensors, params
 
 
 def test_generic_copy_graph_uses_only_primitive_structure():
@@ -86,7 +69,8 @@ def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
         assert logits.grad.norm() > 1e-8
 
 
-def test_coefficient_gradients_are_first_or_second_order_in_the_deviation():
+def test_trained_gate_gradients_deviate_wholly():
+    """At training scale the read gates deviate fully, and with them the gates' gradients."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert d.deviation[("A", "n")] == ONE
     assert d.param_centered[("W_pre", "n")] == d.grad["W_pre"]
@@ -97,28 +81,31 @@ def test_random_static_biases_break_the_symmetry():
     assert d.deviation[("S_pre", "n")] == ONE
     assert copies.onset(d.graph, d, ADAM).deficit == {}
 
-GATES = {"W_pre", "S_pre", "W_res", "S_res", "W_head_pre", "S_head_pre"}
-
-
-def _onset(**graph):
-    d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
-    return copies.onset(d.graph, d, ADAM)
-
-
 def test_onset_of_the_copy_breaking():
-    onset = _onset(eps=0.0)
+    """A generic mixing (sigmoid gates) leaves the read gates a step-1 deficit; the executed Sinkhorn's rows are not
+    normalised, so a copy-constant cotangent reaches the streams unequally and no gate keeps one."""
+    d = derive_for(multi_stream(mixing="sigmoid"), ADAM, init_independent_of=("depth",))
+    onset = copies.onset(d.graph, d, ADAM)
     assert onset.undetermined_after == 1
-    assert set(onset.deficit) == GATES
+    assert set(onset.deficit) == {"W_pre1", "S_pre1", "W_pre2", "S_pre2", "W_head_pre", "S_head_pre"}
     assert set(onset.deficit.values()) == {(Mono.of(width="-1/4"),)}
+    d = derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
+    assert copies.onset(d.graph, d, ADAM).deficit == {}
 
 
-def test_positive_eps_forcing_bounds_the_onset_deficit():
-    """The eps forcing (eps times the mixing's deviation times the mean) caps the copies' symmetry: a width-constant eps
-    leaves no width deficit, eps ~ n^-1/4 halves it, eps <= n^-1/2 restores the exact-sum one."""
-    assert _onset().deficit == {}
-    halved = _onset(eps_scale=Mono.of(depth=-1, width="-1/4")).deficit
-    assert set(halved) == GATES and set(halved.values()) == {(Mono.of(width="-1/8"),)}
-    assert _onset(eps_scale=Mono.of(depth=-1, width="-1/2")).deficit == _onset(eps=0.0).deficit
+def test_eps_scale_bounds_the_init_gate_gradients():
+    """The column-constant cotangent passes the Sinkhorn with eps's scale: a width-constant eps leaves the gates their
+    whole n^-1/2, eps ~ n^-1/4 gives n^-3/4, eps <= n^-1/2 the exact-sum n^-1."""
+    def init_grads(**graph):
+        d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
+        i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
+                       init_independent_of=("depth",))
+        return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
+    assert set(init_grads().values()) == {Fraction(-1, 2)}
+    assert set(init_grads(eps_scale=Mono.of(depth=-1, width="-1/4")).values()) == {Fraction(-3, 4)}
+    assert init_grads(eps_scale=Mono.of(depth=-1, width="-1/2")) == init_grads(eps=0.0) == dict.fromkeys(
+        ("W_res", "S_res", "W_pre"), Fraction(-1))
+
 
 def test_gaussian_sign_correlation_has_square_root_deficit():
     """The Gaussian sign-correlation lemma has a square-root correlation deficit."""
@@ -154,10 +141,10 @@ def test_chain_direction_adam_first_step_has_the_predicted_copy_power():
 
 
 def test_copy_onset_uses_the_named_parameter_transform():
-    d = derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
+    d = derive_for(multi_stream(mixing="sigmoid"), ADAM, init_independent_of=("depth",))
     adam = copies.onset(d.graph, d, ADAM)
     linear = copies.onset(d.graph, d, ADAM, linear_steps=True)
-    assert adam.deficit["W_pre"] == (Mono.of(width="-1/4"),)
+    assert adam.deficit["W_pre1"] == (Mono.of(width="-1/4"),)
     assert linear.undetermined_after is None
 
 def test_copy_deviation_nonconvergence_is_an_error(monkeypatch):
@@ -212,7 +199,7 @@ def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     assert any("stream gradients did not reach a fixed point" in issue and "copies" in issue for issue in ctx.issues)
 
 
-def test_stream_noise_nonconvergence_is_an_error(monkeypatch):
+def test_stream_noise_nonconvergence_is_reported(monkeypatch):
     graph = conformance_graph()
     fwd = {tensor: ONE for tensor in graph.tensors.values()}
     change = {tensor: {} for tensor in graph.tensors.values()}
@@ -220,8 +207,8 @@ def test_stream_noise_nonconvergence_is_an_error(monkeypatch):
     monkeypatch.setattr(solve, "_noise_channels", lambda graph: ("test-noise",))
     monkeypatch.setattr(solve, "_noise_terms", lambda *args: [ONE])
     ctx = solve._EvalContext(solve.Assumptions(), {})
-    with pytest.raises(DerivationError, match=r"test-noise.*last state"):
-        solve._propagate_noise(graph, {}, ctx, fwd, change)
+    solve._propagate_noise(graph, {}, ctx, fwd, change)
+    assert any("test-noise did not reach a fixed point" in issue and "last state" in issue for issue in ctx.issues)
 
 
 def test_zero_initialized_per_copy_matrix_gets_a_centered_gradient():

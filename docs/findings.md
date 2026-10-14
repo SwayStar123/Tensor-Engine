@@ -298,10 +298,12 @@ before they are relied on.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 - **mHC copy flow:** the executed eps-final Sinkhorn contracts copy deviations geometrically for every eps, with an
-  eps forcing and a (1 - eta)^L leak; eps is read within the budget eps L = O(1) (findings 2026-10-14). First-step
-  results: findings 2026-10-12; later onset remains undetermined.
+  eps forcing and a (1 - eta)^L leak, given bounded logits and the stated entry-floor composition (findings
+  2026-10-14). Its unnormalised rows leave no copy-aware tightening of the backward; later onset is undetermined.
 
 **Likely, not established** (single seed and/or pre-fix):
+- mHC's mixing gate needs no depth factor when eps is read within the leak budget (findings 2026-10-14): derived,
+  depth transfer unmeasured.
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
   no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
   for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
@@ -334,9 +336,6 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
-- mHC's mixing gate carries no depth factor under the eps leak budget (findings 2026-10-14); depth transfer is
-  unmeasured, and the forward scale stays undetermined without structural survival.
-
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.
 

@@ -16,7 +16,8 @@ Three groups of exact finite-size identities:
   an entry floor contracts copy deviations geometrically, a column-sum spread forces them from the mean.
 
 Lean: statements generated into `formal/TensorEngine/Generated/StreamMix.lean`, proofs in
-`formal/TensorEngine/Proofs/StreamMix.lean`; self-contained Mathlib statements, no `Ops.*`."""
+`formal/TensorEngine/Proofs/StreamMix.lean`; self-contained Mathlib statements, except `sinkhorn_executed`, which also
+reads the executed `Ops.sinkhorn`."""
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY, claim_exports
@@ -190,9 +191,10 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("not attained for streams that are copies: the backward of Sinkhorn annihilates the column-constant "
-                "part of the mixing's gradient <g_k, X_j>, which is all of it for copies, so only the streams' "
-                "deviation survives (the mixing's deviations in `hyper_residual`'s conformance case)"),
+    unattained=("not attained for streams that are copies: the executed map factors through the column sums "
+                "s_k / (s_k + eps), so its backward passes a source-constant part of the mixing's gradient "
+                "<g_k, X_j> only with the factor eps (exactly zero for eps = 0); the source-centered part, first order "
+                "in the streams' deviation, passes fully (`hyper_residual`'s conformance case)"),
     lean_identity="""
 (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
     (∀ k, 0 < x k) →
@@ -229,9 +231,10 @@ SINKHORN_EXECUTED = Claim(
                "min_k s_k are positive constants of (kappa, n, eps, iters): a depth-uniform entry floor delta, and "
                "column defects in [eta_lo, eta_hi] with eta_lo >= eps / (n (1 + n eps) + eps) > 0 for eps > 0. "
                "eps = 0 gives unit column sums and `sinkhorn_entries`. A variation of y moves a column sum by "
-               "eps ds_k / (s_k + eps)^2, at most eps / s_k times the relative variation ds_k / s_k. No exponent "
-               "reading."),
-    terms=(),
+               "eps ds_k / (s_k + eps)^2, at most eps / s_k times the relative variation ds_k / s_k. Exponent "
+               "reading with eps = N^eps: the column defect is eps, two-sided for a fixed side (eps / (n (1 + n eps) "
+               "+ eps) <= eta_k <= eps / s_min)."),
+    terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
   (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
@@ -247,6 +250,10 @@ SINKHORN_EXECUTED = Claim(
   ∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)
+""",
+    lean_scaling="""
+∀ (N e : ℝ), 0 < N →
+  (N ^ e) ^ 2 = (N ^ ({c0_eps} * e)) ^ 2
 """,
 )
 
@@ -292,8 +299,9 @@ HYPER_STREAM_DEVIATION = Claim(
                "geometric memory, uniform in depth, for every eps >= 0 when delta is (`sinkhorn_executed`). Likewise "
                "a change dM acts on the mean only through its column sums (sum_j dM_jk m). For the executed map both "
                "column-sum variations are eps times the pre-final sums' relative variation (`sinkhorn_executed`), "
-               "which a fixed n bounds by the mixing's own. Exponent reading: eps + change + mean (zero for eps = 0, "
-               "exact column sums)."),
+               "bounded through the logits' variation like the mixing's change bound (`sinkhorn_step_derivative`, "
+               "composed over the iterations; the mixing's actual change can be smaller). Exponent reading with that "
+               "bound as change: eps + change + mean (zero for eps = 0, exact column sums)."),
     terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
     lean_identity="""
 ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
@@ -382,10 +390,10 @@ _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogo
 _SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
              "no lower bound is proved")
 _HYPER_DELTA = {
-    "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, of which it sees only the deviation "
-                          "(fixed_sum_annihilation): bounded by the change; "),
-    "dx1+gain+gain+x0": ("the mixing's change on the stream, of which it sees only the deviation "
-                         "(fixed_sum_annihilation): bounded by the stream; "),
+    "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
+                          "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),
+    "dx1+gain+gain+x0": ("the mixing's change on the stream, its deviation (fixed_sum_annihilation) and, with a "
+                         "column defect, its mean (hyper_stream_deviation): bounded by the stream; "),
     "dx2+dx3+factor+gain": "second-order term (the write's change on the branch's change); ",
     "dx2+factor+gain+x3": "the write vector's change on the branch; ",
     "dx3+factor+gain+x2": "the branch's change through the write vector; ",
@@ -413,16 +421,18 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
     # ----- hyper_residual: X' = mix(M, X) + s c (x) b -----
     ("hyper_residual", "forward", "passthrough", 0, "x0"):
-        "upper_only: the finite column-stochastic transpose has no proved lower forward order",
-    ("hyper_residual", "delta", "passthrough", 0, "dx0"):
-        ("upper_only: the executed finite kernel's stated row-sum bound controls the stream change; ties with the "
-         "blocks' changes can cancel"),
+        ("upper_only: column-substochastic transport has no proved lower forward order (a column defect leaks the "
+         "start)"),
+    ("hyper_residual", "delta", "column_substochastic_transport", 0, "dx0"):
+        "upper_only: the transport does not expand the stream change; ties with the blocks' changes can cancel",
     **{("hyper_residual", "delta", "equicorrelated_sum", 0, role): _DEPTH_COHERENT for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "equicorrelated_sum", 1, role): _DEPTH_CLT for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
-    ("hyper_residual", "backward", "passthrough", 0, "in0: g"):
-        ("upper_only: the executed finite kernel's stated row-sum bound controls the stream gradient"),
+    **{("hyper_residual", "delta", "hyper_stream_deviation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
+        "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",
     ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):
         "upper_only: the mean term needs g aligned with the stream (training alignment)",
     ("hyper_residual", "backward", "coefficient_gradient", 1, "in1: g+x0"): "exact",

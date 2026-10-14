@@ -458,6 +458,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         derive their own rules where the copies' symmetry tightens them;
       - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
+      - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
+        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+      - centering of a tensor that carries a copy axis twice ((n, n) weights) is defined only as source-centered, by the
+        rules that produce it (`hyper_residual`, `mix`) and the one that reads it (`sinkhorn`): define it in `copies`;
+      - `mix`'s fixed-sum change path is not in the Lean rule model; `sinkhorn` is not marked equivariant, so its
+        output deviates fully in the copy analysis;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

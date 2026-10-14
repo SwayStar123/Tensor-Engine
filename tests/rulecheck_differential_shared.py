@@ -428,6 +428,7 @@ def _op_fields(op) -> dict:
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
+    f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -1285,8 +1286,9 @@ def _hyper_residual_queries() -> dict:
 
 
 @requires_lean
-def test_hyper_residual_fixed_sum_uses_stream_deviation(monkeypatch):
-    """The contract rejects treating a fixed-sum mixing change as acting on the whole stream."""
+def test_hyper_residual_delta_reads_the_deviation_and_the_defect(monkeypatch):
+    """Lean's model matches the mixing change's action on the stream's deviation and, with a column defect, on its mean;
+    the contract rejects reading the change on the whole stream."""
     assert not _mismatches(_hyper_residual_queries())
     real = rules.delta
 

@@ -126,6 +126,7 @@ ASSUMPTION_DISPOSITIONS = {
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
+    "sinkhorn eps scale": "conditional transfer regime — a fixed eps over growing depth leaks the stream; the declared scale (default the leak budget eps L = O(1)) is not derived",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",

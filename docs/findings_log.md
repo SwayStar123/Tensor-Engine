@@ -9,11 +9,14 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (Lean, on `Ops.sinkhorn` for every iters). With an entry floor
 delta, d(M^T X) <= (1 - n delta - eta_lo) d(X) + (eta_hi - eta_lo) |mean|: copy deviations keep geometric memory for
 every eps >= 0, plus an eps forcing from the mean; a mixing change reaches the mean only through eps-scaled column sums.
-The defect also leaks the copy-constant part by (1 - eta_lo)^L, so fixed eps has no depth-uniform reading; under the
-budget eps L = O(1) the eps terms are one block's write and the eps = 0 exponents are derived, not assumed (DeepSeek
-mixing gates lose their L^-1/2). In width they are not: a width-constant eps caps the copies' symmetry, and the
-step-1 deficit n^-1/4 holds only for eps <= n^-1/2 (n^-1/8 at eps ~ n^-1/4); the measured deficits at eps = 1e-6
-are pre-asymptotic. The external eleventh follow-up's exact-final-column bound is the eta = 0 case.
+The defect also leaks the copy-constant part by (1 - eta_lo)^L, so a fixed eps has no depth-uniform reading. Read
+within the budget eps L = O(1), the eps terms are one block's write, and the engine derives the mixing gates without
+their former L^-1/2 (unmeasured). Its rows are not normalised at finite iters (residual a constant of kappa and iters
+under bounded logits; 1e-17 at near-zero logits, 1e-4 at logit scale 3 with 20 iters), so a copy-constant cotangent
+reaches the streams unequally: the streams' centered gradient is the whole gradient, the mixing gates' is first order
+in the deviation (not second), and no gate keeps a copy-breaking onset deficit. The measured second-order Sinkhorn gate
+(slope -1.5) and step-1 deficits were near-converged, pre-asymptotic constants, as is a width-constant eps (an eps
+~ n^-1/4 gives the gates n^-3/4 at init). The external eleventh follow-up's exact-final-column bound is eta = 0.
 
 ## 2026-10-14 — Hard use counts cap Muon rank
 

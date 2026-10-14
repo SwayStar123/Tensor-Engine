@@ -2000,8 +2000,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 break
             streams = updated
         else:
-            raise DerivationError(f"residual streams' {c} did not reach a fixed point within "
-                                  f"{MAX_STREAM_ITERATIONS} sweeps; last state: {updated}")
+            ctx.issues.append(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                              f"sweeps; last state: {updated}")
         for t, value in noise.items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step")

@@ -181,7 +181,10 @@ class HyperResidual(Primitive):
         return [t + sources for t in on_deviation + on_mean]
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):
-        """Propagate copy-centered gradients through the update."""
+        """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
+        are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
+        part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
+        on the branch."""
         from .. import copies
         grads = self.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -192,10 +195,10 @@ class HyperResidual(Primitive):
         count = total_size(op.inputs[0].dims[1:])
         common = -rules._effective_count(count, Coherence.ALIGNED if a.gradient_scale == GradientScale.TRAINING
                                          else Coherence.INDEPENDENT) / 2
-        cen[0][axis] = c
+        cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
-            cen[1][axis] = None if c is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=dev + common, noise=dev, factor=ONE))
+            cen[1][axis] = None if dev is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))

@@ -90,6 +90,7 @@ structure OpInfo where
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
   streamSize : Option Exp := none    -- hyper_residual: number of streams
+  streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
 
@@ -732,8 +733,10 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dBranch ← nth dxs 3 "d_branch"
     let factor ← ctxFactor ctx
     let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
-    if ctx.channel == "deviation" && ctx.deviationAxis != "" then
-      let terms := match dStream with | some d => [d] | none => []
+    if ctx.channel == "deviation" && ctx.deviationAxis == op.streamAxis then
+      let terms ← match dStream with
+        | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
+        | none => pure []
       let writes ← productDelta (some write) dWrite (some branch) dBranch factor
       return terms ++ writes ++ (← hyperMixed op dMixing dStream.toList [stream] sources)
     let how := opDepthCoherencePolicy op a ctx.channel
@@ -745,7 +748,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     for gain in overDepth do
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
     let trained := [some stream, dStream].filterMap id
-    let deviation := if dMixing.isSome && ctx.deviationAxis != "" && ctx.deviation.isSome then
+    let deviation := if dMixing.isSome && ctx.deviationAxis == op.streamAxis && ctx.deviation.isSome then
         ctx.deviation.toList
       else trained
     let mixed ← hyperMixed op dMixing deviation trained sources

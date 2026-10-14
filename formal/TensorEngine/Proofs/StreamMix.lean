@@ -449,6 +449,10 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     ring
   · exact sinkhorn_exec_defect ε hε iters Z
 
+theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
+  intro N e hN
+  simp
+
 /-! ### fixed_sum_annihilation -/
 
 theorem fixed_sum_annihilation_identity_holds : fixed_sum_annihilation_identity := by

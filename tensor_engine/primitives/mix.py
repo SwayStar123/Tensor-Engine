@@ -95,8 +95,7 @@ class Mix(Primitive):
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
-        weights whose sums over the summed dim stay fixed (a doubly-stochastic producer) the output does not depend on
-        them at all."""
+        weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
         identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
         null = identical and (_fixed_sums(op) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
@@ -136,13 +135,14 @@ class Mix(Primitive):
         return [mono_max(d_weights), mono_max(d_values)]
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):
-        """The weights' gradient <g_k, x_i> is centered along a copy axis only through the values' deviation where the
-        axis is summed (i) and the output gradient's centered part where it is a target (k): first order for a read,
-        second order for a mixing of copies into copies (claims.COEFFICIENT_GRADIENT on them). Values that are copies
-        along the summed dims make a read sum_i w_i x_mean + sum_i w_i dev_i: a change of its weights moves it along
-        itself (a rescaling) and through the deviation, so a read the loss sees only up to a rescaling (`SCALE` among
-        the output's invariances, a normalisation's input) gives the weights only that centered part (zero for exact
-        copies). The values' gradient s sum_k w_ik g_k deviates as the weights do and passes the gradient's."""
+        """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
+        part <g_k, x_i - mean x> is first order in the values' deviation; where it is only a target (k) it is the output
+        gradient's centered part (claims.COEFFICIENT_GRADIENT on them). Values that are copies along the summed dims
+        make a read sum_i w_i x_mean + sum_i w_i dev_i: a change of its weights moves it along itself (a rescaling) and
+        through the deviation, so a read the loss sees only up to a rescaling (`SCALE` among the output's invariances, a
+        normalisation's input) gives the weights only that centered part (zero for exact copies). The values' gradient
+        s sum_k w_ik g_k deviates as the weights do (no producer fixes the sums over the targets) and passes the
+        gradient's centered part."""
         from .. import copies
         grads = self.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -152,18 +152,15 @@ class Mix(Primitive):
         training = a.gradient_scale == GradientScale.TRAINING
         common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         for axis in sym.axes[0]:
-            grad = sym.centered.get(axis) if axis in targets else g
-            dev = sym.devs[1].get(axis) if axis in over else xs[1]
+            grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
         if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
             found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
             grads[0] = mono_max(found) if found else None
-        fixed = _fixed_sum_axes(op)
         for axis in over & sym.axes[1]:
-            # sum_k w_ik g_k: the weights' deviation on the gradient's mean, unless their sums over the targets stay
-            # fixed (claims.FIXED_SUM_ANNIHILATION), and the gradient's centered part through the weights
-            dev = None if axis in fixed and axis in targets else sym.devs[0].get(axis)
+            # sum_k w_ik g_k: the weights' deviation on the gradient's mean and the gradient's centered part
+            dev = sym.devs[0].get(axis)
             part = sym.centered.get(axis) if axis in targets else None
             terms = ([] if dev is None else [grads[1] + dev - xs[0]]) + (
                 [] if part is None else [self.backward(op, xs, part, p, factor, a)[1]])
@@ -310,7 +307,7 @@ class Mix(Primitive):
 
 
 def _seen(op, dxs: list, ctx) -> list | None:
-    """What a change of the weights acts on when their sums over the summed dim stay fixed (a doubly-stochastic producer)
+    """What a change of the weights acts on when their sums over the summed dim stay fixed (`Primitive.fixed_sums`)
     and the values carry that dim as a copy axis: the values' deviation along it (in `Channel.DEVIATION` along that
     axis, the deviation propagated; else the trained one, `ctx.deviation`); None: the values themselves."""
     values = op.inputs[1]
@@ -323,16 +320,11 @@ def _seen(op, dxs: list, ctx) -> list | None:
 
 
 def _fixed_sums(op) -> bool:
-    """Whether the weights' sums over the mixed-away axes are fixed."""
-    over = {d.name for d in op.attrs.get("over", ())}
-    return len(over) == 1 and over <= _fixed_sum_axes(op)
-
-
-def _fixed_sum_axes(op) -> frozenset[str]:
-    """The weight producer's exactly fixed sum axes."""
+    """Whether the weights' sums over the mixed-away axis are exactly fixed (`Primitive.fixed_sums` of the producer)."""
     from . import of
+    over = {d.name for d in op.attrs.get("over", ())}
     producer = op.inputs[0].producer
-    return frozenset() if producer is None else of(producer).fixed_sums(producer)
+    return len(over) == 1 and producer is not None and over <= of(producer).fixed_sums(producer)
 
 
 def _summed(op) -> Mono:
