@@ -8,6 +8,7 @@ import numpy as np
 
 from .. import provenance, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
+from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
@@ -33,6 +34,9 @@ class Attend(Primitive):
         if keys is None:
             keys = visible_keys(probs)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[1])             # an average of the values over the keys
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

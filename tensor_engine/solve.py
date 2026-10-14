@@ -151,6 +151,8 @@ class Derivation(DesiderataReport):
     stated: tuple[Stated, ...] = ()
     # Assumptions attached by the optimizer transform selected for each trained parameter.
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
+    capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
     # graph without a noise source
@@ -930,8 +932,18 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    from .calculus import ORTHOGONAL_INPUT_CAPTURE
+    from .capture import Outcome, certificates
+    d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
+    for name, capture in d.capture.items():
+        for part, obligation in capture.obligations:
+            if obligation.outcome is Outcome.OBSTRUCTED:
+                d.issues.append(
+                    f"parameter {name}: {part} input capture is obstructed ({obligation.reason}); "
+                    f"the lr correction {obligation.correction} requires a replacement capture premise")
+    capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions)
-    d.stated = tuple(dict.fromkeys(d.stated + used))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated))
     d.param_stated = by_param
     return d
 

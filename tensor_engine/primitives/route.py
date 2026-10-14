@@ -103,6 +103,9 @@ class Route(Primitive):
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
+    def capture_law(self, op, laws, scales):
+        return laws[1]  # per position a positive mixture of the members' outputs
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def weights(self, op, score):
         """(the weights' scale, the normaliser's or None): s_e / S with S = top + score (claims.ROUTE_NORMALIZER), or

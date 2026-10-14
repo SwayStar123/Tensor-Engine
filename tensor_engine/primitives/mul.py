@@ -2,10 +2,22 @@
 from __future__ import annotations
 
 from .. import provenance, rules
+from ..capture import Law
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
+
+
+
+def _projection(t):
+    """The parameter of the nearest matrix use upstream of ``t`` through single-input ops (None if another op comes
+    first): what a gate or an up projection is a function of."""
+    from . import of
+    while t.producer is not None and len(t.producer.inputs) == 1 and not of(t.producer).applies_matrix:
+        t = t.producer.inputs[0]
+    op = t.producer
+    return op.param if op is not None and of(op).applies_matrix and not op.param.pretrained else None
 
 
 class Mul(Primitive):
@@ -21,6 +33,18 @@ class Mul(Primitive):
         """Elementwise product of two activations (e.g. a GLU gate)."""
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
+
+    def capture_law(self, op, laws, scales):
+        """E[a b] = E a E b + Cov(a, b) per coordinate: means in both factors give a mean; if either is centred and the
+        factors are projections by independently initialised matrices, Cov has a random sign per coordinate, an
+        O(1 / r_eff) share (SwiGLU: ~0.70 / r_eff), so the product stays diffuse at init."""
+        if Law.UNKNOWN in laws:
+            return Law.UNKNOWN
+        if Law.DIFFUSE not in laws:
+            return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
+        a, b = (_projection(t) for t in op.inputs)
+        independent = a is not None and b is not None and a is not b and not (a.zero_init or b.zero_init)
+        return Law.DIFFUSE if independent else Law.UNKNOWN
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
