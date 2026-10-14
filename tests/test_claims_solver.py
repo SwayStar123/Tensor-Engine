@@ -9,6 +9,7 @@ solved axis or ray), perturbed certificates are rejected, and the certifier catc
 data (order independence, trade-offs, face bounds) is checked in tests/test_uniqueness.py."""
 import re
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 
@@ -172,3 +173,19 @@ def test_dual_multipliers_are_repaired_exactly():
     cert = sc.certify(call, "lp0")
     assert cert.steps == [(0, {0: F(1, 1001)})]
     assert sc.verify(cert) == []
+
+
+def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
+    """Certification must not silently weaken a union when one alternative is outside the recorded LP space."""
+    x, absent = Var("mu", "x"), Var("mu", "absent")
+    item = solve.Desideratum("stability", (Affine.var(x), Affine.var(absent)), "complete union")
+
+    monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, axis, pinned, desiderata=(): {x: F(0)})
+
+    def fake_solve(*args, couplings=False, **kwargs):
+        solve._solve_axis([], [x], [x], "width", {})
+        return SimpleNamespace(desiderata=(item,), graph=SimpleNamespace(loss_inputs=()))
+
+    monkeypatch.setattr(solve, "_solve", fake_solve)
+    with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):
+        sc.capture(lambda: solve._solve(couplings=True))

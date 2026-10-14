@@ -70,10 +70,12 @@ def capture(run) -> list[LexSolve]:
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
         available = set(call.variables)
-        applicable = (item for item in final
-                      if all(variable in available for alternative in item.alternatives
-                             for variable, _ in alternative.coeffs))
-        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *applicable)))
+        missing = {variable for item in final for alternative in item.alternatives
+                   for variable, _ in alternative.coeffs if variable not in available}
+        if missing:
+            names = ", ".join(sorted(map(str, missing)))
+            raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
         call.loss = loss
     return list(seen.values())
 
