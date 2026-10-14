@@ -1,5 +1,5 @@
 # Don't be lazy: CompleteP enables compute-efficient deep transformers
-arXiv 2505.01618v4 · Nolan Dey, Bin Claire Zhang, Lorenzo Noci, Mufan Li, Blake Bordelon, Shane Bergsma, Cengiz Pehlevan, Boris Hanin, Joel Hestness · source: references/papers/completep/main.tex (+ appendix.tex via `\input{appendix}` at main.tex:617)
+arXiv 2505.01618v4 · Nolan Dey, Bin Claire Zhang, Lorenzo Noci, Mufan Li, Blake Bordelon, Shane Bergsma, Cengiz Pehlevan, Boris Hanin, Joel Hestness · source: references/papers/completep/main.tex (+ appendix.tex via `\input{appendix}` at main.tex:617). The TeX is gitignored and absent in the current checkout; this pinned transcription is the source used by `tests/references.py`.
 
 Anchor convention: `[main:N]` = `main.tex:N`, `[app:N]` = `appendix.tex:N`. Both are relative to `references/papers/completep/`.
 
@@ -203,12 +203,12 @@ Claims:
 
 ### 9b. Discrepancies between this paper and our files
 
-Compared with `docs/research/completep.md` (note) and `tests/references.py`. `tests/references.py` records no CompleteP table (it records Complete(d)P's $\epsilon$ at lines 23-28, 50-61, 73-81 and mentions CompleteP only in a comment at line 24 and in `KNOWN_DISAGREEMENTS` at lines 63-71).
+Compared with `docs/research/completep.md` (note) and `tests/references.py`. The latter now records both CompleteP alpha columns directly from Table 1 and classifies rather than erasing disagreements with the engine.
 
 1. **Version.** Note line 6 says "arXiv:2505.01618 (v2, 14 May 2025)"; the pinned source is v4. The $\epsilon$ rows of Table 1 changed between versions (next item).
 2. **Emb./Unemb. $\epsilon$ in Table 1.** Note lines 43 and 91-93 and 152-153 say Table 1 has $\epsilon_\text{base}$ (no width scaling) for Emb. & Unemb. in the $\alpha$ column. In v4, [main:237-239] has $\epsilon_\text{base}\cdot m_N^{-1}$ in the $\mu$P and $\alpha$ columns (SP stays $\epsilon_\text{base}$), and the footnote [main:166] says this is the correction prompted by Complete(d)P. The note's "Table 1 contradicts Eq. 40" describes the earlier version, not v4. (The note's table at line 43 also lists only $\epsilon_\text{base}$ in the $\mu$P column; v4 has $m_N^{-1}$ there.)
 3. **Weight-decay statement.** Note line 80 says the appendix gives "$\lambda=\Theta_{N,L}(1)$"; [app:184] says "$\lambda=\Theta_{N,L}(N)$". The note's following claim (line 80-83: table lists $\lambda_\text{base}m_N$ and the appendix is loose) is therefore based on a misreading: the appendix and the table agree on $\propto N$.
 4. **Reparameterization alternative.** Note line 95 says Eqs. 41-45 "appear to specialize $\alpha=1$" with "$\eta_{0,L}\propto L$ and hidden $\eta\propto L^{-1}N^{-1}$". The paper keeps general $\alpha$: [app:240-242] $\eta^\ell=\eta_0L^\alpha$ ($\ell\in\{0,L\}$) and $\eta_0L^{\alpha-1}N^{-1}$ (hidden), $\epsilon=\epsilon_0L^{-\alpha}N^{-1}$ [app:236]; they reduce to the note's forms at $\alpha=1$ only.
 8. **Attention scaling.** Note line 48 says "QKᵀ/d_head (1/d, not 1/√d)"; the paper prints $\mathbf Q^\top\mathbf K/N$ [main:156-157] (with "$N$"; only $d_\text{head}=64$ is stated as the per-head size [main:156]). The note's reading is plausible but not what the TeX literally says.
-10. `tests/references.py:63-71` ("CompleteP's reference code ... after its Jan 2026 epsilon fix gives ln_f eps/m_N"): the paper only lists $\epsilon$ for "Residual blocks" and "Emb. & Unemb." and has no row for the Final-LN gain; the $\epsilon$ for the LN gain is not stated in the paper. The "Jan 2026 fix" claim refers to external code and is not checkable from the TeX.
+10. The paper only lists $\epsilon$ for "Residual blocks" and "Emb. & Unemb." and has no row for the Final-LN gain; accordingly the reference tables do not invent a Final-LN $\epsilon$ claim.
 11. **WD "PyTorch coupled" and heads.** `docs/research/completep.md:35, 51, 118` call the weight decay "PyTorch coupled", which the paper never states (it only writes $-\eta\lambda\mathbf W$ at [app:143]). Note line 119 ("heads scaled at fixed $d_\text{head}$") is likewise unsupported: $d_\text{head}=64$ appears only at [main:156] and the paper does not say how width is scaled.

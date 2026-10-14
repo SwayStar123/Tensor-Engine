@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [CompleteP and engine differ on α = ½ hidden decay](findings_log.md#2026-10-14--completep-and-engine-differ-on-α--½-hidden-decay)
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
 
@@ -188,7 +189,8 @@ before they are relied on.
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
-    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
+    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
+    hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
   - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
     preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
     have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
