@@ -6,6 +6,8 @@ A mismatch is a finding, not a failing engine: known ones are listed in
 
 Exponents are in width n (as Mono). Keys: (param_role, quantity).
 """
+from fractions import Fraction
+
 from tensor_engine import Mono
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -29,6 +31,48 @@ COMPLETE_D_P_EPS = {
     ("output", "adam_eps"): ONE,
 }
 
+# CompleteP v4, Table 1 alpha column (`docs/papers/completep.md:50-91`). These are the
+# paper's native output-multiplier-gauge claims, not an engine derivation. The table has no
+# QK-norm rows, no epsilon claim for norms/biases, and no weight-decay claim outside hidden
+# linear weights, so those cells are deliberately absent.
+_COMPLETEP_HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
+_COMPLETEP_HIDDEN_BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
+_COMPLETEP_PRE_LN = ("ln_attn", "ln_mlp")
+
+
+def _completep(alpha):
+    L = lambda p: Mono.of(depth=p)  # noqa: E731
+    claims = {
+        ("embed", "init_std"): ONE,
+        ("embed", "lr"): ONE,
+        ("embed", "eps"): n(-1),
+        ("ln_f", "init_std"): ONE,
+        ("ln_f", "lr"): ONE,
+        ("unembed", "init_std"): ONE,
+        ("unembed", "multiplier"): n(-1),
+        ("unembed", "lr"): ONE,
+        ("unembed", "eps"): n(-1),
+    }
+    for name in _COMPLETEP_PRE_LN:
+        claims[(name, "init_std")] = ONE
+        claims[(name, "lr")] = L(alpha - 1)
+    for name in _COMPLETEP_HIDDEN:
+        claims[(name, "init_std")] = n("-1/2")
+        claims[(name, "lr")] = n(-1) + L(alpha - 1)
+        claims[(name, "eps")] = n(-1) + L(-alpha)
+        claims[(name, "weight_decay")] = n(1)
+    for name in _COMPLETEP_HIDDEN_BIASES:
+        claims[(name, "lr")] = L(alpha - 1)
+    return claims
+
+
+COMPLETEP_ALPHA_HALF = _completep(Fraction(1, 2))
+COMPLETEP_ALPHA_ONE = _completep(Fraction(1))
+COMPLETEP_BRANCH_SCALE = {
+    Fraction(1, 2): Mono.of(depth="-1/2"),
+    Fraction(1): Mono.of(depth=-1),
+}
+
 # u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role
 # (`docs/papers/u_mup.md:80-85`).
 U_MUP = {
@@ -50,6 +94,33 @@ KNOWN_DISAGREEMENTS = {
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
 }
+
+_COMPLETEP_OUTPUT_GAUGE = (
+    "CompleteP stores a width-independent unembedding and applies an n^-1 forward multiplier. "
+    "The engine uses the multiplier-free gauge: init, Adam LR, and epsilon transform with that "
+    "parameter coordinate. The represented function and Adam update are equivalent."
+)
+for _quantity in ("init_std", "multiplier", "lr", "eps"):
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", "unembed", _quantity)] = _COMPLETEP_OUTPUT_GAUGE
+
+for _name in _COMPLETEP_HIDDEN:
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "weight_decay")] = (
+        "CompleteP explicitly gives AdamW lambda no depth correction, so lr*lambda scales as L^-1/2. "
+        "The engine's update-radius decay rule keeps lr*weight_decay constant and therefore gives "
+        "weight_decay L^1/2*n. This is a differing decay desideratum, not an engine bug."
+    )
+
+_COMPLETEP_LITERAL_SCORE = (
+    "CompleteP divides fixed-head-dimension attention scores by model width N. With that imposed factor, the engine's "
+    "query/key path differs from Table 1; ALiBi is still absent from the fixture, so this classification is conditional."
+)
+for _name in ("W_q", "W_k"):
+    for _quantity in ("lr", "eps", "weight_decay"):
+        KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, _quantity)] = _COMPLETEP_LITERAL_SCORE
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_ONE", _name, "eps")] = _COMPLETEP_LITERAL_SCORE
+for _name in ("b_q", "b_k"):
+    KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "lr")] = _COMPLETEP_LITERAL_SCORE
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
 # adding heads at fixed head_dim. Keys: (param, quantity) using tensor_engine.model_zoo.models.transformer names.

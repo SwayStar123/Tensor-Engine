@@ -1,4 +1,8 @@
 # Done
+- **P0.10.10 CompleteP table transcription (2026-10-14).** Checked every source-anchored α = 1 and α = ½ AdamW
+  cell, including hidden-bias LR, on a fixed-head-dimension, logits-/N, biased ReLU-squared fixture. ALiBi remains open,
+  so this is not yet a paper-matching architectural comparison; the exact differences are in findings.
+
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
 

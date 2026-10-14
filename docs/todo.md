@@ -582,10 +582,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
-    10. **CompleteP α = ½ comparison** (after P0.1's `deep_alpha_half` correction). Add a source-anchored CompleteP
-        reference (`docs/papers/completep.md`) to `tests/references.py` for both α columns and record each disagreement
-        with its cause. Known: for hidden weights at α = ½ the engine keeps lr·wd constant (lr ∝ L^−½ n^−1,
-        wd ∝ L^½ n) while CompleteP's AdamW λ has no depth factor (lr·λ ∝ L^−½); at α = 1 they agree.
+    10. **CompleteP α = ½ comparison (partial).** The Table 1 cells are transcribed and compared on the paper's
+        fixed-head-dimension, logits-/N graph. Open: add scalable, head-dependent ALiBi tables and repeat the affected
+        comparisons on the full architecture. See findings 2026-10-14, “CompleteP literal score scaling changes the
+        query/key rules” and “CompleteP and engine differ on α = ½ hidden decay”.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
