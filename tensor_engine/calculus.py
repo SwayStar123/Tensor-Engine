@@ -602,13 +602,10 @@ ORTHOGONAL_SATURATED_BRANCH = Stated(
     "certify the minimum singular value.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
-    "Condition on the update-time history that fixes the executed update U, and draw the evaluation-time input x "
-    "from its conditional law. Define C_in = E[x x^T | history] and "
-    "H_U = E[||U x||^2 | history] = tr(U C_in U^T). "
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
-    "not either marginal scale or the update's entry RMS. If kappa_in ~ n^-z, output action is proportional to "
-    "lr^2 kappa_in, so the learning-rate width exponent receives +z/2. The graph does not determine this joint "
-    "alignment and capture, so it is stated rather than inferred from a parameter role.")
+    "H_U = tr(U C_in U^T) for the executed update U and the evaluated input second moment C_in; kappa_in ~ n^-z "
+    "corrects it by +z/2. Each parameter's own-input, population, persistence and depth obligations are derived or "
+    "stated in `Derivation.capture` (`capture.py`).")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):

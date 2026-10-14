@@ -30,6 +30,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Stated
+from ..capture import Law
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -78,6 +79,10 @@ class Pool(Primitive):
                                  zero_init=zero_init)
         uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
+
+    def capture_law(self, op, laws, scales):
+        # The logits may depend on the values, so softmax weighting need not preserve their mean law.
+        return Law.UNKNOWN
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

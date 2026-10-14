@@ -582,7 +582,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
-       Open: derive and expose structural capture, persistence across updates and transported depth-coherence obligations.
+       `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
+       persistence and depth obligations per parameter; rule A and descent are proved for the executed
+       `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); an
+       obstruction now leaves lr undetermined pending a replacement premise. Open:
+       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
+       findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
+       separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
+       unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
+       rank-capped (fresh slope -0.89); `delta_rule`, `sinkhorn` and `keymask` have no law rule, while routing,
+       learned pooling and products remain unknown without an explicit joint-independence premise;
+       (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
+       credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
+       (8 seeds), unchanged; (f) typical-layer stream writes are joined without their scales; (g) the key null's VJP
+       form and the depth cone's PSD-kernel model are
+       not derived from the executed ops; (h) depth-tied parameters are reported undetermined because descent for
+       their summed gradient does not establish per-layer descent; derive a shared-parameter condition.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28

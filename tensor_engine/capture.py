@@ -1,0 +1,268 @@
+"""Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from .assumptions import Choice, Stated
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, ledger
+from .exponents import ONE, Mono
+
+if TYPE_CHECKING:
+    from .graph import Graph
+    from .param_geometry import ParamGeometry
+
+
+class Law(Choice):
+    FRAME = "frame"           # supported on a fixed finite dictionary (position-wise of fixed-vocabulary lookups)
+    MEAN = "mean"             # depends on the context, with a shared mean carrying a Theta(1) share of its energy
+    DIFFUSE = "diffuse"       # depends on the context, its mean an O(1/n) share: no frame beyond the bulk
+    UNKNOWN = "unknown"
+
+
+def join(*laws: Law) -> Law:
+    """Combine co-leading laws without assuming that their shared means do not cancel."""
+    if Law.UNKNOWN in laws:
+        return Law.UNKNOWN
+    if all(law is Law.FRAME for law in laws):
+        return Law.FRAME
+    if sum(law in (Law.FRAME, Law.MEAN) for law in laws) > 1:
+        return Law.UNKNOWN
+    if Law.MEAN in laws or Law.FRAME in laws:
+        return Law.MEAN
+    return Law.DIFFUSE
+
+
+def join_scaled(laws, exponents) -> Law:
+    """Ignore dominated summands; an unorderable exponent is co-leading."""
+    def dominated(e):
+        return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
+    top = [law for law, e in zip(laws, exponents) if not dominated(e)]
+    top_law = join(*top)
+    if top_law is Law.DIFFUSE and any(law is not Law.DIFFUSE for law in laws):
+        return Law.UNKNOWN
+    return top_law
+
+
+def averaged(law: Law) -> Law:
+    return Law.MEAN if law is Law.FRAME else law
+
+
+def shifted(law: Law) -> Law:
+    return Law.UNKNOWN if law is Law.DIFFUSE else law
+
+
+class Outcome(Choice):
+    DERIVED = "derived"               # from the graph and the transform's own stated assumptions
+    CONDITIONAL = "conditional"       # under the listed stated premises
+    OBSTRUCTED = "obstructed"         # kappa_in -> 0 under the listed premises; ``correction`` is +z/2
+    UNDETERMINED = "undetermined"
+
+
+@dataclass(frozen=True)
+class Obligation:
+    outcome: Outcome
+    reason: str
+    stated: tuple[Stated, ...] = ()
+    correction: Mono | None = None    # the lr exponent correction z/2 where obstructed
+
+    def __str__(self) -> str:
+        fix = "" if self.correction is None else f", lr exponent +{self.correction}"
+        return f"{self.outcome}{fix}: {self.reason}"
+
+
+@dataclass(frozen=True)
+class Capture:
+    law: Law
+    position_null: bool
+    first_update: int
+    own: Obligation
+    population: Obligation
+    persistence: Obligation
+    depth: Obligation | None          # None: not in a block repeated along a growing depth
+
+    @property
+    def obligations(self) -> tuple[tuple[str, Obligation], ...]:
+        parts = (("own", self.own), ("population", self.population), ("persistence", self.persistence),
+                 ("depth", self.depth))
+        return tuple((name, obligation) for name, obligation in parts if obligation is not None)
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        return tuple(dict.fromkeys(
+            s for _, part in self.obligations
+            if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated))
+
+
+OWN_FRAME_GAP = Stated(
+    "own-frame gap",
+    "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, and "
+    "||Y||_F / (||Y||_F + eps) >= v0, with c and v0 bounded below.")
+DICTIONARY_GAP = Stated(
+    "dictionary frame gap",
+    "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
+MEAN_GRADIENT_WITNESS = Stated(
+    "joint mean-gradient witness",
+    "Y = b mu^T + R, ||R||_F <= e ||b|| ||mu|| for e < 1, and ||mu||^2 >= q0 tr C.")
+KEY_CONTRAST = Stated(
+    "key-contrast witness",
+    "The shared mean's projection varies across positions by a Theta(1) relative amount.")
+DIFFUSE_LAW = Stated(
+    "diffuse input law",
+    "The input mean is an O(1/n) energy share, its coordinates are sign-symmetric, and "
+    "||C_c||_op <= c+ tr C / n.")
+ROW_SPACE_SHARE = Stated(
+    "row-space share",
+    "The update row space contains a width-uniform positive share of the input energy.")
+MOMENTUM_LEDGER = Stated(
+    "momentum frame ledger",
+    "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
+    "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
+DEPTH_CONE = Stated(
+    "depth cone",
+    "Each block tangent K_l r has K_l >= 0, a depth-uniform residual-support share rho*, condition number <= Q*, "
+    "comparable size, and order-one stripped transport to the output; momentum preserves their common cone.")
+
+
+def input_laws(graph: Graph, scales: dict[str, Mono]) -> dict[str, Law]:
+    """Propagate input laws through the graph and join a typical stream layer's writes."""
+    from .onset import forward_sweep
+    from .param_geometry import is_lookup_input
+    from .primitives import of
+
+    def start(name):
+        t = graph.tensors[name]
+        return Law.DIFFUSE if t.encoding == "dense" else Law.FRAME if is_lookup_input(t) and not t.size.axes \
+            else Law.UNKNOWN
+    return forward_sweep(graph, lambda op, laws: of(op).capture_law(op, [laws[t.name] for t in op.inputs], scales),
+                         start, lambda law, writes: join(law, *writes))
+
+
+def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
+    fi, fo = g.read_fan_in, g.fan_out
+    own = fi if cap is None or fi.le(cap) else cap if cap.le(fi) else None
+    if own is None or not (own.le(fo) or fo.le(own)):
+        return None
+    return own.min(fo), own
+
+
+def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated) -> Obligation:
+    if frame.le(r):
+        if flat:
+            return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
+                                                   "directions (all of them when fan-out >= fan-in)",
+                              (ROW_SPACE_SHARE,))
+        lower, upper = CAPTURE_FRAME.value("lower"), CAPTURE_FRAME.value("upper")
+        return Obligation(Outcome.CONDITIONAL, f"the update's rows lie in the frame (rule A: kappa_in >= {lower ** 2} "
+                                               f"c v0^2 / r, <= {upper ** 2})", (frame_stated,))
+    correction = (frame - r) / 2
+    if law is Law.FRAME:
+        return Obligation(Outcome.CONDITIONAL, "a fixed dictionary frame (rule A)", (DICTIONARY_GAP,))
+    if law is Law.DIFFUSE:
+        return Obligation(Outcome.OBSTRUCTED, "fewer directions than the frame on a diffuse law (rule C)",
+                          (DIFFUSE_LAW,), correction)
+    if law is Law.MEAN and not null:
+        return Obligation(Outcome.CONDITIONAL, "a shared input mean the gradient picks up (rule B)",
+                          (MEAN_GRADIENT_WITNESS,))
+    if law is Law.MEAN:
+        return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
+                                                f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
+                          correction)
+    return Obligation(Outcome.UNDETERMINED, f"an input law the graph does not determine (lr exponent +{correction} "
+                                            "if diffuse)", (), correction)
+
+
+def _persistence(law: Law, drift: str, spans: bool, decay: float | None) -> Obligation:
+    if decay is None:
+        return Obligation(Outcome.UNDETERMINED, "the transform states no momentum filter to bound")
+    if decay == 0:
+        return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
+    if spans:
+        return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
+    if law is Law.FRAME and drift == "none":
+        return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
+    constant = ledger(decay)
+    if drift == "vanishing":
+        return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
+                                           f"{constant:.4g} q d / F -> 0")
+    return Obligation(Outcome.CONDITIONAL, f"momentum ledger {constant:.4g} q d / F < 1 ({drift} relative input "
+                                           "drift per step)", (MOMENTUM_LEDGER,))
+
+
+def _drift(d, x: str, axes: set[str]) -> str:
+    change = d.delta.get(x)
+    if change is None:
+        return "none"
+    gap = change - d.trained(x)
+    return "vanishing" if isinstance(gap, Mono) and all(gap.get(a) < 0 for a in axes) else "order-one"
+
+
+def _depth_axes(graph: Graph) -> dict[str, Mono]:
+    from .roles import blocks
+    out = {}
+    for stream, block in blocks(graph).items():
+        depth = graph.tensors[stream].producer.attrs.get("depth", ONE)
+        if depth.axes:
+            out.update({op.param.name: depth for op in block.ops if op.param is not None})
+    return out
+
+
+def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
+    from .calculus import FLAT_SPECTRUM, Transform
+    from .onset import invariances
+    from .param_geometry import param_geometry
+    from .primitives import of
+    from .primitives.base import ANY, POSITION
+    from .walk import momentum_filter
+    graph = d.graph
+    geometry = param_geometry(graph)
+    laws = input_laws(graph, {t: d.trained(t) for t in graph.tensors})
+    kinds, _ = invariances(graph)
+    depth = _depth_axes(graph)
+    axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
+    out = {}
+    for name, p in graph.params.items():
+        if not (p.trainable and p.is_matrix and updates.get(name) is not None):
+            continue
+        transform = optimizer.transform_for(p, geometry[name])
+        stated = transform.assumptions_for(updates[name])
+        if contract not in stated:
+            continue
+        uses = [op for op in graph.ops if op.param is p]
+        law = join(*(laws[op.inputs[0].name] for op in uses))
+        null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
+        drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
+        drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)
+        g = geometry[name]
+        ranks = _rank(transform.cap, g)
+        if not all(of(op).applies_matrix and not of(op).param_transposed(op) for op in uses):
+            own = population = persistence = Obligation(
+                Outcome.UNDETERMINED, "a transposed or non-matrix use reads the stored matrix from its other side")
+        elif ranks is None:
+            own = population = persistence = Obligation(
+                Outcome.UNDETERMINED, "rank, fan-in and fan-out are not ordered along every scaling ray: project the "
+                                      "graph onto one (Graph.along)")
+        else:
+            r, frame = ranks
+            flat = FLAT_SPECTRUM in stated
+            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP)
+            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP)
+            stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
+            decay = momentum_filter(transform)[2] if stated_filter else None
+            persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
+        if name not in depth:
+            depth_obligation = None
+        elif name in graph.depth_tied:
+            depth_obligation = Obligation(
+                Outcome.UNDETERMINED,
+                f"depth {depth[name]}: one shared update uses the summed gradient across layers; per-layer descent "
+                "and a common cone do not follow")
+        else:
+            depth_obligation = Obligation(
+                Outcome.CONDITIONAL, f"depth {depth[name]}: first-update tangents J_l U_l with <r, J_l U_l> >= 0 "
+                                     f"(<G, U> >= {CAPTURE_DESCENT.value('lower')} |G|_F^2 / (|G|_F + eps)); "
+                                     "coherence Theta(L) and order-one transport stated", (DEPTH_CONE,))
+        out[name] = Capture(
+            law, null, updates[name], own, population, persistence,
+            depth_obligation)
+    return out

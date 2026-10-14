@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 Muon capture certificates (2026-10-14).** Export per-parameter own/population/persistence/depth obligations;
+  obstructions leave LR undetermined, correlated weighting and products require an explicit joint premise, and
+  executed capture/descent and supporting algebra are formalized.
+
 - **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
   stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
   `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment

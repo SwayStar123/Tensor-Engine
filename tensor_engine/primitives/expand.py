@@ -26,6 +26,9 @@ class Expand(Primitive):
         in grouped-query attention). The gradient then sums over the copies."""
         return graph._op(Expand.kind, (x,), dims, name)
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return EXPAND_FORWARD.exponent(x=xs[0])
