@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed spatial maps have exact TP execution](findings_log.md#2026-10-14--fixed-spatial-maps-have-exact-tp-execution)
+- [Spatial extent changes are not reshapes](findings_log.md#2026-10-14--spatial-extent-changes-are-not-reshapes)
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
 - [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
@@ -117,6 +119,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-14)
+
+Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
+reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
+rules remain open and reject explicitly.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

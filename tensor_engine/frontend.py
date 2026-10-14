@@ -154,6 +154,14 @@ POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMax
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
+def _is_pad_target(target) -> bool:
+    return target in (F.pad, torch._C._nn.pad)
+
+
+def _is_interpolate_target(target) -> bool:
+    return target is F.interpolate
+
+
 class _Recorder(fx.Interpreter):
     """Runs a traced module and keeps every node's output."""
 
@@ -389,6 +397,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     models = [built[None]] + [built[a] for a in axes]
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+    for gm in gms:
+        for node in gm.graph.nodes:
+            if node.op == "call_function" and _is_pad_target(node.target):
+                pad = node.args[1]
+                amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
+                if any(type(amount) is bool for amount in amounts):
+                    raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records = []
     for gm, inputs in zip(gms, examples):
         rec = _Recorder(gm)
@@ -1408,7 +1423,8 @@ class _Builder:
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or target in {
+        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or _is_pad_target(n1.target) \
+            or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave"}
         handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
         handles_layout = handles_layout or n1.target in (operator.mul, torch.mul, operator.truediv, torch.div,
@@ -2050,6 +2066,10 @@ class _Builder:
             if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
                 raise FrontendError(f"{n1.name}: F.normalize only over the last feature axis")
             return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"))
+        if _is_pad_target(t):
+            return self.spatial_pad(n1, args[0])
+        if _is_interpolate_target(t):
+            return self.spatial_interpolate(n1, args[0])
         if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
             return self.movedim(n1, args)
         if t is torch.cat:
@@ -2121,6 +2141,85 @@ class _Builder:
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
                                 "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
         raise FrontendError(f"unsupported op {t!r} at {n1.name}")
+
+    def spatial_pad(self, n, x: Value) -> Value:
+        """Constant padding of physical position axes."""
+        pads = self.literal(n, 1, "pad")
+        modes = self.literal(n, 2, "mode", "constant")
+        values = self.literal(n, 3, "value", None)
+        if len(set((tuple(pad), mode, value) for pad, mode, value in zip(pads, modes, values))) != 1:
+            raise FrontendError(f"{n.name}: padding literals differ between builds")
+        pad, mode, value = tuple(pads[0]), modes[0], values[0]
+        if mode != "constant":
+            raise FrontendError(f"{n.name}: F.pad supports only constant mode, not {mode!r}")
+        if len(pad) % 2 or len(pad) > 2 * len(x.axes):
+            raise FrontendError(f"{n.name}: invalid padding tuple {pad!r}")
+        affected = list(range(len(x.axes) - len(pad) // 2, len(x.axes)))
+        if any(x.axes[k].role != "pos" for k in affected):
+            raise FrontendError(f"{n.name}: F.pad may pad only position axes")
+        if any(type(amount) is not int for amount in pad):
+            raise FrontendError(f"{n.name}: F.pad requires integer padding")
+        if any(size <= 0 for shape in self.shapes(n) for size in shape[-len(affected):]):
+            raise FrontendError(f"{n.name}: F.pad requires positive output spatial extents in every build")
+        source_shapes = self.shapes(n.args[0])
+        for offset, k in enumerate(reversed(affected)):
+            before, after = pad[2 * offset:2 * offset + 2]
+            if any(shape[k] + min(before, 0) + min(after, 0) <= 0 for shape in source_shapes):
+                raise FrontendError(
+                    f"{n.name}: F.pad cropping removes every source entry on spatial axis {k} in a build")
+        if x.physical_axes is None:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        axes = list(x.axes)
+        for offset, k in enumerate(reversed(affected)):
+            before, after = pad[2 * offset:2 * offset + 2]
+            source = axes[k].runtime_position
+            extent = self.sizes(n, k)[0] if source is None else ("add", source, before + after)
+            axes[k] = Axis("pos", runtime_position=extent)
+        input_shape = tuple("batch" if axis.role == "batch" else
+                            self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
+                            self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
+        output = self.g.spatial_transform(x.tensor, n.name, ("pad", pad, value), input_shape=input_shape,
+                                          input_sizes=self.shapes(n.args[0])[0])
+        output.producer.attrs.update(physical_shape=tuple(self.physical_shape(n, axes)),
+                                     source_batch_axis=x.physical_axes.index("batch"))
+        return Value(output, axes, physical_axes=list(x.physical_axes))
+
+    def spatial_interpolate(self, n, x: Value) -> Value:
+        """Nearest-neighbour interpolation by a fixed integer factor on every spatial axis."""
+        sizes = self.literal(n, 1, "size", None)
+        scales = self.literal(n, 2, "scale_factor", None)
+        modes = self.literal(n, 3, "mode", "nearest")
+        aligns = self.literal(n, 4, "align_corners", None)
+        recomputes = self.literal(n, 5, "recompute_scale_factor", None)
+        antialiases = self.literal(n, 6, "antialias", False)
+        options = list(zip(sizes, scales, modes, aligns, recomputes, antialiases))
+        if any(option != options[0] for option in options[1:]):
+            raise FrontendError(f"{n.name}: interpolation literals differ between builds")
+        size, scale, mode, align, recompute, antialias = options[0]
+        if size is not None:
+            raise FrontendError(f"{n.name}: F.interpolate requires a fixed integer scale_factor, not size")
+        if mode != "nearest" or align is not None or recompute not in (None, False) or antialias:
+            raise FrontendError(f"{n.name}: F.interpolate supports only nearest mode with default options")
+        roles = [axis.role for axis in x.axes]
+        if roles[:2] != ["batch", "feat"] or any(role != "pos" for role in roles[2:]):
+            raise FrontendError(f"{n.name}: F.interpolate requires (batch, feature, spatial...) layout")
+        factors = tuple(scale) if isinstance(scale, (tuple, list)) else (scale,) * (len(x.axes) - 2)
+        if len(factors) != len(x.axes) - 2 or any(type(factor) is not int or factor <= 0 for factor in factors):
+            raise FrontendError(f"{n.name}: F.interpolate scale_factor must be a fixed positive integer per spatial axis")
+        if x.physical_axes is None:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        axes = list(x.axes)
+        for k, factor in enumerate(factors, 2):
+            source = axes[k].runtime_position
+            axes[k] = Axis("pos", runtime_position=self.sizes(n, k)[0] if source is None else ("mul", source, factor))
+        input_shape = tuple("batch" if axis.role == "batch" else
+                            self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
+                            self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
+        output = self.g.spatial_transform(x.tensor, n.name, ("interpolate", factors), input_shape=input_shape,
+                                          input_sizes=self.shapes(n.args[0])[0])
+        output.producer.attrs.update(physical_shape=tuple(self.physical_shape(n, axes)),
+                                     source_batch_axis=x.physical_axes.index("batch"))
+        return Value(output, axes, physical_axes=list(x.physical_axes))
 
     def add(self, n, args) -> Value:
         a, b = args

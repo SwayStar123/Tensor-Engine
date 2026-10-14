@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Fixed spatial maps have exact TP execution
+
+Padding, cropping and nearest interpolation act on every coefficient of a Tensor Programs series through the same
+fixed coordinate map; nonzero padding is affine and contributes its constant only to the leading coefficient. Exact
+TP execution is therefore available, while covariance-aware fluctuation statistics remain open.
+
+## 2026-10-14 — Spatial extent changes are not reshapes
+
+Constant padding inserts values and shifts coordinates; nearest interpolation duplicates coordinates and sums their
+gradients. Encoding either as a reshape therefore gave false value-preservation, moment and identity-backward
+first-step claims. A dedicated spatial-transform primitive now owns exact execution and extent provenance, while
+moment, first-step and Tensor Programs rules reject explicitly pending covariance-aware laws.
+
 ## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
 
 The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.

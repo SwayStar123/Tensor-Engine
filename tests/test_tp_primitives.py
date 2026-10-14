@@ -336,6 +336,7 @@ def test_grouped_heads_limit(optimizer):
 VALUE_CHECKED = {
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
+    "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -455,6 +456,65 @@ def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
         physical = term.coef.reshape(batch, height, width, features_size).permute(0, 3, 1, 2)
         expected = functions[kind](physical, **config).permute(0, 2, 3, 1).reshape(batch, -1, features_size)
         torch.testing.assert_close(actual.value.coef(exponent), expected)
+
+
+@pytest.mark.parametrize("transform", [
+    ("interpolate", (2, 3)),
+    ("pad", (-1, 2, 1, -1), 0),
+    ("pad", (-1, 2, 1, -1), 0.25),
+])
+def test_spatial_transform_tp_physical_layout_matches_torch(transform):
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    height, width = 3, 4
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    output = graph.spatial_transform(x, "transform", transform,
+                                     input_shape=("batch", feature, height, width),
+                                     input_sizes=(1, 2, height, width))
+    leading = torch.arange(24, dtype=torch.float64).reshape(1, height * width, 2)
+    lower = torch.arange(24, 48, dtype=torch.float64).reshape_as(leading)
+    value = Series.of(leading)
+    value.add_term(Fraction(-1), lower, {})
+    node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
+    tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
+    model = SimpleNamespace(
+        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        ctx=None,
+        smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
+    )
+
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "transform@0")
+    physical_leading = leading.transpose(1, 2).reshape(1, 2, height, width)
+    physical_lower = lower.transpose(1, 2).reshape(1, 2, height, width)
+    if transform[0] == "interpolate":
+        expected_leading = torch.nn.functional.interpolate(
+            physical_leading, scale_factor=transform[1], mode="nearest")
+        expected_lower = torch.nn.functional.interpolate(
+            physical_lower, scale_factor=transform[1], mode="nearest")
+    else:
+        expected_leading = torch.nn.functional.pad(physical_leading, transform[1], value=transform[2])
+        expected_lower = torch.nn.functional.pad(physical_lower, transform[1], value=0)
+    expected_leading = expected_leading.flatten(2).transpose(1, 2)
+    expected_lower = expected_lower.flatten(2).transpose(1, 2)
+    torch.testing.assert_close(actual.value.coef(0), expected_leading)
+    torch.testing.assert_close(actual.value.coef(-1), expected_lower)
+
+    tape.backward([(actual, Series.of(torch.ones_like(expected_leading)))])
+    physical = physical_leading.clone().requires_grad_()
+    if transform[0] == "interpolate":
+        expected = torch.nn.functional.interpolate(physical, scale_factor=transform[1], mode="nearest")
+    else:
+        expected = torch.nn.functional.pad(physical, transform[1], value=transform[2])
+    expected.sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), physical.grad.flatten(2).transpose(1, 2))
 
 
 @pytest.mark.parametrize("kind", ["max", "adaptive_max"])
