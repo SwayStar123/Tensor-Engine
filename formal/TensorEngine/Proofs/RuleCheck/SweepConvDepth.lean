@@ -17,6 +17,7 @@
    propagated changes incoherently (depth^1/2); the coherent sum the induction needs is checked here separately (for
    nGPT: depth · depth^-1 = 1). The lower bound on the embedding path's change (`hhead_low`) is a nondegeneracy claim
    the rule-level propagation does not provide either. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 
 set_option linter.unusedSimpArgs false

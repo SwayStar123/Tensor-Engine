@@ -7,6 +7,10 @@
    E[V_k V_k'] ≤ ρ of `attend_second_moment` is a special case (the weighted cross mass is then at most ρ⁺ Σ_{k≠k'} E[P_k P_k']
    ≤ ρ⁺). The weighted form is what the value-independence assumption is about: for values V_k = W z_k of fixed
    tokens it is s² E[Σ_{k≠k'} P_k P_k' ⟨z_k, z_k'⟩], the attention-weighted off-diagonal Gram mass (see Linear values). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Attend
 
 set_option linter.unusedSimpArgs false

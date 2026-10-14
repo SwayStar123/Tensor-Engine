@@ -1,6 +1,14 @@
 /- Dropout: the centred mask `m / q - 1` of a {0, 1}-mask of mean `q`: its moments, and the factorisation of
    `E[g(masks) h(data)]` through independence of the mask vector and the data. -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
 
 set_option linter.unusedSectionVars false
 

@@ -2,6 +2,11 @@
    from `tensor_engine/claims/pairing.py`). One `<claim>_identity_holds` per claim (no claim of this area has an
    exponent reading); `TensorEngine/Axioms/Pairing.lean` checks they use no `sorry`. Helper lemmas live in
    `TensorEngine/Proofs/Pairing/Lemmas.lean` (namespace `TensorEngine.Pairing`). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Updates

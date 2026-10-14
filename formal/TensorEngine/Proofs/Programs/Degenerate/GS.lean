@@ -9,6 +9,7 @@
      (used for the EMPIRICAL Gram matrix of a program whose input is exactly in the span);
    * `dir_mem_span`: every direction D_s lies in the span of the X_t of its class (used to turn the LIMIT
      identity X_u = Σ L_us D_s into a linear relation between the inputs). -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Chol
 
 open Finset

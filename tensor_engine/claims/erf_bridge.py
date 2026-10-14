@@ -18,7 +18,9 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "ErfBridge"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ErfBridge.GeluBridge",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF", "Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "TensorEngine.Proofs.ErfBridge.GeluBridge")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _ALGORITHM = (

@@ -14,8 +14,9 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
-LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract",
+LEAN_IMPORTS = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract",
                 "TensorEngine.Proofs.RuleCheck.WitnessNet", "TensorEngine.Proofs.RuleCheck.WitnessGrown")
+LEAN_OPENS = ("MeasureTheory",)
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",

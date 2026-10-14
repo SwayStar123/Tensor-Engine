@@ -12,6 +12,7 @@
      (no atoms anywhere, absolutely continuous law);
    * `zG_noAtom`: the G-var coordinate j of the row map (any parameters, measurable nonlinearities) has an
      absolutely continuous law when its pivot is nonzero. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

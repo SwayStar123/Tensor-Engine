@@ -10,6 +10,7 @@
 
    A NETSOR⊤+ program with piecewise nonlinearities: φ_a(m; u) = eval (eφ a) (m ++ u), ψ_b likewise (`pwFun`),
    with the moments m_(<a) and the row u = (g^0_j, ..., g^(a-1)_j) concatenated (`Fin.append`), as in `GenX.JointPL`. -/
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory

@@ -1,6 +1,8 @@
 /- Proofs of the generated claim statements of area Gaussian (`TensorEngine/Generated/Gaussian.lean`, generated
    from `tensor_engine/claims/gaussian.py`). One `<claim>_identity_holds` per claim; `TensorEngine/Axioms/Gaussian.lean`
    checks they use no `sorry`. General lemmas are in `Proofs/Gaussian/Basic.lean`. -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Gaussian
 import TensorEngine.Proofs.Gaussian.Basic
 import TensorEngine.Proofs.Limits.Defs

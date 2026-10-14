@@ -7,6 +7,9 @@
    `gqaG_witness`: for any two heads a ≠ b of a group the head-pair statistic (w_a - 1/2)² (w_b - 1/2)² has a deterministic
    limit and, for τ ≠ 0, it is STRICTLY larger than the product of the single-head limits (both single-head limits are the
    same E h(K)): the heads of a group are not independent in the limit, whatever g is. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.GqaWit
 
 open MeasureTheory ProbabilityTheory Filter Topology

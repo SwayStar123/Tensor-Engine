@@ -7,6 +7,9 @@
    Proofs/Coefficients/<Name>.lean by `python -m tensor_engine.claims.coefficient_certificates --write`, checked there
    by kernel evaluation), `Coefficients.<Name>.nonzero`: every certified coefficient is nonzero, in its enclosure, at
    every configuration in the certificate's box. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Coefficients
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Coefficients.Readout

@@ -2,6 +2,9 @@
    distinct samples. The batch-mean gradient (1/B) Σ_b g(x_b) of the repeated batch (B = m B', x_b = x'_(b/m)) is
    (1/(m B')) m Σ_u g(x'_u) = the distinct batch's, so the executed state (SGD on U and v, Muon on W, which see the
    gradients only) coincides at every width; and the program's initial arrays agree. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Net
 import TensorEngine.Proofs.MuonBatch.Witness
 import TensorEngine.Proofs.Programs.Restrict

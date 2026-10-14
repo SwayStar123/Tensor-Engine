@@ -4,6 +4,10 @@
    exactly quadratic loss, (b) its unique minimiser eps* = eps_max / (1 + B_noise / B) and minimum
    Delta L_max / (1 + B_noise / B), (c) the steps / examples hyperbola with its two limits, and the exponent reading
    max(1, B_noise / B) <= 1 + B_noise / B <= 2 max(1, B_noise / B). Imported by `Proofs/Schedules.lean`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Schedules
 
 open MeasureTheory ProbabilityTheory Filter Topology

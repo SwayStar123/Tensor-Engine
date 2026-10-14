@@ -2,6 +2,8 @@
    averages (1/n) Σ_j Q(R_i, R_j) of a Lipschitz-type outer nonlinearity Q are close (`close_outer`). The bound is
    deterministic: ms(y − y') ≤ N(ΔR) · 3 (L² N(R)² + L² N(R) N(R') + B²), N = (1/n) Σ_i ‖·_i‖², so only mean
    squares bounded in probability are needed (no fourth moments). -/
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.InProb.Vec
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

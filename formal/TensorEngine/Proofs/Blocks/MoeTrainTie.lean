@@ -6,6 +6,10 @@
    J_(e,e') − J_(e,e) = −g_e (1 − g_e + [e' ∈ A] g_e') < 0 when e is selected with another expert. Where neither
    e nor e' is selected with another expert the Jacobian columns of e and e' vanish and r1_e' − r1_e = r0_e' − r0_e,
    which has no ties (`mt_r0_noTie`). Hypotheses: df ≥ 1 and the zero set of act is Lebesgue-null (tanh, gelu, ...). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeTrain
 
 open MeasureTheory ProbabilityTheory Filter Topology

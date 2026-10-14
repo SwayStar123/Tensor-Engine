@@ -6,6 +6,9 @@
    (`opNormLe_of_net`); each uᵀ W v is N(0, ‖u‖² ‖v‖²) with variance ≤ 1, so P(uᵀ W v ≥ 4 √n) ≤ e^(−8n)
    (`bilinear_tail`); union bound over the |N|² ≤ 81^n pairs. (The sharp constant is 2 + o(1); 8 is what this
    argument gives.) `opNormBound_holds M : OpNormBound M`. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Net
 import TensorEngine.Proofs.Programs.Stability.Reduce

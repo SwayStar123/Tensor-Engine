@@ -2,6 +2,14 @@
    from `tensor_engine/claims/routing.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
    claim has an exponent reading) per claim. Everything is elementary: finite sums (Cauchy-Schwarz over a support,
    the expansion of a square), one second moment of uncorrelated terms, and the calculus of softplus. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
 

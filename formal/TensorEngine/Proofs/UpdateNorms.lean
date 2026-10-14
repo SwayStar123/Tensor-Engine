@@ -1,6 +1,10 @@
 /- Proofs of the generated claim statements of area UpdateNorms (`TensorEngine/Generated/UpdateNorms.lean`, generated
    from `tensor_engine/claims/update_norms.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
    claim has an exponent reading) per claim. Helper names carry the prefix `un` (the root file imports every area). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Basic.Real.Sign
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.UpdateNorms
 import TensorEngine.Proofs.Common
 

@@ -7,6 +7,7 @@
    * The forward use of column p = t B + b: `pivot_ne_of_shift` with the rows of `fwd_exists` (the Gram matrix of the
      training inputs is nonsingular, act injective, act' ≠ 0, η ≠ 0): the earlier forward uses do not move while the
      use of column p does. -/
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.PivotsFwd
 
 set_option linter.deprecated false

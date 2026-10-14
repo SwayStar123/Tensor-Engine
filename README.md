@@ -69,6 +69,7 @@ such as the base learning rate: theory does not determine them. Record the optim
 
 For a hand-built IR, the same path starts with a `Graph`:
 
+<!-- package-check: no-torch hand-built-ir -->
 ```python
 from tensor_engine import ADAM, Graph, derive, format_table, parameterize
 
@@ -213,11 +214,14 @@ like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (SDE matching; the noise / signal regime can come from a measured gradient noise scale), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention, residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
+
+Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
+(fixed beta1, slow beta2); in weak force its lr and decay scale as `sqrt(B/D)` and epsilon as `B^-1/2`.
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
@@ -294,7 +298,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `walk` (how far steps move a parameter under pure-noise gradients, for DoG and the confinement detector), `adam_noise`, `sampled_map` and `gradient_spectrum` (the pieces the walk and SOAP's spread use). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
-| `tools/` | Scripts: the behaviour dump, the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
+| `tools/` | Scripts: the behaviour dump, the release package check (`package_check.py`), the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps, lr-free comparisons. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
 | `docs/` | `findings.md` (current beliefs and an index) with `findings_log.md` (the dated entries), `todo.md` (priorities), `formalization.md` (checklist), `formalization_map.md` (what each Lean area verifies), `research/` (per-paper technical notes). |
@@ -308,8 +312,10 @@ pip install -e ".[experiments]"        # also matplotlib, for the experiments th
 
 `highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
-Release checklist: update `tensor_engine/_version.py`, run the full tests, and verify `python -m build` plus
-fresh-venv installs of both artifacts; never upload from automation.
+Release checklist: update `tensor_engine/_version.py`, run the full tests and `python tools/package_check.py`
+(builds the sdist and wheel from HEAD twice, checks they reproduce, installs each into fresh venvs with and without
+`[torch]` and runs the library workflow there). The check uses the active pip configuration (for example,
+`PIP_EXTRA_INDEX_URL` for a CPU-only torch index) and never uploads.
 
 ```bash
 python -m experiments.coord_check --axis depth

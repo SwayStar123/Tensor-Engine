@@ -3,6 +3,14 @@
    transition, the state bound, the read's second moment, the exact gradients of the read and of one step), the
    short causal convolution's window sum, and the bounded decay gate. One `<claim>_identity_holds` and one
    `<claim>_scaling_holds` per claim. -/
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Algebra.Field.GeomSum
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Recurrence
 import TensorEngine.Proofs.Common
 

@@ -7,6 +7,10 @@
    * `MsStab`: Lipschitz functions of the row, sums, Lipschitz compositions, scalar coefficients continuous in the
      moments, products with a bounded stable factor (truncation); `AvgStab`: products of two stable functions
      (Cauchy-Schwarz). -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.Stability.Inputs
 import TensorEngine.Proofs.Programs.General.X.MlpStep

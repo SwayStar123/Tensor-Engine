@@ -1,5 +1,10 @@
 /- The Gaussian attention witness, part 7: `BaseOnly` -- the base point's forward claims (scores, attention output,
    logits) and the integrability of the downstream mean squares -- for the Gaussian witness network. -/
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussZHfree
 
 set_option linter.unusedSimpArgs false

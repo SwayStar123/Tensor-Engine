@@ -6,6 +6,9 @@
      E ms(Σ_l y_l) ≤ L² · (average of the blocks' E ms y_l) (`ms_sum_le`, `depthSum_coherent`),
    * orthogonal blocks (E⟨y_l, y_l'⟩ = 0, l ≠ l'): E ms(Σ_l y_l) = Σ_l E ms y_l = L · average (`depthSum_orth`),
    * equicorrelated: cross terms at most c: ≤ Σ_l E ms y_l + L(L-1) c (`depthSum_corr`). -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkContract
 

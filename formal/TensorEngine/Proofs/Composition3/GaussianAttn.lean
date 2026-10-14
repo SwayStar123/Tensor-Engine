@@ -1,6 +1,14 @@
 /- Round 3, composition: non-vacuity of the attention stream theorem (`attn_stream_init`): independent Gaussian
    matrices WQ, WK, WV, WO per block, blocks independent, on an infinite product space. -/
-import Mathlib
+import Mathlib.Analysis.Real.Sqrt
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Composition3.AttnStreamInit
 import TensorEngine.Proofs.Composition3.Gaussian
 

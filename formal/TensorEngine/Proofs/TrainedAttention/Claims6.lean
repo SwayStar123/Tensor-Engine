@@ -1,5 +1,6 @@
 /- The per-op claims of W_o, the residual add, ln_f and the unembedding for `qAll` (see Claims5): the realisation's
    pointwise bounds on E integrated against the event. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.TrainedAttention.Claims5
 
 set_option linter.unusedSimpArgs false

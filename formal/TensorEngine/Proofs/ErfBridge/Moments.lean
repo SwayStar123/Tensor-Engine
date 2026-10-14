@@ -3,7 +3,19 @@
      2 J_1 + 2 t J_0 = 1,    (n + 1) J_n = 2 J_{n+2} + 2 t J_{n+1}.
    With ρ_n = J_{n+1}/J_n > 0 these read ρ_n (t + ρ_{n+1}) = (n + 1)/2 and J_0 = 1/(2 (t + ρ_0)): Laplace's
    continued fraction for erfc (`Erfc.lean` relates J_0 to erfc). -/
-import Mathlib
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
+import Mathlib.Analysis.SpecialFunctions.Exponential
+import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
+import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
+import Mathlib.Basic.Real.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Push
 
 open MeasureTheory Set Filter Topology
 

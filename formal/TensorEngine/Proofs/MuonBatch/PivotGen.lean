@@ -9,6 +9,9 @@
      that the G-var of each takes any prescribed value, the other coordinates being unchanged (triangular: move them in
      increasing order; the G-var of j_k is affine in its own coordinate and does not read later coordinates).
    * `zG_congr_lt`: the G-vars below j do not read the row coordinates from j on. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
+import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Limit
 
 set_option linter.deprecated false

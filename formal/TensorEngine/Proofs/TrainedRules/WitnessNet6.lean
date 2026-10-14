@@ -1,5 +1,7 @@
 /- Non-vacuity witness, part 7: the base-point hypotheses `Mlp2TBase` of the witness network, the Adam form of its
    (trivial) training, and the instance of `mlp2_relu_adam_trained_natural`. -/
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedRules.WitnessNet5
 
 set_option linter.unusedSimpArgs false
