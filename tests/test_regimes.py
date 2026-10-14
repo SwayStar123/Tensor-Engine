@@ -94,7 +94,10 @@ def test_a_norm_input_theta_1_in_training_is_not_reported():
     assert _rays(late) == {("ln", "W_in"): None} and _degenerate(late) == []
 
 
-def test_a_norm_read_is_a_nondegeneracy_desideratum():
-    """The derivation enforces the same lower bound it reports (`Assumptions.desiderata`)."""
-    whys = [x.why for x in derive_for(_norm_on(None), ADAM).desiderata if x.family == "nondegenerate"]
-    assert whys == ["W_in is Theta(1) in training (read by ln)"]
+def test_only_saturating_reads_are_enforced():
+    """The LP enforces the lower bound for a saturating read (a GELU's input) and only reports a scale-free one (a
+    norm's: enforcing it turns a certified gauge into a trade-off, todo P0.10.1 nondegeneracy (d))."""
+    def whys(g):
+        return [x.why for x in derive_for(g, ADAM).desiderata if x.family == "nondegenerate"]
+    assert whys(_act_on("gelu", None)) == ["small is Theta(1) in training (read by act)"]
+    assert whys(_norm_on(None)) == []

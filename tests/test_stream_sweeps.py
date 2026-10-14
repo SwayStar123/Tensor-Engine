@@ -14,7 +14,8 @@ def slow_stream() -> tuple[Graph, dict]:
     built through W_in^T, `Propagation()`; the derived share of this hand-written parameterization is smaller and converges
     faster), so with
     the inits below each sweep raises the stream's change by n^1/8 until the norm saturates: the fixed point n^-1/8 is
-    reached after ~40 sweeps (hand-specified scales, every check satisfied)."""
+    reached after ~40 sweeps (hand-specified scales, every check satisfied but one: the norm reads the vanishing
+    stream in its linear regime)."""
     g = Graph()
     vocab, d, m = g.dim("vocab"), g.dim("d", width=1), g.dim("m")
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
@@ -31,7 +32,8 @@ def test_the_slow_stream_converges_within_the_cap():
     """It needs ~40 sweeps, which the default cap allows."""
     g, scales = slow_stream()
     d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
-    assert d.issues == []
+    assert d.issues == ["degenerate: norm ln reads its input stream in its linear regime on the ray width=1: its trained "
+                        "scale (init scale or change) n^(-1/8) vanishes there, below the op's own O(1) scale"]
     assert d.delta["stream"] == n(width="-1/8")
 
 

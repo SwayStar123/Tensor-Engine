@@ -324,8 +324,9 @@ NONDEGENERATE = Stated(
     "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
     "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
     "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced as a disjunction over the exact init scale (or its terms) and the change terms (a relaxation where they "
-    "read bound variables; the exact status is checked on the derived point, `Derivation.regimes`).")
+    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
+    "relaxation where they read bound variables; the exact status is checked on the derived point, "
+    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
 
 NON_LAZY = Stated(
     "non-lazy tensors",

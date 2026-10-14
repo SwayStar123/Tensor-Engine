@@ -447,7 +447,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 continue                      # a graph input has scale exactly 1
             reads.append(Read(out.name, op.kind, t.name, what, saturates))
             scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
-            if with_desiderata and "nondegenerate" in a.desiderata and scale:
+            # a scale-free read (a norm) is reported, not enforced (todo P0.10.1, nondegeneracy (d))
+            if with_desiderata and "nondegenerate" in a.desiderata and scale and saturates:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata

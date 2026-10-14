@@ -198,7 +198,8 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
         return m.at(weights)
 
     if "nondegenerate" in a.desiderata and any(
-            at(d.forward[r.tensor]) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor]) < 0) for r in reads):
+            at(d.forward[r.tensor]) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor]) < 0)
+            for r in reads if r.saturates):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():
