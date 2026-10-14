@@ -65,7 +65,16 @@ class Scale(Primitive):
     def run(self, op, xs, w, ctx):
         if "table_value" in op.attrs:
             from .offset import _constant
-            table = _constant(op, xs[0])
+            if "table_rsqrt_value" in op.attrs:
+                import torch
+                table = torch.rsqrt(torch.as_tensor(op.attrs["table_rsqrt_value"], dtype=xs[0].dtype,
+                                                    device=xs[0].device) + op.attrs["table_rsqrt_eps"])
+            else:
+                table = _constant(op, xs[0])
+            if "channel_axis" in op.attrs:
+                shape = [1] * xs[0].ndim
+                shape[op.attrs["channel_axis"]] = table.numel()
+                table = table.reshape(shape)
             value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
             return value * ctx.factor(op)
         return xs[0] * ctx.factor(op)

@@ -545,8 +545,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
-       Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
-       (a fixed per-channel affine map), noncanonical position selection,
+       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),
@@ -554,8 +553,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention
-       cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
+       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, key-padding and
+       nonstandard masks, and bias-key / bias-value / zero-attention. Changed-size user-module conformance remains
+       to be established for cross-attention, returned weights, and eval BatchNorm running statistics.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

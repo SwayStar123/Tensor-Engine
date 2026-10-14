@@ -35,7 +35,7 @@ uses), and every block's parameters map to the representative block's rules.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
 norm whose statistics are per channel over batch x positions (same scale rules as a feature norm; in eval mode
-with running statistics it is a fixed per-channel affine map and rejects); pools and position means require a
+with running statistics it is a fixed per-channel affine map); pools and position means require a
 pooled count that does not change between builds; a parameter used directly as an activation (a position table,
 a CLS token) is an embedding of the ids indexing it. A parameter with requires_grad=False is frozen
 (`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing and is left out of the graph.
@@ -1686,15 +1686,47 @@ class _Builder:
                                     for m in self.modules}
                 if len(batch_statistics) != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
-                if not batch_statistics.pop():
-                    raise FrontendError(f"{path}: {type(mod).__name__} in eval mode applies its running statistics, "
-                                        "a fixed per-channel affine map the frontend does not represent; trace the "
-                                        "model in training mode")
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
                 over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
                 channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
+                if not batch_statistics.pop():
+                    builds = [modules[path] for modules in self.modules]
+                    epsilons = [module.eps for module in builds]
+                    if any(eps != epsilons[0] for eps in epsilons[1:]):
+                        raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds: {epsilons}")
+                    if any(module.running_mean is None or module.running_var is None for module in builds):
+                        raise FrontendError(f"{path}: {type(mod).__name__} has incomplete running statistics")
+                    inverse = torch.rsqrt(mod.running_var.detach() + mod.eps)
+                    if not torch.isfinite(inverse).all() or not torch.isfinite(mod.running_mean).all():
+                        raise FrontendError(f"{path}: {type(mod).__name__} running statistics are not finite")
+                    y = self.g.scale(x.tensor, Mono(), n.name + "_running_scale")
+                    table = inverse
+                    variance = mod.running_var.detach()
+                    y.producer.attrs["channel_axis"] = channel
+                    y.producer.attrs["table_rsqrt_value"] = variance.cpu().tolist()
+                    y.producer.attrs["table_rsqrt_eps"] = mod.eps
+                    y.producer.attrs["table_value"] = table.cpu().tolist()
+                    y.producer.attrs["table_dtype"] = str(table.dtype).removeprefix("torch.")
+                    shift = -mod.running_mean.detach() * inverse
+                    y = self.g.offset(y, n.name + "_running_shift", table=f"{path}.running_mean")
+                    y.producer.attrs["channel_axis"] = channel
+                    y.producer.attrs["table_value"] = shift.cpu().tolist()
+                    mean = mod.running_mean.detach()
+                    y.producer.attrs["table_mean_value"] = mean.cpu().tolist()
+                    y.producer.attrs["table_rsqrt_value"] = variance.cpu().tolist()
+                    y.producer.attrs["table_rsqrt_eps"] = mod.eps
+                    y.producer.attrs["table_dtype"] = str(shift.dtype).removeprefix("torch.")
+                    if affine:
+                        name = f"{path}.weight"
+                        self.record_param(name, mod.weight)
+                        y = self.g.gain(y, name, over)
+                        y.producer.attrs["channel_axis"] = channel
+                    if getattr(mod, "bias", None) is not None:
+                        y = self.param_bias(y, f"{path}.bias", mod.bias)
+                        y.producer.attrs["channel_axis"] = channel
+                    return replace(x, tensor=y)
             else:
                 count = len(mod.normalized_shape)
                 if any(len(modules[path].normalized_shape) != count for modules in self.modules):
@@ -1742,18 +1774,20 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes)
+        return Value(self.g.attend(probs, v, output_name), axes), probs
 
     def multihead_attention(self, n, mod):
-        """Packed self-attention as projections, shared attention primitives, and an output projection."""
-        if len(n.args) < 3 or not (n.args[0] is n.args[1] is n.args[2]):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention currently requires self attention")
+        """Packed attention as projections, shared attention primitives, and an output projection."""
+        if len(n.args) < 3:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires query, key, and value inputs")
 
         def option(name, index, default):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
-        if option("need_weights", 4, True):
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires need_weights=False")
+        need_weights = bool(option("need_weights", 4, True))
+        average_weights = bool(option("average_attn_weights", 6, True))
+        if need_weights and average_weights:
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
@@ -1772,31 +1806,41 @@ class _Builder:
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
         if mod.in_proj_weight is None or mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
-        x = self.val(n.args[0])
+        inputs = [self.val(node) for node in n.args[:3]]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
-        if [axis.role for axis in x.axes] != expected:
-            raise FrontendError(f"{n.name}: MultiheadAttention input layout does not match batch_first")
+        if any([axis.role for axis in value.axes] != expected for value in inputs):
+            raise FrontendError(f"{n.name}: MultiheadAttention input layouts do not match batch_first")
         if not mod.batch_first:
-            x = Value(self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + "_batch_first", order=(1, 0, 2)),
-                      [x.axes[1], x.axes[0], *x.axes[2:]])
+            inputs = [Value(self.g.reshape(value.tensor, self.feat_dims(value.axes),
+                                           f"{n.name}_{label}_batch_first", order=(1, 0, 2)),
+                            [value.axes[1], value.axes[0], *value.axes[2:]])
+                      for value, label in zip(inputs, "qkv")]
+        x, key, value = inputs
         model_dim = x.axes[-1].dim
+        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
+            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
-        y = self.param_linear(x.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
-                              n.name + "_in_proj")
-        if mod.in_proj_bias is not None:
-            y = self.param_bias(y, f"{n.target}.in_proj_bias", mod.in_proj_bias)
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, label in enumerate("qkv"):
+        for i, (source, label) in enumerate(zip(inputs, "qkv")):
+            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+                                  f"{n.name}_{label}_in_proj")
+            if mod.in_proj_bias is not None:
+                bias_name = f"{n.target}.in_proj_bias"
+                self.record_param(bias_name, mod.in_proj_bias)
+                if not self.dropped(bias_name):
+                    y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
+                                    param_name=bias_name)
             part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
-        attended = self.attention(n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)],
-                                  scales, causal=causal, dropout=[m[n.target].dropout for m in self.modules],
-                                  training=[m[n.target].training for m in self.modules], prefix=n.name,
-                                  output_name=n.name + "_attended", attention_layout=True)
+        attended, probs = self.attention(
+            n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
+            causal=causal, dropout=[m[n.target].dropout for m in self.modules],
+            training=[m[n.target].training for m in self.modules], prefix=n.name,
+            output_name=n.name + "_attended", attention_layout=True)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj")
@@ -1807,7 +1851,13 @@ class _Builder:
         if not mod.batch_first:
             result = Value(self.g.reshape(out, self.feat_dims(axes), n.name + "_sequence_first", order=(1, 0, 2)),
                            [axes[1], axes[0], *axes[2:]], physical_axes=["pos", "batch", "feat"])
-        return (result, None)
+        weights = None
+        if need_weights:
+            weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
+            weights = Value(weights_tensor,
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            physical_axes=["batch", "feat", "pos", "pos"])
+        return (result, weights)
 
     def param_linear(self, x: Tensor, out: Dim, name: str, weight: torch.Tensor, node: str,
                      transpose_storage: bool = False, use_module: str | None = None,
@@ -2523,10 +2573,12 @@ class _Builder:
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
-        return self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
-                              q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                              causal=bool(arg("is_causal", 5, False)), dropout=rates,
-                              training=[True] * len(rates), prefix=n.name, output_name=n.name, attention_layout=False)
+        attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
+                                     q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
+                                     causal=bool(arg("is_causal", 5, False)), dropout=rates,
+                                     training=[True] * len(rates), prefix=n.name, output_name=n.name,
+                                     attention_layout=False)
+        return attended
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products

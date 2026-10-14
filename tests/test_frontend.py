@@ -256,8 +256,7 @@ BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.Ba
 @pytest.mark.parametrize("statistics", ["tracked", "untracked", "removed"])
 def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
     """Torch normalises with batch statistics in training mode or without running statistics, and applies the
-    running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
-    second rejects whether or not the graph is checked."""
+    running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`); both execute exactly."""
     norm, positions, layout = BATCH_NORMS[case]
 
     class BatchNorm(nn.Module):
@@ -267,8 +266,8 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
             nn.init.normal_(self.norm.weight)
             nn.init.normal_(self.norm.bias)
             if statistics == "tracked":
-                self.norm.running_mean.normal_()
-                self.norm.running_var.uniform_(0.5, 2.0)
+                self.norm.running_mean.copy_(torch.linspace(-0.5, 0.5, width))
+                self.norm.running_var.copy_(torch.linspace(0.5, 2.0, width))
             if statistics == "removed":
                 self.norm.running_mean = self.norm.running_var = None
             self.train(training)
@@ -280,12 +279,10 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
         width = model.norm.num_features
         return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
 
-    if not training and statistics == "tracked":
-        for check in (True, False):
-            with pytest.raises(FrontendError, match=f"{norm.__name__} in eval mode applies its running statistics"):
-                trace(BatchNorm, example, (8, 16), {"x": layout}, check=check)
-        return
     traced = trace(BatchNorm, example, (8, 16), {"x": layout})
+    if not training and statistics == "tracked":
+        assert "norm.running_mean" not in traced.graph.params
+        assert "norm.running_var" not in traced.graph.params
     model = BatchNorm(8)
     _assert_traced_input_gradient(traced, model, example(model))
 
@@ -453,6 +450,42 @@ def test_multihead_attention_need_weights_false(batch_first):
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, (8, 16), {"x": layout})
     assert not derive(traced.graph).issues
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_cross_attention_returns_per_head_weights(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+
+        def forward(self, query, source):
+            output, weights = self.attn(query, source, source, need_weights=True, average_attn_weights=False)
+            return output, weights
+
+    def example(model):
+        width = model.attn.embed_dim
+        if batch_first:
+            return torch.randn(2, 3, width), torch.randn(2, 5, width)
+        return torch.randn(3, 2, width), torch.randn(5, 2, width)
+
+    layouts = {"query": "BTF", "source": "BTF"} if batch_first else {"query": "TBF", "source": "TBF"}
+    traced = trace(Attention, example, (8, 16), layouts)
+    assert not derive(traced.graph).issues
+
+
+def test_multihead_attention_rejects_averaged_returned_weights_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=True)
+
+    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
+              (8, 16), {"x": "BTF"})
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():

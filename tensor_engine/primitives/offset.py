@@ -100,6 +100,16 @@ def _constant(op, like=None):
     """Return the scalar or recorded table offset."""
     if "value" in op.attrs:
         return float(op.attrs["value"])
+    if "table_mean_value" in op.attrs and like is not None:
+        import torch
+        mean = torch.as_tensor(op.attrs["table_mean_value"], dtype=like.dtype, device=like.device)
+        variance = torch.as_tensor(op.attrs["table_rsqrt_value"], dtype=like.dtype, device=like.device)
+        table = -mean * torch.rsqrt(variance + op.attrs["table_rsqrt_eps"])
+        if "channel_axis" in op.attrs:
+            shape = [1] * like.ndim
+            shape[op.attrs["channel_axis"]] = table.numel()
+            table = table.reshape(shape)
+        return table
     if "table_value" in op.attrs and like is not None:
         import torch
         return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
