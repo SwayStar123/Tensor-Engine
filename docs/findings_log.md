@@ -3,6 +3,25 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Router nondegeneracy is not coordinatewise
+
+For Muon and HyperP, router logits have initialization n^-1/2 and trained scale
+max(N^-1/2 k^-1/2, n^-1/2), where n is input width, N is expert count and k is expert granularity. On the joint ray
+N = n with fixed k, both terms vanish as n^-1/2; either coordinate axis alone leaves the other term constant. Thus
+the engine diagnoses a linearized router activation. Real-gradient validation of the assumed aligned sum remains open.
+
+## 2026-10-14 — Multi-axis diagnostics do not detect coupling
+
+Without global cone coverage, the engine keeps the per-axis product as an uncertified candidate and reports that joint
+optimality is undetermined. The diagnostic does not supply evidence of coupling.
+
+## 2026-10-14 — Coupled envelopes require global coverage
+
+Fixed ray samples and finite differences cannot certify that a narrow binding cone was not omitted. Until exact
+parametric-LP or polyhedral coverage and shipped-path Lean validation exist, the engine keeps the per-axis product
+as an uncertified candidate and reports that joint optimality is undetermined. This supersedes the 2026-10-12 interpretation that
+finite-ray reconstruction established coupled rules on every ray.
+
 ## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
 
 The 102 step-0 TP-smaller rows of K3 (residual, Adam) are not an engine exponent error.
@@ -289,6 +308,11 @@ prospectively specified replacement null and a coherent/private provenance split
 the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
 derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
 `tensor_engine/assumptions.py`, and todo P0.7.4.
+
+## 2026-10-12 — Scales are piecewise monomials
+
+Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima. Until coupled-rule discovery has a global cone-coverage certificate, `derive` keeps the per-axis product and reports the limitation. Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the

@@ -173,6 +173,31 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
+def test_pruning_drops_only_what_changes_no_feasible_point():
+    """An alternative another one implies (b <= a everywhere), a desideratum some alternative of which always holds (an
+    upper-bound variable, <= 1 by its row, plus a constant <= 1) and a desideratum another implies are dropped."""
+    from tensor_engine.solve import _pruned
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - Mono.of(width=1)                      # mu <= n: implied by mu <= 1
+    first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
+    always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
+    implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
+    kept = _pruned([first, always, implied])
+    assert kept == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+
+
+def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeypatch):
+    """A search stopped at its case limit proves nothing: the order's (certified) solution is kept, the abandoned axis
+    is reported, and nothing is certified for the search (certifying it would rebuild the same over-limit tree)."""
+    from tensor_engine import desiderata
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(desiderata, "MAX_CASES", 0)
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
+    assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
+
+
 # ----- the case split ------------------------------------------------------------------------------------
 
 A, B = Var("mu", "a"), Var("mu", "b")

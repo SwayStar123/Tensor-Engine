@@ -64,23 +64,10 @@ class Norm(Primitive):
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):
-        # A norm divides by its input's scale, so it passes on the *relative* change.
-        # Using that needs the input scale exactly, not just an upper bound.
-        # Its output lies on a sphere, so the change saturates at a full rotation.
-        dx = dxs[0]
-        x_exact = ctx.exact(op, xs[0])
-        gain = _output(op, p)            # also bounds any change of the output (claims.RMS_NORM_OUTPUT)
-        if dx is None:
-            change = None
-        elif isinstance(dx, Mono):
-            relative = gain + dx - x_exact
-            # the min of two power laws is a power law only when they are ordered on every axis; otherwise read
-            # the saturated bound (a componentwise min would under-estimate on rays where both axes grow)
-            change = relative if relative.le(gain) else gain
-        elif x_exact == ONE:
-            change = gain + dx
-        else:
-            change = gain   # LP with an input not at unit scale: use the saturated bound
+        # A norm divides by its input's scale, so it passes on the *relative* change; its output lies on a sphere, so
+        # the change saturates at a full rotation (the gain also bounds any change, claims.RMS_NORM_OUTPUT).
+        gain = _output(op, p)
+        change = None if dxs[0] is None else ctx.saturate(gain + dxs[0] - xs[0], gain)
         return rules._keep(change, p.mu if p else None)
 
     def backward(self, op, xs, g, p, factor, a):

@@ -11,3 +11,7 @@ class CertificateValidationError(DerivationError):
 
 class CaseSplitLimitError(DerivationError):
     """The explicitly bounded desiderata search exhausted its case budget."""
+
+
+class ScaleTooComplex(DerivationError):
+    """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size."""

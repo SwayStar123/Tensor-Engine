@@ -8,7 +8,7 @@ import math
 import typing
 
 from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
@@ -16,7 +16,7 @@ from .sde import CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -40,9 +40,13 @@ def _mono_data(value: Mono) -> dict:
 
 
 def _expression(value: Mono | Envelope) -> dict:
+    """A monomial, or a min / max of expressions (an envelope: a max of mins of monomials)."""
     if isinstance(value, Mono):
         return _mono_data(value)
-    return {"kind": value.kind, "terms": [_mono_data(term) for term in value.terms]}
+    if len(value.groups) == 1:
+        return {"kind": "min", "terms": [_mono_data(term) for term in value.groups[0]]}
+    return {"kind": "max", "terms": [_mono_data(g[0]) if len(g) == 1 else
+                                     {"kind": "min", "terms": [_mono_data(term) for term in g]} for g in value.groups]}
 
 
 def _rational(value, field: str) -> Fraction:
@@ -65,19 +69,13 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
         terms = value["terms"]
         if not terms:
             raise ValueError(f"{field}: envelope must contain at least one term")
-        for i, term in enumerate(terms):
-            if term.get("kind") != "mono":
-                raise ValueError(f"{field}.terms[{i}]: expected monomial")
-        return Envelope(kind, tuple(_decode_mono(term, f"{field}.terms[{i}]")
-                                    for i, term in enumerate(terms)))
+        decoded = [_decode_expression(term, f"{field}.terms[{i}]") for i, term in enumerate(terms)]
+        return (mono_min if kind == "min" else mono_max)(decoded)
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
 
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
-    if value is None or isinstance(value, Undetermined):
-        return set()
-    terms = value.terms if isinstance(value, Envelope) else (value,)
-    return {axis for term in terms for axis, _ in term.powers}
+    return set() if value is None or isinstance(value, Undetermined) else value.axes
 
 
 def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | float]:
