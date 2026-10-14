@@ -23,10 +23,6 @@ from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedDeep.Model", "TensorEngine.Proofs.TrainedDeep.Witness6")
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedDeep.Witness5", "TensorEngine.Proofs.TrainedDeep.Uniform", "TensorEngine.Rules.PreNormStack",
-                                 "TensorEngine.Proofs.TrainedDeep.Model",
-                                 # round 6 (HDEPTH from the sign symmetry, alpha = 1/2 with a nonzero history)
-                                 "TensorEngine.Proofs.TrainedDeep.ThmHalfSym", "TensorEngine.Proofs.TrainedDeep.Witness6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
     "Rules.TrainedDeep.prenorm_trained_one", "Rules.TrainedDeep.prenorm_trained_half",

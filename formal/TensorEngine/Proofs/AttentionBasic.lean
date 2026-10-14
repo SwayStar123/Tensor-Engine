@@ -1,7 +1,6 @@
 /- The part of `Proofs/Attention.lean` with the lemmas that use neither the proven claims nor the rule model. -/
 import TensorEngine.OpsReal.Attention
 import TensorEngine.Proofs.SumsBasic
-import TensorEngine.OpsReal.Elementwise
 
 open MeasureTheory ProbabilityTheory Finset
 

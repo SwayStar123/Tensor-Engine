@@ -6,8 +6,8 @@
      E ms(Σ_l y_l) ≤ L² · (average of the blocks' E ms y_l) (`ms_sum_le`, `depthSum_coherent`),
    * orthogonal blocks (E⟨y_l, y_l'⟩ = 0, l ≠ l'): E ms(Σ_l y_l) = Σ_l E ms y_l = L · average (`depthSum_orth`),
    * equicorrelated: cross terms at most c: ≤ Σ_l E ms y_l + L(L-1) c (`depthSum_corr`). -/
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.RuleCheck.LinkContractBasic
-import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

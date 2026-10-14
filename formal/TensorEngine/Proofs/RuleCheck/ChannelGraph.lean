@@ -12,7 +12,7 @@
    soundness at the computed fixed point proved in `Proofs/RuleCheck/Sweep.lean`; (2) `_propagate` continues after a violated `require_le` (recording an
    issue), a node here fails instead, so the theorem is about evaluations without issues; (3) the training-scale
    activations the backward pass reads (max of the forward scale and the changes) are not modelled here. -/
-import TensorEngine.Proofs.RuleCheck.Bridge
+import TensorEngine.Proofs.RuleCheck.BridgeGraph
 import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
 import TensorEngine.Proofs.RuleCheck.PerOp5
 

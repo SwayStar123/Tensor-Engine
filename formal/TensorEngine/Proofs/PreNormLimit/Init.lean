@@ -19,7 +19,6 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory
 

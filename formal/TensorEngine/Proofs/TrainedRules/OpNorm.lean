@@ -2,7 +2,7 @@
    ms(k W u) <= k^2 C (n + n^2/m) ms(u) when |W v|^2 <= C (m + n) |v|^2 for every v, and the expected form for random
    inputs that vanish off the event on which the matrix has that operator norm. This is the engine's 'spectral'
    propagation reading max(fan_in - fan_out/2, fan_in/2) (squared: n + n^2/m). -/
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -1,6 +1,6 @@
 /- The part of `Proofs/RuleCheck/Link3.lean` with the lemmas that use neither the proven claims nor the rule model. -/
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
-import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

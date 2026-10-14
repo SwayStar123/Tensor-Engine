@@ -1,6 +1,6 @@
 /- The part of `Proofs/RuleCheck/LinkNorm.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -1,0 +1,209 @@
+"""Project imports in formal/TensorEngine that differ from what each module needs, from Lean's record of the
+constants each declaration uses.
+
+A module needs the modules defining the project constants its declarations use, plus what proof terms do not record:
+the modules of rfl `@[simp]` lemmas about constants it uses (`simp` applies them definitionally) and of the names in
+its simp-family argument lists and `unfold`s (they must resolve even when unused). Its project imports must be exactly
+these, transitively reduced: importing a module only to pass a needed one through rebuilds it whenever the larger
+module changes. Areas' proof roots (they also gather what `Axioms/<Area>` checks) and modules without declarations
+are not checked; generated modules are reported, to be fixed in their source.
+
+    python tools/lean_imports.py [--write] [--uses FILE]   # needs the built formal/ tree
+
+`--write` sets the project imports of the hand-written modules to the needed ones, and adds `import Mathlib` where
+Mathlib was reached only through a dropped import (narrower Mathlib imports change the order instances load in, and
+so the instance terms inside statements)."""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FORMAL = ROOT / "formal"
+IMPORT = re.compile(r"^import\s+(\S+)\s*$", re.M)
+# Constants Lean realizes on demand (possibly in another module) for a declaration: they stand for it.
+REALIZED = re.compile(r"\.(eq_\d+|eq_def|eq_unfold|induct|induct_unfolding|mutual_induct|fun_cases|splitter|_sunfold|"
+                      r"congr_simp|else_eq|_f|_unsafe_rec)$")
+# Auxiliary constants Lean shares between declarations (a matcher reused by a later definition, a cached proof):
+# a use of one is a use of what it uses, not of the declaration that happened to create it.
+SHARED = re.compile(r"\.(match_\d+(_\d+)?|_sparseCasesOn_\d+(_\d+)?|_proof_\d+(_\d+)?|proof_\d+|_simp_\d+(_\d+)?|"
+                    r"_unary|_binary|_mutual)$")
+PRIVATE = re.compile(r"^_private\.[\w.']+?\.0\.")
+SIMP_ARGS = re.compile(r"\b(?:simp|simp_all|dsimp|simp_rw|norm_num|field_simp|simpa)[?!]?\b[^\[\n]*\[([^\]]*)\]"
+                       r"|\b(?:unfold|delta)\s+([^\n]*?)(?:\s+at\b|$)", re.M)
+IDENT = re.compile(r"[A-Za-z_][\w.'₀-₉]*")
+
+
+def modules() -> dict[str, Path]:
+    package = FORMAL / "TensorEngine"
+    return {"TensorEngine." + ".".join(p.relative_to(package).with_suffix("").parts): p for p in package.rglob("*.lean")}
+
+
+def run_lean(out: Path) -> None:
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    roots = next(lib["roots"] for lib in config["lean_lib"] if lib["name"] == "TensorEngine")
+    subprocess.run(["lake", "env", "lean", "--run", str(ROOT / "tools" / "lean_decl_uses.lean"), str(out), *roots],
+                   cwd=FORMAL, check=True)
+
+
+class Uses:
+    """Project constants: module, source lines and the constants they use, with derived constants folded in."""
+
+    def __init__(self, path: Path):
+        self.module, self.lines, self.raw = {}, {}, {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            name, module, l0, l1, used = line.split("\t")
+            self.module[name] = module
+            self.lines[name] = (int(l0), int(l1))
+            self.raw[name] = used.split()
+        self._owner: dict[str, str] = {}
+        self._uses: dict[str, set[str]] = {}
+
+    def owner(self, c: str) -> str:
+        """The declaration a constant stands for: realized and auxiliary constants follow their parent (also when
+        realized elsewhere or under a private prefix), structure parts their structure."""
+        if c not in self._owner:
+            o = c
+            m = REALIZED.search(c) or SHARED.search(c)
+            if m:
+                parent = c[:m.start()]
+                for p in (parent, PRIVATE.sub("", parent)):
+                    if p in self.module:
+                        o = self.owner(p)
+                        break
+            elif "." in c and self.lines[c] == (0, 0):
+                parent = c.rsplit(".", 1)[0]
+                if self.module.get(parent) == self.module[c]:
+                    o = self.owner(parent)
+            self._owner[c] = o
+        return self._owner[c]
+
+    def home(self, c: str) -> str:
+        return self.module[self.owner(c)]
+
+    def uses(self, c: str) -> set[str]:
+        """The declarations c uses, looking through shared auxiliary constants."""
+        if c not in self._uses:
+            self._uses[c] = set()
+            out = set()
+            for u in self.raw[c]:
+                if u not in self.module:
+                    continue
+                out |= self.uses(u) if SHARED.search(u) else {self.owner(u)}
+            self._uses[c] = out
+        return self._uses[c]
+
+
+def scopes(text: str) -> set[str]:
+    """The prefixes a name in this file may resolve under: its namespaces and their parents, and the namespaces it
+    opens under them (positions ignored, so a superset)."""
+    spaces = {""}
+    for ns in re.findall(r"^\s*namespace\s+(\S+)", text, re.M):
+        parts = ns.split(".")
+        spaces |= {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
+    nested = {".".join(filter(None, (a, b))) for a in spaces for b in spaces}
+    opened = {name for line in re.findall(r"^\s*open\s+([^\n(]*)", text, re.M) for name in line.split()
+              if name not in ("in", "scoped")}
+    return nested | {".".join(filter(None, (a, o))) for a in nested for o in opened}
+
+
+def needed(uses: Uses, paths: dict[str, Path], closure) -> dict[str, set[str]]:
+    """Per module: the modules it needs (see the module docstring)."""
+    used = defaultdict(set)      # module -> project declarations its declarations use
+    for c in uses.raw:
+        if not SHARED.search(c):
+            used[uses.home(c)] |= uses.uses(c)
+    out = {m: {uses.module[u] for u in us} - {m} for m, us in used.items()}
+    sources = {m: p.read_text(encoding="utf-8").splitlines() for m, p in paths.items()}
+    rfl_simp = []
+    for c, (l0, l1) in uses.lines.items():
+        if l0 and uses.owner(c) == c:
+            text = "\n".join(sources.get(uses.module[c], [])[l0 - 1:l1])
+            head = text.split(":=")[0]
+            if "@[simp" in head and re.search(r":=\s*(by\s+)?rfl\b", text):
+                rfl_simp.append(c)
+    decl = {c for c in uses.module if uses.owner(c) == c}
+    for m in out:
+        reach = closure(m)
+        for lemma in rfl_simp:
+            home = uses.module[lemma]
+            if home in reach and uses.uses(lemma) & used[m]:
+                out[m].add(home)
+        text = "\n".join(sources.get(m, []))
+        prefixes = scopes(text)
+        for args in SIMP_ARGS.findall(text):
+            for name in IDENT.findall(" ".join(args)):
+                for prefix in prefixes:
+                    c = f"{prefix}.{name}" if prefix else name
+                    if c in decl and uses.module[c] in reach:
+                        out[m].add(uses.module[c])
+        out[m].discard(m)
+    return out
+
+
+def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[str]]]:
+    """Modules whose project imports are not the needed modules, transitively reduced: (extra, absent) imports.
+    `write` sets them to the needed ones."""
+    paths = modules()
+    graph = {m: [x for x in IMPORT.findall(p.read_text(encoding="utf-8")) if x in paths] for m, p in paths.items()}
+    memo: dict[str, set[str]] = {}
+
+    def closure(m: str) -> set[str]:
+        if m not in memo:
+            memo[m] = set()
+            memo[m] = {m}.union(*(closure(x) for x in graph[m]))
+        return memo[m]
+
+    need = needed(uses, paths, closure)
+    umbrella = {m for m, p in paths.items() if re.search(r"^import Mathlib\s*$", p.read_text(encoding="utf-8"), re.M)}
+    roots = {x for m, imps in graph.items() if m.startswith("TensorEngine.Axioms.") for x in imps}
+    wrong = {}
+    for m, p in sorted(paths.items()):
+        text = p.read_text(encoding="utf-8")
+        if m not in need or m in roots:
+            continue
+        keep = sorted(x for x in need[m] if not any(x in closure(y) - {y} for y in need[m]))
+        if set(keep) == set(graph[m]):
+            continue
+        wrong[m] = (sorted(set(graph[m]) - set(keep)), sorted(set(keep) - set(graph[m])))
+        if write and "GENERATED" not in "".join(text.splitlines()[:2]):
+            lines = text.splitlines()
+            first = next(i for i, line in enumerate(lines) if line.startswith("import "))
+            lines = [line for line in lines if not (line.startswith("import ") and line.split()[1] in paths)]
+            new = [f"import {x}" for x in keep]
+            if closure(m) & umbrella and not set().union(*(closure(x) for x in keep)) & umbrella \
+                    and "import Mathlib" not in lines:
+                new.insert(0, "import Mathlib")
+            lines[first:first] = new
+            p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return wrong
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--write", action="store_true", help="rewrite the checked modules' project imports")
+    parser.add_argument("--uses", type=Path, help="reuse a tools/lean_decl_uses.lean dump instead of running Lean")
+    args = parser.parse_args()
+    out = args.uses or Path(tempfile.gettempdir()) / "te_lean_decl_uses.txt"
+    if not args.uses:
+        run_lean(out)
+    uses = Uses(out)
+    unused = check(uses, write=args.write)
+    generated = {m for m, p in modules().items() if "GENERATED" in "".join(p.read_text(encoding="utf-8").splitlines()[:2])}
+    while args.write and set(check(uses)) - generated:
+        check(uses, write=True)          # a rewrite can make other imports redundant: repeat to a fixed point
+    if args.write:
+        unused = check(uses)
+    for m, (extra, absent) in unused.items():
+        print(f"{m}: extra {', '.join(extra) or '-'}; import directly {', '.join(absent) or '-'}")
+    sys.exit(1 if unused else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -6,12 +6,12 @@
    not supply: it has no constructor here. -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
+import TensorEngine.Proofs.RuleCheck.Delta
 import TensorEngine.Proofs.RuleCheck.Delta2
 import TensorEngine.Proofs.RuleCheck.Delta3
 import TensorEngine.Proofs.RuleCheck.Delta4
-import TensorEngine.Proofs.RuleCheck.Delta
 import TensorEngine.Proofs.RuleCheck.NoEmit
-import TensorEngine.Proofs.RuleCheck.PerOp6
+import TensorEngine.Proofs.RuleCheck.PerOp6Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

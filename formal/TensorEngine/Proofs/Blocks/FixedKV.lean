@@ -5,7 +5,6 @@
    query matrix, a key readout W_K (dh x m dh) shared by every head. -/
 import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.CondLLN
-import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

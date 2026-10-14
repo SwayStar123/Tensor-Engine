@@ -4,7 +4,6 @@
    √(ms + ε)); no claim of another area states it, so it is proved here. These are the two readings the model's norm
    delta takes (`delta`, kind norm: relative unless above the saturated bound). -/
 import TensorEngine.Proofs.Norm
-import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

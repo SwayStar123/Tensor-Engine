@@ -22,14 +22,15 @@ material"):
 - proofs live in `formal/TensorEngine/Proofs/<Area>.lean` (shared lemmas: `Proofs/Common.lean`); area ops
   in `formal/TensorEngine/Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`, evaluated by the
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
-- a module imports the modules whose declarations it uses, so a change rebuilds only their users
-  (`python tools/lean_import_graph.py --changed <module>`; `tests/test_lean_import_graph.py` budgets the claims' and
-  the rule model's). A proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven
-  claim, no rule model), `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers),
-  `<File>Model` (evaluates `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`. An area's
-  `Proofs/<Area>.lean` also imports every module holding a theorem its axiom check prints. A part that no longer
-  reaches Mathlib through a project import imports `Mathlib` itself: narrower Mathlib imports change the order in
-  which instances load, and with it the instance terms inside statements (12 `AdamBatch` statements changed);
+- a module imports exactly the modules whose declarations it uses (`python tools/lean_imports.py --write` after moving
+  declarations; a Lean test checks it), so a change rebuilds only their users (`python tools/lean_import_graph.py
+  --changed <module>`; `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
+  `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
+  `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
+  area's `Proofs/<Area>.lean` also imports every module holding a theorem its axiom check prints. A module that no
+  longer reaches Mathlib through a project import imports `Mathlib` itself: narrower Mathlib imports change the order
+  instances load in, and with it the instance terms inside statements (it changed 12 `AdamBatch` statements);
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
   other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every

@@ -24,13 +24,6 @@ from .core import Claim, claim_exports
 AREA = "PreNormLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Eps0",
                                  "TensorEngine.Proofs.PreNormLimit.StepIncoherent")
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Depth", "TensorEngine.Proofs.PreNormLimit.InitLimit", "TensorEngine.Proofs.PreNormLimit.ExecLimit",
-                                 "TensorEngine.Proofs.PreNormLimit.Grad", "TensorEngine.Proofs.PreNormLimit.OneStep", "TensorEngine.Proofs.PreNormLimit.OneStepScaled",
-                                 "TensorEngine.Proofs.PreNormLimit.ScaledEvent",
-                                 "TensorEngine.Proofs.PreNormLimit.Witness",
-                                 # round 6 (depth alpha in [1/2, 1), epsilon = 0 in training)
-                                 "TensorEngine.Proofs.PreNormLimit.DepthTheta", "TensorEngine.Proofs.PreNormLimit.Eps0",
-                                 "TensorEngine.Proofs.PreNormLimit.StepIncoherent")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = (

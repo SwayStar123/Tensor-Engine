@@ -5,7 +5,6 @@
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Rules.Delta
-import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

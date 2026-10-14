@@ -7,12 +7,11 @@
 import TensorEngine.Proofs.RuleCheck.BridgeBasic
 import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.Concat
+import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Proofs.RuleCheck.Forward2
 import TensorEngine.Proofs.RuleCheck.Forward3
 import TensorEngine.Proofs.RuleCheck.ForwardTied
-import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.PerOp7
-import TensorEngine.Proofs.RuleCheck.RequiresMono
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -212,86 +211,5 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     have hsum := concat_sound hr op (es.map some) _ htot {} ts eff hrun' qOut (qIn.zip ns)
       (forall₂_zip_concat hes hns h0) K hid
     exact ⟨fun m hm' => upper_of_upperSum hr hsum hm', fun h => absurd hk h⟩
-
-/-- The delta rule's soundness for a pretrained weight's grown part: the primitive's change rule for a live update of
-    the grown part's size `g` (the random part's `σ` kept) with no input changing (the call `forward` makes, in the shared
-    channel) bounds the
-    quantity `qg` of the grown part's action on the input (E ms(G x) for a linear op). It is the delta per-op theorems'
-    claim (`DeltaHyp`) for the shared channel at zero input change, stated for the single call; `GrownBridge.lean`
-    derives it from `DeltaHyp`. -/
-def GrownDelta (A : Finset String) (r : String → ℝ) (op : OpInfo) (σ g : Exp) (ctx : Ctx) (qIn : List (ℝ → ℝ))
-    (qg : ℝ → ℝ) : Prop :=
-  ∀ es : List Exp, List.Forall₂ (fun q e => Upper A r q e) qIn es → ∀ (s : Effects) (ts : List Exp) (s' : Effects),
-    (delta op es (es.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" }).run s = .ok (ts, s') →
-    UpperSum A r qg ts
-
-/-- What a forward op needs for the model's `forward`: the primitive's per-op hypotheses, for a weight without a grown
-    part acting at init (`pretrainedShape p = false`), or, for a pretrained weight with a random part (a random part,
-    a grown part, no update: `rules.forward` adds the grown part's change terms), the primitive's hypotheses at that
-    parameter (the random part's action, quantity `qb`), the delta rule's soundness for the grown part's action
-    (`qg`), and the output's second moment bounded by a constant times their sum (the real weight is the random part
-    plus the grown part: E ms((W0 + G) x) ≤ 2 (E ms(W0 x) + E ms(G x))). -/
-inductive FwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option ParamScales → Ctx → List (ℝ → ℝ) →
-    (ℝ → ℝ) → Prop
-  | prim {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy : ℝ → ℝ}
-      (h : FwdHypPrim A r op p ctx qIn qy) (hng : pretrainedShape p = false) : FwdHyp A r op p ctx qIn qy
-  | grown {op : OpInfo} {σ g : Exp} {ctx : Ctx} {qIn : List (ℝ → ℝ)} {qy qb qg : ℝ → ℝ} (hnc : op.kind ≠ "concat")
-      (hb : FwdHypPrim A r op (some ⟨some σ, none, some g⟩) ctx qIn qb) (hd : GrownDelta A r op σ g ctx qIn qg)
-      (h0 : Nonneg qb ∧ Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qb N + qg N)) :
-      FwdHyp A r op (some ⟨some σ, none, some g⟩) ctx qIn qy
-
-/-- **Local soundness of the model's `forward` node** from the per-op theorems and, for a pretrained weight, the
-    delta rule's soundness for its grown part. -/
-theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
-    {qIn : List (ℝ → ℝ)} {qOut : ℝ → ℝ} (hyp : FwdHyp A r op p ctx qIn qOut) (inputs : List Nat) :
-    LocalSound A r (forwardNode op inputs p ctx) qIn qOut := by
-  intro es e he hes
-  obtain ⟨ts, eff, hrun, hreq, hmax⟩ := forwardNode_ok he
-  cases hyp with
-  | prim h hng =>
-    rw [forward_of_noGrown hng] at hrun
-    exact (fwdHypPrim_sound hr h hes hrun hreq).1 e hmax
-  | @grown σ g ctx qIn qy qb qg hnc hb hd h0 K hid =>
-    simp only [forward] at hrun
-    obtain ⟨ts1, s1, h1, hrun2⟩ := run_bind_ok' _ _ _ _ _ hrun
-    obtain ⟨ts2, s2, h2, hrun3⟩ := run_bind_ok' _ _ _ _ _ hrun2
-    obtain ⟨hts, hs⟩ := Prod.mk.inj (ok_pure_inj hrun3)
-    subst hts
-    subst hs
-    -- the first part's checks hold: they are a prefix of the final ones
-    have hpre := kr_delta op es (es.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" }
-      s1 ts2 s2 h2
-    have hreq1 : ∀ b ∈ s1.requires, b.1.le b.2 = true := fun b hb' => hreq b (hpre.subset hb')
-    obtain ⟨hU1, hne1⟩ := fwdHypPrim_sound hr hb hes h1 hreq1
-    obtain ⟨m1, hm1⟩ := hne1 hnc
-    have hUS := hd es hes s1 ts2 s2 h2
-    have hle : ∀ t ∈ ts1 ++ ts2, ∀ x, get t x ≤ get e x := le_maxList hmax
-    have hb1 : Upper A r qb e :=
-      upper_mono hr (hU1 m1 hm1) (get_maxList_le_of hm1 fun t ht => hle t (List.mem_append_left _ ht))
-    have hb2 : Upper A r qg e := by
-      cases ts2 with
-      | nil =>
-        obtain ⟨C, hC⟩ := hUS
-        exact ⟨0, fun N hN => by simpa using hC N hN⟩
-      | cons t2 ts2' =>
-        obtain ⟨m2, hm2⟩ : ∃ m2, maxList (t2 :: ts2') = some m2 := ⟨_, rfl⟩
-        exact upper_mono hr (upper_of_upperSum hr hUS hm2)
-          (get_maxList_le_of hm2 fun t ht => hle t (List.mem_append_right _ ht))
-    exact upper_of_le_add hb1 hb2 h0.1 h0.2 K hid
-
-/-- **Forward graph soundness from the claims.** In a graph whose every op has its per-op hypotheses (`FwdHyp`: its
-    claim on the actual quantities, its parameters' and sizes' scales), and whose inputs have their scales, every
-    tensor's second moment has the scale the forward propagation computes, whenever propagation succeeds (every
-    rule applies and records no violated `require_le`). -/
-theorem forward_graph_sound_of_claims (hr : ∀ a, 0 ≤ r a) (q : Nat → ℝ → ℝ) (ops : List FOp) (env final : List Exp)
-    (h : propagate env (ops.map fun o => forwardNode o.op o.inputs o.p o.ctx) = some final)
-    (henv : ∀ i (hi : i < env.length), Upper A r (q i) env[i])
-    (hyp : ∀ k (hk : k < ops.length), FwdHyp A r ops[k].op ops[k].p ops[k].ctx (ops[k].inputs.map q)
-      (q (env.length + k))) :
-    ∀ i (hi : i < final.length), Upper A r (q i) final[i] := by
-  refine graph_sound q _ env final h henv fun k hk => ?_
-  simp only [List.length_map] at hk
-  simp only [List.getElem_map]
-  exact forwardNode_localSound hr (hyp k hk) _
 
 end TensorEngine.Rules

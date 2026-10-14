@@ -11,7 +11,6 @@
 
    A per-coordinate gain commutes with sign flips but not with permutations: its diagonal need not be constant. -/
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

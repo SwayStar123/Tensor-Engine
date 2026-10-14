@@ -1,9 +1,9 @@
 # Done
-- **Lean incremental rebuilds (2026-10-13, P0.12).** Modules import what their declarations use; the rule model is
-  split by rule (`Rules/{Op,Parse,Gains,Read,Forward,Delta,Backward,Model}.lean`) with one generated coefficient
-  module per claim; 61 mixed proof files are split by dependence (`docs/formalization.md`). Rebuild sizes: generated
-  area file max 347 → 103 (mean per claim 46 → 13), `Rules/Model.lean` 228 → 68, `Forward` / `Delta` 80,
-  `Backward` 65; `tests/test_lean_import_graph.py` budgets them.
+- **Lean incremental rebuilds (2026-10-14, P0.12).** Modules import exactly what their declarations use
+  (`tools/lean_imports.py`, checked by a Lean test); the rule model is split by rule with one generated coefficient
+  module per claim; 64 mixed proof files are split by dependence (`docs/formalization.md`). Rebuild sizes, modules
+  (CPU s): generated area max 347 → 103, mean per claim 46 → 13 (468 → 98 s); `Rules/Model.lean` 228 → 63
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 132; statements unchanged.
 
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).

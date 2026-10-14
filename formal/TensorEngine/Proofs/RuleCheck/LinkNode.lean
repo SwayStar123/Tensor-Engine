@@ -10,7 +10,7 @@ import TensorEngine.Proofs.RuleCheck.Link5
 import TensorEngine.Proofs.RuleCheck.Link7Claims
 import TensorEngine.Proofs.RuleCheck.Link7Rule
 import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
-import TensorEngine.Proofs.RuleCheck.Sweep
+import TensorEngine.Proofs.RuleCheck.SweepHyp
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

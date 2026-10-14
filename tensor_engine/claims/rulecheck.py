@@ -14,7 +14,8 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RuleCheck.Sweep", "TensorEngine.Proofs.RuleCheck.WitnessGrown")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RuleCheck.SweepHyp", "TensorEngine.Proofs.RuleCheck.WitnessGrown",
+                                 "TensorEngine.Rules.Sweep")
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",

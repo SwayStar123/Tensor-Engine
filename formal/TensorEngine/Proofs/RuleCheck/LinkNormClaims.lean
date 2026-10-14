@@ -1,6 +1,5 @@
 /- The part of `Proofs/RuleCheck/LinkNorm.lean` with the results that use proven claims. -/
 import TensorEngine.Proofs.Norm
-import TensorEngine.OpsReal.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -645,12 +645,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 12. **Test runtime follow-up.** Re-measure the full Windows `pytest -n 4` suite after the exact-evaluation cache. The
     rulecheck corpus still takes 325.52 s to build locally when uncached, and real sampled-walk refinement takes 174.08 s;
     profile and reduce those engine costs without caching mutable objects or replacing call-history probes with expected results.
-    Lean incremental cost, remaining (`docs/done.md` 2026-10-13): a forward or delta rule edit rebuilds 80 modules, as
-    every whole-graph theorem is stated about `forwardPrim` / `delta` through the sweep; isolating one rule needs
-    per-rule statements. `Rules.Exp`, `Rules.Claim`, `Rules.Op`, `Ops`, `OpsReal` stay hubs (used by 160-850 modules).
-    Import minimisation by declaration usage misses rfl `@[simp]` lemmas and unused simp arguments (no trace in proof
-    terms) and must keep Mathlib's load order (`docs/formalization.md`): check both when splitting files. Per-claim generated statement files measured no mean gain over per-area
-    ones (11.7 vs 11.4 modules) for 511 more Mathlib-importing modules (about +25% full-build CPU).
+    Lean incremental cost, remaining (`docs/done.md` 2026-10-14): a `delta` edit rebuilds 84 modules (2.7x), as
+    `forward` calls `delta` and every whole-graph theorem is stated about `forward`; isolating it needs per-rule
+    statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs (160-850 modules; `Ops` is used by 589 at
+    declaration level). Per-claim generated statement files measured no gain over per-area ones (11.7 vs 11.4 modules)
+    for 511 more Mathlib-importing modules (about +25% full-build CPU).
 
 ## P1 — the lr-free recipe
 

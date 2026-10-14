@@ -59,6 +59,7 @@ OpsReal/Norm.lean
 OpsReal/Updates.lean
 Proofs/ActLower/Pointwise.lean
 Proofs/AdamBatch/Net.lean
+Proofs/AdamBatch/SpanDeriv.lean
 Proofs/AdamPositions/Defs.lean
 Proofs/AdamPositions/General.lean
 Proofs/AdamPositions/Model.lean

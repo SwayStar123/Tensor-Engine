@@ -3,6 +3,7 @@
 import Mathlib
 import TensorEngine.Ops.Attention
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.Norm
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Limits.Defs
 

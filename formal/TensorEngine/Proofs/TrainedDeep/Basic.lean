@@ -2,7 +2,8 @@
    depth sum by Cauchy–Schwarz), the executed RMS norm (output at most 1, Lipschitz with constant 2/√ε for ε > 0),
    relu (1-Lipschitz), a matrix with bounded entries (Adam's step and grown part) acting on any vector, and the discrete
    Gronwall inequality in sum form. -/
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Ops.Elementwise
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

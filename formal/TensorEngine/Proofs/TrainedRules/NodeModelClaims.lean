@@ -1,6 +1,6 @@
 /- The part of `Proofs/TrainedRules/Node.lean` with the results that evaluate the rule model, from proven claims. -/
 import TensorEngine.Proofs.RuleCheck.Link7Rule
-import TensorEngine.Proofs.RuleCheck.Sweep
+import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Proofs.TrainedRules.Gain
 import TensorEngine.Proofs.TrainedRules.LinearNode
 import TensorEngine.Proofs.TrainedRules.Node

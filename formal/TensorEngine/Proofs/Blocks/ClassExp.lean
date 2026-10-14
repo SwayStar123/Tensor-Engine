@@ -8,7 +8,6 @@ import TensorEngine.Proofs.Blocks.ClassZdot
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Composition3.ReuseMoments
-import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
