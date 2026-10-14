@@ -579,13 +579,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
        Open: derive and expose structural capture, persistence across updates and transported depth-coherence obligations.
-    9. **Fixed-filter and asymmetric-noise batch / duration outputs** (external, `adam_clock_rule.md` eighth and ninth
-       follow-ups; extends P0.10.6). Fixed-coefficient Muon, Lion and momentum sign in centred weak noise: η, λ ∝ √(B/D);
-       signal-dominated fixed coefficients or horizon memory: η ∝ B/D, λ ∝ 1. Fixed-β Adam: state the centring condition
-       (B ≫ √D for a skewed token law) and report a biased drift instead of another exponent. Slow momentum: an
-       augmented (OU) state, not a parameter diffusion. ε crossover: branch on J/√Γ. Each rule carries its corrector
-       status. Validation: the skew statistic E[d²(m − m′)]/s_B³ from two independent half-batches plus an independent
-       second-batch mean, and on the GPU the B^0.64 / B^0.28 signatures a true 0.36 batch exponent would need.
+    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
+       measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
+       E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
+       signatures required by a true 0.36 batch exponent.
     10. **CompleteP α = ½ comparison** (after P0.1's `deep_alpha_half` correction). Add a source-anchored CompleteP
         reference (`docs/papers/completep.md`) to `tests/references.py` for both α columns and record each disagreement
         with its cause. Known: for hidden weights at α = ½ the engine keeps lr·wd constant (lr ∝ L^−½ n^−1,

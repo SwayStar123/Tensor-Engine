@@ -1,4 +1,9 @@
 # Done
+- **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
+  solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
+  undetermined. Exports also carry skew-drift, slow-OU and corrector diagnostics, and `anytime` rejects undetermined
+  rules.
+
 - **P0.10.3 spatial pooling (2026-10-13).** Fixed-count pools have scale/parity rules and native value/gradient checks;
   TP physical layouts cover averages and max pools with batched unique-leading-winner validation; tied winners reject.
 

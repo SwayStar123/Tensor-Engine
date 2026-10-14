@@ -112,7 +112,7 @@ class Optimizer:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
         if self.normalises_after_filter(param, geometry):
-            assumptions += (POST_FILTER_NORMALISATION_FIXED_BETA,)
+            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
@@ -434,9 +434,8 @@ class Elementwise(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
         object.__setattr__(self, "memory_class", memory)
-        if not self.damped and memory is not MemoryClass.FIXED:
-            raise ValueError(f"transform {self.name} cannot use {memory.value} memory; "
-                             "post-filter normalisers require fixed")
+        if not self.damped and memory is MemoryClass.HYBRID:
+            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
 
     @property
     def output_homogeneity(self):
@@ -578,10 +577,10 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
     "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
-POST_FILTER_NORMALISATION_FIXED_BETA = Stated(
-    "post-filter normalisation requires fixed beta",
-    "For updates normalised after their momentum filter, beta stays at its base value on the batch and duration "
-    "axes. Their batch/duration factors require the transform's own centred stationary averaged response and "
+POST_FILTER_NORMALISATION_MEMORY = Stated(
+    "post-filter normalisation memory class",
+    "Updates normalised after their momentum filter use the transform's declared fixed or horizon memory. "
+    "Their batch/duration factors require the transform's own centred stationary averaged response and "
     "integrated covariance, which are not derived here; Adam's centred-response condition does not transfer, "
     "and a sign update has zero susceptibility for Rademacher noise.")
 
@@ -629,14 +628,20 @@ class Orthogonal(Transform):
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
+    memory_class: MemoryClass = MemoryClass.FIXED
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
-    memory_class = MemoryClass.FIXED
     output_homogeneity = (0, 0)
     damping_homogeneity = (1, 0)
 
     def __post_init__(self):
+        try:
+            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
+        except ValueError:
+            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
+        if self.memory_class is MemoryClass.HYBRID:
+            raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
