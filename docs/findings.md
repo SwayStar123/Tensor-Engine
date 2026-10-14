@@ -125,9 +125,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-14)
 
-Under Muon or HyperP, a router whose expert count and input width grow together has a vanishing trained score scale,
-although either coordinate axis alone is nondegenerate; whether real MoE gradients realize the assumed alignment is
-unverified.
+Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
+input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
+is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
+settle at it). Whether real MoE gradients realize the assumed alignment is unverified.
 
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
