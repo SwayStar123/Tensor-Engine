@@ -80,7 +80,7 @@ class Norm(Primitive):
         elif x_exact == ONE:
             change = gain + dx
         else:
-            change = gain   # LP with an input not at unit scale: use the saturated bound
+            change = ctx.minimum(op, gain + dx - x_exact, gain)
         return rules._keep(change, p.mu if p else None)
 
     def backward(self, op, xs, g, p, factor, a):

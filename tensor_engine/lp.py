@@ -69,6 +69,7 @@ class SearchCertificate:
     tree: SearchNode
     result: list[Fraction] | None
     levels: list[Fraction] = field(default_factory=list)
+    weights: dict[str, Fraction] = field(default_factory=dict)
 
     @property
     def point(self) -> list[Fraction]:

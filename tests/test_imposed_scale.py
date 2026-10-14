@@ -107,6 +107,28 @@ def test_normalized_residual_imposed_scale_rejects_step_init():
         derive_for(graph, ADAM, init={"step_attn": HALF})
 
 
+def test_normalized_residual_half_scale_uses_saturated_change_piece():
+    derivation = derive_for(deep_transformer(branch_scale=HALF, stream="normalized"), ADAM)
+    rules = parameterize(derivation, ADAM)
+    for name in ("step_attn", "step_mlp"):
+        assert rules[name].init_std == Mono.of()
+        assert rules[name].lr == Mono.of(depth="-1/2")
+        assert rules[name].eps == Mono.of(depth="-1/2", width=-1)
+    for name in ("W_v", "W_o", "W_up", "W_down"):
+        assert rules[name].init_std == Mono.of(width="-1/2")
+        assert rules[name].lr == Mono.of(depth="-1/2", width=-1)
+        assert rules[name].eps == Mono.of(depth="-1/2", width=-1)
+
+
+def test_normalized_stream_transport_is_structural_and_parameter_visible():
+    normalized = derive_for(deep_transformer(stream="normalized"), ADAM)
+    plain = derive_for(deep_transformer(), ADAM)
+    assumption = next(item for item in normalized.stated if item.name == "normalised-stream transport")
+    assert all(assumption in rule.assumes for rule in parameterize(normalized, ADAM).values())
+    assert all(item.name != assumption.name for item in plain.stated)
+    assert all(assumption not in rule.assumes for rule in parameterize(plain, ADAM).values())
+
+
 def _additive_branch_graph():
     graph = Graph()
     model = graph.dim("model")

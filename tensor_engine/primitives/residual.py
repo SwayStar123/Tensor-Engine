@@ -8,7 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import DEPTH_COHERENCE, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -55,11 +55,12 @@ class Residual(Primitive):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         # the renormalisation divides by sqrt(ms + eps)
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
-        return depth + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
+        return depth + ((NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ())
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         if _normalized(op):
+            ctx.require_le(p.sigma, ONE, f"learned step of {op.output.name} is O(1) at init")
             return NORMALIZED_RESIDUAL_FORWARD.exponent()     # renormalised to unit RMS after every block
         # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD).
         # The stream at a typical layer must not be dominated by them.
