@@ -271,9 +271,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
-          normalisation fixes it); α = ½ (external, tenth follow-up: the changing Q/K/V/O and gains contribute an
-          O(1/L) input-normalised Gram pathwise; what remains is the initial map on the actual moved inputs,
-          ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init); a positive executed stream-displacement
+          normalisation fixes it); α = ½, reduced in Lean to three hypotheses on the executed network
+          (`prenorm_transformer_alpha_half_reduction`): (a) the prefix bound k² mxs(Σ_{j<J} Q_j) ≤ (K0/L) Σ_{j<J} mxs s_j
+          for the init sublayers on the moved inputs, unproved for gradient histories (measured flat on the shipped
+          path, findings 2026-10-14; the λ_max(B) ≤ K/L certificate is not the target, `alpha_half_certificate_depth`);
+          (b) remainders after γ Q_j with k² L² R = O(1) (needs the sublayers' second-order smoothness and O(L^-½) steps;
+          the engine's α = ½ decay moves every weight by an O(1) fraction, a multiple of Q_j only for W_o, W_v);
+          (c) O(1) own-change depth sums (coherent only for O(L^-½) steps; decaying W_o, W_down by one P adds
+          (P - 1)(x_j - x_0), so it needs the init-forward bound); a positive executed stream-displacement
           witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
           and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;

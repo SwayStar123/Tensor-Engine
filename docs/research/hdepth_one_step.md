@@ -239,6 +239,15 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   κ_P = O(1) is stronger than stability needs: a zero-O-init example has κ_P = Θ(L) with λ_max(B) = O(1/L).
 - Float64 (n = 256, T = 4, nonzero Gaussian init): κ_P ≤ 1.49 and L·λ_max(B) ≤ 1.53 up to L = 128, with and without
   QK-norm.
+- **Checked here (2026-10-14).** The certificate is not depth-uniform at fixed size: B has rank ≤ T n, so λ_max(B) ≥
+  tr B/(T n) and a non-lazy stack meets λ_max(B) ≤ K/L only up to L ≤ K T n / tr B (Lean `alpha_half_certificate_depth`).
+  The recursion needs only the prefix bound on the realised weights, k² mxs(Σ_{j<J} Q_j) ≤ (K0/L) Σ_{j<J} mxs s_j; with
+  it, remainders after γ Q_j (γ = 1 without decay) with k² L² R = O(1) and O(1) own-change depth sums, the exact
+  transformer's displacement is depth-uniform (Lean `prenorm_transformer_alpha_half_reduction`). The E_j claim is not
+  checked, and fails as stated under the engine's α = ½ decay (lr·wd depth-independent): decaying W_o, W_v alone by
+  P_o, P_v adds exactly (P_o P_v − 1) Q_j (covered by γ), but the decay of W_q, W_k and the norm gain is O(1) and not a
+  multiple of Q_j. The Gaussian-init prefix bound stays unproved; shipped-path float64 finds no growth (findings
+  2026-10-14).
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 

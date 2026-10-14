@@ -9,6 +9,7 @@ import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
 import TensorEngine.Proofs.TrainedStack.WitnessGain
+import TensorEngine.Proofs.TrainedStack.HalfStack
 open MeasureTheory
 open ProbabilityTheory
 
@@ -240,7 +241,7 @@ def prenorm_gain_trained_nonvacuous_identity : Prop :=
             + (Rules.TrainedDeep.Witness.Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (Rules.TrainedDeep.Witness.n N + Rules.TrainedDeep.Witness.m N)))
             + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (Rules.TrainedDeep.Witness.n N + Rules.TrainedDeep.Witness.d3 N))))
 
-/-- Deterministic, pointwise (one draw, one width). SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s (carried in the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, prop); the stream obeys x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the largest token mean square (the prefix maximum at the last position). The FOUR POINTWISE BOUNDS of sublayer l along the realised trajectory (`SubOK`): mxs b <= F, mxs db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound mxs db_P <= Λ mxs s. Statement: (1) the stream's change through L sublayers obeys the discrete Gronwall inequality with the COHERENT depth sums (Cauchy-Schwarz, every channel, no orthogonality): if every sublayer l < L satisfies its four bounds whenever the stream's changes before it are all at most S0, and (4 mxs s_0 + 4 c2) exp(4 c1) <= S0 with c1 >= k² L² Λ and c2 >= k² L² (U0 + U1), then mxs s_j <= (4 mxs s_0 + 4 c2) exp(4 c1) for every j <= L: uniform in the depth when k² L² = O(1) (alpha = 1: k = c/L) and the constants are O(1). (2) the base-point stream stays bounded, mxs x_j <= 2 mxs x_0 + 2 k² L² F, when the output bound holds. alpha = 1/2 is not covered (it needs the incoherence of the propagated changes).
+/-- Deterministic, pointwise (one draw, one width). SUBLAYER STACK on T tokens of width n (`Sub`, `substate`): a sublayer maps the stream x and the stream's change s (carried in the prop channel) to its output b(x) and the three channels of its change db(x, s) (shared, local, prop); the stream obeys x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k (db_l,S + db_l,L + db_l,P)(x_l, s_l), as in `PNNet.state`. The norm `mxs` is the largest token mean square (the prefix maximum at the last position). The FOUR POINTWISE BOUNDS of sublayer l along the realised trajectory (`SubOK`): mxs b <= F, mxs db_S <= U0, mxs db_L <= U1 and the prop channel's LIPSCHITZ bound mxs db_P <= Λ mxs s. Statement: (1) the stream's change through L sublayers obeys the discrete Gronwall inequality with the COHERENT depth sums (Cauchy-Schwarz, every channel, no orthogonality): if every sublayer l < L satisfies its four bounds whenever the stream's changes before it are all at most S0, and (4 mxs s_0 + 4 c2) exp(4 c1) <= S0 with c1 >= k² L² Λ and c2 >= k² L² (U0 + U1), then mxs s_j <= (4 mxs s_0 + 4 c2) exp(4 c1) for every j <= L: uniform in the depth when k² L² = O(1) (alpha = 1: k = c/L) and the constants are O(1). (2) the base-point stream stays bounded, mxs x_j <= 2 mxs x_0 + 2 k² L² F, when the output bound holds. alpha = 1/2 is not covered (it needs the incoherence of the propagated changes, `prenorm_transformer_alpha_half_reduction`).
     Used by: the depth recursion of the residual rules (`rules._residual_delta`, solve's stream loop) for a stack whose blocks are ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth (the tied reading of the stated `rules.depth_coherence` policy, the worst case, exact at alpha = 1). -/
 def substack_stream_bound_identity : Prop :=
   (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ S0 c1 c2 : ℝ) (L : ℕ),
@@ -341,5 +342,35 @@ def substack_nonvacuous_identity : Prop :=
   ∀ (T n L : ℕ), 0 < L → ∀ (eps : ℝ), 0 < eps → ∀ (c : ℝ) (x0 s0 : Fin T → Fin n → ℝ), ∀ j ≤ L,
     Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs (fun _ => Rules.TrainedDeep.normSub T n eps c) (1 / (L : ℝ)) x0 s0 j) ≤
       (4 * Rules.TrainedDeep.mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (4 / eps)))
+
+/-- Deterministic, one draw and input, the exact transformer `PNTf` (any training history). Over L exact sublayers with branch multiplier k, base stream x_l, change s_l (`subx`, `subs`), PREFIX incoherence of changes v_l with constant K (`Prefix`) is k² mxs(Σ_{l<j} v_l) <= (K/L) Σ_{l<j} mxs s_l for every j <= L. If the own channels' depth sums k² mxs(Σ db_S) + k² mxs(Σ db_L) are at most c2 at every partial depth, the INIT sublayers on the moved inputs, Q_l = out_l^init(x_l^trained) - out_l^init(x_l^init), are prefix-incoherent with K0, and every sublayer's remainder (its prop change minus γ Q_l, γ a scalar shared by the sublayers: 1 without decay) obeys mxs <= R mxs s_l with k² L² R <= KE, then the trained stream's displacement is at most (4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded here: alpha = 1/2 holds whenever they are O(1). Open: Q_l's prefix bound for gradient histories; the remainder bound (R = O(1/L) needs the steps' O(L^-1/2) gains and second-order smoothness; under the engine's alpha = 1/2 decay, lr wd depth-independent, every weight moves by an O(1) fraction: decaying W_o, W_v alone by P_o, P_v adds exactly (P_o P_v - γ) Q_l, the decay of W_q, W_k and the norm gain is not a multiple of Q_l); the own sums (coherent only for steps O(L^-1/2); decaying the output matrices W_o, W_down alone by one P adds (P - 1) (x_j - x_0), the init stream's growth).
+    Used by: the independent reading of untied propagated changes (`rules.depth_coherence`, stated `assumptions.DEPTH_COHERENCE`) on `deep_transformer` at alpha = 1/2: the hypotheses that reading stands for on the exact transformer. -/
+def prenorm_transformer_alpha_half_reduction_identity : Prop :=
+  ∀ (Ω : ℝ → Type) (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (ω : Ω N)
+      (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ), 0 < L → ∀ (c2 γ K0 R KE : ℝ), 0 ≤ K0 → 0 ≤ R →
+    Mt.kres N ^ 2 * (L : ℝ) ^ 2 * R ≤ KE →
+    (∀ j ≤ L, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+        (Mt.emb false N ω X) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) j 0)
+      + Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+        (Mt.emb false N ω X) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) j 1) ≤ c2) →
+    Rules.TrainedDeep.Prefix (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
+      (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a)
+      (fun l i a => Mt.out false T N ω l (Mt.fwd true N ω X l) i a - Mt.out false T N ω l (Mt.fwd false N ω X l) i a)
+      L K0 →
+    (∀ l < L, Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.remProp (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
+        (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) γ l)
+      ≤ R * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X l i a - Mt.fwd false N ω X l i a)) →
+    ∀ j ≤ L, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
+      ≤ (4 * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) + 4 * c2)
+        * Real.exp (4 * (2 * γ ^ 2 * K0 + 2 * KE))
+
+/-- Deterministic. For L sequences u_l of T tokens of width n (u_l = Q_l / D_l, the input-normalised propagated changes, B_ij = <u_i, u_j> over all tokens and features), if every weighting obeys |Σ y_l u_l|² <= (K/L) Σ y_l² (lambda_max(B) <= K/L) and tr B = Σ |u_l|² >= β > 0, then L <= K T n / β (B has rank <= T n). A non-lazy stack (tr B of order one) meets the certificate at a fixed T n only up to depth O(T n).
+    Used by: which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L (`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width, the prefix bound of `prenorm_transformer_alpha_half_reduction` is the target. -/
+def alpha_half_certificate_depth_identity : Prop :=
+  ∀ (T n L : ℕ), 0 < L → ∀ (u : ℕ → Fin T → Fin n → ℝ) (K β : ℝ), 0 < β →
+    β ≤ ∑ l ∈ Finset.range L, Rules.TrainedDeep.fro T n (u l) →
+    (∀ y : ℕ → ℝ, Rules.TrainedDeep.fro T n (fun i a => ∑ l ∈ Finset.range L, y l * u l i a)
+      ≤ K / L * ∑ l ∈ Finset.range L, y l ^ 2) →
+    (L : ℝ) ≤ K * T * n / β
 
 end TensorEngine

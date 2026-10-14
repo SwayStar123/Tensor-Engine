@@ -7,6 +7,7 @@ import TensorEngine.Proofs.TrainedStack.GainThm
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 import TensorEngine.Proofs.TrainedStack.TfWitness
 import TensorEngine.Proofs.TrainedStack.SubWitness
+import TensorEngine.Proofs.TrainedStack.HalfStack
 
 open MeasureTheory ProbabilityTheory
 
@@ -87,5 +88,11 @@ theorem prenorm_transformer_hypotheses_satisfiable_identity_holds : prenorm_tran
 
 theorem substack_nonvacuous_identity_holds : substack_nonvacuous_identity :=
   fun T n L hL _ heps c x0 s0 => Rules.TrainedDeep.substack_normSub T n L hL heps c x0 s0
+
+theorem prenorm_transformer_alpha_half_reduction_identity_holds : prenorm_transformer_alpha_half_reduction_identity :=
+  fun _ _ _ _ _ _ Mt N ω _ X L hL _ _ _ _ _ hK0 hR0 hKE hown hQ hR => Mt.tf_trained_half_of N ω X L hL hK0 hR0 hKE hown hQ hR
+
+theorem alpha_half_certificate_depth_identity_holds : alpha_half_certificate_depth_identity :=
+  fun _ _ L hL u _ _ hβ htr hcert => Rules.TrainedDeep.certificate_depth_le L hL u hβ htr hcert
 
 end TensorEngine
