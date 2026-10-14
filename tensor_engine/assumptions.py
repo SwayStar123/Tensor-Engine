@@ -128,10 +128,9 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
-# a FLAT update's rank cap R that follows the positions each use's weight gradient sums over per step (P_eff, the
-# linear rule's ``positions``) instead of a fixed Mono: the rank of a gradient summed over P positions is at most P
-# (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`'s default)
-POSITIONS_RANK = "positions"
+# A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
+# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`).
+USES_RANK = "uses"
 
 
 @dataclass(frozen=True)
@@ -353,8 +352,8 @@ class Assumptions:
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
-        (R grows like each use's independent positions per step, the linear rule's ``positions``).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
+        (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
     depth_tied: output names of the residual ops whose block has the SAME weights at every layer
         (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
         coincide and their inputs are near-identical, so the L branch outputs, the propagated changes and the tied

@@ -90,7 +90,7 @@ def test_every_kind_is_modelled_or_listed():
 def test_frontier_calculus_transform_outputs_are_checked_or_listed():
     """Check the exponent-visible outputs supplied to the rule model, not just transform registration."""
     from tensor_engine import Mono
-    from tensor_engine.assumptions import POSITIONS_RANK, Structure
+    from tensor_engine.assumptions import USES_RANK, Structure
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import Balanced, UnitRMS
     from tests import rulecheck_differential_shared as differential
@@ -115,7 +115,7 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
 
     # Alternating row/column normalisation gives unit-RMS entries; its structural output preserves the declared cap.
     assert Balanced().entry(grad, width, width) == Mono()
-    assert Balanced().structure == Structure.FLAT and Balanced().cap == POSITIONS_RANK
+    assert Balanced().structure == Structure.FLAT and Balanced().cap == USES_RANK
     assert Balanced(rank="one").structure == Structure.ALIGNED and Balanced(rank="one").cap == Mono()
     assert Balanced(rank="full").structure == Structure.FLAT and Balanced(rank="full").cap is None
     assert Balanced(rank=width).structure == Structure.FLAT and Balanced(rank=width).cap == width

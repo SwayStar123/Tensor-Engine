@@ -113,15 +113,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
-     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' `positions`) and
+     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
      the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
      Open:
-     (a) decide whether the default becomes "auto". Flipping it turns every graph that does not declare `positions`
+     (a) decide whether the default becomes "auto". Flipping it turns every graph that does not declare `uses`
      (default ONE, the TP limit) into rank one, the opposite of real training (batch x sequence >> width), and
      changes the behaviour dump;
-     (b) add the hard count of uses as its own graph quantity (`Graph(uses=)`). Today `positions`, the Adam P_eff, is
-     read for both, and for strongly correlated uses (P_eff << K) `auto` under-estimates R. Have the torch frontend
-     set it from the traced batch x sequence;
      (c) the momentum horizon multiplies R by at most 1/(1 - momentum), an O(1) factor, not modelled;
      (d) at K ~ n, singular values below 0.0028 after normalisation are not lifted (the lifted fraction is 0.94, 0.91,
      0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;

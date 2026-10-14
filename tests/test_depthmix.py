@@ -16,10 +16,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
-from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, USES_RANK
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
-from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, _rank, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
 
 from .patching import patch_depth_coherence
@@ -57,6 +57,17 @@ def _small_stack(partial: bool = True):
     b = g.linear(x, d, "W")
     h = g.depth_read(s, "read", partial=b if partial else None)
     return g, s, b, h
+
+
+def test_depth_read_rank_sentinel_follows_hard_uses_not_effective_positions():
+    graph = Graph(positions=Mono.of(seq=1), uses=Mono.of(batch=1))
+    dim = graph.dim("d", width=1)
+    stack = graph.depth_stack(graph.input("x", dim), "stack")
+    op = graph.depth_read(stack, "read").producer
+    assumptions = Assumptions(update_ranks=(("read", USES_RANK),))
+    assert op.attrs["positions"] == Mono.of(seq=1)
+    assert op.attrs["uses"] == Mono.of(batch=1)
+    assert _rank(op, assumptions) == Mono.of(batch=1)
 
 
 @pytest.mark.parametrize("source", ["input", "stream", "residual", "read"])

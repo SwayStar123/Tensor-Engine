@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import (POSITIONS_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
+from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
                            GradientScale, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
@@ -61,7 +61,8 @@ class Linear(Primitive):
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None, over: tuple[Dim, ...] | None = None) -> Tensor:
+               positions: Mono | None = None, uses: Mono | None = None,
+               over: tuple[Dim, ...] | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -70,6 +71,7 @@ class Linear(Primitive):
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
         the graph's ``positions``).
+        ``uses``: the hard count of this parameter use (default: the graph's ``uses``).
         """
         out = as_dims(out)
         positions = graph.positions if positions is None else positions
@@ -79,10 +81,11 @@ class Linear(Primitive):
         prefix = x.dims[:-len(over)]
         for dim in prefix:
             positions += dim.size
+        uses = graph._parameter_uses(x, over, uses, name)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + p.out_dims, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions)
+                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
         p = graph.params[shared]
         if (p.out_dims, p.in_dims) == (out, over):
             transpose = False
@@ -91,16 +94,17 @@ class Linear(Primitive):
         else:
             raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {over} -> {out}")
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions)
+                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None) -> Tensor:
+             positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions)."""
         p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions)
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -337,7 +341,7 @@ def _backward_positions(op):
 
 
 def _rank(op, a):
-    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `POSITIONS_RANK`: this use's
-    positions, the rank of a gradient summed over them)."""
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `USES_RANK`: this use's
+    hard outer-product count, an unconditional bound on the rank of their sum)."""
     cap = dict(a.update_ranks).get(op.param.name)
-    return op.attrs.get("positions", ONE) if cap == POSITIONS_RANK else cap
+    return op.attrs.get("uses", ONE) if cap == USES_RANK else cap

@@ -31,7 +31,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import POSITIONS_RANK, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..assumptions import USES_RANK, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -68,7 +68,7 @@ def _structure(op, a):
 
 def _rank(op, a):
     cap = dict(a.update_ranks).get(op.param.name)
-    return op.attrs.get("positions", ONE) if cap == POSITIONS_RANK else cap
+    return op.attrs.get("uses", ONE) if cap == USES_RANK else cap
 
 
 class DepthRead(Primitive):
@@ -90,11 +90,11 @@ class DepthRead(Primitive):
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
-                   zero_init: bool = True, positions: Mono | None = None) -> Tensor:
+                   zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
         """A learned softmax mixture over the entries of the depth ``stack`` (and the in-block ``partial`` sum, one more
         source). ``query``: the pseudo-query's parameter name (default ``name``); ``zero_init``: start it at zero
         (exactly uniform weights at init, as AttnRes requires). ``positions``: P_eff of the query's gradient (default:
-        the graph's ``positions``)."""
+        the graph's ``positions``). ``uses`` is its hard per-step outer-product count (default: the graph's)."""
         try:
             start = stack_start(stack)
         except ValueError as error:
@@ -106,7 +106,8 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.positions if positions is None else positions)
+                         positions=graph.positions if positions is None else positions,
+                         uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -230,8 +231,10 @@ class DepthRead(Primitive):
         if query.param in builder.g.params:
             raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
         builder.record_param(query.param, builder.params[0][query.param])
+        feature_axes = tuple(i for i, axis in enumerate(stack.axes[:2] + stack.axes[3:]) if axis.role == "feat")
         t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,
-                                 query=query.param, zero_init=builder.is_zero(query.param))
+                                 query=query.param, zero_init=builder.is_zero(query.param),
+                                 uses=builder.parameter_uses(node.name, feature_axis=feature_axes))
         return Value(t, stack.axes[:2] + stack.axes[3:])
 
     def conformance_case(self):
