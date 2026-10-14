@@ -1124,13 +1124,15 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`)."""
     assumptions = resolve_assumptions(graph, assumptions)
-    return _derived_propagation(assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions))
+    return _derived_propagation(
+        assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, couplings=False),
+        final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions))
 
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-                 init: dict[str, Mono | str] | None, given: Assumptions) -> Derivation:
+                 init: dict[str, Mono | str] | None, given: Assumptions, couplings: bool = True) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
-    derivations of frozen weights start from."""
+    derivations of frozen weights start from. ``couplings``: also look for coupled rules (`_couplings`)."""
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     derived_with = (tuple(init_independent_of), dict(init or {}))
@@ -1175,7 +1177,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             certificates = _solve_certificates.get()
             start = len(certificates) if certificates is not None else 0
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                couplings=True, pinned_factors=pinned_factors)
+                                couplings=couplings, pinned_factors=pinned_factors)
             made = () if certificates is None else tuple({id(c): c for c in certificates[start:]}.values())
             _verify_sampled_rules(derivation, made)          # against the solves it made (not earlier ones)
             derivation = _at_returned_rules(graph, derivation)
@@ -1547,8 +1549,9 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
         for certificate in (certificate_list or [])[before:]:
-            if not certificate.infeasible:
-                _record_gradient_samples(certificate, graph, variables, evaluate_at, w)
+            if not certificate.infeasible and all(certificate.point[i] == solution[v] for i, v in enumerate(variables)
+                                                  if v.kind in RULE_KINDS):
+                _record_gradient_samples(certificate, graph, variables, evaluate_at, w, d)
         return solution
 
     def product(v, w):
@@ -1644,10 +1647,13 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
     return envelopes, sampled, unchecked
 
 
-def _record_gradient_samples(certificate, graph, variables, evaluate_at, w) -> None:
-    """Record each gradient's exact evaluation at the certificate's point along ``w``, with that point and an evaluator
-    `_verify_sampled_rules` re-runs on it: a returned gradient rule is checked against these samples."""
-    cache = {}
+RULE_KINDS = ("sigma", "mu", "alpha")
+
+
+def _record_gradient_samples(certificate, graph, variables, evaluate_at, w, evaluated) -> None:
+    """Record each gradient's exact evaluation at the certificate's point along ``w`` (``evaluated``: the ray solve's
+    evaluation, whose rules the point takes), with that point and an evaluator `_verify_gradients` re-runs on it."""
+    cache = {tuple(certificate.point): evaluated}
 
     def evaluate_sample(label, point):
         key = tuple(point)
@@ -1740,7 +1746,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
-def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -1753,53 +1759,60 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
     larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
-    depend on it)."""
+    depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
+    the fixed point of the cheaper ``step``, whose shares it re-checks."""
+    final = final or step
     if assumptions.propagation is not None:
-        return step(assumptions)
+        return final(assumptions)
 
     from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
-    shares = start if start is not None else Propagation()
-    seen = []
-    trail = []
-    weight = Fraction(1)
-    why, derivation = None, None
-    for _ in range(MAX_FIXED_POINT_ITERATIONS):
-        try:
-            derivation = step(replace(assumptions, propagation=shares))
-        except ScaleTooComplex as error:
-            if shares == Propagation():
-                raise
-            why = f"are not derived ({error})"
-            break
-        if not derivation.settled:               # shares read off an unsettled evaluation would be meaningless
-            if shares == Propagation():
-                why = "are not derived: the residual streams did not settle"
-                break
-            shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
-            continue
-        try:
-            derived = derive_propagation(derivation)
-            if derived == shares:
-                return derivation
-            if derived in seen and weight == 1:      # revisiting a state: oscillating
-                weight = Fraction(1, 2)
-                trail = []                           # the damped iterates start here
-            seen.append(shares)
-            trail.append(shares)
-            if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, check it
-                limit = extrapolate_propagation(trail)
-                if limit is not None:
-                    derivation = step(replace(assumptions, propagation=limit))
-                    if derive_propagation(derivation) == limit:
-                        return derivation
-        except ScaleTooComplex as error:
-            why = f"are not derived ({error})"
-            break
-        shares = damp_propagation(shares, derived, weight)
+
+    def iterate(step, shares):
+        """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
+        seen, trail, weight, derivation = [], [], Fraction(1), None
+        for _ in range(MAX_FIXED_POINT_ITERATIONS):
+            try:
+                derivation = step(replace(assumptions, propagation=shares))
+            except ScaleTooComplex as error:
+                if shares == Propagation():
+                    raise
+                return derivation, f"are not derived ({error})"
+            if not derivation.settled:               # shares read off an unsettled evaluation would be meaningless
+                if shares == Propagation():
+                    return derivation, "are not derived: the residual streams did not settle"
+                shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
+                continue
+            try:
+                derived = derive_propagation(derivation)
+                if derived == shares:
+                    return derivation, None
+                if derived in seen and weight == 1:      # revisiting a state: oscillating
+                    weight = Fraction(1, 2)
+                    trail = []                           # the damped iterates start here
+                seen.append(shares)
+                trail.append(shares)
+                if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, check it
+                    limit = extrapolate_propagation(trail)
+                    if limit is not None:
+                        derivation = step(replace(assumptions, propagation=limit))
+                        if derive_propagation(derivation) == limit:
+                            return derivation, None
+            except ScaleTooComplex as error:
+                return derivation, f"are not derived ({error})"
+            shares = damp_propagation(shares, derived, weight)
+        return derivation, f"did not settle ({shares})"
+
+    start = start if start is not None else Propagation()
+    derivation, why = iterate(step, start)
+    if step is not final:
+        if why is None:          # the returned rules' shares, from the cheaper step's fixed point
+            derivation, why = iterate(final, derivation.assumptions.propagation)
+        if why is not None:
+            derivation, why = iterate(final, start)
     if why is None:
-        why = f"did not settle ({shares})"
+        return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = step(replace(assumptions, propagation=Propagation()))
+        derivation = final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
                              "operator-norm bound)")
     return derivation

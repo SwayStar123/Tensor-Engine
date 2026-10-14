@@ -121,10 +121,11 @@ def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
     original = solver._verify_gradients
 
     def corrupt(derivation, certificates):
-        certificate = next(c for c in certificates if c.samples and solver._reproduces(derivation, c))
-        label = next(iter(certificate.samples))
-        certificate.samples[label] += 1
-        certificate.sample_inputs[label][0] += 1
+        sampled = [c for c in certificates if c.samples and solver._reproduces(derivation, c)]
+        for certificate in sampled[:1]:          # the coupled pass's solves (the passes before it record none)
+            label = next(iter(certificate.samples))
+            certificate.samples[label] += 1
+            certificate.sample_inputs[label][0] += 1
         return original(derivation, certificates)
 
     monkeypatch.setattr(solver, "_verify_gradients", corrupt)
