@@ -1614,7 +1614,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
-    maps of exponents, whose slopes are -1). ``start``: the shares to begin from
+    maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
+    larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it)."""
     if assumptions.propagation is not None:
@@ -1642,8 +1643,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if derive_propagation(derivation) == limit:
                     return derivation
         shares = damp_propagation(shares, derived, weight)
-    raise DerivationError(f"the built shares of the changes did not reach a fixed point within "
-                          f"{MAX_FIXED_POINT_ITERATIONS} rounds; last state: {shares}")
+    derivation = step(replace(assumptions, propagation=Propagation()))
+    derivation.issues.append(f"the built shares of the changes did not settle ({shares}): read as the whole change "
+                             "built (the operator-norm bound)")
+    return derivation
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
@@ -1679,8 +1682,9 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             break
         streams = updated
     else:
-        raise DerivationError(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
-                              f"sweeps; last state: {updated}")
+        # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
+        ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                          f"sweeps; last state: {updated}")
     return ctx, fwd, change, streams
 
 
@@ -2035,8 +2039,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         if updated == streams:
             return grad, centered
         streams = updated
-    raise DerivationError(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
-                          f"sweeps; last state: {streams}")
+    ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps; "
+                      f"last state: {streams}")
+    return grad, centered
 
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,

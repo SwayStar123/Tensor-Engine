@@ -167,7 +167,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert calls[0] == Propagation() and len(calls) <= 5
 
 
-def test_shares_that_never_settle_are_an_error_with_the_last_state(monkeypatch):
+def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):
     from tensor_engine import provenance
     n = [0]
 
@@ -176,8 +176,9 @@ def test_shares_that_never_settle_are_an_error_with_the_last_state(monkeypatch):
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
     monkeypatch.setattr(provenance, "derive_propagation", implied)
     step, _ = _step(None)
-    with pytest.raises(solve.DerivationError, match=r"built shares.*last state:.*u"):
-        solve._derived_propagation(Assumptions(), step)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation()
+    assert any("did not settle" in i for i in result.issues)
 
 
 def test_derive_propagation_lists_only_non_default_shares():

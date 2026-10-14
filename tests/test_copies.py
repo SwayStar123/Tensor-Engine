@@ -192,15 +192,15 @@ def test_trained_copy_deviation_nonconvergence_is_an_error(monkeypatch):
     with pytest.raises(DerivationError, match=r"copies\.onset:.*did not reach a fixed point"):
         copies.onset(d.graph, d, ADAM, linear_steps=True)
 
-def test_stream_change_nonconvergence_is_an_error(monkeypatch):
+def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, {"stream": ONE}))
-    with pytest.raises(DerivationError, match=r"stream changes.*last state:.*stream"):
-        solve._sweep_changes(graph, {}, solve.Assumptions(), {}, None, {})
+    ctx = solve._sweep_changes(graph, {}, solve.Assumptions(), {}, None, {})[0]
+    assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 
 
-def test_centered_backward_nonconvergence_is_an_error(monkeypatch):
+def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     graph = conformance_graph()
     stream_output = next(op.output for op in graph.ops if solve._in_stream(op))
     grad = {op.output: None for op in graph.ops}
@@ -208,8 +208,8 @@ def test_centered_backward_nonconvergence_is_an_error(monkeypatch):
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered))
     ctx = solve._EvalContext(solve.Assumptions(), {})
-    with pytest.raises(DerivationError, match=r"stream gradients.*last state:.*copies"):
-        solve._backward(graph, {}, {}, ctx)
+    solve._backward(graph, {}, {}, ctx)
+    assert any("stream gradients did not reach a fixed point" in issue and "copies" in issue for issue in ctx.issues)
 
 
 def test_stream_noise_nonconvergence_is_an_error(monkeypatch):
