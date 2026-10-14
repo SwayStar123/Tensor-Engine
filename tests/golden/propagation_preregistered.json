@@ -2,7 +2,12 @@
  "derived": {
   "deepseek_v4/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: sinkhorn sinkhorn reads its input blocks.0.csa.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_1 reads its input blocks.0.moe1.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_2 reads its input blocks.0.hca.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_3 reads its input blocks.0.moe2.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there"
+    ],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -530,8 +535,12 @@
   "deepseek_v4/muon": {
    "engine": {
     "issues": [
-     "degenerate: blocks.0.moe1.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.moe2.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+     "degenerate: sinkhorn sinkhorn reads its input blocks.0.csa.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_1 reads its input blocks.0.moe1.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: act sqrt_softplus reads its input blocks.0.moe1.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: sinkhorn sinkhorn_2 reads its input blocks.0.hca.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_3 reads its input blocks.0.moe2.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: act sqrt_softplus_1 reads its input blocks.0.moe2.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
      "blocks.0.csa.body.ape": [
@@ -1059,7 +1068,12 @@
   },
   "deepseek_v41/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: sinkhorn sinkhorn reads its input enc.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_1 reads its input enc.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_2 reads its input dec.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+     "degenerate: sinkhorn sinkhorn_3 reads its input dec.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there"
+    ],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1599,8 +1613,12 @@
   "deepseek_v41/muon": {
    "engine": {
     "issues": [
-     "degenerate: enc.0.moe.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: dec.0.moe.body.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+     "degenerate: sinkhorn sinkhorn reads its input enc.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: sinkhorn sinkhorn_1 reads its input enc.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
+     "degenerate: act sqrt_softplus reads its input enc.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: sinkhorn sinkhorn_2 reads its input dec.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+     "degenerate: sinkhorn sinkhorn_3 reads its input dec.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
+     "degenerate: act sqrt_softplus_1 reads its input dec.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
      "collapse.alpha": [
@@ -3435,10 +3453,10 @@
   "kimi_k3/muon": {
    "engine": {
     "issues": [
-     "degenerate: blocks.0.layers.0.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.1.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.2.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.3.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+     "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
@@ -4800,10 +4818,10 @@
   "kimi_k3_residual/muon": {
    "engine": {
     "issues": [
-     "degenerate: blocks.0.layers.0.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.1.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.2.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime",
-     "degenerate: blocks.0.layers.3.moe.router.weight vanishes in training on the ray experts=1, width=1 (init scale or change max(experts^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"
+     "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
