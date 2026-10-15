@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable
 
 from .assumptions import GradientScale, Propagation, Stated
-from .exponents import Mono, mono_max
+from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -342,10 +342,9 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
         for p, value in after.items():
             bound = steady["update"][p]
             if value is not None and bound is not None and not value.le(bound):
-                excess = sorted(axis for axis in value.axes | bound.axes if value.get(axis) > bound.get(axis))
                 raise RuntimeError(
                     f"orders: transient update order for parameter {p} exceeds its steady bound "
-                    f"on {', '.join(excess)}: {value} > {bound}"
+                    f"on the ray {ray_label(witness(value, bound))}: {value} > {bound}"
                 )
         if k > fixed_start:
             if after == grown:                        # step k + 1 reads the state step k read

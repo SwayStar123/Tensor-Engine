@@ -24,9 +24,11 @@ def test_width_rules_do_not_depend_on_sequence_length():
 
 def test_static_unit_scaling_of_attention_costs_learning():
     """Forcing unit-scale attention output with a static factor needs T^(beta/2), which makes the
-    attention pattern, the values and everything feeding them lazy by T^(-beta/2)."""
+    attention pattern, the values and everything feeding them lazy by T^(-beta/2); the scores stay in the softmax's
+    linear regime along seq (reported)."""
     d = derive(attention_block("scaled", unit=True))
-    assert d.issues == []
+    assert d.issues == ["degenerate: scores vanishes in training along seq (init scale or change seq^(-1/2)), but the "
+                        "op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
     assert d.factors["attn_scale"] == T("1/2")
     lazy = d.lazy()
     assert {"probs", "W_v", "embed"} <= set(lazy)

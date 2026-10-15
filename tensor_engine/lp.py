@@ -111,7 +111,7 @@ def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns
     return solution
 
 
-def _combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
+def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
     result: dict[int, Fraction] = {}
     for r, multiplier in dual.items():
         for i, coefficient in rows[r][0].items():
@@ -126,7 +126,7 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
             for r, value in enumerate(multipliers) if value > TOL}
 
     def residual(candidate):
-        combined = _combination(rows, candidate)
+        combined = combination(rows, candidate)
         combined[target] = combined.get(target, Fraction(0)) - 1
         return {i: value for i, value in combined.items() if i not in fixed and value}
 
@@ -218,7 +218,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     if certificate.pin_values != expected_pins:
         problems.append("certificate pin values differ from the solve request")
     if certificate.infeasible:
-        combined = _combination(certificate.rows, certificate.infeasible)
+        combined = combination(certificate.rows, certificate.infeasible)
         if any(value < 0 for value in certificate.infeasible.values()):
             problems.append("infeasibility witness has a negative multiplier")
         if any(value for i, value in combined.items() if i not in expected_pins):
@@ -243,7 +243,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         name = certificate.names[target]
         if any(value < 0 for value in dual.values()):
             problems.append(f"stage {name}: negative dual multiplier")
-        combined = _combination(certificate.rows, dual)
+        combined = combination(certificate.rows, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         residual = {i: value for i, value in combined.items() if i not in fixed and value}
         if residual:

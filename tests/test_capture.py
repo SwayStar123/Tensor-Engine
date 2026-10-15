@@ -366,7 +366,7 @@ def test_primitive_capture_laws_by_branch():
     """Representative propagation, join, normalization, product, and concatenation branches are checked directly."""
     from types import SimpleNamespace
 
-    from tensor_engine.exponents import Envelope
+    from tensor_engine.exponents import mono_max
     from tensor_engine.primitives import of
 
     F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
@@ -416,7 +416,7 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is D
     assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
-    envelope = Envelope("max", (Mono(), Mono.of(width=1)))
+    envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
     assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is M
 
 

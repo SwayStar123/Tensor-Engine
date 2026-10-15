@@ -27,8 +27,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import USES_RANK, Stated, Structure
-from .calculus import (Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _difference,
-                       _linear_map)
+from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
@@ -118,7 +117,7 @@ class UnitRMS(Transform):
 
     def entry(self, g, fi, fo):
         inner = self.inner.entry(g, fi, fo)
-        ratio = ONE if self.by == "actual" else _difference(inner, self.inner.full_rank().entry(g, fi, fo))
+        ratio = ONE if self.by == "actual" else inner - self.inner.full_rank().entry(g, fi, fo)
         (out,) = UNIT_RMS_RESCALE.exponent(gamma=ONE, ratio=ratio)     # gamma: a constant
         return out
 
@@ -300,7 +299,7 @@ class Balanced(Transform):
 
 def clip_factor(score: Mono) -> Mono:
     """The exponent of QK-Clip's factor eta = min(1, tau / S_max) on a score whose largest value scales as ``score``:
-    -max(0, score) per axis (claims.QK_CLIP, (3)). ONE where the score is O(1): the clip binds by a constant at most."""
+    -max(0, score) on every ray (claims.QK_CLIP, (3)). ONE where the score is O(1): the clip binds by a constant at most."""
     return -mono_max(QK_CLIP.exponent(score=score))
 
 

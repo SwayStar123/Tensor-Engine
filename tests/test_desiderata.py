@@ -173,6 +173,31 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
+def test_pruning_drops_only_what_changes_no_feasible_point():
+    """An alternative another one implies (b <= a everywhere), a desideratum some alternative of which always holds (an
+    upper-bound variable, <= 1 by its row, plus a constant <= 1) and a desideratum another implies are dropped."""
+    from tensor_engine.solve import _pruned
+    mu, sigma, change = (Affine.var(Var(k, "p")) for k in ("mu", "sigma", "Dshared"))
+    weaker = mu - Mono.of(width=1)                      # mu <= n: implied by mu <= 1
+    first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
+    always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
+    implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
+    kept = _pruned([first, always, implied])
+    assert kept == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+
+
+def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeypatch):
+    """A search stopped at its case limit proves nothing: the order's (certified) solution is kept, the abandoned axis
+    is reported, and nothing is certified for the search (certifying it would rebuild the same over-limit tree)."""
+    from tensor_engine import desiderata
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(desiderata, "MAX_CASES", 0)
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
+    assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
+
+
 # ----- the case split ------------------------------------------------------------------------------------
 
 A, B = Var("mu", "a"), Var("mu", "b")
@@ -487,7 +512,7 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
     op = graph.norm(graph.input("x", graph.dim("model", width=1)), "norm").producer
     ctx = solve._LPContext(Assumptions(), {})
     ctx.channel = solve.Channel.SHARED
-    exact_ctx = solve._LPContext(Assumptions(), {}, tag=":exact")
+    exact_ctx = solve._LPContext(Assumptions(), {})
     exact_ctx.channel = ctx.channel
     exact_ctx.minimums = ctx.minimums
     left, right = Affine.var(Var("mu", "gain")), Affine.var(Var("sigma", "gain"))
@@ -514,7 +539,7 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)
     minimums = [next(iter(o)) for o in owners]
-    assert len(set(minimums)) == len(minimums) and not any(m.endswith(":exact") for m in minimums)
+    assert len(set(minimums)) == len(minimums)
     for m in minimums:
         assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2

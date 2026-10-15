@@ -5,7 +5,12 @@
    `Mono.powers` (Python sorts the axis names by code point, as `String`'s `<` does). So `=` on `Exp` (decidable,
    structural) is equality of monomials, and printing is deterministic. Every operation goes through
    `Exp.build`, which rebuilds the canonical form from a coordinate function, so the soundness proofs only
-   need `get_build` (the coordinates of a built vector), never the list structure. -/
+   need `get_build` (the coordinates of a built vector), never the list structure.
+
+   The engine's scales are piecewise monomials (`exponents.Envelope`, max of mins over the rays of axis growth rates).
+   On one axis (a ray, `Graph.along`) every scale is one monomial and `max` / `min` below are exact, so the model is
+   compared with the engine ray by ray (`tests/test_rulecheck_differential.py`); on several axes they are componentwise,
+   which bounds the engine's from above (`max`) on every ray. -/
 
 namespace TensorEngine.Rules
 
@@ -52,9 +57,9 @@ def one : Exp := []
 
 def add (e g : Exp) : Exp := combine (· + ·) e g
 def sub (e g : Exp) : Exp := combine (· - ·) e g
-/-- `Mono.max`: componentwise max. -/
+/-- Componentwise max: `exponents.mono_max` on one axis, an upper bound of it on several. -/
 def max (e g : Exp) : Exp := combine (fun x y => if x ≤ y then y else x) e g
-/-- `Mono.min`: componentwise min. -/
+/-- Componentwise min: `exponents.mono_min` on one axis. -/
 def min (e g : Exp) : Exp := combine (fun x y => if x ≤ y then x else y) e g
 /-- `Mono.__mul__` by a rational. -/
 def smul (k : Rat) (e : Exp) : Exp := build e.axes fun a => k * e.get a
@@ -63,10 +68,10 @@ def neg (e : Exp) : Exp := smul (-1) e
 instance : Add Exp := ⟨add⟩
 instance : Sub Exp := ⟨sub⟩
 
-/-- `Mono.le`: componentwise `≤` (over the union of the axes). -/
+/-- `Mono.le`: componentwise `≤` (over the union of the axes; exact for monomials on the whole cone). -/
 def le (e g : Exp) : Bool := (e.axes ++ g.axes).all fun a => decide (e.get a ≤ g.get a)
 
-/-- `exponents.mono_max`: max of a list, `none` if empty. -/
+/-- `exponents.mono_max` of a list on one axis (componentwise on several), `none` if empty. -/
 def maxList : List Exp → Option Exp
   | [] => none
   | e :: es => some (es.foldl max e)
