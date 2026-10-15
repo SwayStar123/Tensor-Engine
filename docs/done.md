@@ -1,12 +1,11 @@
 # Done
-- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
-  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
-  supported only with queries <= keys under one shared scaling law.
-
-
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
 
 - **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
   sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the

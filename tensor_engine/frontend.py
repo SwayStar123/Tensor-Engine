@@ -152,6 +152,15 @@ def finite_key_count(query_axis: Axis, key_axis: Axis):
     return key
 
 
+def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
+    """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
+    extents that differ between them would silently read as the queries'."""
+    if query_axis.runtime_position is None and key_axis.runtime_position is None and query_sizes != key_sizes:
+        raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
+                            "but their position axes have no input lineage to count the keys from")
+    return finite_key_count(query_axis, key_axis)
+
+
 @dataclass
 class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
@@ -1858,19 +1867,18 @@ class _Builder:
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
-                  output_name, attention_layout, query_axis, key_axis):
+                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes):
         """Compose attention once for module and functional frontends. A key position extent that differs from
         the query's (cross-attention, appended positions) is the finite key count."""
-        count = finite_key_count(query_axis, key_axis)
+        count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  key_count=count)
-        if count is not None and mask != "none":
-            if mask == "window" and keys == ONE:
+        if count is not None and mask == "window":
+            if keys == ONE:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
                                     "query extent has no visible-count rule")
-            # The scores keep the stored key count (all K columns are computed). Causal rows passed
-            # `require_supported_causal_rows` (t + 1 visible keys) and window rows are the keymask's count, so softmax
-            # and attend need no finite count.
+            # The scores keep the stored key count (all K columns are computed); window rows are the keymask's count,
+            # so softmax and attend need no finite count. Causal rows (t + 1 visible keys, queries <= keys) keep it.
             count = None
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
@@ -1941,6 +1949,9 @@ class _Builder:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
             return modes[0], None
+        if any(q > k for q, k in zip(query_sizes, key_sizes)):
+            raise FrontendError(f"{n.name}: sliding-window attention needs queries <= keys (row t sees min(t + 1, w) "
+                                "keys only then)")
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def require_supported_causal_rows(self, n, query_sizes, key_sizes):
@@ -2056,7 +2067,8 @@ class _Builder:
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
             mask=mask, mask_count=mask_count, keys=keys, dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
-            output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis)
+            output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis,
+            query_sizes=query_sizes, key_sizes=key_sizes)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
@@ -2313,8 +2325,9 @@ class _Builder:
             # table (refused above) or masked_fill (unsupported)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
             query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none",
-                                        key_count=finite_key_count(query_axis, key_axis)), x.axes)
+            count = checked_key_count(n1, query_axis, key_axis, self.sizes(n1.args[0], positions[0]),
+                                   self.sizes(n1.args[0], positions[-1]))
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -2853,6 +2866,8 @@ class _Builder:
                 tensor.producer.attrs["physical_shape"] = tuple(shape)
                 b = Value(tensor, [b.axes[k] for k in kept],
                           physical_axes=[b.axes[k].role for k in kept])
+            query_sizes = self.sizes(n.args[0], max(k for k, axis in enumerate(a.axes) if axis.role == "pos"))
+            key_sizes = self.sizes(n.args[1], -1)
             a = self.canonical_operand(n, a, "_query_canonical")
             b = self.canonical_operand(
                 n, b, "_key_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
@@ -2865,7 +2880,7 @@ class _Builder:
                 # query head): copies of the keys, whose gradient sums over them
                 k = self.g.expand(k, q_dims, n.name + "_shared_keys")
             y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
-                                key_count=finite_key_count(position_axis(n, a), b.axes[-1]))
+                                key_count=checked_key_count(n, position_axis(n, a), b.axes[-1], query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
@@ -2885,7 +2900,7 @@ class _Builder:
                 n, b, "_value_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
             p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
-            count = finite_key_count(query_axis, key_axis)
+            count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
             values = v.tensor
             if v_dims[:len(p_dims)] != p_dims:
                 # values broadcast over the weights' features (multi-query attention: one value head shared)
@@ -2921,7 +2936,7 @@ class _Builder:
                                      mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
-                                     key_axis=position_axis(n, k))
+                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes)
         return attended
 
     def reshape(self, n, x: Value) -> Value:

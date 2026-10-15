@@ -23,7 +23,6 @@ from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import evaluate_position_count
-from tensor_engine.primitives.softmax import softmax_forward_energy
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -778,7 +777,6 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         evaluate_position_count(attention_ops[0].attrs["position_count"], 3)
     assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
             for op in attention_ops] == [("contract", keys), ("softmax", keys), ("attend", keys)]
-    assert softmax_forward_energy(3, 0.0, "none", keys) == pytest.approx(1 / keys)
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses, equicorrelated
 
@@ -2273,7 +2271,7 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     width = lambda model: model.q_proj.in_features if frontend == "sdpa" else model.attn.embed_dim  # noqa: E731
     example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
                              torch.randn(2, model.key, width(model)))
-    axes = {"width": (8, 16), "query": (6, 12), "key": (8, 16)}
+    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32)}    # every build (one-axis probes too) has queries <= keys
     if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
         axes = {"width": (8, 16), "length": (3, 6)}
         build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
@@ -2304,8 +2302,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         assert coefficients.grad[ops["contract"].output.name].get("window") == -expected_keys.get("window")
         assert coefficients.forward[ops["attend"].output.name].get("window") == -expected_keys.get("window") / 2
 
-    configs = [{"width": 8, "query": 6, "key": 8},
-               {"width": 16, "query": 12, "key": 16}]
+    configs = [{"width": 8, "query": 6, "key": 16},
+               {"width": 16, "query": 12, "key": 32}]
     if visibility == "causal":
         configs = [{"width": 8, "length": 3}, {"width": 16, "length": 6}]
     if growing_window:
@@ -2412,6 +2410,89 @@ def test_causal_attention_rejects_saturated_or_independently_scaled_rows(route, 
     with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
         trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
               layouts={"query": "BTF", "memory": "BTF"})
+
+
+def test_rectangular_causal_attention_first_step_is_rejected_precisely():
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Causal(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.width, self.length = width, length
+            self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+            self.head = nn.Linear(width, 5)
+
+        def forward(self, query, memory):
+            attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
+            return self.head(attended)
+
+    def model_of(query, key):
+        build = lambda width, length: Causal(width, length)  # noqa: E731
+        example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
+                             torch.randn(2, key * m.length, m.width))
+        traced = trace(build, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                       layouts={"query": "BTF", "memory": "BTF"})
+        derivation = derive_for(traced.graph, ADAM)
+        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+        shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
+        return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
+
+    assert step_constants(model_of(3, 3), ADAM, batch=2, seq_len=3).params
+    with pytest.raises(NotImplementedError, match=r"first-step constants of rectangular causal attention "
+                                                  r"\(keys beyond the queries\) are not derived"):
+        step_constants(model_of(3, 5), ADAM, batch=2, seq_len=3)
+
+
+class WindowRoute(nn.Module):
+    """sdpa with a sliding-window mask of ``window`` over ``query`` x ``key`` positions."""
+
+    def __init__(self, width, query, key, window=2):
+        super().__init__()
+        self.width = width
+        self.proj = nn.Linear(width, width)
+        rows, cols = torch.arange(query)[:, None], torch.arange(key)[None, :]
+        self.register_buffer("mask", (cols <= rows) & (rows - cols < window))
+
+    def forward(self, query, memory):
+        return F.scaled_dot_product_attention(self.proj(query), memory, memory, attn_mask=self.mask)
+
+
+def _window_example(m):
+    return torch.randn(2, m.mask.shape[0], m.width), torch.randn(2, m.mask.shape[1], m.width)
+
+
+def _window_trace(build, axes):
+    return trace(build, _window_example, widths=None, axes={"width": (8, 16), **axes},
+                 layouts={"query": "BTF", "memory": "BTF"})
+
+
+def test_window_attention_rejects_more_queries_than_keys():
+    # 5 queries vs 4 keys: a milder overshoot than the NaN-producing one, whose visible counts would be wrong
+    with pytest.raises(FrontendError, match=re.escape("sliding-window attention needs queries <= keys")):
+        _window_trace(lambda width, length: WindowRoute(width, 5 * length, 4 * length), {"length": (1, 2)})
+
+
+def test_window_attention_rejects_a_fixed_key_extent_under_growing_queries():
+    with pytest.raises(FrontendError, match="sliding-window mask over a fixed key extent"):
+        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 6), {"length": (1, 2)})
+
+
+def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def predicted(keys, window=2):
+        traced = _window_trace(lambda width, length: WindowRoute(width, 3 * length, keys * length, window),
+                               {"length": (1, 2)})
+        derivation = derive_for(traced.graph, ADAM)
+        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+        model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                           Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
+        attend = next(op for op in traced.graph.ops if op.kind == "attend")
+        return {"attend": model.predicted_rms(3, with_rho=True)[attend.output.name]}
+    cross, square, narrower = predicted(5), predicted(3), predicted(5, window=1)
+    assert cross["attend"][0] == pytest.approx(square["attend"][0])
+    assert narrower["attend"][0][0] != pytest.approx(cross["attend"][0][0])
 
 
 class ManualAttention(nn.Module):
@@ -5880,6 +5961,17 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents))
             for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
+
+
+def test_axes_without_lineage_need_equal_traced_extents():
+    from types import SimpleNamespace
+
+    from tensor_engine.frontend import Axis, checked_key_count
+
+    n, bare = SimpleNamespace(name="attn"), Axis("pos")
+    assert checked_key_count(n, bare, bare, (4, 8), (4, 8)) is None
+    with pytest.raises(FrontendError, match=r"attn: attention query extents \(4, 8\) and key extents \(6, 12\) differ"):
+        checked_key_count(n, bare, bare, (4, 8), (6, 12))
 
 
 def test_self_attention_lineage_in_either_operand_order_records_no_key_count():

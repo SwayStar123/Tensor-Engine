@@ -10,7 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, count_attrs, finite_keys, passes, visible_keys
+from .base import KEYS, Primitive, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -94,6 +94,7 @@ class Softmax(Primitive):
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
+        require_square_first_step(op, mask, keys, sc.seq_len)
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
 
         def backward(gp):
@@ -164,8 +165,9 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask, key_count: int) -> float:
+def _row_mean(per_row, seq_len: int, mask, key_count: int | None) -> float:
     if mask == "none":
+        key_count = seq_len if key_count is None else key_count
         return per_row(key_count)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
@@ -182,7 +184,7 @@ def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_co
         if score_rms < 1e-6:
             return 1.0 / keys
         return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask, seq_len if key_count is None else key_count)
+    return _row_mean(row, seq_len, mask, key_count)
 
 
 def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal",
@@ -196,4 +198,4 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
         if score_rms < 1e-6:
             return float(row_energy(np.full(keys, 1.0 / keys)))
         return float(row_energy(softmax_draws(keys, score_rms)).mean())
-    return _row_mean(row, seq_len, mask, seq_len if key_count is None else key_count)
+    return _row_mean(row, seq_len, mask, key_count)

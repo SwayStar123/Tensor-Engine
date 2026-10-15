@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, visible_keys
+from .base import Primitive, count_attrs, finite_keys, require_square_first_step, visible_keys
 
 
 class Attend(Primitive):
@@ -108,6 +108,7 @@ class Attend(Primitive):
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
         keys = finite_keys(op, sc.ctx, t)
+        require_square_first_step(op, mask, keys, t)
         energy = softmax_forward_energy(t, score_rms, mask, keys)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(t, score_rms, value, mask, keys)
