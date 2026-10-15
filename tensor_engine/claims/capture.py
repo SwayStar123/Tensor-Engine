@@ -80,7 +80,7 @@ KEY_POSITION_NULL = Claim(
 
 CONE_BOUND = Claim(
     name="depth_cone",
-    used_by="capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption)",
+    used_by="capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption)",
     statement="The weighted Kantorovich inequality gives the stated cone-coherence bound.",
     terms=(),
     lean_identity="""

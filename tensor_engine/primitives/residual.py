@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
-from ..capture import Law, factor_scale, join_scaled
+from ..capture import Law, factor_scale, join, join_scaled, renormalized
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -62,14 +62,24 @@ class Residual(Primitive):
 
     def capture_law(self, op, laws, scales):
         if _normalized(op):
-            return Law.UNKNOWN
+            difference = join(laws[1], laws[0])
+            write = self.capture_write_scale(op, scales)
+            before_norm = join_scaled([laws[0], difference], [scales[op.inputs[0].name], write])
+            return renormalized(before_norm)
         exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
         return join_scaled(laws, exponents)
 
     def capture_write_scale(self, op, scales):
         if _normalized(op):
-            return scales[op.output.name]
+            params = getattr(scales, "params", None)
+            if params is None or op.param.name not in params:
+                raise ValueError(f"{op.output.name}: capture-law propagation needs the derived scale of {op.param.name}")
+            difference = scales[op.inputs[0].name].max(scales[op.inputs[1].name])
+            return difference + factor_scale(scales, op) + params[op.param.name]
         return scales[op.inputs[1].name] + factor_scale(scales, op)
+
+    def capture_write_law(self, op, laws, scales):
+        return join(laws[1], laws[0]) if _normalized(op) else laws[1]
 
     def eps_moment(self, op, ins):
         return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)

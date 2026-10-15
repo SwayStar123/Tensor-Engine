@@ -249,7 +249,7 @@ class GraphModel(torch.nn.Module):
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
-        shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
+        shape = op.attrs.get("parameter_shape", [self.shape.size(self.graph, d.name) for d in op.param.shape])
         scale = self._init_scale(op)
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)

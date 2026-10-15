@@ -1251,6 +1251,104 @@ def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch, input_
         trace(ScalarGain, example, (1, 2), {"x": "BF"})
 
 
+@pytest.mark.parametrize("stored_shape", [(), (1,)])
+def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_shape):
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+            self.alpha = nn.Parameter(torch.zeros(stored_shape))
+
+        def forward(self, x):
+            return x + self.alpha * self.proj(x)
+
+    example = lambda m: (torch.randn(2, 3, m.proj.in_features),)  # noqa: E731
+    traced = trace(Block, example, (4, 8), {"x": "BTF"})
+    gain = next(op for op in traced.graph.ops if op.kind == "gain")
+    assert gain.param is traced.graph.params["alpha"]
+    assert any(op.kind == "add" and gain.output in op.inputs for op in traced.graph.ops)
+
+    model = Block(4)
+    engine, _ = _build_check_graph(traced, model)
+    engine_alpha = engine.params[engine.key("alpha", 0)]
+    assert tuple(engine_alpha.shape) == stored_shape
+    output = engine(None, inputs={"x": torch.randn(2, 3, 4)})[0][0]
+    gradient = torch.autograd.grad(output.sum(), engine_alpha)[0]
+    assert tuple(gradient.shape) == stored_shape
+
+    rules = parameterize(derive(traced.graph), ADAM)
+    group = next(group for group in traced.param_groups(model, rules, 4, 1e-3, 1e-8)
+                 if group["name"] == "alpha")
+    assert group["params"][0] is model.alpha
+    assert tuple(group["params"][0].shape) == stored_shape
+
+
+@pytest.mark.parametrize("stored_shape", [(), (1,)])
+def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_shape):
+    from tensor_engine.codegen import generate
+
+    class Blend(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.full(stored_shape, 0.25))
+
+        def forward(self, a, b):
+            return torch.lerp(a, b, self.weight)
+
+    inputs = (torch.randn(2, 4), torch.randn(2, 4))
+    traced = trace(Blend, lambda _m: inputs, (4, 8), {"a": "BF", "b": "BF"})
+    model = Blend(4).double()
+    engine, _ = _build_check_graph(traced, model)
+    actual_inputs = tuple(value.double().requires_grad_() for value in inputs)
+    expected_inputs = tuple(value.double().requires_grad_() for value in inputs)
+    actual = engine(None, inputs=dict(zip(("a", "b"), actual_inputs)))[0][0]
+    expected = model(*expected_inputs)
+    engine_weight = engine.params[engine.key("weight", 0)]
+    assert tuple(engine_weight.shape) == stored_shape
+    torch.testing.assert_close(actual, expected)
+    cotangent = torch.randn_like(expected)
+    actual_gradients = torch.autograd.grad(actual, (*actual_inputs, engine_weight), cotangent)
+    expected_gradients = torch.autograd.grad(expected, (*expected_inputs, model.weight), cotangent)
+    assert tuple(actual_gradients[-1].shape) == stored_shape
+    for actual_gradient, expected_gradient in zip(actual_gradients, expected_gradients):
+        assert actual_gradient.shape == expected_gradient.shape
+        torch.testing.assert_close(actual_gradient, expected_gradient)
+
+    rules = parameterize(derive(traced.graph), ADAM)
+    runtime = generate(traced, model, rules, 4, 1e-3, 1e-8).load()
+    group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
+    assert group["params"][0] is model.weight
+    assert tuple(group["params"][0].shape) == stored_shape
+
+
+def test_scalar_lerp_trace_check_detects_corrupt_parameter_gradient(monkeypatch):
+    from tensor_engine.primitives.lerp import Lerp
+
+    class WrongWeightVjp(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, a, b, weight):
+            ctx.save_for_backward(a, b, weight)
+            return torch.lerp(a, b, weight)
+
+        @staticmethod
+        def backward(ctx, gradient):
+            a, b, weight = ctx.saved_tensors
+            return gradient * (1 - weight), gradient * weight, 1.2 * (gradient * (b - a)).sum()
+
+    monkeypatch.setattr(Lerp, "run", lambda self, op, xs, weight, ctx: WrongWeightVjp.apply(*xs, weight))
+
+    class Blend(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.tensor(0.25))
+
+        def forward(self, a, b):
+            return torch.lerp(a, b, self.weight)
+
+    with pytest.raises(FrontendError, match="parameter gradient differs.*weight"):
+        trace(Blend, lambda _m: (torch.zeros(2, 4), torch.ones(2, 4)), (4, 8), {"a": "BF", "b": "BF"})
+
+
 def test_parameter_maps_on_unsupported_parameter_kinds_are_rejected():
     class SquaredBias(nn.Module):
         def __init__(self, width):
@@ -3067,6 +3165,86 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     assert convolution.attrs["spatial"] == expected
 
 
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("dimensions", [1, 2, 3])
+def test_transposed_convolution_rejects(functional, dimensions):
+    module = getattr(nn, f"ConvTranspose{dimensions}d")
+    function = getattr(F, f"conv_transpose{dimensions}d")
+
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = module(4, width, 2, stride=2)
+
+        def forward(self, x):
+            if functional:
+                return function(x, self.conv.weight, self.conv.bias, stride=2)
+            return self.conv(x)
+
+    layout = {1: "BCT", 2: "BCHW", 3: "BCTHW"}[dimensions]
+    example = lambda model: (torch.randn(2, 4, *[3] * dimensions),)  # noqa: E731
+    with pytest.raises(FrontendError, match="transposed convolution is not supported"):
+        trace(Convolution, example, (4, 8), {"x": layout})
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
+    class Windows(nn.Module):
+        def __init__(self, width, height):
+            super().__init__()
+            self.height = height
+            self.projection = nn.Conv2d(3, width, 1)
+            self.unfold = nn.Unfold((2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+
+        def forward(self, x):
+            x = self.projection(x)
+            if functional:
+                return F.unfold(x, (2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+            return self.unfold(x)
+
+    example = lambda model: (torch.randn(2, 3, model.height, 10, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, height: Windows(width, height), example, None, {"x": "BCHW"},
+                   axes={"width": (4, 8), "height": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {
+        "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
+        "padding": (1, 0), "stride": (2, 1)}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_executes_and_tracks_window_as_fixed_features():
+    class Windows(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.length = length
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(1, 3, 2)
+
+    example = lambda model: (torch.randn(2, model.length, 3, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, length: Windows(width, length), example, None, {"x": "BTF"},
+                   axes={"width": (4, 8), "length": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {"kind": "tensor", "dimension": 1, "size": 3, "step": 2}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
+    class Windows(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(-1, 2, 1)
+
+    with pytest.raises(FrontendError, match="unfold: Tensor.unfold has no scaling rule for a feat axis"):
+        trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
+
+
 @pytest.mark.parametrize("groups", [1, 2])
 def test_conv2d_hard_uses_follow_strided_output_positions(groups):
     class Convolution(nn.Module):
@@ -3194,36 +3372,79 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
               axes={"width": (4, 8), "depth": (1, 2)}, check=False)
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("max_norm", 1.0, "max_norm is not supported"),
-    ("sparse", True, "sparse gradients are not supported"),
-])
-def test_functional_embedding_rejects_unimplemented_options(option, value, message):
+def test_functional_embedding_rejects_max_norm_without_projection_rule():
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
 
         def forward(self, tokens):
-            return F.embedding(tokens, self.weight, **{option: value})
+            return F.embedding(tokens, self.weight, max_norm=1.0)
 
-    with pytest.raises(FrontendError, match=message):
+    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
         trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("max_norm", 1.0, "max_norm is not supported"),
-    ("sparse", True, "sparse gradients are not supported"),
-])
-def test_module_embedding_rejects_unimplemented_options(option, value, message):
-    with pytest.raises(FrontendError, match=message):
-        trace(lambda width: nn.Embedding(7, width, **{option: value}),
+def test_module_embedding_rejects_max_norm_without_projection_rule():
+    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
+        trace(lambda width: nn.Embedding(7, width, max_norm=1.0),
               lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("check", [False, True])
+def test_sparse_embedding_rejects_scale_grad_by_freq(functional, check):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.embedding = nn.Embedding(7, width, sparse=True, scale_grad_by_freq=True)
+
+        def forward(self, tokens):
+            if functional:
+                return F.embedding(tokens, self.weight, sparse=True, scale_grad_by_freq=True)
+            return self.embedding(tokens)
+
+    with pytest.raises(FrontendError, match="scale_grad_by_freq is not supported with sparse gradients"):
+        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"}, check=check)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_sparse_embedding_traces_and_checks_dense_numerical_gradient(functional):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.embedding = nn.Embedding(7, width, sparse=True)
+
+        def forward(self, tokens):
+            if functional:
+                return F.embedding(tokens, self.weight, sparse=True)
+            return self.embedding(tokens)
+
+    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 1]]),), (4, 8), {"tokens": "BT"})
+    parameter = "weight" if functional else "embedding.weight"
+    assert traced.graph.params[parameter].shape[0].size == n(1)
+
+
+def test_functional_embedding_sparse_option_must_not_vary_with_width():
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.sparse = width == 8
+
+        def forward(self, tokens):
+            return F.embedding(tokens, self.weight, sparse=self.sparse)
+
+    with pytest.raises(FrontendError, match="options must not vary with a scaling axis"):
+        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
 
 
 @pytest.mark.parametrize("option", [
     lambda width: {"padding_idx": 0 if width == 4 else 1},
     lambda width: {"scale_grad_by_freq": width == 8},
+    lambda width: {"sparse": width == 8},
 ])
 @pytest.mark.parametrize("check", [True, False])
 def test_module_embedding_rejects_options_varying_with_width(option, check):
@@ -4995,7 +5216,7 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*features"):
+    with pytest.raises(FrontendError, match="mean.*batch axis"):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 
@@ -5273,8 +5494,9 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
 
     inputs = (torch.randn(*shape),)
     if layout == "BTF" and operation in {"mean", "select", "slice_flatten"}:
-        error = "mean: mean requires" if operation == "mean" else "getitem: position selection requires"
-        with pytest.raises(FrontendError, match=error + " a canonical token layout"):
+        error = "mean: mean requires all position axes" if operation == "mean" \
+            else "getitem: position selection requires a canonical token layout"
+        with pytest.raises(FrontendError, match=error):
             trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
         return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
@@ -5334,7 +5556,7 @@ def test_getitem_none_combined_selection_values_shapes_gradients(selector, featu
 
     inputs = (torch.randn(2, 3, 4),)
     if reduce and not isinstance(selector, int):
-        with pytest.raises(FrontendError, match="mean: mean requires a canonical token layout"):
+        with pytest.raises(FrontendError, match="mean: mean requires all position axes"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
         return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
@@ -5342,7 +5564,7 @@ def test_getitem_none_combined_selection_values_shapes_gradients(selector, featu
 
 
 @pytest.mark.parametrize("keep", [False, True])
-def test_mean_multiple_position_axes_rejects(keep):
+def test_mean_multiple_position_axes_executes(keep):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5351,8 +5573,8 @@ def test_mean_multiple_position_axes_rejects(keep):
             return x.mean((1, 2), keep).flatten(1)
 
     inputs = (torch.randn(2, 3, 5, 4),)
-    with pytest.raises(FrontendError, match="mean: mean requires a canonical token layout"):
-        trace(Model, lambda _: inputs, (4, 8), {"x": "BTTF"}, check=False)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
@@ -5576,6 +5798,94 @@ def test_position_mean_equal_fixed_position_feature_sizes(keepdim):
     inputs = (torch.randn(2, 4, 4),)
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
     _assert_traced_input_gradient(traced, Model(8), inputs)
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_feature_reduction_executes_values_and_gradients(operation, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            value = self.projection(x)
+            return getattr(value, operation)(-1, keepdim=keepdim)
+
+    inputs = (torch.randn(2, 4, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "feature_reduce")
+    assert op.attrs["operation"] == operation
+    assert op.attrs["keepdim"] is keepdim
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_permuted_feature_reduction_executes_values_and_gradients(operation, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            reduced = getattr(x, operation)(3, keepdim=keepdim)
+            return reduced.sum(1)
+
+    def inputs(model):
+        return (torch.randn(2, model.width, 3, 5),)
+
+    traced = trace(Model, inputs, (4, 8), {"x": "BFTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs(Model(8)), width=8)
+    op = next(op for op in traced.graph.ops
+              if op.kind == "feature_reduce" and op.attrs["reduce_axes"] == (3,))
+    assert op.attrs["operation"] == operation
+    assert op.attrs["keepdim"] is keepdim
+    assert op.attrs["reduce_axes"] == (3,)
+    expected_layout = list(op.inputs[0].physical_layout)
+    if keepdim:
+        expected_layout[3] = op.output.dims[-1]
+    else:
+        expected_layout.pop(3)
+    assert op.output.physical_layout == tuple(expected_layout)
+
+
+def test_noncanonical_position_mean_and_exact_dtype_execute():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+            self.downstream = nn.Linear(width, 2)
+
+        def forward(self, x):
+            return self.downstream(self.projection(x).mean((0, 2), dtype=x.dtype))
+
+    inputs = (torch.randn(5, 2, 7, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "TBTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "position_mean")
+    assert op.attrs["mean_axes"] == (0, 2)
+
+
+def test_reduction_missing_rules_reject_precisely():
+    class DtypeChange(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x.mean(-1, dtype=torch.float64)
+
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x.amax(1)
+
+    with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
+        trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+        trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
 @pytest.mark.parametrize(("module", "function", "argument"), [

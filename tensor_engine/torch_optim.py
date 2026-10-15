@@ -545,6 +545,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def _step(self):
         for group in self.param_groups:
             for p in group["params"]:
+                if p.grad is not None and p.grad.layout != torch.strided:
+                    name = group.get("name", "<unnamed>")
+                    raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
+        for group in self.param_groups:
+            for p in group["params"]:
                 if p.grad is None:
                     continue
                 if group["weight_decay"]:
