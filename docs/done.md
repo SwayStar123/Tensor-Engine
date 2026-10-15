@@ -8,14 +8,21 @@
   `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
 
-- **Lean incremental rebuilds (2026-10-14, P0.12).** Modules import exactly what their declarations use
-  (`tools/lean_imports.py`, checked by a Lean test); the rule model is split by rule with one generated coefficient
-  module per claim; 64 mixed proof files are split by dependence (`docs/formalization.md`). Rebuild sizes, modules
-  (CPU s): generated area max 347 → 103, mean per claim 46 → 13 (468 → 98 s); `Rules/Model.lean` 228 → 63
-  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 132. Mathlib closures never grow
-  (a module re-imports only the Mathlib modules its declarations use); the rule model is Lean core again, so
-  `rulecheck` links without Mathlib. Statements unchanged up to which proof of the Prop `ContinuousSMul ℝ ℝ` 26
-  derivative statements carry (import load order picks between two equal-priority instances).
+- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
+  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
+  imports under its declaration-constant criterion (not yet run on the real tree, todo P0.12). The rule model is
+  split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  (`docs/formalization.md`). Rebuild sizes, modules
+  (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
+  Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+
+- **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
+  packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
+  values and gradients are checked at both widths.
+
+- **P0.10.3 eval BatchNorm (2026-10-15).** BatchNorm1d/2d running statistics execute from each concrete stack
+  member's registered buffers across changed widths and runtime position extents; differing fixed eps literals reject.
 
 - **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
   with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,

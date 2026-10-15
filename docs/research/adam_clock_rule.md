@@ -339,3 +339,11 @@ has `u_D = 1`. This is transform data, not an optimizer-name branch. Post-filter
 stationary averaged response and integrated covariance; Adam's centred response does not transfer, and sign updates
 have zero susceptibility in the Rademacher example. Lion's direct-gradient weight, rotating frames and sphere
 retraction terms remain undetermined where that response is not stated.
+
+## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
+Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
+there). It re-derives the cooldown formula above and adds two candidates: fast-mixing executed-update mean and
+integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment lagging behind integrably decaying
+gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
+$1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
+an exponent below ½.

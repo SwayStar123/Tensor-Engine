@@ -2,6 +2,7 @@
 import copy
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -284,7 +285,7 @@ BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.Ba
 def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
     """Torch normalises with batch statistics in training mode or without running statistics, and applies the
     running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
-    second rejects whether or not the graph is checked."""
+    second executes from the module's running-statistic buffers."""
     norm, positions, layout = BATCH_NORMS[case]
 
     class BatchNorm(nn.Module):
@@ -307,11 +308,6 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
         width = model.norm.num_features
         return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
 
-    if not training and statistics == "tracked":
-        for check in (True, False):
-            with pytest.raises(FrontendError, match=f"{norm.__name__} in eval mode applies its running statistics"):
-                trace(BatchNorm, example, (8, 16), {"x": layout}, check=check)
-        return
     traced = trace(BatchNorm, example, (8, 16), {"x": layout})
     model = BatchNorm(8)
     _assert_traced_input_gradient(traced, model, example(model))
@@ -321,6 +317,82 @@ def test_batch_norm_statistics_must_agree_between_builds():
     build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
     with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
         trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"}, check=False)
+
+
+def test_eval_batch_norm_fixed_channels_across_two_position_axes():
+    class Model(nn.Module):
+        def __init__(self, height, width):
+            super().__init__()
+            self.height = height
+            self.width = width
+            self.norm = nn.BatchNorm2d(3).eval()
+
+        def forward(self, x):
+            return self.norm(x)
+
+    def build(height, width):
+        return Model(height, width)
+
+    def example(model):
+        return (torch.randn(2, 3, model.height, model.width, requires_grad=True),)
+
+    traced = trace(build, example, None, {"x": "BCHW"}, axes={"height": (4, 6), "width": (5, 7)})
+    for height, width in ((4, 7), (6, 5)):
+        model = build(height, width)
+        model.norm.running_mean.copy_(torch.tensor([-2.0, 0.5, 1.0]))
+        model.norm.running_var.copy_(torch.tensor([0.25, 1.5, 3.0]))
+        inputs = example(model)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        with torch.no_grad():
+            recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values,
+                     traced.ratios({"height": height, "width": width}))
+
+
+def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
+    class Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(3).eval()
+
+        def forward(self, x):
+            return x + self.norm(x)
+
+    class Model(nn.Module):
+        def __init__(self, depth):
+            super().__init__()
+            self.blocks = nn.ModuleList(Block() for _ in range(depth))
+
+        def forward(self, x):
+            for block in self.blocks:
+                x = block(x)
+            return x
+
+    def example(_):
+        return (torch.randn(2, 3, 4, requires_grad=True),)
+
+    traced = trace(Model, example, None, {"x": "BCT"}, axes={"depth": (1, 2)})
+    model = Model(2)
+    model.blocks[0].norm.running_mean.copy_(torch.tensor([-2.0, 0.5, 1.0]))
+    model.blocks[0].norm.running_var.copy_(torch.tensor([0.25, 1.5, 3.0]))
+    model.blocks[1].norm.running_mean.copy_(torch.tensor([1.5, -1.0, 0.25]))
+    model.blocks[1].norm.running_var.copy_(torch.tensor([2.5, 0.5, 4.0]))
+    inputs = example(model)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    with torch.no_grad():
+        recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, {"depth": 2.0})
+
+
+def test_eval_batch_norm_rejects_eps_that_differs_between_builds():
+    def build(width):
+        return nn.Sequential(nn.BatchNorm1d(width, eps=1e-5 if width == 3 else 1e-4)).eval()
+
+    with pytest.raises(FrontendError, match="BatchNorm1d eps differs between builds"):
+        trace(build, lambda model: (torch.randn(2, model[0].num_features),), (3, 5),
+              {"input_1": "BF"}, check=False)
 
 
 def test_batch_norm_native_reduction_matches_through_residual_stack():
@@ -667,21 +739,64 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
               (8, 16), {"x": "BTF"})
 
 
-def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
+@pytest.mark.parametrize("batch_first", [True, False])
+def test_multihead_attention_separate_projections_execute_with_packed_bias(batch_first):
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, kdim=width // 2, vdim=width // 2, batch_first=True)
+            self.attn = nn.MultiheadAttention(
+                width, 2, kdim=width // 2, vdim=width // 4, batch_first=batch_first)
+            with torch.no_grad():
+                self.attn.in_proj_bias.copy_(torch.linspace(-0.7, 0.9, 3 * width))
 
-        def forward(self, query, source):
-            return self.attn(query, source, source, need_weights=False)[0]
+        def forward(self, query, key, value):
+            return self.attn(query, key, value, need_weights=False)[0]
+
+    def example(model, query_length=3, source_length=5):
+        shapes = ((2, query_length), (2, source_length), (2, source_length))
+        if not batch_first:
+            shapes = tuple(reversed(shape) for shape in shapes)
+        return (torch.randn(*shapes[0], model.attn.embed_dim),
+                torch.randn(*shapes[1], model.attn.kdim),
+                torch.randn(*shapes[2], model.attn.vdim))
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {name: layout for name in ("query", "key", "value")})
+    projection_inputs = {
+        op.param.name: op.param.in_dims[0]
+        for op in traced.graph.ops if op.param is not None and op.param.name.endswith("_proj_weight")
+    }
+    assert projection_inputs["attn.q_proj_weight"] != projection_inputs["attn.k_proj_weight"]
+    assert projection_inputs["attn.k_proj_weight"] != projection_inputs["attn.v_proj_weight"]
+    slices = [op.attrs["param_slice"] for op in traced.graph.ops
+              if op.kind == "bias" and op.param.name == "attn.in_proj_bias"]
+    assert slices == [(Fraction(0), Fraction(1, 3)),
+                      (Fraction(1, 3), Fraction(2, 3)),
+                      (Fraction(2, 3), Fraction(1))]
+
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, query_length=4, source_length=7)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+
+
+def test_multihead_attention_rejects_key_padding_mask_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, x, mask):
+            return self.attn(x, x, x, key_padding_mask=mask, need_weights=False)[0]
 
     def example(model):
-        return (torch.randn(2, 3, model.attn.embed_dim),
-                torch.randn(2, 5, model.attn.kdim))
+        return torch.randn(2, 5, model.attn.embed_dim), torch.zeros(2, 5, dtype=torch.bool)
 
-    with pytest.raises(FrontendError, match="separate kdim/vdim projections are unsupported"):
-        trace(Attention, example, (8, 16), {"query": "BTF", "source": "BTF"}, check=False)
+    with pytest.raises(FrontendError, match="key_padding_mask is data-dependent; its visible-key scaling law is not represented"):
+        trace(Attention, example, (8, 16), {"x": "BTF", "mask": "BT"}, check=False)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():

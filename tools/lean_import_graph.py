@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
-import re
 from collections import defaultdict
 from pathlib import Path
 
-IMPORT = re.compile(r"^import\s+([^\s]+)", re.MULTILINE)
+if __package__:
+    from tools.lean_import_closure import imports as imported_modules
+else:       # run as a script
+    from lean_import_closure import imports as imported_modules
 
 
 def modules(root: Path) -> dict[str, Path]:
@@ -41,7 +43,7 @@ def reverse_dependents(graph: dict[str, set[str]], module: str) -> set[str]:
 def import_graph(root: Path) -> tuple[dict[str, Path], dict[str, set[str]]]:
     paths = modules(root)
     graph = {
-        module: {name for name in IMPORT.findall(path.read_text(encoding="utf-8")) if name in paths}
+        module: {name for name in imported_modules(path.read_text(encoding="utf-8")) if name in paths}
         for module, path in paths.items()
     }
     return paths, graph

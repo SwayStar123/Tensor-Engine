@@ -2,7 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Capture.lean. -/
 import Mathlib.Analysis.Normed.Module.Basic
 import Mathlib.Analysis.SpecificLimits.Normed
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 
 namespace TensorEngine
 
