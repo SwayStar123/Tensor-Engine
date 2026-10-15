@@ -644,6 +644,69 @@ lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
     exact hm
   · exact hu
 
+/-- The initial column normalization followed by `r` complete rounds carries a
+    logit perturbation to the pre-final executed iterate. -/
+lemma ratio_prefinal {n : ℕ} (r : ℕ) (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (h : ∀ i j, |Z i j - Z' i j| ≤ v) :
+    ∀ i j,
+      Real.exp (-((4 : ℝ) ^ (r + 1) * v)) *
+          sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z)) i j ≤
+        sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z')) i j ∧
+      sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z')) i j ≤
+        Real.exp ((4 : ℝ) ^ (r + 1) * v) *
+          sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z)) i j := by
+  intro i j
+  have hv : 0 ≤ v := (abs_nonneg (Z i j - Z' i j)).trans (h i j)
+  have hsoft := ratio_softmax v ε Z Z' hε h
+  have hpos : ∀ (X : Fin n → Fin n → ℝ) i j, 0 < sinkhornSoftmax ε X i j := fun X i j => by
+    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
+      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  have hcols := (ratio_step (2 * v) ε (sinkhornSoftmax ε Z) (sinkhornSoftmax ε Z')
+    (by positivity) hε (hpos Z) (hpos Z') (by
+      intro k l
+      simpa only [neg_mul] using hsoft k l)).2
+  have hcolsPos : ∀ (X : Fin n → Fin n → ℝ) i j,
+      0 < sinkhornCols ε (sinkhornSoftmax ε X) i j := fun X i j => by
+    rw [sinkhornCols_apply]
+    exact div_pos (hpos X i j) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun k _ => hpos X k j) ⟨i, Finset.mem_univ i⟩) hε)
+  have hr := ratio_rounds r (4 * v) ε
+    (sinkhornCols ε (sinkhornSoftmax ε Z)) (sinkhornCols ε (sinkhornSoftmax ε Z'))
+    (by positivity) hε (hcolsPos Z) (hcolsPos Z') (by
+      intro k l
+      convert hcols k l using 1 <;> ring)
+  simpa only [pow_succ, mul_assoc] using hr i j
+
+/-- A symmetric entrywise log-ratio bound controls each column-sum change,
+    measured against the first column sum. -/
+lemma ratio_column_sums {n : ℕ} (d : ℝ) (A B : Fin n → Fin n → ℝ)
+    (hd : 0 ≤ d) (hA : ∀ i j, 0 ≤ A i j)
+    (h : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) :
+    ∀ j, |(∑ i, A i j) - ∑ i, B i j| ≤
+      (Real.exp d - 1) * ∑ i, A i j := by
+  intro j
+  have hsumA : 0 ≤ ∑ i, A i j := Finset.sum_nonneg fun i _ => hA i j
+  have hlo : Real.exp (-d) * ∑ i, A i j ≤ ∑ i, B i j := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => (h i j).1
+  have hhi : ∑ i, B i j ≤ Real.exp d * ∑ i, A i j := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => (h i j).2
+  have he : 1 ≤ Real.exp d := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr hd
+  have hinv : Real.exp (-d) * Real.exp d = 1 := by
+    rw [← Real.exp_add]
+    simp
+  rw [abs_le]
+  constructor
+  · nlinarith
+  · have hsquare := sq_nonneg (Real.exp d - 1)
+    have hfactor : 1 - Real.exp (-d) ≤ Real.exp d - 1 := by
+      nlinarith [Real.exp_pos (-d), Real.exp_pos d]
+    nlinarith [mul_le_mul_of_nonneg_right hfactor hsumA]
+
 /-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
 lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
@@ -1428,7 +1491,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   have hs : ∀ j, 0 < ∑ k, y k j := fun j => Finset.sum_pos (fun k _ => hypos k j) ⟨j, Finset.mem_univ j⟩
   refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
     fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_,
-    fun r d A B hd hA hB hratio => ?_, fun iters Z => ?_,
+    fun r d A B hd hA hB hratio => ?_, fun r v Z Z' hratio => ?_,
+    fun d A B hd hA hratio => ?_, fun iters Z => ?_,
     fun iters H Z hn hiters hZ hsmall => ?_⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
@@ -1514,6 +1578,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact ratio_step d ε A B hd hε hA hB hratio
   · exact ratio_softmax v ε Z Z' hε hratio
   · exact ratio_rounds r d ε A B hd hε hA hB hratio
+  · exact ratio_prefinal r v ε Z Z' hε hratio
+  · exact ratio_column_sums d A B hd hA hratio
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
 
@@ -1662,4 +1728,6 @@ end TensorEngine
 #print axioms TensorEngine.sinkhorn_entries_uniform
 #print axioms TensorEngine.ratio_rounds
 #print axioms TensorEngine.ratio_softmax
+#print axioms TensorEngine.ratio_prefinal
+#print axioms TensorEngine.ratio_column_sums
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
