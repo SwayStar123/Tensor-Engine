@@ -18,7 +18,8 @@ from .core import Claim, PROBABILITY, claim_exports
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real")
+                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real",
+                                 "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
 # scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the
@@ -221,6 +222,34 @@ ATTEND_CLAIMS_REAL = Claim(
 """,
 )
 
+FORCED_RESPONSE_NORM = Claim(
+    name="forced_response_norm",
+    used_by=("rules.depth_coherence's coherent depth channels whose per-block map is I + O(1/L): the alpha = 1 "
+             "equivalence of the two propagated-channel readings (tests/test_depth.py::"
+             "test_prop_coherence_separates_alpha_one_from_alpha_half) and the grown-map propagated channel at any "
+             "alpha in [1/2, 1]; prose reading only (the rule returns a Coherence, no exponent computes from this)"),
+    statement=("Finite-dimensional real inner product space E, blocks A_l, recurrence u_{l+1} = A_l u_l + d_l "
+               "(l < L), forcing norm^2 ||u_0||^2 + L sum_l ||d_l||^2, m <= L, Phi_{m,j} = A_{m-1} ... A_j. (a) "
+               "Exact response norm: for every forcing ||u_m||^2 <= ||G_m|| forcing^2 with G_m = Phi_{m,0} "
+               "Phi_{m,0}^* + (1/L) sum_{j<m} Phi_{m,j+1} Phi_{m,j+1}^*, and some nonzero forcing attains equality "
+               "(so ||G_m||^{1/2} is the least constant). (b) If A_l = I + C_l / L with ||C_l|| <= K then "
+               "||u_m|| <= sqrt 2 e^K ||(u_0, d)||, uniformly in L. Not covered: whether sup_L ||G_m|| is finite "
+               "for the init-map propagated channel at alpha < 1 under gradient histories, which stays "
+               "assumptions.DEPTH_COHERENCE."),
+    terms=(),
+    lean_identity="""
+∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+    (A : ℕ → E →L[ℝ] E) (L : ℕ), 1 ≤ L → ∀ m : ℕ, m ≤ L →
+  ((∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+      ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+    ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧ 0 < HDepth.forcingSq L (u 0) d ∧
+      ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+  ∀ K : ℝ, 0 ≤ K → (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
+    ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+      ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
+""",
+)
+
 RESIDUAL_DEPTH_SUMS = Claim(
     name="residual_depth_sums",
     used_by=("rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated "
@@ -370,7 +399,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
                              ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                             RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                             FORCED_RESPONSE_NORM, RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -305,6 +305,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
+        - external HDEPTH Lean items (unverified source; 2026-10-15): the exact forced-response norm and its
+          `sqrt 2 e^K` corollary are proved (`forced_response_norm`); Adam's Cauchy-Schwarz bound already exists
+          (`adamCS`, `actions_of_adam_cs`). Open: dropping `b1^2 < b2` from the `PNAdam` trained-stack path (it still
+          uses `adamBound`) and Theorem 4's new parts;
         - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
           specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
           stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later

@@ -10,6 +10,7 @@ import TensorEngine.Proofs.RuleBundles.Spread
 import TensorEngine.Proofs.RuleBundles.LinearValues
 import TensorEngine.Proofs.RuleBundles.AttendW
 import TensorEngine.Proofs.RuleBundles.Restate
+import TensorEngine.Proofs.HDepth.ForcedResponse
 import TensorEngine.Proofs.RuleBundles.WitAttend
 import TensorEngine.Proofs.RuleBundles.WitResidual
 import TensorEngine.Proofs.RuleBundles.WitAttnNet
@@ -43,6 +44,11 @@ theorem attend_spread_product_identity_holds : attend_spread_product_identity :=
 
 theorem attend_claims_real_identity_holds : attend_claims_real_identity :=
   fun R => R.claims
+
+theorem forced_response_norm_identity_holds : forced_response_norm_identity :=
+  fun A L hL m hm =>
+    ⟨HDepth.forced_response_exact A hL hm,
+      fun K hK hA d u hu => HDepth.forced_response_near_identity A hK hL hA d u hu hm⟩
 
 theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
   intro Ω _ _ n M y hy

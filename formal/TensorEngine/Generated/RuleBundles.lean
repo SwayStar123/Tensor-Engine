@@ -4,6 +4,7 @@ import TensorEngine.OpsReal
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleBundles.Real
+import TensorEngine.Proofs.HDepth.ForcedResponse
 open MeasureTheory
 open ProbabilityTheory
 
@@ -75,6 +76,19 @@ def attend_claims_real_identity : Prop :=
       [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
       (R : Rules.Bundles.AttendReal A r keys eff ag Ω T d),
     Rules.AttendClaims A r R.D.qP R.D.qV R.D.qZ keys eff ag
+
+/-- Finite-dimensional real inner product space E, blocks A_l, recurrence u_{l+1} = A_l u_l + d_l (l < L), forcing norm^2 ||u_0||^2 + L sum_l ||d_l||^2, m <= L, Phi_{m,j} = A_{m-1} ... A_j. (a) Exact response norm: for every forcing ||u_m||^2 <= ||G_m|| forcing^2 with G_m = Phi_{m,0} Phi_{m,0}^* + (1/L) sum_{j<m} Phi_{m,j+1} Phi_{m,j+1}^*, and some nonzero forcing attains equality (so ||G_m||^{1/2} is the least constant). (b) If A_l = I + C_l / L with ||C_l|| <= K then ||u_m|| <= sqrt 2 e^K ||(u_0, d)||, uniformly in L. Not covered: whether sup_L ||G_m|| is finite for the init-map propagated channel at alpha < 1 under gradient histories, which stays assumptions.DEPTH_COHERENCE.
+    Used by: rules.depth_coherence's coherent depth channels whose per-block map is I + O(1/L): the alpha = 1 equivalence of the two propagated-channel readings (tests/test_depth.py::test_prop_coherence_separates_alpha_one_from_alpha_half) and the grown-map propagated channel at any alpha in [1/2, 1]; prose reading only (the rule returns a Coherence, no exponent computes from this). -/
+def forced_response_norm_identity : Prop :=
+  ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+      (A : ℕ → E →L[ℝ] E) (L : ℕ), 1 ≤ L → ∀ m : ℕ, m ≤ L →
+    ((∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+        ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+      ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧ 0 < HDepth.forcingSq L (u 0) d ∧
+        ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+    ∀ K : ℝ, 0 ≤ K → (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
+      ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
 
 /-- A sum over M random vectors y_m (n entries, L^2, e.g. the changes of the L blocks of a residual stack): (1) exactly E ms(sum_m y_m) = sum_m sum_m' E cross(y_m, y_m'), cross(u, w) = (sum_i u_i w_i)/n; (2) COHERENT, every draw, no hypothesis: ms(sum_m y_m) <= M sum_m ms(y_m) (Cauchy-Schwarz), so E ms(sum) <= M^2 times the average of the blocks' E ms: the engine's 'aligned' reading (ods = [depth], second moment L^2), the worst case, which survives training; it is attained by identical blocks (ms(sum_m x) = M sum_m ms(x)); (3) ORTHOGONAL blocks (E cross(y_m, y_m') = 0 for m != m'): equality E ms(sum) = sum_m E ms(y_m) = M times the average: the engine's 'independent' reading (ods = [depth/2], second moment L), which holds IF the cross terms vanish (more generally if the aggregate cross mass sum_{m != m'} E cross(y_m, y_m') is at most 0 or at most of the order of the diagonal; without it the reading can under-estimate by up to the factor M); (4) EQUICORRELATED (E cross(y_m, y_m') <= c, m != m'): E ms(sum) <= sum_m E ms(y_m) + M (M - 1) c, i.e. (L + rho L^2) times the average for c = rho * average, the engine's K_eff = 1/rho reading. The expected coherent bound for blocks with integrable mean squares is `Rules.Bundles.depthSum_coherent`. The stated coherence policy used per channel (`rules.depth_coherence`) reads shared and local coherently and prop independently unless the structural selector marks the blocks depth-tied. Consequence: shared / local changes are proved bounds (coherent) while the prop channel's reading L (not L^2), which is what the dumped model's rule uses, is conditional on the propagated changes of different blocks having aggregate cross terms <= 0 (e.g. orthogonal), which holds at a base point where each block's last matrix is independent of the rest (`residual_branch_orthogonal`); it can fail (blocks sharing a matrix: measured prop factor ~ 0.65 L) and is not proved for a trained network (docs/findings.md: blocks' own updates add coherently, c^2 ~ 0.5; measured propagated changes of a toy trained stack stay near orthogonal).
     Used by: rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated L + rho L^2) and `ResidualClaims` (`hDsum`); claims.EQUICORRELATED_SUM at the level of a vector's mean square. -/

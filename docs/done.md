@@ -1,4 +1,7 @@
 # Done
+- **P0.7.4 forced-response norm (2026-10-15).** `forced_response_norm`: exact least constant (bound and attainment) of a
+  linear recurrence's response to its forcing, and the depth-uniform `sqrt 2 e^K` bound for `I + O(1/L)` blocks.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

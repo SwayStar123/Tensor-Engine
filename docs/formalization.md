@@ -66,6 +66,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   byte-identical)
 
 ## L2 — sums (behind every rule)
+- [x] Forced-response norm of `u_{l+1} = A_l u_l + d_l` (`forced_response_norm`, `Proofs/HDepth/ForcedResponse.lean`): the least constant is exactly `‖Φ Φ† + (1/L) Σ Ψ Ψ†‖^(1/2)` (bound and attainment); `A_l = I + C_l/L` gives `√2 e^K` uniformly in `L`. Prose-read by `rules.depth_coherence` (no exponent computes from it); the init-map propagated channel at α < 1 stays `assumptions.DEPTH_COHERENCE`
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
 - [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
   W's row uncorrelated, independent of x), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,
