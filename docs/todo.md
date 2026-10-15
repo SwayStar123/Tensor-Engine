@@ -577,21 +577,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
        README links.
-    6. **Two-moment batch / duration rule** (findings 2026-10-12, `docs/research/adam_clock_rule.md`). One general
-       transform rule: from the stated scaling (in B, D) of each group's first-moment scale a and root second-moment
-       scale b, derive lr = c h b/a, ε = e b, `weight_decay` = ℓ a/b (so
-       `weight_decay_decoupled` = c ℓ h), 1 − β ~ B/D; the stated assumptions are how the mean gradient A and token
-       noise σ scale and the axis range over which that holds. The three regimes in the note
-       are examples, not a switch. The optimizer's memory class is part of the stated rule: horizon-scaled β1, β2;
-       fixed β1 with 1 − β2 ∝ B/D (hybrid: weak force needs only G, Σ); or fixed β (needs the transform's own
-       stationary averaged response and integrated covariance; for Adam, a centred response with nonzero
-       susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
-       these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
-       one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
-       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
-       forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
-       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets).
+    6. **Two-moment batch / duration rule.** Open: a prospective, calibrated shipped-path validation protocol
+       measuring per-group force, joint noise and second-moment forcing across budgets. The centred fixed-filter
+       response law itself remains unproved; P0.11's post-filter item is the formal route. Add sub-horizon memory
+       (`delta -> 0`, `h/delta -> 0`) and longer-than-horizon memory clocks; gradient-coupled L2 decay also remains open
+       (external, unverified theory in `docs/research/adam_clock_rule.md`).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -614,7 +604,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the executed ops; (g) depth-tied parameters are reported undetermined because descent for
        their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
        learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
-    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
+    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
+       stated centred response law, or derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
@@ -647,9 +638,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
-    - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
-      final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
-      it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
+    - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
+      is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
+      P2.16 wd-transfer sweep.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
