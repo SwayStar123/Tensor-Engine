@@ -3,6 +3,15 @@
   branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
   preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
 
+- **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
+  sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
+  hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
+  verification of the proved bound.
+
+- **Depth-tied capture obstruction (2026-10-15).** For every nonzero matrix and nonnegative damping, the executed
+  five-step shared Muon direction descends on the sum of use gradients `-G` and `2G` while ascending at the first;
+  P0.10.8(g)'s graph-to-transport step remains open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

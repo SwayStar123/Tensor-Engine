@@ -89,11 +89,27 @@ CONE_BOUND = Claim(
 """,
 )
 
+TIED_COHERENCE = Claim(
+    name="tied_coherence",
+    used_by="capture.certificates (why the depth-tied shared-update obligation remains undetermined)",
+    statement=("For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction "
+               "descends on the sum of use-site gradients -G and 2G but ascends at the first use."),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
+  let u := Ops.orthogonalise 5 eps G
+  0 < ∑ i, ∑ j, G i j * u i j ∧
+  ∑ i, ∑ j, (-G i j) * u i j < 0 ∧
+  0 < ∑ i, ∑ j, (2 * G i j) * u i j
+""",
+)
+
+
 def ledger(mu: float) -> float:
     """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND)
+CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND, TIED_COHERENCE)
 
 __all__ = claim_exports(globals())

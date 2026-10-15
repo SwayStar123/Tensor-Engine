@@ -620,8 +620,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
-       the executed ops; (g) depth-tied parameters are reported undetermined because descent for
-       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) derive
+       the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
+       transport: derive whether the executed repeated-block dynamics at the derived alpha imply a depth-uniform
+       cone, bounded variation, or Holder field for the use-site gradients; until that missing transport lemma,
+       per-use capture is undetermined; (h) derive
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
@@ -637,7 +639,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
-       initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
+       trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
+       the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
+       do not imply the trained conditions; the $R_{ij}=\Theta(n^{-1})$ initialization is derived (findings 2026-10-15).
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
