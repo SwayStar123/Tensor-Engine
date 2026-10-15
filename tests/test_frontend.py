@@ -1,6 +1,7 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import copy
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -2159,7 +2160,10 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
                              torch.randn(2, model.key, width(model)))
     axes = {"width": (8, 16), "query": (6, 12), "key": (8, 16)}
-    if growing_window:
+    if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
+        axes = {"width": (8, 16), "length": (3, 6)}
+        build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
+    elif growing_window:
         axes["window"] = (2, 4)
         build = model_type
     else:
@@ -2168,7 +2172,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
                    layouts={"query": "BTF", "memory": "BTF"})
 
     expected_keys = (Mono.of(window=1) if growing_window else
-                     Mono.of(key=1) if visibility in ("full", "causal") else Mono())
+                     Mono.of(length=1) if visibility == "causal" else
+                     Mono.of(key=1) if visibility == "full" else Mono())
     ops = {kind: next(op for op in traced.graph.ops if op.kind == kind)
            for kind in ("contract", "softmax", "attend")}
     if visibility == "sliding":
@@ -2187,6 +2192,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
 
     configs = [{"width": 8, "query": 6, "key": 8},
                {"width": 16, "query": 12, "key": 16}]
+    if visibility == "causal":
+        configs = [{"width": 8, "length": 3}, {"width": 16, "length": 6}]
     if growing_window:
         configs[0]["window"], configs[1]["window"] = 2, 4
     for config in configs:
@@ -2271,10 +2278,43 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law():
 
     independent = lambda m: (torch.randn(2, m.query, m.width),  # noqa: E731
                              torch.randn(2, m.key, m.width), torch.randn(2, m.key, m.width))
-    with pytest.raises(FrontendError, match="independently scaling query and key lengths"):
+    with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
         trace(Independent, independent, widths=None,
               axes={"width": (8, 16), "query": (3, 6), "key": (5, 20)},
               layouts={name: "BTF" for name in ("q", "k", "v")})
+
+
+CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
+
+
+@pytest.mark.parametrize("route", ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"])
+@pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
+def test_causal_attention_rejects_rectangular_visible_counts(route, case):
+    class Causal(nn.Module):
+        def __init__(self, width, query, key):
+            super().__init__()
+            self.width = width
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            allowed = torch.arange(key)[None, :] <= torch.arange(query)[:, None]
+            # MHA needs a mask alongside its flag; an all-visible one leaves the flag as the only causal source
+            self.register_buffer("mask", allowed if route == "sdpa_mask" else ~allowed & (route == "mha_mask"))
+
+        def forward(self, query, memory):
+            if route.startswith("mha"):
+                flag = route == "mha_flag"
+                return self.attn(query, memory, memory, attn_mask=self.mask, is_causal=flag, need_weights=False)[0]
+            if route == "sdpa_flag":
+                return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
+            return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
+
+    example = lambda m: (torch.randn(2, m.mask.shape[0], m.width),  # noqa: E731
+                         torch.randn(2, m.mask.shape[1], m.width))
+    if case == "more_queries_shared_law":
+        build, axes = lambda width, length: Causal(width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
+    else:
+        build, axes = Causal, {"query": (3, 6), "key": (10, 20)}
+    with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
+        trace(build, example, widths=None, axes={"width": (8, 16), **axes}, layouts={"query": "BTF", "memory": "BTF"})
 
 
 class ManualAttention(nn.Module):
