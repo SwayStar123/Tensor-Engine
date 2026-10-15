@@ -1,0 +1,73 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 2 (executed positive-eps Sinkhorn
+in mHC). Unverified. Concerns the executed map (eps-shifted softmax, column first, K-1 row-column pairs, final column),
+not the ideal doubly stochastic constraint of the mHC paper.
+
+MAIN. For 0 < eps < 1, M_K -> M_inf = (1 - eps) DS(softmax_row(Z) + eps 11^T) as K -> inf (DS = exact doubly stochastic
+diagonal scaling). Unequal marginal defects vanish geometrically in K; the common leakage 1 - eps persists; no eps K mass
+loss. Exact column sums kill constant-INPUT sensitivity, not a copy-constant OUTPUT cotangent (needs row-sum derivative
+cancellation).
+
+1. Constants: A = softmax_row(Z) + eps 11^T, a0 = 1 + r eps, N = 2K - 1 normalisations, |Z| logit range bound H,
+R = e^{2H}, omega = log R, sigma = 1/(1 + (r-1)R^2), s = 1 - eps, m = s sigma / R, tau = tanh H, a* = s/(s + eps R),
+g = a*^2 (1 - tau), rho = 1 - g < 1 (conservative). Sharper optional R_eps = (e^{2H} + eps(e^{2H} + r - 1))/(1 + eps(e^{2H} + r - 1)).
+Theorem 1: S = DS(A); t_0 = a0, t_{j+1} = t_j/(t_j + eps); every iterate B_j = t_j diag(e^{u_j}) S diag(e^{-v_j}) with all
+u, v coordinates in [0, omega] (row/column steps (7)/(8) are log weighted averages, preserving the interval). osc(u_N, v_N)
+<= d_K = omega rho^{K-1}; before the final column step <= omega rho^{(K-2)+}. Proof: cross-ratio Delta(S) = Delta(A) <= 2 log R,
+Birkhoff tanh(Delta/4) <= tau, Dobrushin coefficient of a row-column pair <= 1 - a*^2(1 - tau). S_ij >= sigma.
+Scalar mass: t_j^{-1} = eps^j/a0 + (1 - eps^j)/(1 - eps) (eps != 1), a0^{-1} + j (eps = 1); 0 <= t_N - (1 - eps) <= (r+1) eps^{2K}.
+Cor 1: M_ij >= t_N sigma e^{-d_K} >= m > 0 uniformly in K (eps < 1); M_ij >= t_N sigma / R for any eps > 0. eps = 1: t_N ~ 1/K;
+eps > 1: t_N ~ eps^{-2K}; M_K -> 0, so eps < 1 is essential.
+Cor 2: column sums 1 - eta_k, eta_k = eps/(z_k + eps), z_k pre-final column sum; eta- = eps/(a0 R + eps) <= eta_k <=
+eps/(s/R + eps) = eta+ (eta = Theta(eps) uniformly in K, Z). Row sums in [t_N e^{-d_K}, t_N e^{d_K}] (can exceed 1);
+osc(eta) <= 2 eps sinh(omega rho^{(K-2)+}); osc(row sums) <= 2 t_N sinh(d_K).
+
+2. Stream X_l = 1 mu_l^T + D_l (Q = I - 11^T/r), copy diameter d(D) = max ||D_i - D_j||, max ||D_i|| <= (r-1)/r d(D).
+Exact: D_{l+1} = Q M_l^T D_l - (Q eta_l) mu_l^T + c (Q u_l) b_l^T; mu_{l+1} = (1 - mean eta) mu_l + D_l^T (M_l 1)/r + c mean(u_l) b_l.
+Unequal column defects push mean into deviations; unequal row sums feed deviations into the mean.
+Contraction d(Q M^T D) <= (s_max - r min M) d(D); uniform q = 1 - eta- - r m < 1; sharper s_max tau + (r-1)/r osc(eta);
+exact scalar quotient q_exact = 1/2 max_{j,k} sum_i |M_ij - M_ik - (eta_k - eta_j)/r| (valid for vector features).
+Depth: d(D_l) <= q^l d(D_0) + (c W + delta* M*)/(1 - q), W = osc(u)||b||, delta* = sup osc(eta), M* = sup ||mu||.
+Sufficient for sup d(D) = O(L^-alpha): d(D_0) = O(c), 1 - q = Omega(1), W = O(1), delta* M* = O(c); e.g.
+2 eps sinh(omega rho^{(K-2)+}) = O(L^-alpha).
+
+3. Memory: prod (1 - mean eta_l) = exp(-Theta(eps L)): eps L = o(1) retention -> 1; eps L = O(1) damped nonvanishing;
+eps L -> inf memory lost. Without branches max_i ||X_l,i|| <= (1 - eta-)^l max ||X_0,i||: fixed eps > 0 destroys infinite-depth
+memory even as K -> inf. If ||u||_inf ||b|| <= F, D_0 = O(c), X_0 = O(1) and eps L = O(1), then D = O(c) for any K >= 1 (alpha
+1/2 and 1); bounded mean at alpha = 1/2 not proved (coherent mean writes can grow O(L^1/2)). Row-imbalance term bounded if
+L^{1-alpha} rho^{K-1} = O(1): fixed K at alpha = 1, K = O(log L) at alpha = 1/2. Obstruction: r = 2, K = 1, equal rows (H, -H),
+X_0 = 1 mu^T, no branch: d(D_1) = |eta_1 - eta_2| ||mu|| > 0 independent of L. Relevant quantities: eps L, rho^K, 1 - q,
+delta* sup ||mu||; no eps K << 1 condition.
+
+4. Jacobians (eps fixed). Exact JVP: h = d log B; row step h+_ij = h_ij - sum_k B+_ik h_ik, column step analogous (substochastic
+output weights); h_0 = P/(P + eps) (V - row mean_P V), ||h_0||_inf <= 2||V||_inf, V = dZ.
+Theorem 3 (eps < 1): C0 = 2(1 + 4/g), C1 = 2(3 + 4/g): max |d log M| <= C0 ||V||_inf; column l1 of dM <= C0 (1 - eta-) ||V||;
+||d eta||_inf <= C1 eta+ ||V||; d eta_j = -eta_j (1 - eta_j) d log z_j. J_M = O(1), J_eta = O(eps), uniformly in K.
+eps >= 1: ||d log M|| <= 2^{2K} ||V||.
+Marginal Jacobians -> 0: C_S = 2 + 2/(1 - tau), C_b = 2 R^2 C_S (1 + omega + 4 R omega); ||d(M1)||_inf <= C_b K rho^{(K-2)+} ||V||,
+||d eta||_inf <= C_b eta+ K rho^{(K-3)+} ||V|| (take min with Theorem 3). Via (I - S^T S) b = S^T h_row - h_col.
+
+5. Cotangents. eps = 0: J_M*[1 v^T] = 0 (column-constant); eps > 0: J_M*[1 v^T] = -J_eta*[v]; J_M*[v 1^T] = J_row*[v] generally
+nonzero at finite K (also eps = 0). Limit map (1 - eps) S kills both. Y = M^T X: dY = dM^T D - d eta mu^T,
+||J_{Z->Y}|| = O(d(D) + eps ||mu||); eps = 0 copy-constant input: zero sensitivity for any K. G = 1 nu^T + E (1^T E = 0):
+grad_Z = J_M*[D E^T] + J_row*[D nu] - J_eta*[G mu] (compiler decomposition). Generic finite K: O(c + eps ||mu||); with both
+marginal cancellations and E = O(c): O(c^2) = O(L^{-2 alpha}); finite-K sufficient: K rho^{(K-3)+} = O(c), eps K rho^{(K-3)+}
+= O(c^2), D, E = O(c). Upper bounds only; Theta needs a nondegeneracy condition; E = O(c) is a separate backward hypothesis.
+
+6. Compiler. Certified for fixed r, H, eps <= eps0 < 1: positive mixing, uniform deviation contraction, K-uniform logit
+Jacobians, explicit marginal and marginal-Jacobian errors. Depth memory with eps_L ~ L^zeta needs zeta <= -1 (< -1
+negligible, = -1 damped). Do NOT tag the primitive doubly stochastic or spectral norm <= 1; its unconditional stability norm
+is the copy-max norm (products bounded). Conditional: gradient leading powers (forward/backward deviation, marginal
+derivative, nondegeneracy certificates; row-shift directions are a softmax gauge), width exponents (from the surrounding
+graph), lr exponents (eta_Z ~ L^{s_Z - chi} for normalised optimizers; SGD L^{s_Z - chi - g_Z}; Adam eps ~ L^{g_Z}, separate
+from the Sinkhorn eps); storage Z = a theta: grad scales a, lr / a, Adam eps * a; gate-feedback terms not bounded by M > 0.
+
+7. Numerics (float64; 216 forward-bound and 36 marginal-Jacobian cases; 4x4 logits in [-2, 2], eps = 1e-6): K = 1, 2, 5, 20:
+min entry 0.02257, 0.02572, 0.02639, 0.02640; max |row sum - (1 - eps)| 9.9e-2, 1.5e-2, 3.4e-4, 3.4e-11; column-defect spread
+7.1e-7, 5.8e-8, 1.1e-9, 1.0e-16. eps = 0, K = 1: copy-constant output cotangent gives logit-gradient norm 0.752; copy-constant
+input 2.6e-16. JVP vs central differences 2.1e-11. Uniform logits, eps = 1e-6, K = 20: mean retention 0.9990 (L = 1e3), 0.368
+(1e6), 4.5e-5 (1e7).
+
+8. Representations: M = t_N diag(e^u) S diag(e^{-v}) (positivity, convergence, Jacobians); M^T = diag(1 - eta) P^T with P^T
+row-stochastic (stochastic averaging then copy-dependent attenuation; alive-state restriction of a chain with an absorbing
+zero state). Carry three certificates separately: unequal attenuation (copy differences), common attenuation (memory),
+marginal-derivative constraints (cotangent annihilation).

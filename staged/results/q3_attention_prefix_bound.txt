@@ -1,0 +1,64 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 3 (attention at alpha = 1/2:
+prefix bound E||sum_{j<m} Q_j||^2 <= (K/L) sum_{j<m} E D_j^2, Q_j the initial-map input-propagated channel, D_j the
+input movement). Unverified.
+
+MAIN. The finite-width, simultaneous-all-prefix, same-denominator high-probability statement is FALSE, already at n = T = 1
+with nonzero iid Gaussian init and one actual Adam step; the obstruction is sequential (iterated-logarithm) fluctuation,
+not Theta(L) alignment. Not refuted: the fixed-prefix expectation bound (E), its maximal total-energy version, and a
+width-first statement. Zero-initialised W_O / W_down make Q_j = 0 identically; a nontrivial counterexample must use another
+channel.
+
+1. Targets: (a) E||S_m||^2 <= K E A_m per deterministic m (sufficient theorem below); (b) E max_m ||S_m||^2 <= K E A_L (follows);
+(c) P(for all m <= L: ||S_m||^2 <= K_delta A_m) >= 1 - delta uniformly in n, L, T: false; (d) width-first: not refuted.
+
+2. Counterexample. n = T = 1, c = L^{-1/2}, h_0 = 1, N(h) = h/sqrt(1 + h^2); attention F_j = b_j a_j gamma_j N(h) (one-token
+softmax = 1) or ReLU MLP F_j = b_j ReLU(a_j gamma_j N(h)); a_j, b_j iid N(0,1), gamma = 1; readout r Gaussian, loss
+log(1 + exp(-r h_L)); bias-corrected Adam, zero moments, fixed positive lr and eps: first step -eta g/(|g| + eps).
+beta_j = a_j b_j (attn) or (a_j)+ b_j (MLP). With prob -> 1, max|beta_j| <= sqrt(L)/2 (failure <= L e^{-sqrt(L)/2}); backward
+products tight; for fixed prefixes the backward signal -> G_L. zeta_j = lambda_W (a_j^2 + b_j^2) + lambda_gamma (a_j b_j)^2
+(attn; MLP with indicator a_j > 0), lambda = eta/eps, H_j = sum_{k<j} zeta_k. h_j^1 - h_j^0 = c^2 G_L N(1)^2 H_j + o;
+Q_j = c^3 G_L N(1)^2 N'(1) beta_j H_j + o. Prefix ratio R_m -> (1/8)(sum beta_j H_j)^2 / sum H_j^2; M_m = sum beta_j H_j is a
+martingale with V_m ~ mu^2 sigma_beta^2 m^3/3; Kolmogorov LIL gives sup_m R_m* = inf a.s.; hence for every finite K,
+lim_L P(max_m L|S_m|^2 / sum D_j^2 > K) = 1. Compatible with measurements at L <= 128 (no practical threshold). Changing-weight
+remainder input-normalised Gram O_P(1/L): not the source. Also holds for sign Adam at boundary rates eta_W = a_W L^{-1/2}/n,
+eta_gamma = a_gamma L^{-1/2}, eps = 0.
+
+3. Theorem (martingale-decoupling certificate). Hilbert-valued Q_j = xi_j + rho_j, xi_j in F_{j+1}, E[xi_j | F_j] = 0,
+E||xi_j||^2 <= (a/L) E D_j^2, ||rho_j||_{L2} <= (b/L)||D_j||_{L2} (rho need not be adapted). Then
+E||sum_{j<m} Q_j||^2 <= (sqrt a + b sqrt(m/L))^2 / L sum_{j<m} E D_j^2 (K = (sqrt a + b)^2), and
+E max_m ||sum_{j<m} Q_j||^2 <= (2 sqrt a + b)^2 / L sum_{j<L} E D_j^2. Rank-free: never bounds lambda_max of the normalised
+Gram (rank <= nT, trace Theta(L): impossible for L >> nT).
+
+4. Obtaining it. F_j^0(X) = B_j psi_j(X), B_j = W_down / W_O init. Fresh terminal Gaussian: if a_j = psi_j(h_j^t) - psi_j(h_j^0)
+is measurable before B_j is revealed and B_j is still independent centered Gaussian (entries N(0, 1/p)), Q_j = c B_j a_j is a
+martingale difference with E[||B a||_n^2 | a] = ||a||_p^2. MLP: a <= L_phi^2 G^2 / eps_N (Lipschitz act, gain <= G, RMS eps
+eps_N), no width factor. Attention: C_att <= C_v + 2 R_v C_z (value bound, value Lipschitz, score l_inf Lipschitz), to be
+justified in the head-size / score-scaling regime. "No transposed reuse" must mean no VALUE dependence of a_j on B_j (via
+loss, earlier updates, shared params, clipping, optimizer states; stop_gradient does not help); end-to-end backprop
+B_j^T -> earlier gradient -> earlier Adam update -> h_j^t violates exact freshness. Simple GIA check is init-level only.
+Causal proxy: proxy inputs with freshness, xi_j = c B_j[psi(h~^t) - psi(h~^0)], need
+||B_j[psi(h^t) - psi(h^0) - psi(h~^t) + psi(h~^0)]||_{L2} <= b L^{-1/2} ||D_j||_{L2} (17): removing the current block's
+anticipative influence changes the unscaled old-map response by O(L^{-1/2} D_j). Not implied by independent init or small
+updates.
+
+5. All-prefix high-probability repair: xi_j | F_j ~ N(0, v_j I_n), V_min <= V_m <= V_max, J = ceil(log2(V_max/V_min)): w.p.
+>= 1 - delta, for all checked m, ||sum xi_j||_n^2 <= 16 V_m [log 5 + log((J+1)/delta)/n] (1/2-net, exponential martingales,
+dyadic peeling). K_delta = (4 sqrt(a[log 5 + log((J+1)/delta)/n]) + b)^2; depth-uniform when n >~ log(1/delta) + log log L;
+union over T positions and t checkpoints adds log(Tt).
+
+6. t Adam steps: the theorem applies per t with a_t, b_t; freshness / proxy must be checked on the whole unrolled
+computation. Adam direction bound |m_hat|/(sqrt(v_hat) + eps) <= C_t, C_t^2 = (1-b1)^2 (1-b2^t)/((1-b1^t)^2 (1-b2))
+sum_{r<t} (b1^2/b2)^r. Does not prove (17).
+
+7. Safety at alpha = 1/2 (perturbation stability, not maximal learning): (E) plus direct-source bound A gives
+sup E D_m^2 <= 2 A^2 e^{2K} (discrete Gronwall): the all-prefix high-probability event is stronger than needed. Incoherence
+is not necessary: e_{j+1} = (1 - c) e_j + 1/L is stable yet the Q-prefix bound fails by Theta(L). Exact robust gain:
+C_L = sup_m sup_|v|=1 [||U(m,0)^* v|| + (1/L) sum_{k<m} ||U(m,k+1)^* v||], U products of A_j = I + c J_j; bounded iff robust
+stability. Local sufficient: 2c<x, J_j x> + c^2 ||J_j x||^2 <= (a/L)||x||^2. No single weakest syntactic rule.
+
+8. Compiler records: channel identity (initial-map Q, trained-map propagated, changing-weight remainder); probability scope;
+norm and receptive field (denominator covers all causal inputs); init and reuse; training law; full optimizer scaling;
+local constants; statistical witness (filtration + fresh Gaussian or proxies with certified a_t, b_t); stability source
+budget; finite-width probability conversion. Runtime diagnostic K_hat = max_m L||sum_{j<m} Q_j||^2 / sum_{j<m} D_j^2 (one
+pass, certifies the evaluated history only). Rule: certify alpha = 1/2 through a declared stability mechanism, not from
+independent Gaussian init; open gap for end-to-end Adam is a depth-uniform causal-proxy estimate (17).

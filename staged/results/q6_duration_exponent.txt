@@ -1,0 +1,54 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 6 (measured duration lr exponent
+~0.36 vs the SDE 1/2). Unverified.
+
+MAIN. 0.36 is compatible with several explicit models; it is not determined by the loss exponent and gradient-noise scale.
+Separate trajectory transfer (preserve a stochastic process; what SDE rules give) from optimal tuning (minimise held-out
+loss at a stopping time). Fit power laws to excess loss L(D) - L_inf.
+
+1. SDE requirement. U_k = m_hat/(sqrt(v_hat) + eps), mu = E U, Gamma = sum_j Cov(U_0, U_j) (integrated covariance of the
+EXECUTED update). Drift N eta mu, diffusion N eta^2 Gamma. mu ~ D^-d, Gamma ~ D^q (same direction / shape): gamma_drift = 1 - d,
+gamma_diffusion = (1 + q)/2; 0.36 needs d = 0.64, q = -0.28. Batch: mu ~ B^{a_mu}, Gamma ~ B^{a_Gamma}, eta ~ B^rho: rho = 1 - a_mu
+= (1 - a_Gamma)/2 requires 2 a_mu - a_Gamma = 1, else no scalar exponent matches both. Slow memory (1 - beta ~ 1/N): use the
+finite-history covariance V_N[f] = Cov[sum f(k/N)(U_k - E U_k)]; 0.36 needs V_N ~ N^0.72.
+
+2. Non-explanations. eta = c1 D^-1 + c2 D^-1/2 has local exponent in [1/2, 1]: signal/noise interpolation cannot give < 1/2.
+Growing raw noise scale: well-tracked Adam with fast m: Gamma_B ~ B_noise/(B + B_noise); l ~ s^-a, B_noise ~ l^-b give
+gamma_diffusion = 1/2 + (ab/2)(1 - w) >= 1/2 (wrong direction). gamma = (1 - ab)/2 only if Gamma itself ~ s^{-ab} (e.g. an
+eps-dominated group, U ~ m/eps).
+
+3. Spectrum x cooldown (terminal optimum). Fixed B, fixed preconditioner, fast memory; bias density A lambda^{p-1} so
+E_bias ~ (eta0 N)^-p; schedule tail f(1-x) ~ c x^r (r = 0 floor, 1 linear-to-zero, 2 cosine-to-zero); noise integrable.
+E_N ~ A (eta0 N)^-p + C eta0^{1/(r+1)} N^{-r/(r+1)}; gamma = ((r+1)p - r)/((r+1)p + 1) (needs p > r/(r+1)). Cosine-to-zero:
+gamma = (3p - 2)/(3p + 1); p = 59/48 ~ 1.229 gives 0.36; same p: floor 0.5514, linear-to-zero 0.4217, cosine-to-zero 0.36
+(cosine to 10% of peak is asymptotically the floor row). Loss exponent a = p(1 - gamma), gamma = (r+1)a - r: cosine predicts
+a = 0.7867 for the balanced excess-loss component (falsification test). Schedule-area corrections change constants only.
+
+4. Second-moment memory. R(s) = E g^2 ~ (s + s0)^-nu, second-moment memory cD (horizon-scaled beta2). nu < 1: constants only.
+1 < nu < 2 (early gradients dominate v_hat): v_hat ~ D^-1, v_hat/R ~ D^{nu-1}, fast first moment: Gamma ~ D^{1-nu}, gamma =
+1 - nu/2 (nu = 1.28 -> 0.36); with R ~ l^d, l ~ s^-a: gamma = 1 - ad/2, 1 < ad < 2. Optimal-lr version needs the tracked
+reference optimum at 1/2. Horizon-long first moment too restores 1/2 (shared early history). Needs eps << sqrt(v_hat).
+
+5. Weight decay: tau_wd,tok = B/(eta lambda); fixed absolute, fixed fraction of horizon, fixed lambda are different; fixed
+lambda with optimal tau ~ D^z gives gamma = z. Fixed relative timescale at gamma = 0.36 needs lambda ~ D^-0.64. Power Lines
+fits a relative-timescale exponent ~ -0.52. Moving effective optimum: E e^2 ~ B^2 v^2/(k^2 eta^2) + eta Gamma/(2k),
+eta*^3 = 4 B^2 v^2/(k Gamma); |v| ~ D^-r, Gamma ~ D^q, k ~ D^-kappa: gamma = (2r + q - kappa)/3 (r = 0.54 gives 0.36); the
+target drift must be demonstrated.
+
+6. Diagnostics: per-role raw gradient mean / covariance / B_noise; executed-update mean and integrated (or finite-history)
+covariance from frozen-parameter replays with independent minibatch streams; v_hat/R and eps/sqrt(v_hat); per-beta clocks
+(fixed-token vs horizon-proportional); floor-cosine vs zero-cosine vs zero-linear; noise-reduced frozen-preconditioner
+continuations vs sum eta (estimate p); shrinkage, weight norms, (eta, lambda) sweep; curvature, relaxation, blockwise target
+drift. Measure at matched phase and matched loss; local slopes across adjacent durations. Decisive: one measured p predicts
+gamma across schedule shapes; v_hat/R ~ D^0.28 and beta clocks move the exponent; decay-timescale control removes the shift.
+
+7. Anytime. In model (8) the optimal base constant C_eta is horizon-independent (exponent transfer exact). Anytime
+non-cooldown eta_k = C (k + k0)^-g: g = p/(p+1) (0.5514 for p = 59/48), not the cosine peak exponent. Intrinsic clock:
+Gamma = q_B(s, theta) Sigma*, eta = c sqrt(B/((s + s0) q_B)), tau = log(1 + s/s0) makes diffusion constant; drift matches only
+if mu = sqrt(B q_B/(s + s0)) b*(theta). q_B ~ s^-0.28 gives s^-0.36. Decay as retention lambda_k = (1 - e^{-kappa dtau})/eta_k;
+eps tracking the normalised noise scale eps(s) = eps~ sigma(s)/sqrt B; slow moments: clock the augmented (theta, m, v) process
+(beta_i,k = e^{-a_i dtau_k}). Schedule-free does not imply horizon-independent optimal lr (constant step still 1/sqrt T).
+Obstruction: F = (x1^2 + 2 x2^2)/2, x0 = (1, 1): optimal one-step lr 5/9; two steps 1, 1/2 reach zero; no second step after 5/9
+does: optimal finite-horizon trajectories need not be prefixes.
+
+Bottom line: compiler outputs a conditional exponent plus certificate (covariance/drift compatibility for SDE transfer, or
+a verified homogeneous terminal-loss model for optimal-lr transfer).

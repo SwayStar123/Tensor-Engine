@@ -1,0 +1,40 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 5 (HDEPTH beyond one step: does
+the executed input-propagated channel P_l^{s->t} = c[F_l^t(h_l^t) - F_l^t(h_l^s)] stay incoherent, kappa = O(1), after
+several SGD / Adam steps). Unverified.
+
+MAIN. FALSE with unrestricted losses: three actual SGD steps and three actual bias-corrected Adam steps (any fixed betas,
+positive eps at the muP scale, depth-scaled matrix lrs, iid Gaussian init, tanh, fixed norm gains) give kappa^{0->3} =
+Theta(L) and kappa^{2->3} = Theta(L), width-first and on L ~ n. The loss is initialisation-dependent and acts on parameters
+(not fixed-data terminal loss), so the intended conjecture for ordinary training is NOT refuted; architecture, optimizer and
+rate assumptions alone do not imply it. Depth-uniform stability does not require kappa = O(1) (energy L^-2 per block with
+coherence L sums to L^-1: coherent but harmless).
+
+2. Construction. N(x) = x/sqrt(1 + ||x||_n^2), phi = tanh, h_0 = v = 1, A_l, B_l iid N(0, 1/n), J_l = DF_l^0(h_l);
+q_0 = q_L = 0, q_l = J_l^T v; moved trajectory h* = h + a q. Leading channel ca J_l J_l^T v, and <v, J J^T v>_n = ||J^T v||_n^2 >= 0:
+every term projects positively on v (the moved input contains the block's transposed Jacobian). Regularity event (prob
+>= 1 - C L e^{-gamma n}): 1/2 <= ||h_l||_n <= R, activation energy >= u*, ||A||, ||B|| <= 3, ||J|| <= K, ||J^T v||_n >= j*
+(J^T v = S A^T D b, b = B^T v ~ N(0, I)). Then ||sum U_l||^2 / sum ||U_l||^2 >= (j*^4/K^4)(L - 1).
+3. Realisation: keep A; r_l = a(q_{l+1} - q_l)/c - B_l(z*_l - z_l), Delta B_l = r_l z*^T / ||z*||^2 reproduces h* exactly; q_L = 0
+returns the terminal state to its initial value. a = e^{-L^2}/L (proof convenience vs an e^{C sqrt L} propagation bound);
+||Delta B|| <= C delta_L c. Adam entrywise limit eta = eta_0 c/n enforced by clipping r at b c (b = eta_0 u*^2/4); clipping
+error E[1_E ||Delta B~ - Delta B||^2] <= C delta_L^4 c^2 (moment bound via B = v b^T/n + B_perp). Loss: locally affine in B with
+constant gradient; SGD: G = -Delta B~/(3 eta_SGD); Adam: G_ij = -eps Delta B~_ij / (3 eta - |Delta B~_ij|); constant gradients
+give m_hat = G, v_hat = G^2 at every step, so Adam executes the same checkpoints B^s = B + (s/3) Delta B~. Loss smooth,
+bounded below, independent of A and gains. Result: P(kappa^{0->3} >= b0 L and kappa^{2->3} >= b0 L) >= 1 - C L e^{-gamma n}
+- C L^2 e^{C sqrt L - 2 L^2}; channel energies Theta(a_L^2) and Theta(L a_L^2), positive at every fixed L after n -> inf.
+Numerics (unclipped, n = 128, a = 1e-5/L): kappa = 2.77, 5.16, 9.84, 19.60 at L = 8, 16, 32, 64.
+
+4. Exclusions: fixed-data terminal loss (1/B) sum l(f_theta(x_b), y_b) with initialisation-independent data excludes this
+construction but is not shown to suffice; an absolute energy lower bound would also exclude it (too strong); prefer a
+relative innovation / nondegeneracy condition. The three-or-more-step theorem for ordinary training is not established.
+
+5. Identity ||S_m||^2 = V_m + 2 sum_{l<m} <S_l, P_l> (all-prefix coherence = cross-energy bound; no universal sign).
+Innovation-drift criterion: P_{l,t} = xi + b, E[xi | F_l] = 0, b F_l-measurable, sum E||b||^2 <= (B_T/L) sum E||xi||^2 for all
+prefixes, t <= T => E||sum P||^2 <= (1 + sqrt B_T)^2 sum E||P||^2 (ratio of expected energies, not E kappa; needs
+self-averaging or lower-tail control). Not implied by lr exponents: conditioning on training history changes the block's
+law. Candidate invariant: predictable drift energy O(1/L) relative to innovation energy, uniformly through training; Adam
+state must include the moments. Input-normalised alternative ||sum P||^2 <= (K_T/L) sum ||Delta h||^2 plus a separate lower
+response bound sum ||P||^2 >= (nu_T/L) sum ||Delta h||^2 gives kappa <= K_T/nu_T.
+
+6. Joint ray: lambda_max(G^{inf,L,t}) <= K_T/L and ||G^n - G^inf|| <= eps_{n,L,T} give lambda_max(G^n) <= (K_T + L eps)/L; on
+L ~ n need L eps_{n,L,T} = O(1). TP adaptive-optimizer limits are fixed-architecture; TP VI nonlinear claims heuristic.
