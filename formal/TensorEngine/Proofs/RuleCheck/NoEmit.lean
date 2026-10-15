@@ -167,7 +167,8 @@ mutual
 /-- The expression has no `emit` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
   | .emit _ _ => false
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .seq a b | .letE _ a b => a.emitFree && b.emitFree
+  | .sum a b | .sub a b | .cat a b | .minimum a b | .orElse a b | .seq a b | .letE _ a b =>
+    a.emitFree && b.emitFree
   | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .require e | .sumGains e _ => e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
@@ -253,6 +254,11 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .maxOf e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .minimum a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
     simp only [eval]; ke_tac
   | .orElse a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h

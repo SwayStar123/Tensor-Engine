@@ -314,8 +314,8 @@ theorem oneTerm_eq {ts : List Exp} {x : Exp} {s s' : Effects} (h : (oneTerm ts).
   | [t], h =>
     have h' : (t, s) = (x, s') := Except.ok.inj h
     rw [(Prod.mk.inj h').1]
-  | [], h => first | cases h | simp [oneTerm] at h
-  | _ :: _ :: _, h => first | cases h | simp [oneTerm] at h
+  | [], h => cases h
+  | _ :: _ :: _, h => cases h
 
 /-- **Soundness of the rule language.** If `q` is read by `e`, every successful evaluation of `e` whose `require_le`
     checks hold gives terms that bound `q` (`q N ≤ C Σ_t N^(2 val t)`). -/
@@ -424,7 +424,7 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h2)
     exact upperSum_maxList hr (ih s ts0 s1 h1 hcs)
-  | @minimum env a b q ha hb iha ihb => by
+  | @minimum env a b q ha hb iha ihb =>
     intro s ts s' hrun hcs
     simp only [eval] at hrun
     obtain ⟨ta, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
@@ -436,10 +436,10 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain rfl := oneTerm_eq h7
     by_cases hxy : x.le y = true
     · simp only [hxy, ite_true]
-      exact iha s ta s1 h1 (checksHold_of_kr (kr_oneTerm ta) h3
-        (checksHold_of_kr (kr_eval env b) h5 (checksHold_of_kr (kr_oneTerm tb) h7 hcs)))
-    · simp only [hxy, ite_false]
-      exact ihb s2 tb s3 h5 (checksHold_of_kr (kr_oneTerm tb) h7 hcs)
+      exact iha s [x] s1 h1 (checksHold_of_kr (kr_oneTerm [x]) h3
+        (checksHold_of_kr (kr_eval env b) h5 (checksHold_of_kr (kr_oneTerm [y]) h7 hcs)))
+    · simp only [hxy]
+      exact ihb s2 [y] s3 h5 (checksHold_of_kr (kr_oneTerm [y]) h7 hcs)
 
 /-- A forward op whose primitive's forward rule is generated, with a weight that has no pretrained grown part, and
     whose output's quantity is read by that rule from any input scales its inputs' quantities have. -/

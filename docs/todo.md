@@ -369,11 +369,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there): symbolic `Minimum`, its
         auxiliary variable, LP rows and disjunction are Python-only, tested there, and outside `LangSound`;
-      - soundness (`LangSound.lean`): `reads_sound` is instantiated for every activation, identity rules and the
-        linear op at init; the other ported forward rules, and every ported delta / backward rule, are covered by
-        their per-op theorems (which run the generated rules), not by `Reads` derivations; multi-term claim arguments
-        (update gains) are read only through a leaf; the leaves are the claims' real inequalities as hypotheses,
-        derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
+      - soundness (`LangSound.lean`): executable `Minimum` is covered; `reads_sound` is instantiated for every
+        activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
+        backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
+        derivations; multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims'
+        real inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
    3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
       vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
       headline theorem:
