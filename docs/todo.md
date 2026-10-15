@@ -590,8 +590,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
        cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
-       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets).
+       times. The fixed-state protocol now uses a crossed B-by-D grid, independent-minibatch per-group estimates,
+       measured regime intervals, and disjoint calibration / held-out experiments. Primitive gradient-law
+       alternatives, unbiased nonnegative or signed fitting, valid finite-sample regime intervals, useful CPU
+       calibration and power, optimizer-response sensitivity, and the preregistered GPU run remain open.
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
