@@ -17,6 +17,15 @@ DENOMINATOR = 1000
 TOL = 1e-7
 
 _feasibility_cache: ContextVar[dict | None] = ContextVar("_feasibility_cache", default=None)
+_work_budget: ContextVar[list[int] | None] = ContextVar("_work_budget", default=None)
+
+
+class WorkBudgetExceeded(RuntimeError):
+    """Deterministic exploration limit reached before the cone was covered."""
+
+    def __init__(self, completed: int):
+        self.completed = completed
+        super().__init__(f"budget exhausted after {completed} regions")
 
 
 def _affine_add(left: Affine, right: Affine) -> Affine:
@@ -243,6 +252,36 @@ def certificate_primal(certificate: FamilyCertificate) -> tuple[Affine, ...] | N
     if isinstance(certificate, DisjunctiveCertificate):
         return certificate_primal(certificate.certificate)
     return None
+
+
+def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: int) -> Envelope | Mono:
+    """Render one continuous homogeneous regional optimum as an exactly checked envelope."""
+    selected = []
+    for certificate in atlas.regions:
+        primal = certificate_primal(certificate)
+        if primal is None:
+            raise ValueError(f"{family.names[variable]} has no finite regional map")
+        form = primal[variable]
+        if form[0]:
+            raise ValueError(f"{family.names[variable]} has a non-homogeneous regional map")
+        selected.append((certificate.region, form))
+    forms = tuple(dict.fromkeys(form for _, form in selected))
+    groups = []
+    for region, chosen in selected:
+        group = tuple(form for form in forms if region_implies_nonnegative(
+            region, _affine_add(form, _affine_scale(-1, chosen))))
+        if chosen not in group:
+            raise ValueError(f"{family.names[variable]} has an unrepresentable regional map")
+        groups.append(tuple(Mono.from_dict(dict(zip(family.parameters, form[1]))) for form in group))
+    envelope = Envelope(tuple(groups))
+    for region, chosen in selected:
+        for group in envelope.groups:
+            if not any(region_implies_nonnegative(region, (
+                    -chosen[0],
+                    tuple(a - term.get(name) for a, name in zip(chosen[1], family.parameters)),
+            )) for term in group):
+                raise ValueError(f"{family.names[variable]} jumps across a regional hyperplane")
+    return envelope
 
 
 def _certificate_stage_values(certificate: FamilyCertificate) -> tuple[Affine, ...] | None:
@@ -588,8 +627,7 @@ def _relative_interior(region: ParameterRegion, dimensions: int) -> tuple[Fracti
     equalities = ParameterRegion(equal=region.equal)
     inequalities = _region_inequalities(equalities)
     for form in region.nonnegative:
-        fixed = (region_implies_nonnegative(equalities, form)
-                 and region_implies_nonnegative(equalities, _affine_scale(-1, form)))
+        fixed = region_implies_nonnegative(region, _affine_scale(-1, form))
         inequalities.append((tuple(-value for value in form[1]), form[0], not fixed))
     inequalities.extend((tuple(-value for value in form[1]), form[0], True)
                         for form in region.positive)
@@ -703,6 +741,11 @@ def _unbounded_certificate(family: ParametricFamily, stage: int) -> UnboundedCer
 
 
 def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> FamilyCertificate:
+    budget = _work_budget.get()
+    if budget is not None:
+        if budget[0] >= budget[1]:
+            raise WorkBudgetExceeded(budget[0])
+        budget[0] += 1
     n = len(family.names)
     rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
             for row in family.rows]
@@ -998,8 +1041,14 @@ def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
     return form[0] + sum(a * b for a, b in zip(form[1], point))
 
 
-def explore(family: ParametricFamily) -> ParametricAtlas:
+def explore(family: ParametricFamily, max_regions: int | None = None) -> ParametricAtlas:
     """Discover exact regional bases until their guards cover the parameter orthant."""
+    if max_regions is not None and _work_budget.get() is None:
+        token = _work_budget.set([0, max_regions])
+        try:
+            return explore(family)
+        finally:
+            _work_budget.reset(token)
     if _feasibility_cache.get() is not None:
         return _explore(family)
     token = _feasibility_cache.set({})

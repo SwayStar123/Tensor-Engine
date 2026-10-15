@@ -43,7 +43,7 @@
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -144,7 +144,7 @@ b_out  out              1           0         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -245,7 +245,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -346,7 +346,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -447,7 +447,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -548,7 +548,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -649,7 +649,7 @@ b_out  out              1           0         B D^(-1/2)          -    D^(-1/2) 
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -750,7 +750,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -851,7 +851,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd  1-beta1  1-beta2
@@ -952,7 +952,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -1053,7 +1053,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -1154,7 +1154,7 @@ b_out  out              1           0         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1255,7 +1255,7 @@ b_out  out              1           0         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -1356,7 +1356,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -1457,7 +1457,7 @@ b_out  out              1           0         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1552,7 +1552,7 @@ b_out  out              1           0         B D^-1                     1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -1635,7 +1635,7 @@ W_out  out x hidden     n^-1        1         B D^(-1/2) n  -    D^(-1/2) n^-1  
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1718,7 +1718,7 @@ W_out  out x hidden     n^-1        1         B D^-1           n^-1      1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -1801,7 +1801,7 @@ W_out  out x hidden     n^-1        1         undetermined (fixed-filter respons
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -1884,7 +1884,7 @@ W_out  out x hidden     n^-1        1         undetermined (fixed-filter respons
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -1973,7 +1973,7 @@ W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -2074,7 +2074,7 @@ b_out  out              1           1         B D^(-1/2)    -    D^(-1/2)       
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -2175,7 +2175,7 @@ b_out  out              1           1         B D^-1           1         1      
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -2276,7 +2276,7 @@ b_out  out              1           1         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -2377,7 +2377,7 @@ b_out  out              1           1         undetermined (fixed-beta stationar
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -2591,7 +2591,7 @@ b_out  out              1           1         B D^-1                     1      
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -2883,7 +2883,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n  -    D
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -3175,7 +3175,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -3467,7 +3467,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -3759,7 +3759,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -4051,7 +4051,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -4343,7 +4343,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^(-1/2)          
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -4635,7 +4635,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -4927,7 +4927,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd  1-beta1  1-beta2
@@ -5219,7 +5219,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -5511,7 +5511,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps  wd        1-beta1  1-beta2
@@ -5803,7 +5803,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n        
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -6095,7 +6095,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -6387,7 +6387,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps       wd  1-beta1  1-beta2
@@ -6679,7 +6679,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: n
   issues=[]
   factors={'scores0': n^(-1/2), 'scores1': n^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps       wd  1-beta1  1-beta2
@@ -7009,7 +7009,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -7375,7 +7375,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n  -    D
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -7741,7 +7741,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -8107,7 +8107,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -8473,7 +8473,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad tokens: 1
   issues=[]
   factors={'scores0': 1, 'scores1': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param     shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -8747,7 +8747,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -8949,7 +8949,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -9151,7 +9151,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -9353,7 +9353,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -9555,7 +9555,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -9757,7 +9757,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr          eps  wd             1-beta1  1-beta2
@@ -9959,7 +9959,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^(-1/2)           
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps            wd  1-beta1  1-beta2
@@ -10161,7 +10161,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd        1-beta1  1-beta2
@@ -10363,7 +10363,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd  1-beta1  1-beta2
@@ -10565,7 +10565,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps            wd  1-beta1  1-beta2
@@ -10767,7 +10767,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -10969,7 +10969,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -11171,7 +11171,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -11373,7 +11373,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -11575,7 +11575,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -11777,7 +11777,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -11979,7 +11979,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr             eps            wd         1-beta1  1-beta2
@@ -12181,7 +12181,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd        1-beta1  1-beta2
@@ -12383,7 +12383,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps            wd       1-beta1  1-beta2
@@ -12585,7 +12585,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr             eps            wd       1-beta1  1-beta2
@@ -12803,7 +12803,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr   eps  wd         1-beta1  1-beta2
@@ -13021,7 +13021,7 @@ ln_f     d_model                     1           1         B D^(-1/2) n    -    
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  sampled=['min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd                                1-beta1  1-beta2
@@ -13239,7 +13239,7 @@ ln_f     d_model                     1           1         B D^-1               
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr       eps        wd        1-beta1  1-beta2
@@ -13457,7 +13457,7 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -13675,7 +13675,7 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  sampled=['min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))', 'min of 2 power laws in (positions, width), sampled (certificate-checked on the samples): min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd  1-beta1  1-beta2
@@ -13881,7 +13881,7 @@ ln_f     d_model                     1           1         B D^-1               
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr      eps  wd      1-beta1  1-beta2
@@ -14087,7 +14087,7 @@ logit_scale  vocab                       1           1         B D^(-1/2)      -
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -14293,7 +14293,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -14499,7 +14499,7 @@ logit_scale  vocab                       1           1         undetermined (fix
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -14705,7 +14705,7 @@ logit_scale  vocab                       1           1         undetermined (fix
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -14940,7 +14940,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps  wd         1-beta1  1-beta2
@@ -15205,7 +15205,7 @@ unembed    vocab x d_model             n^-1        1         B D^(-1/2) n    -  
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -15470,7 +15470,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr        eps        wd        1-beta1  1-beta2
@@ -15735,7 +15735,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr  eps        wd  1-beta1  1-beta2
@@ -16000,7 +16000,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad positions: 1
   issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps        wd  1-beta1  1-beta2
@@ -16195,7 +16195,7 @@ unembed    vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)   
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -16330,7 +16330,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -16465,7 +16465,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -16600,7 +16600,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -16735,7 +16735,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -16870,7 +16870,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                  eps  wd                   1-beta1  1-beta2
@@ -17005,7 +17005,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^(-1/2)           
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -17140,7 +17140,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(-
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps                  wd        1-beta1  1-beta2
@@ -17275,7 +17275,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps                  wd  1-beta1  1-beta2
@@ -17410,7 +17410,7 @@ unembed  vocab x d_model             n^(-1/2)    1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -17545,7 +17545,7 @@ unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr            eps  wd              1-beta1  1-beta2
@@ -17680,7 +17680,7 @@ unembed  vocab x d_model             n^-1                1         B D^(-1/2) n 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr              eps              wd            1-beta1  1-beta2
@@ -17815,7 +17815,7 @@ unembed  vocab x d_model             n^-1                1         B D^-1       
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr         eps                 wd          1-beta1  1-beta2
@@ -17950,7 +17950,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr  eps             wd  1-beta1  1-beta2
@@ -18085,7 +18085,7 @@ unembed  vocab x d_model             n^-1                1         undetermined 
   grad tokens: seq^(1/4)
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std            lr              eps              wd  1-beta1  1-beta2
@@ -18224,7 +18224,7 @@ unembed  vocab x d_model             n^-1                1         B^(1/2) D^(-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -18363,7 +18363,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -18502,7 +18502,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -18641,7 +18641,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -18780,7 +18780,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'attn_scale': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -18920,7 +18920,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -19060,7 +19060,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -19200,7 +19200,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr        eps       wd        1-beta1  1-beta2
@@ -19340,7 +19340,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -19480,7 +19480,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr    eps   wd  1-beta1  1-beta2
@@ -20015,7 +20015,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr             eps  wd                   1-beta1  1-beta2
@@ -20766,7 +20766,7 @@ patch_out             patch_pixels x w0       n^-1        1         B D^(-1/2) n
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -21517,7 +21517,7 @@ patch_out             patch_pixels x w0       n^-1        1         B D^-1      
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr        eps                  wd        1-beta1  1-beta2
@@ -22268,7 +22268,7 @@ patch_out             patch_pixels x w0       n^-1        1         undetermined
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr  eps                  wd  1-beta1  1-beta2
@@ -23019,7 +23019,7 @@ patch_out             patch_pixels x w0       n^-1        1         undetermined
   grad patches: 1
   issues=[]
   factors={'enc.res_attn': depth_outer^-1, 'enc.res_ff': depth_outer^-1, 'mid.res_attn': depth_mid^-1, 'mid.res_ff': depth_mid^-1, 'dec.res_attn': depth_outer^-1, 'dec.res_ff': depth_outer^-1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param                 shape                   multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
@@ -23348,7 +23348,7 @@ patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -23449,7 +23449,7 @@ b_out  out              1           1         -             -    -              
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23550,7 +23550,7 @@ b_out  out              1           1         -       -     -   -        -
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -23651,7 +23651,7 @@ b_out  out              1           1         -                                 
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23752,7 +23752,7 @@ b_out  out              1           1         -                                 
   grad x: 1
   issues=[]
   factors={}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -23912,7 +23912,7 @@ b_out  out              1           1         -                 -              -
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -24114,7 +24114,7 @@ unembed  vocab x d_model             n^-1        1         -             -    - 
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24316,7 +24316,7 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -24518,7 +24518,7 @@ unembed  vocab x d_model             n^-1        1         -                    
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24720,7 +24720,7 @@ unembed  vocab x d_model             n^-1        1         -       -     -   -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -24926,7 +24926,7 @@ unembed  vocab x d_model             n^-1        1         -                 -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps  wd    1-beta1  1-beta2
@@ -25132,7 +25132,7 @@ logit_scale  vocab                       1           1         -             -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -25338,7 +25338,7 @@ logit_scale  vocab                       1           1         -       -     -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
@@ -25544,7 +25544,7 @@ logit_scale  vocab                       1           1         -                
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -25750,7 +25750,7 @@ logit_scale  vocab                       1           1         -       -     -  
   grad tokens: 1
   issues=[]
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param        shape                       multiplier  init std  lr  eps   wd  1-beta1  1-beta2
@@ -25951,7 +25951,7 @@ logit_scale  vocab                       1           1         -                
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
@@ -26146,7 +26146,7 @@ unembed    vocab x d_model             n^-1        1         B D^(-1/2) n    -  
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr             eps            wd         1-beta1  1-beta2
@@ -26341,7 +26341,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr        eps            wd        1-beta1  1-beta2
@@ -26536,7 +26536,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr        eps            wd       1-beta1  1-beta2
@@ -26731,7 +26731,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad tokens: 1
   issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
   factors={'scores': 1}
-  sampled=[]
+  coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
 param      shape                       multiplier  init std  lr             eps            wd       1-beta1  1-beta2

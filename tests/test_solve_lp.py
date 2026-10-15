@@ -100,7 +100,7 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
-    assert with_memo.sampled == without_memo.sampled
+    assert with_memo.coupled == without_memo.coupled
     assert with_memo.joint_optimality_unchecked == without_memo.joint_optimality_unchecked
     assert with_memo.issues == without_memo.issues
 

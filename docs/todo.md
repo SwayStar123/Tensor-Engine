@@ -531,29 +531,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Joint rules (sampled, provisional): `_couplings` reads coupled mu / alpha pieces off sampled rays;
-       each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), every
-       supporting certificate reproduces the complete returned rule vector and its re-evaluated gradients
-       (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
-       (`Derivation.joint_optimality_unchecked`). The standalone parametric family and exact verifier for supplied
-       regional maps are done (`docs/done.md`). Regional guards now omit constant slacks, use primitive integer
-       normals, and the split tree stops on exact path implication; feasibility checks use exactly verified LP
-       certificates. Independent disjunction groups are represented and checked exactly; exploration first certifies
-       a regional relaxation map and recursively branches only when that map violates a group. Open: replacement of `_couplings`,
-       engine integration (Stage C): the 127-variable Adam-with-positions transformer family now explores in 11.7 s.
-       Piecewise bounds are now refined lazily at their active pieces rather than by a global arrangement.
-       Exact-content feasibility/implication caching and sparse exact regional factorisation are done. The latter keeps
-       rows sparse, orders tight candidates by support, and shares rank selection with all affine right-hand sides.
-       DeepSeek-V4 integration and its atlas measurement remain open. The shipped sampled derivations still take
-       395.49 s together for its Adam and Muon frontier cases on this branch, versus 127.951 s and 56.085 s on the
-       recorded master run, because this factorisation is not yet wired into `_couplings`. An Adam profile attributes
-       160.7 s to the existing propagation sweep before parametric coupling (126.0 s in delta-term construction).
-       Omitting unused auxiliary coordinates also requires a certificate/verifier redesign, because the verifier currently checks a
-       full feasible primal map. Also open: the Lean lemma that a checked atlas covers every
-       nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
-       equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
-       using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the
-       sampled rays and a mutation that removes or alters a coupled piece;
+       Joint rules are certified by exact regional atlases within a deterministic work budget; budget exhaustion keeps the certificate-checked sampled rule. Open: DeepSeek-scale exploration and Lean regional coverage.
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not

@@ -113,22 +113,20 @@ def test_adam_with_positions_envelopes():
     assert init["W_q"].weight_decay == mono_min([n * F(1, 2), pos])
     assert init["unembed"].weight_decay == mono_min([n * F(3, 2), pos + n])       # sigma = n^-1
     for name in ("W_q", "W_down", "unembed"):
-        assert isinstance(init[name].lr, Envelope) and f"mu[{name}]" in d.sampled
+        assert isinstance(init[name].lr, Envelope) and f"mu[{name}]" in d.coupled
         assert update[name].weight_decay == -init[name].lr == mono_max([-t for t in init[name].lr.terms])
         assert init[name].weight_decay == init[name].lr - 2 * d.params[name].sigma, name
 
 
-def test_a_product_fallback_names_each_rule_it_leaves_unchecked(monkeypatch):
-    """Where the coupled pieces are not identified, each affected rule is the per-axis product and the diagnostic
-    names it; its weight decay follows the product."""
-    monkeypatch.setattr(solve, "_envelope", lambda found, samples: None)
+def test_budget_exhaustion_keeps_the_sampled_rule(monkeypatch):
+    """Exhausting exact exploration returns the complete sampled rule, never a partial atlas."""
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     trained = ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up", "W_down", "unembed")
-    assert d.sampled == {} and d.joint_optimality_unchecked == [
-        f"mu[{name}]: positions, width coupled but pieces not identified; per-axis product kept, joint optimality is "
-        "not checked" for name in trained]
+    assert all("sampled (certificate-checked on the samples)" in d.coupled[f"mu[{name}]"]
+               and "budget exhausted after 0 regions" in d.coupled[f"mu[{name}]"] for name in trained)
     init = parameterize(d, ADAM, decay_radius="init")
-    assert init["W_q"].lr == n * -1 and init["W_q"].weight_decay == n * -1 - 2 * d.params["W_q"].sigma
+    assert init["W_q"].lr == mono_min([Mono.of(width=-1, positions=F(1, 2)), Mono.of(width=F(-1, 2))])
 
 
 def test_unknown_radius_is_rejected():

@@ -19,7 +19,7 @@ def mlp_with_positions() -> Graph:
 def test_engine_derives_adam_coherence_law():
     d = derive_for(mlp_with_positions(), ADAM)
     lr = parameterize(d, ADAM)["W_h"].lr
-    assert isinstance(lr, Envelope) and "sampled (certificate-checked on the samples)" in d.sampled["mu[W_h]"]
+    assert isinstance(lr, Envelope) and d.coupled["mu[W_h]"].startswith("certified on the cone")
     for n, p_eff in ((64, 16), (64, 4096), (1024, 16), (1024, 4096), (8192, 256)):
         expected = min(n ** -0.5, math.sqrt(p_eff) / n)
         assert abs(lr.value({"width": n, "positions": p_eff}) - expected) < 1e-12 * expected
@@ -32,11 +32,11 @@ def test_fixed_positions_recover_mup():
         if op.kind == "linear":
             op.attrs["positions"] = Mono()
     d = derive_for(g, ADAM)
-    assert d.sampled == {} and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
+    assert d.coupled == {} and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
 
 
 def test_sgd_updates_are_not_sign_like():
-    assert derive_for(mlp_with_positions(), SGD).sampled == {}
+    assert derive_for(mlp_with_positions(), SGD).coupled == {}
 
 
 def test_sum_gains_special_cases():

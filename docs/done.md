@@ -1,3 +1,5 @@
+- **P0.10.1 parametric coupling (2026-10-15).** Coupled rules now use exact regional atlases within a deterministic regional-solve budget, with sampled fallback only on budget exhaustion.
+
 # Done
 
 - **P0.10.1 sparse regional factorisation (2026-10-15).** One sparsity-ordered exact echelon factorisation now both

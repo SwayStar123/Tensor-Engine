@@ -16,6 +16,7 @@ from tensor_engine.parametric import (
     explore,
     region_implies_nonnegative,
     verify_atlas,
+    WorkBudgetExceeded,
 )
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
@@ -90,6 +91,13 @@ def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
                              Fraction(1501, 1000) * v - u)
     assert all(wrong(u, v) == min(wrong(u, v), Fraction(0)) for u, v in sampled)
     assert wrong(Fraction(3), Fraction(2)) == Fraction(1, 500)
+
+
+def test_exploration_has_a_deterministic_regional_solve_budget():
+    family, _ = b6_atlas()
+    with pytest.raises(WorkBudgetExceeded, match="budget exhausted after 1 regions") as caught:
+        explore(family, max_regions=1)
+    assert caught.value.completed == 1
 
 
 def test_split_tree_mutations_are_rejected():

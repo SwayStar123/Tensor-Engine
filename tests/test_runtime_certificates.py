@@ -126,7 +126,7 @@ def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
         return original(graph, scales, assumptions, factors)
 
     monkeypatch.setattr(solver, "_evaluated", too_complex)
-    with pytest.raises(ScaleTooComplex, match=r"sampled rules mu\[W_h\].*probe limit"):
+    with pytest.raises(ScaleTooComplex, match=r"coupled rules mu\[W_h\].*probe limit"):
         derive_for(mlp_with_positions(), ADAM)
 
 
@@ -184,7 +184,7 @@ def test_search_gradient_samples_use_the_certified_result(corruption):
         certificate = solver._certify_branches(rows, [variable], [variable], "width", {},
                                                (either,), {variable: Fraction(1)}, (("grad[weight]",), evaluator))
         rule = SimpleNamespace(mu=Mono.of(width=1), grad=Mono.of(width=1))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, sampled={"mu[weight]": "sampled"})
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={"mu[weight]": "sampled"})
         assert verify(certificate) == [] and certificate.samples == {"grad[weight]": Fraction(1)}
         if corruption == "sample":
             certificate.samples["grad[weight]"] += 1
@@ -209,7 +209,7 @@ def test_each_sampled_rule_certificate_must_reproduce_all_returned_rules():
     rule_a = SimpleNamespace(mu=Mono.of(width=1), grad=Mono())
     rule_b = SimpleNamespace(mu=Mono.of(depth=1), grad=Mono())
     derivation = SimpleNamespace(params={"a": rule_a, "b": rule_b}, factors={},
-                                 sampled={"mu[a]": "sampled", "mu[b]": "sampled"})
+                                 coupled={"mu[a]": "sampled", "mu[b]": "sampled"})
 
     def certificate(label, weights, point, order):
         return SimpleNamespace(label=label, names=["mu[a]", "mu[b]"], weights=weights, point=point,
