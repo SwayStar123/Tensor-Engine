@@ -13021,7 +13021,7 @@ ln_f     d_model                     1           1         B D^(-1/2) n    -    
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd                                1-beta1  1-beta2
@@ -13675,7 +13675,7 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd  1-beta1  1-beta2

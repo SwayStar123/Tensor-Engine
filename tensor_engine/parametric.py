@@ -343,6 +343,39 @@ def _family_structure_problems(family: ParametricFamily) -> list[str]:
     return problems
 
 
+def _atlas_structure_problems(
+        atlas: ParametricAtlas | Sequence[RegionalCertificate], dimensions: int) -> list[str]:
+    """Validate parameter-space forms before any feasibility query."""
+    certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
+    problems = []
+
+    def check_certificate(certificate: FamilyCertificate, where: str) -> None:
+        forms = (certificate.region.nonnegative + certificate.region.positive
+                 + certificate.region.equal)
+        if any(len(form[1]) != dimensions for form in forms):
+            problems.append(f"{where}affine form has the wrong parameter dimension")
+        if isinstance(certificate, DisjunctiveCertificate):
+            check_certificate(certificate.certificate, where + "inner certificate: ")
+            for index, losing in enumerate(certificate.losing):
+                check_certificate(losing, where + f"losing certificate {index}: ")
+
+    for index, certificate in enumerate(certificates):
+        check_certificate(certificate, f"region {index}: ")
+
+    def check_tree(node: AtlasTree, where: str) -> None:
+        if not isinstance(node, AtlasSplit):
+            return
+        if len(node.form[1]) != dimensions:
+            problems.append(f"{where}: split-tree form has the wrong parameter dimension")
+        check_tree(node.negative, where + "/negative")
+        check_tree(node.equal, where + "/equal")
+        check_tree(node.positive, where + "/positive")
+
+    if isinstance(atlas, ParametricAtlas):
+        check_tree(atlas.tree, "root")
+    return problems
+
+
 def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
     selected = family.disjunctions[0][branch]
     return ParametricFamily(family.names, family.parameters, family.rows + selected.rows,
@@ -659,6 +692,7 @@ def verify_atlas(family: ParametricFamily,
     """Verify regional identities and exact coverage of the nonnegative orthant."""
     certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
     problems: list[str] = _family_structure_problems(family)
+    problems.extend(_atlas_structure_problems(atlas, len(family.parameters)))
     if problems:
         return problems
     for index, certificate in enumerate(certificates):

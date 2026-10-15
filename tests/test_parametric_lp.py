@@ -115,6 +115,41 @@ def test_split_tree_mutations_are_rejected():
     assert verify_atlas(family, wrong_side)
 
 
+def test_split_tree_form_with_wrong_parameter_dimension_is_reported():
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, affine(0, 1)),),
+        pins=(),
+        order=(0,),
+    )
+    atlas = explore(family)
+    malformed = replace(
+        atlas,
+        tree=AtlasSplit(affine(0, 1, 1), AtlasLeaf(0), AtlasLeaf(0), AtlasLeaf(0)),
+    )
+    assert any("split-tree form has the wrong parameter dimension" in problem
+               for problem in verify_atlas(family, malformed))
+
+
+def test_symbolic_certificate_region_with_wrong_parameter_dimension_is_reported():
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, Mono.of(u=1)),),
+        pins=(),
+        order=(0,),
+    )
+    atlas = explore(family)
+    malformed = replace(
+        atlas.regions[0],
+        region=ParameterRegion(nonnegative=(affine(0, 1, 2),)),
+    )
+    changed = replace(atlas, regions=(malformed,) + atlas.regions[1:])
+    assert any("affine form has the wrong parameter dimension" in problem
+               for problem in verify_atlas(family, changed))
+
+
 @pytest.mark.parametrize("seed", range(3))
 def test_explore_maps_match_small_random_families(seed):
     randomizer = random.Random(seed)
