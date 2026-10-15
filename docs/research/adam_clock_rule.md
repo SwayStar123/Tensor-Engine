@@ -339,3 +339,24 @@ has `u_D = 1`. This is transform data, not an optimizer-name branch. Post-filter
 stationary averaged response and integrated covariance; Adam's centred response does not transfer, and sign updates
 have zero susceptibility in the Rademacher example. Lion's direct-gradient weight, rotating frames and sphere
 retraction terms remain undetermined where that response is not stated.
+
+## The 0.36 duration exponent (external, gpt-pro 2026-10-15, unverified)
+Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt`. Trajectory transfer (preserve a process,
+what the SDE rules give) and optimal tuning (best held-out loss at a stopping time) are different problems.
+- **SDE matching** needs $\mu\propto D^{-d}$ and an integrated executed-update covariance $\Gamma\propto D^q$, with
+  $\gamma=1-d=(1+q)/2$. So 0.36 needs $d=0.64$ and $q=-0.28$; under slow memory it needs a finite-history
+  $V_N\propto N^{0.72}$. Mixing $D^{-1}$ with $D^{-1/2}$ gives a local exponent in $[\tfrac12,1]$. A growing raw noise scale
+  under well-tracked Adam gives $\gamma\ge\tfrac12$.
+- **Spectrum × cooldown** (terminal optimum): $\gamma=((r+1)p-r)/((r+1)p+1)$, where $p$ is the bias exponent and $r$ the
+  schedule tail (0 floor, 1 linear to zero, 2 cosine to zero). $p=59/48$ gives a floor 0.551, linear 0.422 and cosine
+  0.36; cosine to 10% of peak is asymptotically the floor row. Prediction: the balanced excess-loss exponent is
+  $a=(\gamma+r)/(r+1)=0.787$.
+- **Second-moment lag.** With a fast $\beta_1$, a horizon-long $\beta_2$ and $\mathbb Eg^2\sim s^{-\nu}$, $1<\nu<2$:
+  $\gamma=1-\nu/2$ ($\nu=1.28$). If both moments are horizon-long, the exponent returns to ½.
+- **Others.** Fixed λ with an optimal decay timescale $\propto D^z$ gives $\gamma=z$, and a fixed relative timescale at
+  0.36 needs $\lambda\propto D^{-0.64}$. A moving effective optimum gives $\gamma=(2r+q-\kappa)/3$.
+- **Anytime.** In the homogeneous model the optimal base constant is horizon-free. The anytime decay exponent is
+  $p/(p+1)$ (0.551 here), not the cosine peak exponent. Optimal finite-horizon trajectories need not be prefixes of one
+  another (an explicit 2-D quadratic shows it).
+- **Decisive tests.** One measured $p$ should predict $\gamma$ across schedule shapes. $\hat v/R\propto D^{0.28}$ should
+  move with the beta clocks. Controlling the decay timescale should remove the shift.

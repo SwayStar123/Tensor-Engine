@@ -288,9 +288,27 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
   column step. That last step
   is not column-stochastic and adds mean-to-difference forcing, so the bound above does not apply to it.
 
+## Multi-step (external, gpt-pro 2026-10-15, unverified)
+Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
+- **Unrestricted losses: κ = Θ(L) after three steps.** Three actual SGD or bias-corrected Adam steps (any fixed betas,
+  positive ε, depth-scaled matrix lrs, iid Gaussian init, tanh, fixed gains) give $\kappa^{0\to3},\kappa^{2\to3}=\Theta(L)$
+  width-first and on $L\asymp n$. The alignment is already in the initial-map channel. The loss depends on
+  initialisation and acts on parameters: it prescribes $h_l+aJ_l^\top v$, so every block's response $caJ_lJ_l^\top v$
+  projects positively on $v$. The construction uses $a=e^{-L^2}/L$, and $q_L=0$ returns the output to its initial
+  value. Constant gradients make Adam reproduce the same checkpoints. Fixed-data terminal-loss training is excluded by
+  this construction but not proved.
+- **Stability does not need κ = O(1).** Per-block energy $L^{-2}$ with coherence $L$ sums to $L^{-1}$.
+- **Criterion.** $\|S_m\|^2=V_m+2\sum_{l<m}\langle S_l,P_l\rangle$. If $P_{l,t}=\xi+b$, with a martingale-difference
+  innovation $\xi$ and predictable drift $b$ satisfying $\sum\mathbb E\|b\|^2\le(B_T/L)\sum\mathbb E\|\xi\|^2$, then
+  $\mathbb E\|\sum P\|^2\le(1+\sqrt{B_T})^2\sum\mathbb E\|P\|^2$. That is a ratio of expectations: $\mathbb E\kappa$ also
+  needs self-averaging. The criterion does not follow from lr exponents. Alternatively, an input-normalised upper bound
+  plus a separate response lower bound give $\kappa\le K_T/\nu_T$.
+- **Joint ray.** Needs $L\,\epsilon_{n,L,T}=O(1)$ for the Gram error.
+
 ## Open
-- Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
-  step and at α ≠ ½; other losses for Adam.
+- Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses fail, above): the drift
+  budget; the two local estimates of the fourth follow-up; learned gains beyond one step and at α ≠ ½; other losses
+  for Adam.
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
