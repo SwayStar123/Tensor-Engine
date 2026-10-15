@@ -33,6 +33,7 @@ NEGLIGIBLE_EPS = Stated(
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    regime_reads = (("input", True),)
     first_step_excluded = (
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
@@ -61,7 +62,7 @@ class Sinkhorn(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], "input")
+        rules._regime(ctx, op, xs[0], 0, "input")
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
 

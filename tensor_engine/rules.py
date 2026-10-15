@@ -87,7 +87,7 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
-    def regime(self, x: Any, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
+    def regime(self, input_index: int, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
 
     def issue(self, message: str) -> None: ...
 
@@ -252,14 +252,15 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
 
 
-def _regime(ctx: Context, op: Op, x, what: str, saturates: bool = True, gain: Mono = ONE) -> None:
+def _regime(ctx: Context, op: Op, x, input_index: int, what: str, saturates: bool = True,
+            gain: Mono = ONE) -> None:
     """The op reads its input ``x`` (an input's scale object) times ``gain`` (an l2 norm reads a vector's length: an
     entry times the size's square root) against an O(1) scale of its own (an activation's knee, a softmax's
     temperature, a norm's eps): below it the read is degenerate (`Derivation.regimes`); above it a saturating op
     saturates (``saturates``: an upper bound), a scale-free one (a norm) does not."""
-    ctx.regime(x, what, saturates, gain)
+    ctx.regime(input_index, what, saturates, gain)
     if saturates:
-        _bounded(ctx, op, x, what)
+        _bounded(ctx, op, x + gain, what)
 
 
 def _sum(*parts):

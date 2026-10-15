@@ -19,10 +19,18 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, Propagation
-from tests.test_regimes import _act_on
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
+
+
+def _gelu_on_an_interior_scale() -> Graph:
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.add(g.scale(x, -N, "w"), g.scale(x, -L, "l"), "small")
+    g.loss(g.linear(g.act(small, "gelu", "act"), fixed, "W_out"))
+    return g
 
 
 # ----- the algebra ---------------------------------------------------------------------------------------------------
@@ -257,8 +265,8 @@ def _derived(make, optimizer):
     _derived(_mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
     lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
     lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
-    lambda: evaluate(_act_on("gelu", None, interior=True), {"W_in": ParamScales(ONE, ONE),
-                                                          "W_out": ParamScales(-N, -N)}),
+    lambda: evaluate(_gelu_on_an_interior_scale(), {"W_in": ParamScales(ONE, ONE),
+                                                    "W_out": ParamScales(-N, -N)}),
     pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):

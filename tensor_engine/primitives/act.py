@@ -13,6 +13,7 @@ from .base import Primitive
 
 class Act(Primitive):
     kind = "act"
+    regime_reads = (("input", True),)
     equivariant = True
     unit_constant = True
 
@@ -51,7 +52,7 @@ class Act(Primitive):
     def forward(self, op, xs, p, ctx):
         activation = ACTIVATIONS[op.attrs["fn"]]
         if activation.scale == "bounded_input":
-            rules._regime(ctx, op, xs[0], "input")
+            rules._regime(ctx, op, xs[0], 0, "input")
         if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
             return [xs[0]]
         # read at call time from the claims package, so a patched claim is seen

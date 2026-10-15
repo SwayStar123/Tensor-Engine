@@ -32,6 +32,7 @@ from .softmax import MASKS, softmax_keys
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    regime_reads = (("input", True),)
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
@@ -57,7 +58,7 @@ class SinkSoftmax(Primitive):
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], "input")
+        rules._regime(ctx, op, xs[0], 0, "input")
         rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 

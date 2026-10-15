@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
@@ -89,7 +89,8 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
     d = evaluate(g, small)
-    assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    assert {(read.op, read.tensor): scale for read, scale in d.degenerate().items()} == {
+        ("h0", "W_in"): Mono.of(width=-1), ("h1", "W_h1"): Mono.of(width=-2)}
     late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
     d = evaluate(g, late)
     assert {"W_in", "W_h1"} <= set(d.vanishing()) and d.degenerate() == {} and not d.issues
@@ -130,7 +131,8 @@ def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch
                for alternative in item.alternatives for variable, _ in alternative.coeffs)
     assert d.delta["left"] == d.delta["right"] == d.delta["merged"] == Mono.of(width=-2)
     assert d.enforced == ()
-    assert d.unmet() == {"nondegenerate": {"merged": Mono.of(width=-2)}}
+    (read, scale), = d.unmet()["nondegenerate"].items()
+    assert (read.op, read.tensor, read.what, scale) == ("tanh(merged)", "merged", "input", Mono.of(width=-2))
 
 
 def test_a_forced_laziness_is_derived_and_reported():
@@ -442,22 +444,16 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     assert on.enforced == ()
 
 
-def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
-    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
-    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
-    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
-    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
-    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
-    from dataclasses import replace
-    from tensor_engine.primitives import sinkhorn
+def test_a_consumer_unattained_claim_does_not_disable_its_input_read():
+    """Sinkhorn's unattained output-change bound does not qualify the already computed input logits' scale."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
-    assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
-        forced = derive_for(conformance_graph(), ADAM)
-    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
+    (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
+    assert read.attained and read.enforced
+    assert not _same_rules(d, off)
+    assert d.factors["res"] == Mono.of(depth="-3/2")
+    assert d.trained(read.tensor) == ONE
+    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {}
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():

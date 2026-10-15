@@ -17,6 +17,7 @@ MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
 class Softmax(Primitive):
     kind = "softmax"
+    regime_reads = (("input", True),)
     assumes = (SPREAD_ATTENTION,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
@@ -34,7 +35,7 @@ class Softmax(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], "input")
+        rules._regime(ctx, op, xs[0], 0, "input")
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
         return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])
 

@@ -11775,7 +11775,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -11977,7 +11977,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n    -    
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -12179,7 +12179,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -12381,7 +12381,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -12583,7 +12583,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad stream: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -13021,7 +13021,7 @@ ln_f     d_model                     1           1         B D^(-1/2) n    -    
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd                                1-beta1  1-beta2
@@ -13675,7 +13675,7 @@ ln_f     d_model                     1           1         undetermined (fixed-b
   grad tokens: max(positions^(-1/2), n^(-1/2))
   issues=[]
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1, 'unembed': n^-1}
-  coupled=['certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))', 'certified on the cone: min(positions^(1/2) n^-1, n^(-1/2))']
+  coupled=['certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))', 'certified for fixed-support component (positions, width): min(positions^(1/2) n^-1, n^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
 param    shape                       multiplier  init std  lr                                   eps        wd  1-beta1  1-beta2
@@ -25949,7 +25949,7 @@ logit_scale  vocab                       1           1         -                
   grad embed_norm: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -26144,7 +26144,7 @@ unembed    vocab x d_model             n^-1        1         B D^(-1/2) n    -  
   grad embed_norm: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -26339,7 +26339,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   grad embed_norm: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -26534,7 +26534,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad embed_norm: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -26729,7 +26729,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad embed_norm: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: scores vanishes in training along depth (init scale or change L^(-1/2)), but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime']
+  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there']
   factors={'scores': 1}
   coupled=[]
   joint_optimality_unchecked=[]

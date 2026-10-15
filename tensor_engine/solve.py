@@ -255,9 +255,9 @@ class _LPContext(_Channels):
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
-        # for the op being built: id of each input's scale object -> its tensor (None outside its forward rule's first
-        # call), and the inputs its rule reads against an O(1) scale of its own (`rules._regime`)
-        self.operands: dict[int, Tensor] | None = None
+        # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
+        # reads against an O(1) scale of its own (`rules._regime`)
+        self.operands: tuple[Tensor, ...] | None = None
         self.reads: list[tuple[Tensor, str, bool, Mono]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
@@ -269,12 +269,13 @@ class _LPContext(_Channels):
             expr = Affine(expr)
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
-    def regime(self, x, what: str, saturates: bool, gain: Mono) -> None:
+    def regime(self, input_index: int, what: str, saturates: bool, gain: Mono) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
             return
-        if id(x) not in self.operands:
-            raise DerivationError(f"a rule reads its {what} against its own scale, but it is not an input's scale")
-        self.reads.append((self.operands[id(x)], what, saturates, gain))
+        if not 0 <= input_index < len(self.operands):
+            raise DerivationError(
+                f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
+        self.reads.append((self.operands[input_index], what, saturates, gain))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         used, frozen, self.used_known = self.used_known, self.frozen, False
@@ -469,6 +470,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     forward_alternatives: dict[Tensor, list] = {}
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
+    change_bounded: set[Tensor] = set()          # changes resting on an unattained claim
     live = {}
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -493,7 +495,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        ctx.operands, ctx.reads = {id(x): t for t, x in zip(op.inputs, xs)}, []
+        ctx.operands, ctx.reads = op.inputs, []
         claims = ExitStack()
         used = claims.enter_context(claims_used())          # the claims this op's rules read
         ctx.used_known = False
@@ -538,6 +540,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.frozen = forward_frozen
         fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
         ctx.frozen = ctx.used_known = False
+        delta_before = len(used)
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
         ctx.frozen = ctx.used_known
         claims.close()
@@ -545,12 +548,19 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not any(c.unattained for c in used)
         if not attained:
             exempt.append(out.name)
+        if any(c.unattained for c in used[delta_before:]) or any(t in change_bounded for t in op.inputs):
+            change_bounded.add(out)
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            read = Read(out.name, op.kind, t.name, what, saturates, gain, attained)
+            forward_scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t])
+            if t.name in ctx.bounded:
+                forward_scale = []
+            change_scale = change_terms_of[t] if t not in change_bounded else []
+            scale = forward_scale + change_scale
+            read_attained = bool(scale)
+            read = Read(out.name, op.kind, t.name, what, saturates, gain, read_attained)
             reads.append(read)
-            scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t]) + change_terms_of[t]
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
@@ -1907,7 +1917,7 @@ class _EvalContext(_Channels):
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
 
-    def regime(self, x: Mono, what: str, saturates: bool, gain: Mono) -> None:
+    def regime(self, input_index: int, what: str, saturates: bool, gain: Mono) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
 
     def issue(self, message: str) -> None:

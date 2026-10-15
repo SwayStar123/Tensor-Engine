@@ -46,6 +46,7 @@ SPREAD_POOLING = Stated(
 
 class Pool(Primitive):
     kind = "pool"
+    regime_reads = (("logits", True),)
     first_step_excluded = (
         "its output has T / ratio positions while StepConstants.uses remains batch * seq_len; its softmax-weight "
         "and centered-value second moments depend on the logits and positional bias laws; "
@@ -87,7 +88,7 @@ class Pool(Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         x, z = xs
-        rules._regime(ctx, op, z, "logits")
+        rules._regime(ctx, op, z, 1, "logits")
         if p is not None:
             rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "positional bias")
         size = _size(op)

@@ -24,6 +24,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    regime_reads = (("input", False),)
     equivariant = True
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
@@ -64,7 +65,7 @@ class Norm(Primitive):
     def forward(self, op, xs, p, ctx):
         # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
         length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
-        rules._regime(ctx, op, xs[0], "input", saturates=False, gain=length)
+        rules._regime(ctx, op, xs[0], 0, "input", saturates=False, gain=length)
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):

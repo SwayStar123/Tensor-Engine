@@ -52,7 +52,8 @@ def test_a_linearised_gelu_is_reported():
     assert _rays(d) == {("act", "small"): {"width": 1}}
     assert _degenerate(d) == ["degenerate: act act reads its input small below its own O(1) scale on the ray width=1: "
                               "the read (trained: init scale or change) n^-1 vanishes there"]
-    assert d.unmet()["nondegenerate"] == {"small": -N}
+    assert {(read.op, read.tensor, read.what): scale
+            for read, scale in d.unmet()["nondegenerate"].items()} == {("act", "small", "input"): -N}
 
 
 def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
@@ -77,6 +78,20 @@ def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
 def test_a_saturating_read_keeps_its_upper_bound():
     d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(N, N), "W_out": ParamScales(-N, -N)})
     assert "violated: input of act act must be O(1) (scale n)" in d.issues
+
+
+def test_a_saturating_read_bounds_its_gain(monkeypatch):
+    from tensor_engine import rules
+    from tensor_engine.primitives.act import Act
+    forward = Act.forward
+
+    def gained(self, op, xs, p, ctx):
+        rules._regime(ctx, op, xs[0], 0, "gained input", gain=N)
+        return forward(self, op, xs, p, ctx)
+
+    monkeypatch.setattr(Act, "forward", gained)
+    d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
+    assert "violated: gained input of act act must be O(1) (scale n)" in d.issues
 
 
 def test_a_norm_over_a_vanishing_input_is_reported_not_enforced():
@@ -116,30 +131,85 @@ def test_only_enforced_reads_are_desiderata():
     assert whys(_norm_on(None)) == []
 
 
-@pytest.mark.parametrize("kind, what, attained", [
-    ("pool", "logits", True), ("sink_softmax", "input", True), ("delta_rule", "decay", True),
-    ("sinkhorn", "input", False)])
-def test_every_saturating_primitive_declares_its_read(kind, what, attained):
-    """On each primitive's own conformance graph. Sinkhorn's backward claim is not attained for copied streams: its
-    read is reported, not enforced."""
-    d = derive_for(PRIMITIVES[kind].conformance_case().graph(), ADAM)
+def _softmax_graph() -> Graph:
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    scores = g.linear(g.input("x", fixed), width, "W_in")
+    g.loss(g.linear(g.softmax(scores, "weights", mask="none"), fixed, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("kind, graph, what, saturates", [
+    ("act", lambda: _act_on("gelu", ONE), "input", True),
+    ("norm", lambda: _norm_on(ONE), "input", False),
+    ("softmax", _softmax_graph, "input", True),
+    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), "logits", True),
+    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(), "input", True),
+    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(), "decay", True),
+    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), "input", True),
+])
+def test_every_regime_primitive_declares_its_read(kind, graph, what, saturates):
+    d = derive_for(graph(), ADAM)
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in d.reads if r.kind == kind} == {
-        (what, True, attained, attained)}
+        (what, saturates, True, saturates)}
 
 
-def test_a_read_of_anything_but_an_input_scale_is_an_error(monkeypatch):
-    """A rule declaring a read of a derived expression would lose it silently (no report, no desideratum)."""
+def test_regime_metadata_lists_every_current_declaring_primitive():
+    assert {kind: primitive.regime_reads for kind, primitive in PRIMITIVES.items() if primitive.regime_reads} == {
+        "act": (("input", True),),
+        "norm": (("input", False),),
+        "softmax": (("input", True),),
+        "delta_rule": (("decay", True),),
+        "sinkhorn": (("input", True),),
+        "pool": (("logits", True),),
+        "sink_softmax": (("input", True),),
+    }
+
+
+def test_a_read_with_an_invalid_input_index_is_an_error(monkeypatch):
     from tensor_engine import rules
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.act import Act
     forward = Act.forward
 
     def shifted(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0] + ONE, "input")
+        rules._regime(ctx, op, xs[0], 1, "input")
         return forward(self, op, xs, p, ctx)
     monkeypatch.setattr(Act, "forward", shifted)
-    with pytest.raises(DerivationError, match="not an input's scale"):
+    with pytest.raises(DerivationError, match="input 1, but the op has 1 inputs"):
         derive_for(_act_on("gelu", ONE), ADAM)
+
+
+def test_identical_operand_scales_keep_the_declared_input():
+    from tensor_engine import rules
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.solve import _LPContext
+    g = Graph()
+    fixed = g.dim("fixed")
+    x = g.input("x", fixed)
+    first = g.scale(x, ONE, "first")
+    second = g.scale(x, ONE, "second")
+    op = g.add(first, second, "sum").producer
+    scales = (ONE, ONE)
+    assert scales[0] is scales[1]
+    ctx = _LPContext(Assumptions(), {})
+    ctx.operands = op.inputs
+    rules._regime(ctx, op, scales[0], 0, "first")
+    assert ctx.reads == [(first, "first", True, ONE)]
+
+
+def test_duplicate_tensor_reads_keep_each_op_identity():
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.scale(g.linear(g.input("x", fixed), width, "W_in"), -N, "small")
+    left = g.act(x, "gelu", "left")
+    right = g.act(x, "tanh", "right")
+    g.loss(g.linear(g.add(left, right), fixed, "W_out"))
+    d = derive_for(g, ADAM)
+    assert {(read.op, read.tensor, read.what): scale for read, scale in d.degenerate().items()} == {
+        ("left", "small", "input"): -N,
+        ("right", "small", "input"): -N,
+    }
 
 
 @pytest.mark.parametrize("scaled", [True, False])
@@ -167,17 +237,19 @@ def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
-def test_the_mhc_mixing_logits_measured_vanish_with_depth(optimizer):
+@pytest.mark.parametrize("step", [1, 10, 40])
+def test_the_mhc_mixing_logits_measured_vanish_with_depth(optimizer, step):
     """Findings 2026-10-14 on the shipped executor (`validate.measure`, the hyper-residual conformance settings, 3
-    seeds): after 10 steps the Sinkhorn's input falls with depth at the engine's rate, a Theta(1) gate input does not."""
+    seeds): after 1, 10, and 40 steps the old shipped rule made the Sinkhorn input fall as L^-1/2 while a Theta(1) gate
+    input did not. The enforced read now derives both as Theta(1), so this finite-range evidence contradicts its rule."""
     import numpy as np
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.validate import measure
     g, ratios = conformance_graph(), (1, 2, 4, 8)
     d = derive_for(g, optimizer)
-    assert _rays(d)[("B", "S_res")] == {"depth": 1} and _rays(d)[("A", "S_pre")] is None
+    assert _rays(d)[("B", "S_res")] is None and _rays(d)[("A", "S_pre")] is None
     _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
-                         batch=2, seq=4, seeds=3, step=10, init_independent_of=(), derivation=d)
-    for tensor in ("S_res", "S_pre"):
+                         batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
+    for tensor, expected in (("S_res", -0.5), ("S_pre", 0.0)):
         slope = np.polyfit(np.log(ratios), np.log([data[r][("forward", tensor)] for r in ratios]), 1)[0]
-        assert abs(slope - float(d.trained(tensor).get("depth"))) < 0.1, (tensor, slope)
+        assert abs(slope - expected) < 0.1, (tensor, slope)

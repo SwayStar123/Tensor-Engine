@@ -300,9 +300,8 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     assert evaluate(d.graph, scales, d.assumptions, d.factors).issues == [
-        "degenerate: W_router vanishes in training on the ray experts=1, width=1 (init scale or change "
-        "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of its "
-        "own: it stays in its linear regime"]
+        "degenerate: act scores reads its input W_router below its own O(1) scale on the ray experts=1, width=1: "
+        "the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"]
 
 
 def test_grouped_matches_per_member_matmuls():

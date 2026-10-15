@@ -88,6 +88,7 @@ class Primitive:
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+    regime_reads: tuple[tuple[str, bool], ...] = ()  # (role, saturates) reads declared by this primitive
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
 
     def output_layout(self, op):

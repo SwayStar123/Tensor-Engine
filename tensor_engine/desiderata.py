@@ -25,13 +25,11 @@ class Read:
     what: str                   # its role in the rule ("input", "logits", ...)
     saturates: bool             # above that scale the op saturates (else it is scale-free there, as a norm)
     gain: Mono                  # the op reads the input times this (`rules._regime`)
-    attained: bool              # the op's rules rest on attained claims only (`Claim.unattained`)
+    attained: bool              # the input's forward and change scales rest on attained claims
 
     @property
     def enforced(self) -> bool:
-        """A nondegeneracy desideratum (`Assumptions.desiderata`): a saturating read through attained claims. A norm's
-        read is reported only (its criterion is its init scale, todo P0.10.1 nondegeneracy (a)); one through an
-        unattained claim too (enforcing the Sinkhorn logits under mHC moves the residual multiplier, measured wrong)."""
+        """Whether this saturating read has an attained scale and is therefore a nondegeneracy desideratum."""
         return self.saturates and self.attained
 
 
@@ -89,10 +87,10 @@ class DesiderataReport:
     def _read(self, r: Read):
         return self.trained(r.tensor) + r.gain
 
-    def degenerate(self) -> dict[str, Mono]:
+    def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
         unless nothing stable avoids it (`Assumptions.desiderata`)."""
-        return {r.tensor: self._read(r) for r, ray in self.regimes().items() if r.enforced and ray is not None}
+        return {r: self._read(r) for r, ray in self.regimes().items() if r.enforced and ray is not None}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
