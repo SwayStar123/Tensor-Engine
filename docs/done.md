@@ -1,4 +1,36 @@
 # Done
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
+
+- **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
+  branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
+  preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
+
+- **P0.10.3 reductions (2026-10-15).** Feature means and sums use measured fixed-linear-map rules and execute through
+  permuted layouts with either `keepdim` setting; position means accept verified multi-axis layouts, and an unchanged
+  explicit dtype is exact.
+
+- **P0.10.3 unfold (2026-10-15).** `F.unfold`, `nn.Unfold` and `Tensor.unfold` carry runtime extent lineage and tap
+  features; covariance statistics remain open.
+
+- **P0.10.3 sparse embeddings and scalar parameter storage (2026-10-15).** Sparse embedding gradients compare
+  numerically through tracing and reject at EngineOptimizer pending an update rule; scalar gain and lerp parameters
+  retain zero-dimensional or singleton PyTorch storage through execution and parameter groups.
+
+- **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
+  sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
+  hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
+  verification of the proved bound.
+
+- **Depth-tied capture obstruction (2026-10-15).** For every nonzero matrix and nonnegative damping, the executed
+  five-step shared Muon direction descends on the sum of use gradients `-G` and `2G` while ascending at the first;
+  P0.10.8(g)'s graph-to-transport step remains open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, ledger
-from .exponents import ONE, Mono
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, TIED_COHERENCE, ledger
+from .exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
     from .graph import Graph
@@ -61,6 +61,11 @@ def shifted(law: Law) -> Law:
     return Law.UNKNOWN if law is Law.DIFFUSE else law
 
 
+def renormalized(law: Law) -> Law:
+    """Law after sample-wise RMS rescaling under each law's stated premises."""
+    return Law.UNKNOWN if law is Law.MEAN else law
+
+
 class Outcome(Choice):
     DERIVED = "derived"               # from the graph and the transform's own stated assumptions
     CONDITIONAL = "conditional"       # under the listed stated premises
@@ -109,16 +114,18 @@ OWN_FRAME_GAP = Stated(
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
-MEAN_GRADIENT_WITNESS = Stated(
-    "joint mean-gradient witness",
-    "Y = b mu^T + R, ||R||_F <= e ||b|| ||mu|| for e < 1, and ||mu||^2 >= q0 tr C.")
+GRADIENT_MEAN_SHARE = Stated(
+    "gradient mean share",
+    "The input mean satisfies ||mu||^2 >= q0 tr C, the backward cotangent's position mean b has a width-uniform "
+    "Theta(1) RMS share, and the centred cross term satisfies ||R||_F <= e ||b|| ||mu|| for e < 1.")
 KEY_CONTRAST = Stated(
     "key-contrast witness",
     "The shared mean's projection varies across positions by a Theta(1) relative amount.")
 DIFFUSE_LAW = Stated(
     "diffuse input law",
-    "The input mean is an O(1/n) energy share, its coordinates are sign-symmetric, and "
-    "||C_c||_op <= c+ tr C / n.")
+    "The input law is jointly sign-symmetric (x and -x are equally likely), its mean is an O(1/n) energy share, "
+    "||C_c||_op <= c+ tr C / n, and sample energies obey ||x||^2 >= a E||x||^2 almost surely for a > 0 "
+    "independent of width.")
 ROW_SPACE_SHARE = Stated(
     "row-space share",
     "The update row space contains a width-uniform positive share of the input energy.")
@@ -126,13 +133,17 @@ MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With backward RMS q, paired input drift d, F = ||Y||_F, and momentum decay mu, "
     "(mu^2 / (1 - mu)) max q max d / min F <= l < 1.")
-DEPTH_CONE = Stated(
-    "depth cone",
-    "Each block tangent K_l r has K_l >= 0, a depth-uniform residual-support share rho*, condition number <= Q*, "
-    "comparable size, and order-one stripped transport to the output; momentum preserves their common cone.")
+DEPTH_RESIDUAL_SHARE = Stated(
+    "depth residual-support share",
+    "The residual direction has a depth-uniform positive share rho* in every block gradient.")
+DEPTH_CONE_GEOMETRY = Stated(
+    "depth cone geometry",
+    "The positive block maps have condition number <= Q*, comparable size, order-one stripped transport to the "
+    "output, and momentum preserves their common cone.")
 
 
-def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None) -> dict[str, Law]:
+def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
+               param_scales: dict[str, Mono] | None = None) -> dict[str, Law]:
     """Propagate input laws through the graph and join a typical stream layer's writes."""
     from .onset import forward_sweep
     from .param_geometry import is_lookup_input
@@ -147,11 +158,14 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
 
     capture_scales = CaptureScales(scales)
     capture_scales.factors = factors
+    capture_scales.params = param_scales
 
-    def combine(law, writes, start_op, ops):
+    def combine(law, previous, start_op, ops):
         exponents = [capture_scales[start_op.output.name],
                      *(of(op).capture_write_scale(op, capture_scales) for op in ops)]
-        return join_scaled([law, *writes], exponents)
+        write_laws = [of(op).capture_write_law(op, [previous[t.name] for t in op.inputs], capture_scales)
+                      for op in ops]
+        return join_scaled([law, *write_laws], exponents)
 
     return forward_sweep(
         graph,
@@ -159,6 +173,16 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
         start,
         combine,
     )
+
+
+def _trained_param_scales(d) -> dict[str, Mono]:
+    """Scales of parameter values at the trained state: random initialization plus accumulated updates."""
+    out = {}
+    for name, p in d.params.items():
+        present = [s for s in (p.sigma, d.scales[name].grown) if s is not None]
+        if present:
+            out[name] = mono_max(present)
+    return out
 
 
 def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
@@ -186,8 +210,9 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
                                                 "and rule C suggests the listed lr correction",
                           (DIFFUSE_LAW,), correction)
     if law is Law.MEAN and not null:
-        return Obligation(Outcome.CONDITIONAL, "a shared input mean the gradient picks up (rule B)",
-                          (MEAN_GRADIENT_WITNESS,))
+        return Obligation(Outcome.CONDITIONAL, "rule B needs a mean-energy bound, cotangent mean share, and "
+                          "centred-cross-term remainder bound",
+                          (GRADIENT_MEAN_SHARE,))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
@@ -241,7 +266,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     graph = d.graph
     geometry = param_geometry(graph)
     trained = {t: d.trained(t) for t in graph.tensors}
-    laws = input_laws(graph, trained, d.evaluated_factors)
+    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d))
     kinds, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
@@ -281,13 +306,16 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         elif name in graph.depth_tied:
             depth_obligation = Obligation(
                 Outcome.UNDETERMINED,
-                f"depth {depth[name]}: one shared update uses the summed gradient across layers; per-layer descent "
-                "and a common cone do not follow")
+                f"depth {depth[name]}: syntactic sharing gives one update from the sum of use-site gradients, but "
+                f"does not control depth-varying values or Jacobian transport; the executed-update obstruction "
+                f"({TIED_COHERENCE.name}) shows summed descent need not give per-use descent")
         else:
             depth_obligation = Obligation(
                 Outcome.CONDITIONAL, f"depth {depth[name]}: first-update tangents J_l U_l with <r, J_l U_l> >= 0 "
                                      f"(<G, U> >= {CAPTURE_DESCENT.value('lower')} |G|_F^2 / (|G|_F + eps)); "
-                                     "coherence Theta(L) and order-one transport stated", (DEPTH_CONE,))
+                                     "connecting this descent to the residual tangent, its uniform share, cone "
+                                     "geometry and order-one transport remain stated",
+                                     (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY))
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
             depth_obligation)

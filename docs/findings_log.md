@@ -3,6 +3,66 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
+
+A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key
+extent—sets the score, softmax and attend coefficients. Fixed masks without a derivable visibility law reject rather
+than inheriting the full key count.
+
+## 2026-10-15 — Joint symmetry preserves diffuse capture under RMS renormalisation
+
+Correction to the entry below: its example was low-rank and did not satisfy the diffuse premise. Joint sign symmetry
+makes the mean after even RMS rescaling exactly zero, and a width-uniform lower sample-energy bound transfers the
+covariance operator bound. Thus RMS renormalisation preserves `DIFFUSE` under the clarified premise; `MEAN` remains
+`UNKNOWN`. A full-rank diffuse family with only marginal coordinate symmetry gains a constant mean-energy share, so
+the joint premise is necessary.
+
+## 2026-10-15 — Sample-wise RMS renormalisation does not preserve diffuse capture
+
+A sample-wise positive RMS factor can correlate with direction, so an exactly centred diffuse population can acquire
+a leading mean after renormalisation. Normalised-residual capture therefore maps both `DIFFUSE` and `MEAN` to `UNKNOWN`
+unless a quantitative premise controls the resulting population mean.
+
+## 2026-10-15 — Normalised residual capture depends on alpha and subtraction
+
+Normalised residual capture propagates `alpha * (branch - stream)` before renormalisation; dominance and cancellation
+determine the joined law.
+
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
+## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
+
+For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
+are $O_p(n^{-1/2})$.  Conditional on $R$, $\|R^Ta_0\|_2=\Theta_p(n^{-1/2})$ gives the required Gaussian small-ball
+bound for the weight-independent cotangent $a_0$.  Writing the coupled gain cotangent as $q=q_0+e$, the operator
+bounds give $\|e\|_2=O_p(n^{-1})$; thresholding at $n^{-4/3}$ proves an $O_p(n^{-1/3})$ sign-flip fraction, not the
+previously claimed $O_p(n^{-1/2})$.  For Gaussian normalized inputs,
+$\|\hat x\|_\infty=O_p(\sqrt{\log n})$, so bounded $W$ and scaled $R$ operators make the resulting hidden-RMS, logit,
+and loss-linearization errors $O_p(\eta n^{-1/6}\sqrt{\log n})$.  Constant gain lr therefore retains the initialized
+$\Theta(\eta)$ scales under the prior nondegeneracy premise, with actual loss descent only for sufficiently small
+$\eta$.
+
+For $W_T=W_0+\Delta W$, $R_T=R_0+\Delta R$, and $a_T=\operatorname{softmax}(R_TW_Th)-e_y$, the exact difference from
+$q_0=W_0^TR_0^Ta_0$ contains $\Delta W^TR_T^Ta_T$ and the corresponding readout and cotangent terms.  The engine's
+finite-step operator sizes bound each only at $O_p(n^{-1/2})$, the order of $q_0$ itself.  Low rank does not control
+this adaptive projection: a rank-one, bounded-operator $\Delta W$ can cancel $q_0$.  Moreover, entrywise Adam does not
+preserve the rank of a batch gradient.  A trained-weight result therefore needs anti-concentration and nonvanishing
+weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
+$R_{ij}=\Theta(n^{-1/2})$ cases remain open.
+
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+Depth tying supplies corresponding syntactic use sites, one shared tensor, and one accumulated update; it does not
+make activation values or downstream Jacobian transport identical across depth. A formal nonzero-sum example for the
+executed Muon direction shows that summed-gradient descent can coexist with ascent at one use. Per-use capture remains
+undetermined pending a repeated-block value/Jacobian transport lemma implying a cone, bounded variation, or a Holder
+depth field at the engine-derived residual exponent.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
