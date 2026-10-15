@@ -1,4 +1,7 @@
 # Done
+- **P0.10.6 validation protocol (2026-10-15).** Preregistered shipped-path per-group two-moment, joint-noise and skew
+  estimators, with synthetic CPU calibration and power controls; the GPU run remains.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
