@@ -171,19 +171,19 @@ def _softmax_graph() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("kind, graph, what, saturates", [
-    ("act", lambda: _act_on("gelu", ONE), "input", True),
-    ("norm", lambda: _norm_on(ONE), "input", False),
-    ("softmax", _softmax_graph, "input", True),
-    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), "logits", True),
-    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(), "input", True),
-    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(), "decay", True),
-    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), "input", True),
+@pytest.mark.parametrize("kind, graph, whats, saturates", [
+    ("act", lambda: _act_on("gelu", ONE), ("input",), True),
+    ("norm", lambda: _norm_on(ONE), ("input",), False),
+    ("softmax", _softmax_graph, ("input",), True),
+    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), ("logits", "positional bias"), True),
+    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(), ("input", "sink logit"), True),
+    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(), ("decay",), True),
+    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), ("input",), True),
 ])
-def test_every_regime_primitive_declares_its_read(kind, graph, what, saturates):
+def test_every_regime_primitive_declares_its_reads(kind, graph, whats, saturates):
     d = derive_for(graph(), ADAM)
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in d.reads if r.kind == kind} == {
-        (what, saturates, True, saturates)}
+        (what, saturates, True, saturates) for what in whats}
 
 
 def test_regime_declarations_drive_the_runtime_reads():
@@ -196,9 +196,40 @@ def test_regime_declarations_drive_the_runtime_reads():
             declared = PRIMITIVES[op.kind].regime_reads(op)
             actual = [(read.tensor, read.what, read.saturates, read.gain) for read in derivation.reads
                       if read.op == op.output.name]
-            expected = [(op.inputs[read.input_index].name, read.what, read.saturates, read.gain)
-                        for read in declared]
+            expected = [((op.param.name if read.input_index is None else op.inputs[read.input_index].name),
+                         read.what, read.saturates, read.gain) for read in declared]
             assert actual == expected, op.kind
+
+
+@pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
+@pytest.mark.parametrize("sigma", [None, "random"])
+def test_a_parameter_read_is_reported_where_it_vanishes_and_not_where_it_is_theta_1(kind, what, sigma):
+    """The op's own parameter (a pool's positional bias, a sink logit) is read against an O(1) scale: scaled to vanish
+    with width in init and update it is reported, at Theta(1) it is not."""
+    g = PRIMITIVES[kind].conformance_case().graph()
+    d = derive_for(g, ADAM)
+    (read,) = [r for r in d.reads if r.what == what][:1]
+    name = read.tensor
+
+    def regimes(scale):
+        scales = dict(d.scales)
+        scales[name] = ParamScales(None if sigma is None else scale, scale, scale)
+        e = evaluate(g, scales, factors=d.evaluated_factors)
+        return {(r.op, r.what): ray for r, ray in e.regimes().items()}[(read.op, what)], e
+    ray, e = regimes(-N)
+    assert ray == {"width": 1}
+    assert any(f"reads its {what} {name} below" in issue for issue in e.degenerate_issues())
+    assert regimes(ONE)[0] is None
+
+
+def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.act import Act
+    from tensor_engine.primitives.base import RegimeRead
+
+    monkeypatch.setattr(Act, "regime_reads", lambda self, op: (RegimeRead(None, "input"),))
+    with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
+        derive_for(_act_on("gelu", ONE), ADAM)
 
 
 def test_a_read_with_an_invalid_input_index_is_an_error(monkeypatch):

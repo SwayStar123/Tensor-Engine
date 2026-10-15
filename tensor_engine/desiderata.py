@@ -19,6 +19,7 @@ class Read:
     gain: Mono                  # the op reads the input times this (`rules._regime`)
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
+    parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
 
     @property
     def attained(self) -> bool:
@@ -30,16 +31,25 @@ class Read:
         """Whether this saturating read has an attained scale and is therefore a nondegeneracy desideratum."""
         return self.saturates and self.attained
 
+    def _scales(self, derivation):
+        """(forward, change) upper bounds: a tensor's, or a parameter's init (grown if zero-init) and update scale."""
+        if self.parameter:
+            s = derivation.scales[self.tensor]
+            return (s.grown if s.sigma is None else s.sigma), s.mu
+        return derivation.forward[self.tensor], derivation.delta[self.tensor]
+
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
-        alternatives = [derivation.forward[self.tensor]]
-        if derivation.delta[self.tensor] is not None:
-            alternatives.append(derivation.delta[self.tensor])
-        return mono_max(alternatives) + self.gain
+        return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
         alternatives = []
+        if self.parameter:
+            s = derivation.scales[self.tensor]
+            alternatives += [v for v, attained in ((s.sigma, self.forward_attained), (s.mu, self.change_attained))
+                             if attained and v is not None]
+            return mono_max(alternatives) + self.gain if alternatives else None
         if self.forward_attained:
             alternatives.append(derivation.forward[self.tensor])
         if self.change_attained and derivation.attained_delta.get(self.tensor) is not None:

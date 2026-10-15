@@ -565,8 +565,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        Nondegeneracy as a primitive rule (direct tensor reads done 2026-10-15). Open: (a) enforce norm reads at init
        scale (prototype: the 85 grid rules unchanged; needs the 8 solver certificates rebuilt in Lean, as do the regenerated
-       DeepTiedAdam / PrenormTanhHalfSgd ones); (b) composite reads (normalised residual lerp) and parameter reads (pool
-       bias, sink logit, depth_read query logits). (c) change provenance is per op: an input whose change has any unattained term, or a rule needing an exact minimum
+       DeepTiedAdam / PrenormTanhHalfSgd ones); (b) composite reads (normalised residual lerp) and depth_read's query
+       logits (a read with its own init and update gains: one `RegimeRead` gain cannot express them). (c) change provenance is per op: an input whose change has any unattained term, or a rule needing an exact minimum
        for the attained re-run, contributes no attained term (sound, incomplete: only "unknown"). Certify non-vanishing verdicts
        against conditions C0-C7 of the unverified `external/2026-10-16b`.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain

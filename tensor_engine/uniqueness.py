@@ -355,7 +355,8 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
         return {t: Fraction(sign)}
 
     determined = [t for t in order if space.provable(unit(t), ())]
-    reads = [i for i, v in enumerate(names) if v.owner in call.reads and v.kind not in REPORTED]
+    reads = [i for i, v in enumerate(names) if (v.owner in call.reads and v.kind not in REPORTED)
+             or (v.owner in call.parameter_reads and v.kind in ("sigma", "mu"))]
 
     def resolved(pivots: list[int]) -> bool:
         """Every objective is determined with only the pins fixed, determined given the pivots, or (a pivot) at its

@@ -63,8 +63,9 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale."""
-    input_index: int
+    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
+    parameter, read at its init scale (its grown size if zero-init)."""
+    input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE

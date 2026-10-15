@@ -85,7 +85,7 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
                      ("deepseek_v41", "deepseek_v41")}
 
 
-# mHC's mixing logits (the Sinkhorn's input) vanish with depth in training under every optimizer (findings 2026-10-14).
+# mHC's mixing logits (the Sinkhorn's input) vanish with depth in training under every optimizer (findings 2026-10-15).
 MIXING_DEGENERATE = {"deepseek_v4", "deepseek_v41"}
 
 

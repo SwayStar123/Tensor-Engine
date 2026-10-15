@@ -57,10 +57,9 @@ class SinkSoftmax(Primitive):
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
-        return (RegimeRead(0, "input"),)
+        return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
 
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 
     def delta(self, op, xs, dxs, p, ctx):

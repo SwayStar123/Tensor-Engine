@@ -303,7 +303,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items()}
     assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
-    assert product_reads["W_gate"] == "unknown"
+    assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 
 def test_grouped_matches_per_member_matmuls():
