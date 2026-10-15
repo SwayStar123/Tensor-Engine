@@ -113,6 +113,39 @@ class Coherence:
     kernel: "Block | None" = field(default=None, compare=False, repr=False)  # S M (the template without the loss correlation)
 
 
+@dataclass(frozen=True)
+class EffectivePositions:
+    """Population P_eff for a weight action and its roles-swapped action."""
+
+    forward: float
+    backward: float
+
+
+def effective_positions(inputs: Uses, signals: Uses, batch: int) -> EffectivePositions:
+    """Derive both action laws from the use-correlation blocks.
+
+    With ``K = batch * seq``, input correlation ``S`` and backward-signal
+    correlation ``Gamma``, the summed-gradient variance is ``tr(Gamma S)``.
+    Averaging the squared coherent action over the ``K`` tested uses gives
+    ``P_eff = K tr(Gamma S) / tr((Gamma S)^2)``.  The transposed action applies
+    the same identity after swapping ``S`` and ``Gamma``.
+    """
+    if inputs.seq != signals.seq:
+        raise ValueError(f"input and signal use lengths differ: {inputs.seq} and {signals.seq}")
+    if batch < 1:
+        raise ValueError("effective positions requires a positive batch size")
+
+    def action(left: Uses, right: Uses) -> float:
+        product = Block.of(right, batch) @ Block.of(left, batch)
+        variance = product.trace()
+        coherent = (product @ product).trace()
+        if variance <= 0 or coherent <= 0:
+            raise ValueError("effective positions requires positive gradient variance and coherent action")
+        return float(batch * left.seq * variance / coherent)
+
+    return EffectivePositions(action(inputs, signals), action(signals, inputs))
+
+
 def dense(u: Uses, batch: int) -> np.ndarray:
     """The K x K matrix of a use structure (sequence-major uses): within-sequence blocks ``within``, ``across`` elsewhere."""
     b = Block.of(u, batch)

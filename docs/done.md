@@ -1,4 +1,7 @@
 # Done
+- **P0.7.3 shared-weight diagnostic (2026-10-15).** Dense and one-hot uses now have a joint-gradient P_eff diagnostic
+  with an autograd equality check and per-use and cross-use reports.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

@@ -286,6 +286,31 @@ def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
     assert coh.shared == pytest.approx(max(k * float(np.trace(sm @ sm)) / float(np.trace(sm)) ** 2, 1.0), rel=1e-10)
 
 
+def test_effective_positions_law_matches_both_dense_block_orientations():
+    from tensor_engine.use_kernels import Uses, effective_positions
+
+    inputs = Uses(np.array([[1.0, 0.4, 0.1], [0.4, 1.0, 0.2], [0.1, 0.2, 1.0]]), 0.05)
+    signals = Uses(np.array([[1.0, -0.2, 0.3], [-0.2, 1.0, 0.6], [0.3, 0.6, 1.0]]), 0.1)
+    batch = 2
+    s, gamma = _full(inputs, batch), _full(signals, batch)
+    k = batch * inputs.seq
+    expected_forward = k * np.trace(gamma @ s) / np.trace(gamma @ s @ gamma @ s)
+    expected_backward = k * np.trace(s @ gamma) / np.trace(s @ gamma @ s @ gamma)
+    result = effective_positions(inputs, signals, batch)
+    assert result.forward == pytest.approx(expected_forward, rel=1e-12)
+    assert result.backward == pytest.approx(expected_backward, rel=1e-12)
+
+
+def test_effective_positions_law_rejects_undefined_correlations():
+    from tensor_engine.use_kernels import Uses, effective_positions
+
+    one = Uses(np.eye(1), 0.0)
+    with pytest.raises(ValueError, match="positive batch"):
+        effective_positions(one, one, 0)
+    with pytest.raises(ValueError, match="use lengths differ"):
+        effective_positions(one, Uses(np.eye(2), 0.0), 1)
+
+
 def test_uncorrelated_uses_have_no_coherence():
     from tensor_engine.use_kernels import Uses, coherence, equicorrelated
     u = Uses(equicorrelated(4, 0.0), 0.0)
