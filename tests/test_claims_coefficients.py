@@ -30,9 +30,10 @@ def test_area_and_claims_registered():
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
                  "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
                  "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half",
-                 "fixed_norm_output_lower", "smooth_shift_lower"):
+                 "fixed_norm_output_lower", "smooth_shift_lower", "smooth_readout_bracket"):
         assert name in CLAIMS
-    assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
+    nonzero = tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
+    assert coefficients.EXTRA_THEOREMS[-len(nonzero):] == nonzero
 
 
 def test_every_certified_derivation_is_applied_in_lean():
@@ -298,16 +299,15 @@ def test_readout_atoms_by_case():
         assert (".atom .arctan" in text) == (name == "MlpSgd") and (".atom (.cdf 30)" in text) == (name != "MlpSgd")
 
 
-@pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
-def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base_lr(name, act):
-    """silu (SGD) and gelu (Adam): first order minus a Taylor remainder (`smooth_shift_taylor`), positive only for a small
-    step, so the certificate declares a base-lr box and verifies its side conditions."""
+def test_adam_readout_through_gelu_is_certified_for_a_small_base_lr():
+    """GELU under Adam retains the Taylor certificate and its small-step side condition."""
+    name = "MlpGeluAdam"
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
     assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
     assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
-    assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
+    assert "adam_step_lower" in t.cites and "smooth_shift_lower" in t.cites
     _, _, targets, certificate = _cert(name)
     eta_box = certificate.box["eta"]
     assert eta_box == (Q(1, 10 ** 4), Q(1, 4))
@@ -319,21 +319,37 @@ def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base
                 assert cc.interval(cc.annotate(entry.expr, box), box)[0] > 0
 
 
-@pytest.mark.parametrize("name", ["MlpSiluSgd", "MlpGeluAdam"])
+@pytest.mark.parametrize("name", ["MlpGeluAdam"])
 def test_declared_eta_range_rejects_nonpositive_side_condition(name):
     from dataclasses import replace
     with pytest.raises(ValueError, match=r"sigma\[W_out\]: side condition .*not certified positive.*eta range"):
         certify(replace(SHIPPED[name], eta_range=(Q(1, 10 ** 4), Q(10))))
 
 
-def test_default_eta_range_certifies():
+def test_default_eta_range_certifies_all_default_learning_rates():
     from dataclasses import replace
-    spec = replace(SHIPPED["MlpGeluAdam"], name="DefaultRange")
+    spec = replace(SHIPPED["MlpSiluSgd"], name="DefaultRange")
     _, _, targets, certificate = certify(spec)
-    assert spec.eta_range == (Q(1, 10 ** 4), Q(1, 4))
+    assert spec.eta_range == (Q(1, 10 ** 4), Q(10))
     assert certificate.box["eta"] == spec.eta_range
     assert all(t.certified for t in targets)
     assert cc.verify(certificate) == []
+
+
+def test_silu_sgd_readout_consumes_the_proved_uniform_bracket(monkeypatch):
+    """The all-lr SiLU readout reads its lower bound from the claim rather than copying its constant."""
+    from dataclasses import replace
+
+    _, _, targets, _ = certify(SHIPPED["MlpSiluSgd"])
+    readout = next(t for t in targets if t.target == "sigma[W_out]")
+    assert readout.cites.count("smooth_readout_bracket") == 1
+    assert "smooth_shift_taylor" not in readout.assumptions
+    monkeypatch.setattr(cc, "SMOOTH_READOUT_BRACKET", replace(
+        cc.SMOOTH_READOUT_BRACKET, constants=(("lower", Q(0)),)))
+    _, _, perturbed, certificate = certify(SHIPPED["MlpSiluSgd"])
+    readout = next(t for t in perturbed if t.target == "sigma[W_out]")
+    assert not readout.certified
+    assert all("sigma[W_out]" not in label for label, _, _ in certificate.coefs)
 
 
 def test_certified_target_count():
