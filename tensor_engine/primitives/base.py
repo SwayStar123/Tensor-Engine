@@ -87,6 +87,14 @@ class Primitive:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
         return None
 
+    def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
+        """Derived scales of numeric attributes, keyed by attribute name.
+
+        This is the primitive-level hook for constants that are part of an executed op rather than parameters or
+        forward multipliers.  The executor applies the returned scale to the attribute's base numeric value.
+        """
+        return {}
+
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()

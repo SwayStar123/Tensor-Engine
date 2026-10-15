@@ -296,9 +296,13 @@ class Context:
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
     runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
+    constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
+
+    def numeric(self, op: Op, attribute: str) -> float:
+        return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)
 
 
 # ----- graph inputs ---------------------------------------------------------------------------------------------

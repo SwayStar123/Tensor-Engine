@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Positive-epsilon Sinkhorn bounds remain unverified](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-bounds-remain-unverified)
 - [Zero-epsilon Sinkhorn annihilates source-constant cotangents](findings_log.md#2026-10-14--zero-epsilon-sinkhorn-annihilates-source-constant-cotangents)
 - [Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined](findings_log.md#2026-10-14--fixed-sinkhorn-epsilon-leaves-growing-depth-mhc-undetermined)
 - [The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak](findings_log.md#2026-10-14--the-executed-eps-final-sinkhorn-geometric-copy-memory-eps-forcing-and-a-leak)

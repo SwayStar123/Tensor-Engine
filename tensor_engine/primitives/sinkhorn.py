@@ -47,6 +47,18 @@ class Sinkhorn(Primitive):
     def stated(self, op, assumptions=None):
         return self.assumes
 
+    def numeric_scales(self, op, graph):
+        if op.attrs["eps"] == 0:
+            return {}
+        depths = [consumer.attrs["depth"] for consumer in graph.ops
+                  if op.output in consumer.inputs and "depth" in consumer.attrs]
+        depth = mono_max(depths)
+        if depth is None or not depth.powers:
+            return {}
+        return {"eps": (-depth,
+                        f"{op.output.name}.eps scales as the inverse of the composed mixing depth so eps * depth "
+                        "stays fixed (positive-epsilon Sinkhorn mean retention)")}
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
@@ -124,7 +136,7 @@ class Sinkhorn(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], op.attrs["eps"])
+        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0

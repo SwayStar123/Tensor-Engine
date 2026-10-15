@@ -140,6 +140,7 @@ class Generated:
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
+    numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -157,6 +158,8 @@ class Generated:
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
+                "# numeric op constants for the user module to apply\n"
+                f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -174,7 +177,8 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
              base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None) -> Generated:
+             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
+             numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]] | None = None) -> Generated:
     """Evaluate the engine's setup of ``model`` (built at ``width`` / ``depths``) for a traced module ``traced``
     (`frontend.trace`), as `Traced.init_`, `Traced.set_multipliers` and `Traced.param_groups` would apply it.
     ``factors``: the derivation's factors (`Derivation.factors`), needed when the model has multiplier markers or free
@@ -248,4 +252,16 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         if engine_name in traced.constant_parameter_maps:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         parameter_multipliers[name] = value
-    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(groups), note)
+    ops = {op.output.name: op for op in traced.graph.ops}
+    numeric_constants = {}
+    for (output, attribute), (scale, reason) in (numeric_scales or {}).items():
+        if output not in ops or attribute not in ops[output].attrs:
+            raise ValueError(f"derived numeric constant {output}.{attribute} names no op attribute in the trace")
+        numeric_constants[f"{output}.{attribute}"] = {
+            "value": ops[output].attrs[attribute] * scale.value(ratios),
+            "scale": str(scale),
+            "reason": reason,
+        }
+    return Generated(init=tuple(init), multipliers=multipliers, factors=free,
+                     parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
+                     groups=tuple(groups), note=note)

@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Positive-epsilon Sinkhorn bounds remain unverified
+
+For one iteration and uniform logits, `Ops.sinkhorn` has entry
+`(1/n + eps) / (1 + (n+1) eps)` and column defect `eps / (1 + (n+1) eps)` (Lean). Thus the entry remains
+Theta(1/n) for fixed `eps < 1`, while the defect is Theta(`eps / (1+n eps)`), not uniformly Theta(eps) when `n eps`
+grows. The external iteration-uniform potential bounds remain unverified, so positive-epsilon forward and deviation
+rules still reject. A general numeric-constant hook now records and executes inverse-depth epsilon transfer once that
+missing bound permits the derivation.
+
 ## 2026-10-14 — Zero-epsilon Sinkhorn annihilates source-constant cotangents
 
 The executed Sinkhorn's final column normalization has exactly unit column sums at zero epsilon, now proved directly

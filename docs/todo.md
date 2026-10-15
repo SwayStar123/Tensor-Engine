@@ -485,8 +485,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         restoring positive-epsilon geometric memory;
       - re-enable the DeepSeek expert-exposure, Muon-gradient and mixing-depth replica assertions once that entry
         floor lets the replicas derive; their prior error-only tests did not exercise the behaviours they named;
-      - represent an actually runtime-scaled Sinkhorn epsilon before deriving width or depth exponents; numeric epsilon
-        is fixed and makes growing-depth transfer undetermined;
+      - the general runtime-scaled numeric-constant path is done; enable Sinkhorn's registered inverse-depth epsilon
+        only after the positive-epsilon entry bound makes its derivation reachable;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
       - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the

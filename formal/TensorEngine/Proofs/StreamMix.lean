@@ -340,6 +340,35 @@ lemma softmax_start {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (Z : Fin n → Fin n �
   simp_rw [hrow]
   simp; ring
 
+/-- On uniform logits, one executed iteration has the exact entry and defect used to check the
+    stream-count dependence of positive `ε` bounds. -/
+lemma sinkhorn_one_uniform {n : ℕ} (ε z : ℝ) (i j : Fin n) :
+    Ops.sinkhorn 1 ε (fun _ _ => z) i j =
+      ((1 / (n : ℝ)) + ε) / (1 + (n + 1) * ε) := by
+  have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (Fin.pos i).ne'
+  have hexp : 0 < Real.exp (z - maxFin n (fun _ : Fin n => z)) := Real.exp_pos _
+  have hsoft : ∀ r c : Fin n, sinkhornSoftmax ε (fun _ _ => z) r c = 1 / (n : ℝ) + ε := by
+    intro r c
+    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    change Real.exp (z - maxFin n (fun _ : Fin n => z)) /
+        (∑ _ : Fin n, Real.exp (z - maxFin n (fun _ : Fin n => z))) + ε = _
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+  simp only [Ops.sinkhorn, Nat.reduceSub, sinkhornRounds, sinkhornCols_apply]
+  simp_rw [hsoft]
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  field_simp
+  ring
+
+lemma sinkhorn_one_uniform_defect {n : ℕ} (ε z : ℝ) (hε : 0 ≤ ε) (j : Fin n) :
+    1 - ∑ i, Ops.sinkhorn 1 ε (fun _ _ => z) i j = ε / (1 + (n + 1) * ε) := by
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos j
+  have hden : 0 < 1 + (n + 1) * ε := by positivity
+  simp_rw [sinkhorn_one_uniform ε z]
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  field_simp
+  ring
+
 /-- A row step of a positive matrix: positive, every row sum below one, so total at most `n`. -/
 lemma rows_step {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x : Fin n → Fin n → ℝ) (hx : ∀ i j, 0 < x i j) :
     (∀ i j, 0 < sinkhornRows ε x i j) ∧ ∑ i, ∑ j, sinkhornRows ε x i j ≤ n := by
@@ -571,3 +600,6 @@ theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
   congr 1; ring
 
 end TensorEngine
+
+#print axioms TensorEngine.sinkhorn_one_uniform
+#print axioms TensorEngine.sinkhorn_one_uniform_defect

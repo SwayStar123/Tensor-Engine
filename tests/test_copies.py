@@ -94,6 +94,25 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
         assert grads == [None]
 
 
+def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent():
+    """A finite positive-eps column step only suppresses, rather than annihilates, this cotangent."""
+    graph = Graph()
+    streams = graph.dim("streams", width=1)
+    projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
+                               streams, streams, "projected", eps=1e-6)
+    op = projected.producer
+    axes = frozenset({streams.name})
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+                            {streams.name: None}, ONE,
+                            {streams.name: None}, {}, frozenset())
+
+    grads, centered = Sinkhorn().copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(), sym)
+
+    assert grads[0] == Mono.of(width=-1)
+    assert centered[0][streams.name] == grads[0]
+
+
 def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
     """The exact column normalization removes precisely the cotangent part constant along rows."""
     torch.manual_seed(19)

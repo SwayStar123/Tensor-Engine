@@ -113,6 +113,7 @@ class GraphModel(torch.nn.Module):
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }
+        self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -146,7 +147,8 @@ class GraphModel(torch.nn.Module):
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
-                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size)
+                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
+                           constant=self.numeric_constant)
 
     def _runtime_size(self, name: str, axis: int) -> int:
         if name not in self._runtime_shapes:
@@ -257,6 +259,12 @@ class GraphModel(torch.nn.Module):
         else:
             value = of(op).base_factor(op, self.factors[op.output.name], self.ctx)
         return op.attrs.get("base_factor", 1.0) * value
+
+    def numeric_constant(self, op: Op, attribute: str) -> float:
+        """An executed numeric attribute at this shape, relative to its value in the base graph."""
+        value = op.attrs[attribute]
+        derived = self.numeric_scales.get((op.output.name, attribute))
+        return value if derived is None else value * derived[0].value(self.shape.ratios)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, values: dict) -> None:

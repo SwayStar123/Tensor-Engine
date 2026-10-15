@@ -145,6 +145,8 @@ class Derivation(DesiderataReport):
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
+    # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
+    numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
     # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
     # transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -1860,12 +1862,17 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
+    numeric_scales = {(op.output.name, attribute): value
+                      for op in graph.ops
+                      for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
+                      numeric_scales=numeric_scales,
+                      stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},

@@ -278,7 +278,7 @@ class HyperResidual(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         read = "first order in copy deviation"
-        eps_width = ("eps (1e-6) read width-constant (`sinkhorn.EPS_SCALE`): its O(eps) terms set the bound and are "
+        eps_width = ("eps (1e-6) read width-constant: its O(eps) terms set the bound and are "
                      "pre-asymptotic at these widths")
         mixing = ("second order in copy deviation, measured at near-unit Sinkhorn rows (1e-17 at these near-zero "
                   "logits) and negligible eps; the bound keeps both: " + eps_width)

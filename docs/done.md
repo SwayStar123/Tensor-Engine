@@ -1,4 +1,8 @@
 # Done
+- **Numeric primitive constants (2026-10-15).** Derived op-constant scales are recorded, exported, executed by
+  `GraphModel`, and reported by code generation; Sinkhorn epsilon registers inverse composed-depth transfer, conditional
+  on the still-open positive-epsilon entry bound.
+
 - **P0.5 copy-aware mHC foundations (2026-10-14).** Copy deviations and centered backward are in the IR; the executed
   Sinkhorn's positivity, column defect and exact zero-epsilon column sums are proved. Its source-centered backward rule
   covers distinct and repeated matrix axes. Fixed positive epsilon's forward scale and growing-depth
