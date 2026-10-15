@@ -1,0 +1,107 @@
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine.lp import (
+    ParameterRegion,
+    ParametricFamily,
+    ParametricRow,
+    RegionalCertificate,
+    verify_atlas,
+)
+
+
+def affine(constant=0, *coefficients):
+    return Fraction(constant), tuple(Fraction(value) for value in coefficients)
+
+
+def b6_atlas():
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u", "v"),
+        rows=(
+            ParametricRow({0: Fraction(1)}, affine(0, 1, Fraction(-1499, 1000))),
+            ParametricRow({0: Fraction(1)}, affine(0, -1, Fraction(1501, 1000))),
+            ParametricRow({0: Fraction(1)}, affine(0, 0, 0)),
+        ),
+        pins=(),
+        order=(0,),
+    )
+    pieces = (
+        RegionalCertificate(
+            ParameterRegion(nonnegative=(affine(0, 0, 0), affine(0, -2, 3),
+                                            affine(0, -1, Fraction(1499, 1000)))),
+            (affine(0, 1, Fraction(-1499, 1000)),),
+            ({0: Fraction(1)},),
+            (affine(0, 1, Fraction(-1499, 1000)),),
+        ),
+        RegionalCertificate(
+            ParameterRegion(nonnegative=(affine(0, 1, Fraction(-1499, 1000)),
+                                            affine(0, -1, Fraction(1501, 1000)),
+                                            affine(0, 0, 0))),
+            (affine(0, 0, 0),),
+            ({2: Fraction(1)},),
+            (affine(0, 0, 0),),
+        ),
+        RegionalCertificate(
+            ParameterRegion(nonnegative=(affine(0, 2, -3), affine(0, 0, 0),
+                                            affine(0, 1, Fraction(-1501, 1000)))),
+            (affine(0, -1, Fraction(1501, 1000)),),
+            ({1: Fraction(1)},),
+            (affine(0, -1, Fraction(1501, 1000)),),
+        ),
+    )
+    return family, pieces
+
+
+def evaluate(form, point):
+    return form[0] + sum(coefficient * value for coefficient, value in zip(form[1], point))
+
+
+def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
+    family, pieces = b6_atlas()
+    assert verify_atlas(family, pieces) == []
+    expected = {
+        (Fraction(1499), Fraction(1000)): Fraction(0),
+        (Fraction(3), Fraction(2)): Fraction(0),
+        (Fraction(1501), Fraction(1000)): Fraction(0),
+        (Fraction(0), Fraction(1)): Fraction(-1499, 1000),
+        (Fraction(1), Fraction(0)): Fraction(-1),
+        (Fraction(0), Fraction(0)): Fraction(0),
+    }
+    for point, optimum in expected.items():
+        values = [evaluate(piece.primal[0], point) for piece in pieces
+                  if all(evaluate(guard, point) >= 0 for guard in piece.region.nonnegative)]
+        assert values
+        assert values == [optimum] * len(values)
+    sampled = ((Fraction(u), Fraction(v)) for u in (1, 2, 4) for v in (1, 2, 4))
+    wrong = lambda u, v: min(u - Fraction(1499, 1000) * v,
+                             Fraction(1501, 1000) * v - u)
+    assert all(wrong(u, v) == min(wrong(u, v), Fraction(0)) for u, v in sampled)
+    assert wrong(Fraction(3), Fraction(2)) == Fraction(1, 500)
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    (
+        ("remove", "atlas does not cover"),
+        ("piece", "row 0 feasibility"),
+        ("guard", "row 0 feasibility"),
+        ("dual", "dual leaves free coefficients"),
+    ),
+)
+def test_b6_certificate_mutations_are_rejected(mutation, message):
+    family, original = b6_atlas()
+    pieces = list(original)
+    if mutation == "remove":
+        pieces.pop(1)
+    elif mutation == "piece":
+        pieces[0] = replace(pieces[0], primal=(affine(0, 2, Fraction(-1499, 1000)),))
+    elif mutation == "guard":
+        guards = list(pieces[0].region.nonnegative)
+        guards[0] = affine(0, 1, 0)
+        pieces[0] = replace(pieces[0], region=ParameterRegion(nonnegative=tuple(guards)))
+    else:
+        pieces[0] = replace(pieces[0], duals=({0: Fraction(2)},))
+    assert any(message in problem for problem in verify_atlas(family, pieces))

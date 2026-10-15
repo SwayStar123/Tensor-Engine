@@ -535,8 +535,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), every
        supporting certificate reproduces the complete returned rule vector and its re-evaluated gradients
        (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
-       (`Derivation.joint_optimality_unchecked`). Open: exact cone coverage (a parametric-LP / polyhedral certificate
-       that no cone between the samples binds another piece); then exercise shipped `derive_for` in the Lean comparison
+       (`Derivation.joint_optimality_unchecked`). The standalone parametric family and exact verifier for supplied
+       regional maps are done (`docs/done.md`). Open: certificate-producing exploration with split-tree, empty and
+       unbounded leaves (Stage A); disjunctive branches and piecewise right-hand sides (Stage B); replacement of
+       `_couplings`, profiling, and engine integration (Stage C); and the Lean lemma that a checked atlas covers every
+       nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
+       equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
        using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the
        sampled rays and a mutation that removes or alters a coupled piece;
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);

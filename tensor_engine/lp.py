@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import product
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,8 +14,193 @@ import highspy
 import numpy as np
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
+Affine = tuple[Fraction, tuple[Fraction, ...]]
 DENOMINATOR = 1000
 TOL = 1e-7
+
+
+def _affine_add(left: Affine, right: Affine) -> Affine:
+    return left[0] + right[0], tuple(a + b for a, b in zip(left[1], right[1]))
+
+
+def _affine_scale(value: Fraction, form: Affine) -> Affine:
+    return value * form[0], tuple(value * coefficient for coefficient in form[1])
+
+
+def _affine_zero(k: int) -> Affine:
+    return Fraction(0), (Fraction(0),) * k
+
+
+@dataclass(frozen=True)
+class ParametricRow:
+    """An inequality ``form . x <= bound[0] + bound[1] . w``."""
+
+    form: dict[int, Fraction]
+    bound: Affine
+
+
+@dataclass(frozen=True)
+class ParametricPin:
+    """An equality fixing one LP coordinate to an affine parameter form."""
+
+    variable: int
+    value: Affine
+
+
+@dataclass(frozen=True)
+class ParametricFamily:
+    """An LP family whose constraint matrix is independent of its parameters."""
+
+    names: tuple[str, ...]
+    parameters: tuple[str, ...]
+    rows: tuple[ParametricRow, ...]
+    pins: tuple[ParametricPin, ...]
+    order: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ParameterRegion:
+    """A relatively open polyhedral region in parameter space."""
+
+    nonnegative: tuple[Affine, ...] = ()
+    positive: tuple[Affine, ...] = ()
+    equal: tuple[Affine, ...] = ()
+
+
+@dataclass(frozen=True)
+class RegionalCertificate:
+    """A linear primal witness and exact stage duals on one region."""
+
+    region: ParameterRegion
+    primal: tuple[Affine, ...]
+    duals: tuple[dict[int, Fraction], ...]
+    stage_values: tuple[Affine, ...]
+
+
+def verify_region(family: ParametricFamily, certificate: RegionalCertificate) -> list[str]:
+    """Rebuild all affine primal, pin, and lexicographic dual identities."""
+    problems: list[str] = []
+    k = len(family.parameters)
+    family_forms = ([row.bound for row in family.rows] + [pin.value for pin in family.pins])
+    region_forms = (list(certificate.region.nonnegative) + list(certificate.region.positive)
+                    + list(certificate.region.equal))
+    if any(len(form[1]) != k for form in family_forms + list(certificate.primal)
+           + list(certificate.stage_values) + region_forms):
+        return ["affine form has the wrong parameter dimension"]
+    if any(variable < 0 or variable >= len(family.names)
+           for row in family.rows for variable in row.form):
+        return ["row refers to an absent variable"]
+    if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in family.pins):
+        return ["pin refers to an absent variable"]
+    if any(target < 0 or target >= len(family.names) for target in family.order):
+        return ["objective order refers to an absent variable"]
+    if len({pin.variable for pin in family.pins}) != len(family.pins):
+        return ["family pins a variable more than once"]
+    if len(set(family.order)) != len(family.order):
+        return ["objective order repeats a variable"]
+    if len(certificate.primal) != len(family.names):
+        return ["primal map has the wrong dimension"]
+    if len(certificate.duals) != len(family.order):
+        problems.append("stage dual count differs from the objective order")
+    if len(certificate.stage_values) != len(family.order):
+        problems.append("stage value count differs from the objective order")
+    forms = certificate.primal
+    for pin in family.pins:
+        if pin.variable >= len(forms) or forms[pin.variable] != pin.value:
+            problems.append(f"pin {family.names[pin.variable]} is not reproduced by the primal map")
+    slacks: list[Affine] = []
+    for row in family.rows:
+        used = _affine_zero(k)
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, forms[variable]))
+        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    for row, slack in enumerate(slacks):
+        if slack not in certificate.region.nonnegative:
+            problems.append(f"row {row} feasibility is not a region guard")
+    fixed = {pin.variable for pin in family.pins}
+    for stage, (target, dual) in enumerate(zip(family.order, certificate.duals)):
+        name = family.names[target]
+        if any(row < 0 or row >= len(family.rows) for row in dual):
+            problems.append(f"stage {name}: dual refers to an absent row")
+            continue
+        if any(value < 0 for value in dual.values()):
+            problems.append(f"stage {name}: negative dual multiplier")
+        combined = _combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        residual = {i: value for i, value in combined.items() if i not in fixed and value}
+        if residual:
+            problems.append(f"stage {name}: dual leaves free coefficients {residual}")
+        bound = _affine_zero(k)
+        for row, multiplier in dual.items():
+            bound = _affine_add(bound, _affine_scale(multiplier, family.rows[row].bound))
+        for variable, coefficient in combined.items():
+            bound = _affine_add(bound, _affine_scale(-coefficient, forms[variable]))
+        if stage >= len(certificate.stage_values) or certificate.stage_values[stage] != forms[target]:
+            problems.append(f"stage {name}: value is not the primal objective map")
+        if stage < len(certificate.stage_values) and bound != certificate.stage_values[stage]:
+            problems.append(f"stage {name}: primal and dual affine values differ")
+        fixed.add(target)
+    return problems
+
+
+def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
+    """Decide rational affine feasibility by strict Fourier--Motzkin elimination."""
+    system = list(inequalities)
+    dimensions = len(system[0][0]) if system else 0
+    for column in reversed(range(dimensions)):
+        positive = [item for item in system if item[0][column] > 0]
+        negative = [item for item in system if item[0][column] < 0]
+        zero = [item for item in system if item[0][column] == 0]
+        reduced = [(coefficients[:column] + coefficients[column + 1:], bound, strict)
+                   for coefficients, bound, strict in zero]
+        for upper in positive:
+            for lower in negative:
+                up_scale = -lower[0][column]
+                low_scale = upper[0][column]
+                coefficients = tuple(up_scale * a + low_scale * b
+                                     for a, b in zip(upper[0], lower[0]))
+                coefficients = coefficients[:column] + coefficients[column + 1:]
+                reduced.append((coefficients, up_scale * upper[1] + low_scale * lower[1],
+                                upper[2] or lower[2]))
+        system = reduced
+    return not any(bound < 0 or (strict and bound == 0) for _, bound, strict in system)
+
+
+def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction, ...], Fraction, bool], ...]]:
+    failures = []
+    for constant, coefficients in region.nonnegative:
+        failures.append(((coefficients, -constant, True),))  # form < 0
+    for constant, coefficients in region.positive:
+        failures.append(((coefficients, -constant, False),))  # form <= 0
+    for constant, coefficients in region.equal:
+        failures.append((
+            (coefficients, -constant, True),
+            (tuple(-value for value in coefficients), constant, True),
+        ))
+    return failures
+
+
+def verify_atlas(family: ParametricFamily, certificates: Sequence[RegionalCertificate]) -> list[str]:
+    """Verify regional identities and exact coverage of the nonnegative orthant."""
+    problems: list[str] = []
+    for index, certificate in enumerate(certificates):
+        problems.extend(f"region {index}: {problem}" for problem in verify_region(family, certificate))
+    if not certificates:
+        return problems + ["atlas does not cover the nonnegative parameter cone"]
+    choices = [_region_failures(certificate.region) for certificate in certificates]
+    if any(not failures for failures in choices):
+        return problems
+    nonnegative = [
+        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(len(family.parameters))),
+         Fraction(0), False)
+        for j in range(len(family.parameters))
+    ]
+    for selected in product(*choices):
+        for alternatives in product(*selected):
+            if _strict_feasible(nonnegative + list(alternatives)):
+                problems.append("atlas does not cover the nonnegative parameter cone")
+                return problems
+    return problems
 
 
 @dataclass

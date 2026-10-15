@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 regional-certificate foundation (2026-10-15).** Parametric LP rows and pins now have an exact rational
+  regional primal/dual verifier, with exact orthant coverage checking for supplied regions. Exploration and integration
+  with coupled rules remain open.
+
 - **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
   returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
   are discarded, and an over-complex returned scale raises instead of substituting the per-axis product.
