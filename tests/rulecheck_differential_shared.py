@@ -36,6 +36,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -550,7 +551,7 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
     return _query(fn, fields), expected
 
 
-def _record(args, queries: dict, variants: int = VARIANTS) -> None:
+def _record(args, queries: dict, variants: int = VARIANTS, sweep: bool = False):
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
@@ -618,11 +619,12 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
-        solve.evaluate(*args)
+        result = _sweep_query(args) if sweep else solve.evaluate(*args)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
         solve._delta_terms = real_terms
+    return result
 
 
 def _sweep_query(args) -> tuple[str, tuple]:
@@ -760,14 +762,14 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                 except (solve.DerivationError, NotImplementedError) as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
-                _record(args, queries)
-                q, expected = _sweep_query(args)
+                q, expected = _record(args, queries, sweep=True)
                 assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
         mixed = next(op.output for op in graph.ops if op.kind == "mix")
         args = _final_evaluation(graph, ADAM, Assumptions(init_coherent=(mixed,)))
-        _record(args, queries)
+        q, expected = _record(args, queries, sweep=True)
+        assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_depth_read" in graphs:
         graph = partial_depth_read_graph()
         assumptions = Assumptions(activation_alignment="independent", update_alignment="flat",
@@ -866,9 +868,8 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
-@functools.cache
 def collected():
-    """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
+    """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
     queries, failed, arms, _ = _attribute_corpus()
@@ -1615,9 +1616,8 @@ def _instrument_attribute_call(args, reads):
     return _call({**impl, fn: instrument}, *args[1:])
 
 
-@functools.cache
-def _attribute_corpus():
-    """Collect once, recording attribute reads and the actual serialized rule contexts."""
+def _build_attribute_corpus():
+    """Build the attribute corpus."""
     calls = {}
     snapshots = {}
     real = _call
@@ -1664,11 +1664,21 @@ def _attribute_corpus():
     return queries, failed, arms, tuple(calls.values())
 
 
+@functools.cache
+def _attribute_corpus_payload():
+    """Build the corpus once and cache only its immutable serialized value."""
+    return pickle.dumps(_build_attribute_corpus())
+
+
+def _attribute_corpus():
+    """Return an independent corpus value for each consumer."""
+    return pickle.loads(_attribute_corpus_payload())
+
+
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
-    assert _attribute_corpus() is _attribute_corpus()
-    assert collected()[0] is queries
+    assert collected()[0] == queries
     assumptions = [args[-2] for args, _ in calls]
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
@@ -1897,20 +1907,22 @@ def isolated_attribute_corpora(monkeypatch):
 
 @pytest.mark.slow
 def test_attribute_mutation_corpora_leave_shared_cache_untouched():
-    shared = _attribute_corpus()
+    first = _attribute_corpus()
+    args, reads = first[3][0]
+    reads.setdefault(args[2], set()).add("cache_probe")
+    second = _attribute_corpus()
+    assert all("cache_probe" not in attrs for _, owner_reads in second[3]
+               for attrs in owner_reads.values())
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        first = _attribute_corpus()
-        assert first is not shared
-        args, reads = first[3][0]
+        isolated = _attribute_corpus()
+        args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        second = _attribute_corpus()
-        assert second is not first
-        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
-    assert _attribute_corpus() is shared
-    assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
+        fresh = _attribute_corpus()
+        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
+                   for attrs in owner_reads.values())
 
 
 @pytest.mark.slow
@@ -1962,7 +1974,7 @@ def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch)
         return queries, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 2
     states = []
@@ -1999,7 +2011,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 1
     recorded_args, reads = calls[0]
