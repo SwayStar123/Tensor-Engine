@@ -1,0 +1,47 @@
+External result (gpt-pro, 2026-10-16), condensed transcription of the reply to prompt H (when is the iid exponent
+calculus exact at initialisation; a decision procedure). Unverified.
+
+MAIN. A sound polynomial-time certifier is possible as a proof-carrying sufficient-condition checker, not a universal
+finite-moment calculus. A fresh Gaussian projection gives conditionally iid output channels; a projection shared across
+positions does not make positions independent. Mean, covariance and finitely many spikes suffice for linear contractions
+but don't close under nonlinear compositions.
+
+1. Exactness: ensemble 0 < c <= n^{-2a} E Q(X) <= C (Q = ||X||_F^2/N); realized Q^{1/2} = Theta_P(n^a) (different: scalar
+Gaussian readout, ReLU atoms); non-power scales (sqrt(log n/n)) exist.
+2. Certificate language: shape/indexing, randomness and alias provenance, coordinate-law / Gram info, nondegeneracy
+witnesses. C0 regular roots, pure-power aggregations, fourth moments, uniform integrability. C1 genuine freshness
+(independent of all inputs and of operands its output is combined with; bundled sibling uses share a Gram). C2 law-correct
+nondegenerate nonlinearities (activation on a fresh Gaussian preactivation, 0 < c_phi <= E phi(sqrt(q) Z)^2 <= C; explicit
+lower bound from |phi| >= b on [u, v]); ReLU homogeneous. C3 noncancelling merges: unique largest exponent, or a largest
+summand ending in a fresh centered projection absent elsewhere, or a cross-use Gram certificate 1^T G 1 >= c sum G_jj.
+C4 certified contractions: c q ||T||_F^2 <= tr(T M T^T) <= C q ||T||_F^2 (scaled isometries, singular-value sandwich on a
+certified subspace); pooling u^T K u ~ n^{2a} ||u||^2 (a common fresh projection is not a substitute). C5 normalization
+regime (nonzero input, eps not dominating; LayerNorm uses centered energy). C6 shape/index-correct ops (size-weighted
+concat, representative slices, alias-tracked permutations). C7 embeddings at fixed indices with collision Gram; attention
+with values fresh given Q/K, value-Gram contraction along executed rows, participation chi_i = sum A^2 = Theta(1/P) if a
+P^-1/2 factor is used; ties allowed: repeated lookups, bundled siblings, tied readout immediately after a separating fresh
+Gaussian map.
+THEOREM: C0-C7 => c n^{2a} <= E Q(X_v) <= C n^{2a} for every accepted nonzero tensor; realized version for LLN-covered wide
+tensors. Proof: Y_i,: | F iid N(0, s^2 K_X), K_X = X^T X/d; E[Q(Y)|F] = s^2 Q(X), Var <= (2/m)(s^2 Q)^2; contrasts
+||Y u||^2/(s^2 u^T K u) ~ chi^2_m/m; row-wise LLN; residual R + W H: E Q = Q(R) + s^2 Q(H) (fresh innovation cannot cancel).
+3. Counterexamples: centering before pooling (n^-1 sum (g)_+ -> 1/sqrt(2 pi)); shared projection (same g at all positions:
+average exponent 0); fixed map T = 11^T/n on z1 (exponent 0); non-Gaussian law U = (G+ - H+)/sqrt(1 - 1/pi) (mean 0, var 1,
+E U+ = 1/(2 sqrt(pi - 1)) != 1/sqrt(2 pi)): full first and second moments don't close; tied readout e^T e/n -> 1;
+cancellation g + (-g + h/n) = h/n; permutation alias g - Pi g (E Q = 4/n); ReLU(-1) = 0; eps scale N_1(g/n); LayerNorm
+centered energy; size-weighted concat; representative slice; fixed embedding row n 1; dependent scores/values (softmax(g)
+weighted g -> 1); one-hot attention; causal averaging RMS ~ sqrt(log n/n).
+4. Repair rules: fixed maps mu_Y = T mu, C_Y = T C T^T, E Q = (||T mu||^2 + tr(T C T^T))/m; pooling with means and cross-use
+moments; residual M_{X+Z} = M_X + M_Z + M_XZ + M_ZX; finite-spike tr formula; vanishing leading cross-Gram is unresolved
+(needs subleading). Fresh matmul preserves the input cross-position Gram (centers channels, keeps overlap). Activations
+need univariate/bivariate laws; Gaussian ReLU kernel formula. RMSNorm/LayerNorm exact realized Gram transforms (29)-(30),
+exponent a - max(a, e). Concat exponent (1/2)[max(b_j + 2 a_j) - max b_j]. Embedding collision matrix; tied readout
+E f^2 = r^2 + s^2/n; logits vector RMS vs self-token logit. Attention: chi_i bounds from row oscillation; values fresh given
+F: O | F iid N(0, s^2 A K A^T), E Q = s^2 tr(A K A^T)/I; dependent values need conditional mean and covariance; independent
+Q/K conditional score covariance; tied Q/K score mean sqrt(d) r.
+5. General Gaussian reuse: transcript W U = Y, W^T V = Z: W | transcript = W* + (I - P_V) W~ (I - P_U),
+W* = Y U^+ + (V^+)^T Z^T (I - P_U); E||W x||^2 = ||W* x||^2 + (s^2/d)||(I - P_U) x||^2 (m - rank V)/m.
+6. Closure: reduced states per regime; no universal fixed-dimensional closure (moment-matching laws); exact closed
+semantics = pushforward of the joint law of live tensors and aliases.
+7. Polynomial: certificate checking (provenance bitsets, aliases, shapes, patterns, witness verification) is polynomial in
+graph + certificate size; discovery is not claimed. Arbitrary computable width-dependent fixed tables: undecidable
+(halting). Contract: CERTIFIED_EXACT / CERTIFIED_DIFFERENT / UNKNOWN.

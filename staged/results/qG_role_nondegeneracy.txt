@@ -1,0 +1,28 @@
+External result (gpt-pro, 2026-10-16), condensed transcription of the reply to prompt G (per-role nondegeneracy /
+maximal-update lower bound for the nonzero-init MLP stack). Unverified.
+
+MAIN. False under the stated assumptions: an antipodal dataset puts all residual energy in a symmetry-forbidden output
+direction. Counterexample with nonzero Gaussian A, B, nonzero inputs, learned gains, positive rates: G_{L-1,BB}^{0->1} <=
+C(n+2)/n^2 -> 0 (SGD; first-step Adam with positive gradient-scale eps). Also defeats step-2 SGD and transported margins.
+Strongest universal constants m_gamma = m_A = m_B = 0.
+
+1. phi = tanh, P = 2, x = +-1 (input dim 1, E = e iid N(0,1)), y+ = y- = sqrt(rho). Oddness: h_l(-1) = -h_l(1), f(-1) = -f(1);
+L = f^2/2 + y^2/2, grad_p L = f grad_p f; residual energy f^2 + rho >= rho at every step. E||H||^2 <= 1 + L^{1-2alpha} <= 2,
+f_0 ~ N(0, ||H||^2/n), E f_0^2 <= 2/n.
+2. SGD, last block, eta_B = b L^{2alpha-1}: Delta B = -b r_L f_0 v w^T/n; exact telescoped B-role change v_B = -b r_L f_0 v <w, w+>_n,
+|<w, w+>| <= 1; E[(v^T H/n)^2 ||v||^2 | H] = (n+2)/n^2 ||H||^2: G_BB <= 2 b^2 (n+2)/n^2, all n, L, alpha in {1/2, 1}, nu > 0.
+3. Adam, eta = b r_L/n, eps = eps_bar c/n: G_BB <= (b^2/eps_bar^2)(1 + L^{1-2alpha})(n+2)/n^2. Pure sign (eps = 0) not refuted
+by this example (sign of f_0 v w survives).
+4. L = 1, all groups trained (eta_A = a, eta_B = b, eta_gamma = n g, eta_e = n a_e, eta_v = n a_v): all updates O(n^-1/2) (gain
+O(log n/sqrt n) via Gaussian maxima), role Grams -> 0 for gamma, A, B; H^1 - H = O(log n/sqrt n), f_1 small; step-2 SGD
+G_BB^{1->2} = O(log^2 n/n). Fixed L by finite induction.
+5. Transport: exact recursion with secant Jacobians J-bar = int DF^1(h^0 + tau dh) dtau; delta h_L = Phi_{L,0} dh_0 + sum
+Phi_{L,l+1} c v_lp; endpoint energy 1^T Q 1 over the full Gram (embedding, layers, roles); zero iff the sum vanishes;
+diagonal transported energies are O(1/L) so an order-one margin needs coherent cross terms. In the example everything -> 0.
+Finite-width: endpoint change real-analytic, nonzero, zero set null, yet the width limit is 0 (a.s. nonvanishing is not a
+margin).
+6. Degenerate set: y_odd = (y+ - y-)/2, y_even = (y+ + y-)/2, L = (f - y_odd)^2/2 + y_even^2/2; invisible labels span(1,1).
+Generally J_p^T e = 0. Tested-use zero conditions (tanh, invertible Gaussian A, B): V_gamma = 0 iff (Gamma^1 - Gamma^0) U = 0,
+V_A = 0 iff dA Gamma^1 U = 0, V_B = 0 iff dB W^1 = 0. Tangent identities: SGD -<e, df_lin> = sum eta_p ||g_p||^2; Adam
+sum eta_p sum g^2/(|g| + eps): positive but no lower bound from residual energy. Needed: residual-to-role excitation,
+updated tested-use nondegeneracy, coercive transported sum.

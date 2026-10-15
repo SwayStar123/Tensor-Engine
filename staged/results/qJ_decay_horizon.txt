@@ -1,0 +1,35 @@
+External result (gpt-pro, 2026-10-16), condensed transcription of the reply to prompt J (is a constant decay horizon
+final-loss optimal). Unverified.
+
+MAIN. Not generically. Optimal decay exposure u* = eta lambda N: ~ log D (initial error spectrally rougher than target),
+Theta(1) (exponents match), D^-c (smoother). Zero power exponent != constant horizon (the log changes the loss exponent).
+Literal model: ||x*|| doesn't fix the target spectrum or alignment; joint optimization can have zero infimum without a
+minimizer (finite-time bias cancellation: x0 = c x*, rho -> inf, eta = a_N/rho).
+
+1. rho = lambda_wd, S = eta N, u = rho S, tau = 1/u; martingale-difference noise var sigma_i^2/B. Exact risk (1): mean
+m_i = P_i e0 - (rho/(lambda + rho))(1 - P_i) x*, P_i = prod(1 - eta_k (lambda_i + rho)); variance sum. Effects: damping, bias
+toward x*_rho = lambda x*/(lambda + rho), variance reduction; signed cross term e0 x* undetermined by p, q, ||x*||.
+2. Assumptions: lambda_i = lambda0 i^-p, (1/2) lambda e0^2 = A i^-q (random signs: no cross term), sigma_i^2 ~ s0^2 i^-r
+(r > 1 - p), target (1/2) lambda (x*)^2 ~ C i^-s (s > p + 1); stable steps. alpha = (q-1)/p, beta0 = (s-1)/p, beta =
+min(beta0, 2). Schedule F = int f, G(t) = int_t^1 f, H_f(z) = int f^2 e^{-2 z G} ~ c_f z^{-h}, f(1-t) ~ a t^m, b = 1/(m+1),
+h = 2 - b (constant b = 1, c_f = 1/2; linear 1/2, sqrt(pi)/4; cosine 1/3). nu = (p + r - 1)/p, v = max(b, 2 - nu),
+kappa = v - b; variance ~ S^v/D at bounded exposure.
+THEOREM (fixed B, D -> inf): alpha < beta: gamma = 1 - 1/(beta + v), zeta = 1/(beta + v), u* ~ ((beta - alpha)/(2F(beta + v)))
+log D; alpha = beta: same gamma, zeta, u* constant; alpha > beta: gamma = 1 - 1/(alpha + v), zeta = (alpha - beta + 1)/(alpha
++ v), u* ~ D^{-(alpha - beta)/(alpha + v)}. eta* rho* N = Theta(1) iff (q-1)/p = min((s-1)/p, 2). Loss rates (9).
+Example p = 2, q = 4, r = 0: finite-support target tau* ~ 1/log D; i^-4 target Theta(1); i^-3.5 target ~ D^{1/12}.
+3. Constants: K = A Gamma(alpha)/(p (2 F lambda0)^alpha); R ~ K S^-alpha e^{-2Fu} + S^-beta J(u) + (S^v/D) V(u); J (12)-(15)
+(small exposure J0 u^2 S^-beta, large J_inf rho^beta; smooth target J_sm u^2); V (17)-(19). Region A (alpha > beta): zero
+decay first-order optimal, S0 = (alpha K D/(v V0))^{1/(alpha+v)}, u* ~ U0 S0^{beta - alpha}. Region B: u* = argmin
+A(u)^v V(u)^beta (positive finite under the cross-term convention; deterministic init can give u* = 0). Region C: u* ~ c_u
+log D, c_u = (beta - alpha)/(2F(beta + v)), rho*, eta* explicit with log factors.
+4. Large-exposure first-order conditions show polynomially growing exposure is never jointly optimal (reducing S reduces
+variance S^b while bias changes exponentially little). Schedule: mean depends on area F; noise on endpoint b; zero-ending
+schedules do not remove decay bias.
+5. Smooth target, white noise, p > 1: beta = 2, v = 1 + 1/p; constant horizon optimal exactly at q = 2p + 1 (distributed
+target p + 1 < s < 2p + 1: q = s). Boundaries add logs (s = 2p + 1: tau* ~ log D at q = s). Fixed parameter count (spectral
+gap): S* ~ log D/(2F lambda_min), tau* ~ D/(log D)^{b+1} (grows).
+6. -0.527: no p, q give it as a joint-optimal horizon exponent (needs polynomial exposure growth). Holding eta fixed:
+tau* ~ D^{-1 + (1-b)/(beta + kappa)}, can equal D^-0.527 (linear schedule, p = 2, q = s = 3.02, r = 1.9058...); jointly
+optimizing eta in the same example gives tau* = Theta(1). Power Lines fits lambda at a per-model lr (AdamW, linear schedule
+with warmup), not a joint optimum.

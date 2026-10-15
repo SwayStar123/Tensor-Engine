@@ -1,0 +1,37 @@
+External result (gpt-pro, 2026-10-16), condensed transcription of the reply to prompt I (attention backward at
+initialisation from the actual joint law). Unverified. The source also wrote attention_init_certificate.py (not included).
+
+MAIN. Positive result for the mean-square local tested-use action; the signed expected action is exactly 0 for all six
+groups (u -> -u). Matrices and gains have different SGD normalizations with the 1/n readout. For fixed H the six
+coefficients reduce to two Gaussian-softmax integrals; certified bounds; scalar-gain variants; H -> inf fixed d separate.
+
+1. Observable: matrix U_W X_K (SGD U = G, sign U = sign G); gain U_gamma (.) t_K (t = X_K, q_hat_K, k_hat_K). Coefficients:
+matrix SGD lim lambda^-2 E||G X||_n^2, sign lim n^-2 E||sign(G) X||_n^2; coordinatewise gain SGD lim n^2 lambda^-2
+E||G (.) t||^2, sign lim E||sign(G) (.) t||^2. Exact RMS normalization (no additive eps); optimizer eps = 0.
+2. Fixed H, d -> inf: b = W_o^T u, A_j = b.v_j/sqrt d; (Z, A) jointly Gaussian in the limit, Cov Z = delta delta delta,
+Cov A = I, A independent of Z (general Gram S: score covariance S_ii' S_jj'). q/k RMS normalization doesn't change the limit.
+Softmax weights stay global random. Last query only: p = softmax(Z), C = diag p - p p^T, rho = C A, rho | Z ~ N(0, C^2); score
+cotangent lambda sqrt(d)/n rho. Coordinate laws (1): (n/lambda) G_V = B_c sum p_j X_j, G_Q = S_c X_K (S_c = sum rho_j K_jc),
+G_K = Q_c sum rho_j X_j. Sign identity E[X_K sign(beta^T X) | beta] = sqrt(2/pi) beta_K/||beta||.
+3. sigma_K = E sum p_j^2, tau_K = E tr C^2 (= s - 2t + s^2). Table: W_v SGD sigma_K/K, sign 2/(pi K); W_q tau_K, 2/pi;
+W_k tau_K/K, 2/(pi K); g_q 3 tau_K, 1; g_k (1 + 2/K) tau_K, 1; g (1 + 2/K) sigma_K + (4 + 2/K) tau_K, 1. Sign matrix values by
+exchangeability (E p_K^2/sum p^2 = E rho_K^2/sum rho^2 = 1/K). Pre-attention gain: B ~ N(0, M), M = (1/H) sum_h [p p^T +
+rho rho^T + ||rho||^2 e_K e_K^T] (V, K, Q branches); E[X_K^2 (X^T B)^2 | M] = tr M + 2 M_KK. Regression means vanish (forward/
+backward inner products are O(sqrt d), divided by n).
+4. Certified: C >= m I on 1-perp, m >= e^-2/K on [-1,1]^K: tau_K >= ((K-1)/K^2) e^-4 (2 Phi(1) - 1)^K > (K-1)/(55 K^2)
+(17/25)^K; sigma_K >= 1/K. K = 2: sigma_2 = 1 - E sech^2(D/2)/2, tau_2 = E sech^4(D/2)/4, D ~ N(0, 2); interval enclosures
+(40 digits, 4096 cells on [0, 12], tail < 2.2e-17): sigma_2 in [0.6364249, 0.6372514], tau_2 in [0.1478998, 0.1483131];
+certified SGD lower bounds W_v 0.3182, W_q 0.1479, W_k 0.0739, g_q 0.4437, g_k 0.2958, g 2.0123; sign 1/pi, 2/pi, 1/pi, 1, 1, 1.
+5. Scalar per-head gains: G = lambda sqrt(d)/n T, T = Z^T C A, T | Z ~ N(0, ||C Z||^2); J_K = E ||C(z) z||^2 > 0;
+(n^2/(lambda^2 d)) E||G q_hat||_d^2 -> J_K; J_K > (1/(55 K^2))(149/1000)^2 (17/25)^{K-2}; J_2 in [0.0542980, 0.0548879].
+Scalar pre-attention gain: V path only with q/k norm (coefficient sigma_K), else E||p + 2 C z||^2 >= 1/K.
+6. H -> inf fixed d: per-head scores non-Gaussian; A Gaussian scale mixture with E A A^T = I. q/k RMS norm, d >= 3: scores iid
+density mu_d(z) ~ (1 - z^2/d)^{(d-3)/2} on |z| < sqrt d. V = C^2, l_j = d - z_j^2, w = sum l_j V_jj, j0 = z^T V z,
+A_{K,d} = E w/(d - 2): W_v sigma_{K,d}/K, W_q A_{K,d}, W_k A_{K,d}/K; g_q B_q = (3d/((d+2)(d+4))) E[5 j0 + w]; g_k formula (23);
+g (1 + 2/K) sigma + (4 + 2/K) A; sign constants unchanged. Bounds with Lambda = ((K-1)/K^2) e^{-4 sqrt d}; K = 2, d = 3 lower
+bounds W_v 0.25, W_q 4.9e-4, W_k 2.4e-4, g_q 4.4e-4, g_k 3.4e-4, g 1.0024. Exceptions: d = 1 (sign normalization): W_q, W_k
+coefficients 0, gain sign 1 - 2^{1-K}; d = 2: E R^-2 = inf, W_q/W_k SGD second moments infinite. Without q/k norm: Z =
+(R/sqrt d) Xi, R ~ chi_d; A^raw, B^raw (27) positive for every d >= 1, bounds (29).
+7. Gains shared across heads: g_q (H + 2) tau_K, g_k (H + 2/K) tau_K at fixed H; H -> inf fixed d normalization n d/lambda^2
+with V_{K,d} = E[3 j0 + w]/(d + 2). No positive deterministic bound for every realized init (fixed-head randomness); local
+tested-use only (no claim about cancellation at the final attention output).
