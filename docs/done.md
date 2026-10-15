@@ -1,6 +1,7 @@
 # Done
-- **Executed Sinkhorn potentials, partial (2026-10-15).** Lean defines the post-column invariant and proves that an
-  executed row/column round carries explicit positive diagonal potentials; its numeric preservation remains open.
+- **Executed Sinkhorn potentials, partial (2026-10-15).** Lean defines the post-column invariant, proves that an
+  executed row/column round carries explicit positive diagonal potentials, and derives the bounded-logit within-row
+  ratio for softmax plus epsilon; the cross-row ratio and numeric preservation remain open.
 
 - **Executed positive-epsilon Sinkhorn (2026-10-15).** Under bounded logits and `4 exp(8 H) eps <= 1`, its entries
   stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth.

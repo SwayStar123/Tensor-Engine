@@ -429,6 +429,37 @@ lemma add_floor_ratio {a b ε ρ : ℝ} (hε : 0 ≤ ε) (hρ : 1 ≤ ρ) (hab :
     a + ε ≤ ρ * (b + ε) := by
   nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
 
+/-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
+lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
+    ∀ i j l, sinkhornSoftmax ε Z i l ≤ Real.exp (2 * H) * sinkhornSoftmax ε Z i j := by
+  intro i j l
+  have hH : 0 ≤ H := (abs_nonneg (Z i j)).trans (hZ i j)
+  have hden : 0 < ∑ k, Real.exp (Z i k - maxFin n (Z i)) :=
+    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
+  have hdiff : Z i l - maxFin n (Z i) ≤ 2 * H + (Z i j - maxFin n (Z i)) := by
+    have hzl := (le_abs_self (Z i l)).trans (hZ i l)
+    have hzj := (neg_le_of_abs_le (hZ i j))
+    linarith
+  have hexp : Real.exp (Z i l - maxFin n (Z i)) ≤
+      Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i)) := by
+    rw [← Real.exp_add]
+    exact Real.exp_le_exp.mpr hdiff
+  have hraw : Real.exp (Z i l - maxFin n (Z i)) /
+        (∑ k, Real.exp (Z i k - maxFin n (Z i))) ≤
+      Real.exp (2 * H) * (Real.exp (Z i j - maxFin n (Z i)) /
+        (∑ k, Real.exp (Z i k - maxFin n (Z i)))) := by
+    calc
+      _ ≤ (Real.exp (2 * H) * Real.exp (Z i j - maxFin n (Z i))) /
+          (∑ k, Real.exp (Z i k - maxFin n (Z i))) :=
+        div_le_div_of_nonneg_right hexp hden.le
+      _ = _ := by ring
+  have hfactor : 1 ≤ Real.exp (2 * H) := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr (by linarith)
+  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+  exact add_floor_ratio hε hfactor hraw
+
 /-- A pointwise comparison of two kernel rows survives weighting by a nonnegative right potential. -/
 lemma weighted_row_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (ρ : ℝ)
     (hy : ∀ j, 0 ≤ y j) (hA : ∀ i k j, A k j ≤ ρ * A i j) :
@@ -791,6 +822,7 @@ end TensorEngine
 #print axioms TensorEngine.sum_floor_after_cols
 #print axioms TensorEngine.sum_floor_after_rows
 #print axioms TensorEngine.add_floor_ratio
+#print axioms TensorEngine.sinkhornSoftmax_row_ratio
 #print axioms TensorEngine.weighted_row_ratio
 #print axioms TensorEngine.weighted_col_ratio
 #print axioms TensorEngine.row_col_scaling
