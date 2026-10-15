@@ -311,8 +311,80 @@ Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
   plus a separate response lower bound give $\kappa\le K_T/\nu_T$.
 - **Joint ray.** Needs $L\,\epsilon_{n,L,T}=O(1)$ for the Gram error.
 
+## Ordinary-training depth theory (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15d:staged/results/qA_depth_theory_ordinary_training.txt`).
+Constants depend on a fixed horizon $T$, the data, optimizer constants and the stated regularity.
+
+**Proved (source's statements).**
+- **A fixed-loss counterexample to κ = O(1).** One example, $h_0=e$, $h_{l+1}=h_l+cB_l\mathrm{ReLU}(A_lN_\nu(h_l))$,
+  $c=L^{-\alpha}$, $\alpha\in[\tfrac12,1]$, $N_\nu(x)=x/\sqrt{\nu+\|x\|_n^2}$, $\nu\in(0,1]$, $f=v^\top h_L/n$, squared-error loss
+  against label 1, $A_l\sim N(0,1/n)$, **$B_l=0$ (zero-initialised residual outputs)**, one SGD step, $\eta_B=bL^{2\alpha-1}$
+  ($A$'s first gradient is zero). Then $\kappa=\Theta(L)$ at $\alpha=\tfrac12$ already: $L(\delta_-/\delta_+)^2\le\kappa\le L$ in
+  the width limit, and at finite width $\kappa\ge(\delta_*^2/4)L$ with probability $\ge1-10(L+1)e^{-n\delta_*^2/73728}$.
+  The stream stays bounded; each propagated term is $\Theta(1/L)$. Valid width-first and on $L\sim n$. This closes the
+  multi-step section's "fixed-data terminal loss not proved to give κ = O(1)" in the negative, but only for zero-init
+  $B$; nonzero Gaussian $B$ is untouched. Consequence: per-layer Θ contributions and κ = O(1) at α = ½ need a
+  response-energy lower bound, not an lr exponent.
+- **Exact robust propagation.** For $u_{l+1}=A_lu_l+d_l$ with forcing norm $\|u_0\|^2+L\sum\|d_l\|^2$, the smallest constant
+  $R_L$ in $\max_m\|u_m\|\le R_L\|(u_0,d)\|$ satisfies $R_L^2=\max_m\|\Phi_{m,0}\Phi_{m,0}^*+L^{-1}\sum_{j<m}\Phi_{m,j+1}\Phi_{m,j+1}^*\|_{op}$;
+  uniform stability iff $\sup_LR_L<\infty$. $A_l=I+C_l/L$, $\|C_l\|\le K$ gives $R_L\le\sqrt2e^K$: coherent small channels
+  are allowed. For a network $A_l$ is the frozen secant recurrence (random propagators need pathwise or joint moment bounds).
+- **Adam own-change bounds.** Zero initial moments, $0\le\beta_1<1$, $0<\beta_2<1$, $\epsilon>0$: the preconditioned step is
+  $\le M_T$ (Cauchy–Schwarz; no $\beta_1^2<\beta_2$). For a block $B\phi(A\Gamma N_\nu(x))$ with $\phi(0)=0$ $\rho$-Lipschitz,
+  initial norms bounded, matrix and gain lrs $\le a\,r_L/n$, $a_g r_L$ ($r_L=L^{\alpha-1}$): $\|F^t-F^0\|\le U_Tr_L$ for every
+  input, width, depth and $t\le T$, learned gains included; at $\alpha=1$ the stream is bounded. SGD and Muon need their own bounds.
+- **Reduction.** If the prefix bound $\mathbb E\|\sum_{l<m}Q_l\|^2\le(C/L)\sum\mathbb E\|h^t_l-h^0_l\|^2$ and residual own-change $U/L$
+  hold, $\sup\mathbb E\|h^t_m-h^0_m\|^2\le2(E+U)^2e^{2C}$ ($E$ the embedding movement).
+
+**Open.**
+- **Causal-proxy lemma** (sufficient for the prefix bound; sharpens `attention_prefix_bound.md`'s gap): a nested
+  filtration with proxies $\xi_l$, $\mathbb E[\xi_l\mid\mathcal F_l]=0$, $\mathbb E\|\xi_l\|^2\le V_Td_l^2$, $\mathbb E\|Y_l-\xi_l\|^2\le(A_T^2/L+\varepsilon_{n,L,T})d_l^2$
+  ($Y_l=F^0(h^t)-F^0(h^s)$) gives the constant $(\sqrt{V_T}+\sqrt{A_T^2+L\varepsilon})^2$. Per-layer leave-one-out is not
+  enough without joint orthogonality. Finite width needs $\varepsilon\le E_T/n$ and $L\le\rho n$; $O(n^{-1/2})$
+  fluctuations do not give an $O(1/n)$ covariance error.
+- Ordinary training of a nonzero-Gaussian multi-matrix MLP or attention under Adam / Muon, and a uniform $O(1/n)$ error.
+- **Non-laziness certificate** (separate from lr exponents): telescope a block over its physical groups, response Gram
+  $G_{pq}=r_L^{-2}\mathbb E\langle v_{lp},v_{lq}\rangle$, require $0<m^2\le\mathbf 1^\top G\mathbf 1\le M^2$. Universal response margins
+  are refuted by the zero-init class.
+
+**Side facts.** ReLU: small parameter movement does not give small $\mathrm{Lip}(F^t-F^0)$. Adam cancellation: $w_0=0$,
+$\ell=(w+r)^2/2$, $\eta=(1+\beta_1)(r+\epsilon)$ gives $m_2=0$ with $g_1\ne0$. SGD $L^2$ stability needs loss-growth
+assumptions ($\ell=e^{f^4}$ has an infinite-second-moment embedding update).
+
+## Nonzero-init prefix bound and role non-degeneracy (external, gpt-pro 2026-10-16, unverified)
+External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16a:staged/results/qF_causal_proxy_lemma.txt`,
+`external/2026-10-16b:staged/results/qG_role_nondegeneracy.txt`). Condensed transcriptions; width-first limits throughout.
+
+**F: prefix bound at α = ½, nonzero-init MLP (proved for one input and one SGD step; the source's statement).**
+Hypotheses: $h_{l+1}=h_l+cB_l\phi(A_lN_\nu(h_l))$, $c=L^{-1/2}$, $A,B$ iid $N(0,1/n)$ (nonzero), $\phi$ = tanh or ReLU, embedding
+rows iid centred Gaussian, squared loss, readout $v^\top h_L/n$, SGD with $\eta_{A,B}=b$, $\eta_E=an$, $\eta_v=dn$, $P=1$ input, $t=1$.
+($D_l^2=\lim_n\mathbb E\|h^1_l-h^0_l\|^2$; $v$ iid $N(0,1)$; $\phi'(0)=0$ for ReLU; uniform integrability at each fixed $L$.)
+Then $\lim_n\mathbb E\|\sum_{l<m}Q^1_l\|^2\le\tfrac1L(\tfrac1\nu+\tfrac{m+1}{L\nu^2})\sum_{l<m}D_l^2$, so the prefix bound of the
+previous section holds with $C=1/\nu+2/\nu^2$ uniformly in $L$. No finite-width rate. The proof uses Gaussian-conditioning
+proxies $\xi_l$ (martingale differences on the width-limit space) and a correction $\rho_l$ with $\mathbb E\rho_l^2\le(c^2/\nu^2)D_l^2$;
+ReLU uses weak derivatives.
+- **Reduced, not proved.** $P>1$ needs $rK_lr^\top\le K_*D^2$ (28); general steps need the whitened transpose-reuse bound
+  $m^\top\Sigma^+m\le(K_T/L)D^2$ (29), which gives $C_T=(2/\sqrt\nu+\sqrt{K_T})^2$. The source found no counterexample in the class.
+  Tanh later steps use the moment-extended TP theorem; ReLU later steps need a nonsmooth justification.
+- **Adam.** The conditioning step holds for adaptive histories, but the exact history identities are SGD ones (needs the TP
+  adaptive formalism). A fixed raw $\epsilon>0$ with $\eta=a_Wc/n$ makes hidden updates vanish, so the SGD theorem covers it
+  with $b=0$, $a\to a/\epsilon$; $\epsilon$ at the raw-gradient scale is not covered.
+
+**G: per-role lower bounds are false (counterexample; the source's statement).** Hypotheses: tanh, $P=2$, inputs $x=\pm1$, equal
+labels $y_+=y_-=\sqrt\rho$, nonzero Gaussian $A,B$, nonzero inputs, learned gains, positive rates. By oddness $f(-1)=-f(1)$, so the
+residual energy $f^2+\rho\ge\rho$ sits in a symmetry-forbidden output direction, and the last-block role Gram
+$G_{L-1,BB}^{0\to1}\le C(n+2)/n^2\to0$ for SGD (all $L$, $\alpha\in\{\tfrac12,1\}$) and for first-step Adam with $\epsilon$ at the
+gradient scale ($\eta=br_L/n$, $\epsilon=\bar\epsilon c/n$: bound $(b^2/\bar\epsilon^2)(1+L^{1-2\alpha})(n+2)/n^2$). For $L=1$ with all groups trained, the $\gamma$, $A$, $B$ role Grams tend to 0 and step-2 SGD gives
+$O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. nonvanishing at finite width is not a margin
+(the width limit is 0). Pure sign Adam ($\epsilon=0$) is not refuted by this example.
+- **Needed for a margin (the source's list, unproved).** (a) residual-to-role excitation, (b) updated tested-use non-degeneracy,
+  (c) a coercive transported sum; diagonal transported energies are $O(1/L)$, so an order-one margin needs coherent cross terms.
+- **Identities (tanh, invertible Gaussian $A$, $B$).** $V_\gamma=0$ iff $(\Gamma^1-\Gamma^0)U=0$, $V_A=0$ iff $\Delta A\,\Gamma^1U=0$,
+  $V_B=0$ iff $\Delta B\,W^1=0$. Adam's tangent progress is positive but has no lower bound from residual energy (source remark).
+- **Scope.** The source gives the degenerate label set ($y_{\rm odd}=0$) but no positive result for generic data; the example also defeats step-2 SGD and transported margins.
+
 ## Open
-- Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses fail, above): the drift
+- Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses and zero-init $B$ fail, above): the drift
   budget; the two local estimates of the fourth follow-up; learned gains beyond one step and at α ≠ ½; other losses
   for Adam.
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
