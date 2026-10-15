@@ -3,7 +3,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.exponents import Envelope
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.model_zoo import models
 from tests import references as ref
 
@@ -42,13 +42,13 @@ def expected_disagreement(reference_name, name, quantity):
             return Mono.of(depth=-1 if reference_name == "COMPLETEP_ALPHA_ONE" else "-1/2", width=-2)
         assert reference_name == "COMPLETEP_ALPHA_HALF"
         if quantity == "lr":
-            return Envelope("min", (Mono.of(depth="-1/2"), Mono.of(width=-1)))
+            return mono_min((Mono.of(depth="-1/2"), Mono.of(width=-1)))
         assert quantity == "weight_decay"
-        return Envelope("max", (Mono.of(depth="1/2"), Mono.of(width=1)))
+        return mono_max((Mono.of(depth="1/2"), Mono.of(width=1)))
     assert reference_name == "COMPLETEP_ALPHA_HALF"
     if name in {"b_q", "b_k"}:
         assert quantity == "lr"
-        return Envelope("min", (Mono.of(depth="-1/2", width=1), Mono()))
+        return mono_min((Mono.of(depth="-1/2", width=1), Mono()))
     assert quantity == "weight_decay"
     return Mono.of(depth="1/2", width=1)
 

@@ -52,7 +52,8 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_mean", "spatial_pool", "spatial_transform", "unfold"}
+NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_mean", "spatial_pool", "spatial_transform", "unfold",
+                          "zero"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
@@ -206,9 +207,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
     ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
      "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,

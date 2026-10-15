@@ -1,11 +1,49 @@
 # Done
-- **P0.12 rulecheck corpus pass (2026-10-15).** Recording and sweep extraction now share one evaluation, and the
-  cached corpus is immutable serialized bytes. On the same machine, the unchanged 4,952-query `mlp2_relu` slice kept
-  the same SHA-256 and fell from 3.961 s to 3.733 s CPU (3.957 s to 3.724 s wall).
-  All corpus consumers now live in one module, so `--dist loadfile` builds the corpus once.
+- **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
+  `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
+  only immutable pickled bytes, copied per consumer.
 
 - **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
   statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
+
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
+
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
+  disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
+  diagnostics, not solver inputs, including invalid tree-node types and non-integer leaf references. The immutable
+  model, shared affine operations and budget exception, verification, and exploration have explicit module boundaries.
+  Exact and sampled components compose per variable; sampled diagnostics distinguish budget, support, and representation fallbacks.
+
+- **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
+  returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
+  are discarded, and an over-complex returned scale raises instead of substituting the per-axis product.
+
+- **Exact norm minimum with piecewise scales (2026-10-15).** The exact min(relative, saturated) norm encoding runs on
+  envelope scales, which closes todo P0.10.1 (c). Negative reads of a forward scale take its exact affine form where
+  it has one, which narrows (b) (findings 2026-10-15).
+
+- **Exact irredundant form (2026-10-14).** `Envelope` comparison branches on each group's strict minimiser, its LP is
+  an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and reduction
+  inserts groups against the kept irredundant set. A polynomial bound for a fixed number of axes is argued, not proved.
+  The frontier replicas' reductions (up to 103,079,215,104
+  Cartesian choices, refused past 65,536) now finish (findings 2026-10-14 'Normal form without a Cartesian search').
+
+- **Piecewise integration repairs (2026-10-14).** Positivity witnesses track the current returned terms, Muon's
+  rank-capped spectral learning rate cancels the hard-use rank branch, and preregistration explanations match the
+  merged frontier snapshots.
+
+- **Joint-ray router diagnosis (2026-10-14).** Routing tests record the exact Muon/HyperP score-read degeneracy when
+  expert count and width grow together.
+
+- **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
+  algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
+  discovery remains open in `todo.md` P0.10.1.
 
 - **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
   branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
