@@ -74,6 +74,7 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
 CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
+    ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
     ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
 
 

@@ -1,10 +1,5 @@
 # Done
-- **P0.5 mHC on the executed eps-final Sinkhorn (2026-10-15, PR #22).** Copy deviations and the centered backward are
-  in the IR. Lean proves on `Ops.sinkhorn`: positive entries, column sums at most 1 - eps/(n(1+n eps)+eps) (exactly one
-  at eps = 0), and, for |Z| <= H and 4 exp(8H) eps <= 1, entries in [1/(4 exp(8H) n), 2 exp(8H)/n] for every iteration
-  count (`sinkhorn_entries_uniform`). Positive eps gets Theta(1/n) entries and geometric copy-deviation memory; eps is a
-  derived op constant scaling as the inverse composed depth (general `numeric_scales` hook: recorded, exported,
-  executed by GraphModel, reported by codegen). The DeepSeek V4 / V4.1 replicas derive.
+- **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy symmetry, derives and exports its inverse-composed-depth epsilon, and rejects conflicting consumers. Lean proves the bounded-logit entry floor, the resulting Theta(epsilon) defect band, and the epsilon-scaled Lipschitz bound for final column sums; the full logit-Jacobian and Lean models of `mix` / `copy_backward` remain open.
 
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit

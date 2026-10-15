@@ -116,21 +116,26 @@ def sinkhorn_step_derivative_scaling : Prop :=
   ∀ (N ν k : ℝ), 0 < N →
     (N ^ ν) ^ 2 / (N ^ k) ^ 2 = (N ^ ((1 : ℝ) * ν + (-1 : ℝ) * k)) ^ 2
 
-/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)); the defect is Theta(eps / (1 + n eps)), and is Theta(eps) when n eps = O(1).
+/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is eps / m^2-Lipschitz on [m, infinity).
     Used by: the sinkhorn primitive's forward rule and the hyper_residual deviation and column-defect rules.
     Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound. -/
 def sinkhorn_executed_identity : Prop :=
-  ∀ (n : ℕ) (κ ε ρlo ρhi T : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
+  ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
     (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
     0 < ρlo → (∀ i, ρlo ≤ ∑ j, a i * K i j * b j) → (∀ i, ∑ j, a i * K i j * b j ≤ ρhi) →
+    0 < m → (∀ j, m ≤ ∑ i, a i * K i j * b j) →
     (∑ i, ∑ j, a i * K i j * b j ≤ T) →
     (∀ j, ∑ i, (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)
         = (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ i j, (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) * (ρlo / (n * κ ^ 2 * ρhi))
         ≤ (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ j, ε / (T + ε) ≤ 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
-    (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → 0 < s t →
-      HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t) ∧
+    (∀ j, 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) ≤ ε / (m + ε)) ∧
+    (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → m ≤ s t →
+      HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t ∧
+        ε / (s t + ε) ^ 2 ≤ ε / m ^ 2) ∧
+    (∀ s s' : ℝ, m ≤ s → m ≤ s' →
+      |s / (s + ε) - s' / (s' + ε)| ≤ (ε / m ^ 2) * |s - s'|) ∧
     (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
       (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
       (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧

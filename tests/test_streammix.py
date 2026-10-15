@@ -16,6 +16,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
+from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
@@ -341,6 +342,16 @@ def test_fixed_epsilon_over_growing_depth_is_scaled_by_the_engine():
     assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
 
 
+def test_numeric_constant_rejects_conflicting_consumer_depths():
+    g, stream, mixing, write, branch = _positive_eps_stream()
+    first = g.hyper_residual(stream, mixing, write, branch, "first")
+    other = g.stream(g.input("other", stream.dims, encoding="dense"), "other_stream", depth=Mono.of(other_depth=1))
+    second = g.hyper_residual(other, mixing, write, branch, "second")
+    g.loss(g.add(first, second, "out"))
+    with pytest.raises(ValueError, match="sinkhorn mixing: conflicting composed-depth requirements"):
+        derive(g)
+
+
 def test_growing_stream_count_is_explicitly_undetermined():
     g = Graph()
     d, n = g.dim("d", width=1), g.dim("n", width=1)
@@ -521,6 +532,20 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
     assert block.residuals == 2
     assert t.engine_name("h.5.hc_mlp.fn.weight") == "h.0.hc_mlp.fn.weight"
     assert derive_for(t.graph, ADAM).issues == []
+
+
+def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
+    traced = traced_mhc()
+    derivation = derive_for(traced.graph, ADAM)
+    model = MHC(64, depth=4)
+    generated = generate(traced, model, parameterize(derivation, ADAM), 64, 1e-3, 1e-8,
+                         depths={"depth": 4}, numeric_scales=derivation.numeric_scales).load()
+    constants = generated["NUMERIC_CONSTANTS"]
+    assert constants
+    for key, value in constants.items():
+        assert key.endswith(".eps")
+        assert value["value"] == 0.25e-6
+        assert value["scale"] == "L^-1"
 
 
 class MLAKey(nn.Module):

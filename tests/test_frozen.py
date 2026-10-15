@@ -255,7 +255,8 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     rules = parameterize(derive_for(pretrained.graph, ADAM), ADAM)
     model = Frozen(32)
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
-    generated = generate(pretrained, model, rules, 32, base_lr=1e-3)
+    generated = generate(pretrained, model, rules, 32, base_lr=1e-3,
+                         numeric_scales=derive_for(pretrained.graph, ADAM).numeric_scales)
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
     pretrained.init_(model, rules, 32)
     assert torch.equal(model.fc1.weight, before["fc1.weight"])

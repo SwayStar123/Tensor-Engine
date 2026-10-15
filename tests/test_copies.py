@@ -69,6 +69,19 @@ def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
         assert logits.grad.norm() > 1e-8
 
 
+def test_sinkhorn_copy_flow_requires_a_simultaneous_axis_permutation():
+    graph = Graph()
+    rows = graph.dim("rows")
+    cols = graph.dim("cols")
+    distinct = graph.sinkhorn(graph.input("z", (rows, cols), encoding="dense"), rows, cols, "distinct").producer
+    assert Sinkhorn().copy_flow(distinct, [frozenset({"rows", "cols"})]) == frozenset()
+
+    streams = graph.dim("streams")
+    joint = graph.sinkhorn(graph.input("joint_z", (streams, streams), encoding="dense"),
+                           streams, streams, "joint").producer
+    assert Sinkhorn().copy_flow(joint, [frozenset({"streams"})]) == frozenset({"streams"})
+
+
 @pytest.mark.parametrize("distinct_axes", [True, False])
 def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
     """Exact column sums annihilate source-constant cotangents for distinct and repeated matrix axes."""
@@ -159,7 +172,8 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
                        init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
-    assert init_grads(eps=1e-6) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1, 2))
+    assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
+                                    "W_pre": Fraction(-1)}
 
 
 def test_gaussian_sign_correlation_has_square_root_deficit():

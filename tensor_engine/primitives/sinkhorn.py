@@ -30,6 +30,10 @@ class Sinkhorn(Primitive):
 
     builders = ("sinkhorn",)
 
+    def equivariant_at(self, op):
+        """A square matrix is equivariant only to the same permutation on both axes."""
+        return op.attrs["rows"] == op.attrs["cols"]
+
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
@@ -59,7 +63,11 @@ class Sinkhorn(Primitive):
                     depth = of(consumer).input_composition_depth(consumer, index)
                     if depth is not None:
                         depths.append(depth)
-        depth = mono_max(depths)
+        distinct = set(depths)
+        if len(distinct) > 1:
+            requirements = ", ".join(sorted(map(str, distinct)))
+            raise ValueError(f"sinkhorn {op.output.name}: conflicting composed-depth requirements {requirements}")
+        depth = next(iter(distinct), None)
         if depth is None or not depth.powers:
             return {}
         return {"eps": (-depth,
@@ -103,9 +111,10 @@ class Sinkhorn(Primitive):
                                       "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"), None)
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
-            text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps) whose spread forces a deviation "
-            "(eta_hi - eta_lo) |mean| per layer and through which a change of the mixing reaches the mean: both are "
-            f"eps times the mixing's variation, read at the fixed numeric eps's scale {scale}"),
+            text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps), bounded above and below by constant "
+            "multiples of eps under BOUNDED_LOGITS. Their change is eps times the change of the pre-final column "
+            "sums (claims.SINKHORN_EXECUTED); that sums-change is bounded by the fixed-iteration "
+            f"claims.SINKHORN_STEP_DERIVATIVE, read at the numeric eps's scale {scale}"),
             mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True, defect_tracks_composition=True)
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):

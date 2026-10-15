@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Positive-epsilon Sinkhorn defect sensitivity is epsilon-scaled
+
+Under the bounded-logit invariant, every pre-final column sum is at least `m = 1 / (4 exp(8 H))`. Lean now proves each final defect lies in `[eps / (T + eps), eps / (m + eps)]` and that `s / (s + eps)` is `eps / m^2`-Lipschitz for `s >= m`. Thus defects are Theta(eps) when `n eps = O(1)`, and their variation is epsilon times the pre-final sums' change; bounding that change still uses the fixed-iteration `SINKHORN_STEP_DERIVATIVE` hypothesis.
+
 ## 2026-10-15 — Positive-epsilon Sinkhorn has uniform entries under a small-epsilon condition
 
 For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, the executed column-final iteration has entries between

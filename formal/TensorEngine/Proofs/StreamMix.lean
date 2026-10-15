@@ -1207,12 +1207,12 @@ theorem sinkhorn_exec_defect {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (iters : ℕ)
 end Executed
 
 theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
-  intro n κ ε ρlo ρhi T K a b hK hκ ha hb hε hρlo hlo hhi hT
+  intro n κ ε ρlo ρhi T m K a b hK hκ ha hb hε hρlo hlo hhi hm hmlo hT
   set y : Fin n → Fin n → ℝ := fun i j => a i * K i j * b j with hy
   have hypos : ∀ i j, 0 < y i j := fun i j => mul_pos (mul_pos (ha i) (hK i j)) (hb j)
   have hs : ∀ j, 0 < ∑ k, y k j := fun j => Finset.sum_pos (fun k _ => hypos k j) ⟨j, Finset.mem_univ j⟩
-  refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
-    fun iters Z => ?_, fun iters H Z hn hiters hZ hsmall => ?_⟩
+  refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
+    fun s s' hslo hslo' => ?_, fun iters Z => ?_, fun iters H Z hn hiters hZ hsmall => ?_⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
     have hκ0 : 0 < κ := by
@@ -1268,11 +1268,32 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     simp only [hy] at h1 hsT hpos ⊢
     rw [h1]
     exact div_le_div_of_nonneg_left hε hpos (by linarith)
+  · have hsumlo : m ≤ ∑ k, y k j := hmlo j
+    have hpos : 0 < ∑ k, y k j + ε := by linarith [hs j]
+    have hloeps : 0 < m + ε := by linarith
+    have h1 : 1 - (∑ k, y k j) / (∑ k, y k j + ε) = ε / (∑ k, y k j + ε) := by
+      field_simp; ring
+    simp only [hy] at hsumlo hpos h1 ⊢
+    rw [h1]
+    exact div_le_div_of_nonneg_left hε hloeps (by linarith)
   · have hne : s t + ε ≠ 0 := by linarith
     have h := hs'.div (hs'.add_const ε) hne
-    convert h using 1
-    field_simp
-    ring
+    constructor
+    · convert h using 1
+      field_simp
+      ring
+    · have hden : m ^ 2 ≤ (s t + ε) ^ 2 := by nlinarith
+      exact div_le_div_of_nonneg_left hε (sq_pos_of_pos hm) hden
+  · have hspos : 0 < s + ε := by linarith
+    have hspos' : 0 < s' + ε := by linarith
+    have hden : m ^ 2 ≤ (s + ε) * (s' + ε) := by nlinarith
+    have hid : s / (s + ε) - s' / (s' + ε) = ε * (s - s') / ((s + ε) * (s' + ε)) := by
+      field_simp
+      ring
+    rw [hid, abs_div]
+    simp only [abs_mul, abs_of_nonneg hε, abs_of_pos hspos, abs_of_pos hspos']
+    rw [div_mul_eq_mul_div]
+    exact div_le_div_of_nonneg_left (mul_nonneg hε (abs_nonneg _)) (sq_pos_of_pos hm) hden
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
 
