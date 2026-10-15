@@ -1,0 +1,698 @@
+"""Exact certificate-driven exploration of parametric linear programs."""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from fractions import Fraction
+
+from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
+                 _solve_exact)
+from itertools import combinations, product
+
+Affine = tuple[Fraction, tuple[Fraction, ...]]
+DENOMINATOR = 1000
+TOL = 1e-7
+
+
+def _affine_add(left: Affine, right: Affine) -> Affine:
+    return left[0] + right[0], tuple(a + b for a, b in zip(left[1], right[1]))
+
+
+def _affine_scale(value: Fraction, form: Affine) -> Affine:
+    return value * form[0], tuple(value * coefficient for coefficient in form[1])
+
+
+def _affine_zero(k: int) -> Affine:
+    return Fraction(0), (Fraction(0),) * k
+
+
+@dataclass(frozen=True)
+class ParametricRow:
+    """An inequality ``form . x <= bound[0] + bound[1] . w``."""
+
+    form: dict[int, Fraction]
+    bound: Affine
+
+
+@dataclass(frozen=True)
+class ParametricPin:
+    """An equality fixing one LP coordinate to an affine parameter form."""
+
+    variable: int
+    value: Affine
+
+
+@dataclass(frozen=True)
+class ParametricBranch:
+    """Additional rows and pins for one member of a polyhedral union."""
+
+    rows: tuple[ParametricRow, ...] = ()
+    pins: tuple[ParametricPin, ...] = ()
+
+
+@dataclass(frozen=True)
+class ParametricFamily:
+    """An LP family whose constraint matrix is independent of its parameters."""
+
+    names: tuple[str, ...]
+    parameters: tuple[str, ...]
+    rows: tuple[ParametricRow, ...]
+    pins: tuple[ParametricPin, ...]
+    order: tuple[int, ...]
+    branches: tuple[ParametricBranch, ...] = ()
+
+
+@dataclass(frozen=True)
+class ParameterRegion:
+    """A relatively open polyhedral region in parameter space."""
+
+    nonnegative: tuple[Affine, ...] = ()
+    positive: tuple[Affine, ...] = ()
+    equal: tuple[Affine, ...] = ()
+
+
+@dataclass(frozen=True)
+class RegionalCertificate:
+    """A linear primal witness and exact stage duals on one region."""
+
+    region: ParameterRegion
+    primal: tuple[Affine, ...]
+    duals: tuple[dict[int, Fraction], ...]
+    stage_values: tuple[Affine, ...]
+
+
+@dataclass(frozen=True)
+class InfeasibleCertificate:
+    """A regional Farkas contradiction."""
+
+    region: ParameterRegion
+    multipliers: dict[int, Fraction]
+
+
+@dataclass(frozen=True)
+class UnboundedCertificate:
+    """A parameter-independent recession direction at an objective stage."""
+
+    region: ParameterRegion
+    stage: int
+    direction: tuple[Fraction, ...]
+
+
+@dataclass(frozen=True)
+class DisjunctiveCertificate:
+    """A winning union branch and a certificate for every losing branch."""
+
+    region: ParameterRegion
+    winner: int
+    certificate: RegionalCertificate
+    losing: tuple[FamilyCertificate, ...]
+
+
+FamilyCertificate = (RegionalCertificate | InfeasibleCertificate | UnboundedCertificate
+                     | DisjunctiveCertificate)
+
+
+@dataclass(frozen=True)
+class AtlasLeaf:
+    """A split-tree leaf contained in one certified region."""
+
+    certificate: int
+
+
+@dataclass(frozen=True)
+class AtlasEmpty:
+    """A split-tree leaf whose path is exactly infeasible."""
+
+    pass
+
+
+@dataclass(frozen=True)
+class AtlasSplit:
+    """A three-way split on the sign of an affine form."""
+
+    form: Affine
+    negative: "AtlasTree"
+    equal: "AtlasTree"
+    positive: "AtlasTree"
+
+
+AtlasTree = AtlasLeaf | AtlasEmpty | AtlasSplit
+
+
+class _Uncovered(ValueError):
+    def __init__(self, point: tuple[Fraction, ...]):
+        self.point = point
+
+
+@dataclass(frozen=True)
+class ParametricAtlas:
+    """Regional certificates with an exact orthant coverage proof."""
+
+    regions: tuple[FamilyCertificate, ...]
+    tree: AtlasTree
+
+
+def _combination(rows, dual):
+    result = {}
+    for r, multiplier in dual.items():
+        for i, coefficient in rows[r][0].items():
+            result[i] = result.get(i, Fraction(0)) + multiplier * coefficient
+    return result
+
+
+def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
+    selected = family.branches[branch]
+    return ParametricFamily(family.names, family.parameters, family.rows + selected.rows,
+                            family.pins + selected.pins, family.order)
+
+
+def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> list[str]:
+    if isinstance(certificate, DisjunctiveCertificate):
+        problems = []
+        if certificate.winner < 0 or certificate.winner >= len(family.branches):
+            return ["winner refers to an absent branch"]
+        if len(certificate.losing) != len(family.branches) - 1:
+            problems.append("a losing branch certificate is missing")
+            return problems
+        winner_family = _branch_family(family, certificate.winner)
+        winner = replace(certificate.certificate, region=certificate.region)
+        problems.extend("winner: " + item for item in verify_region(winner_family, winner))
+        losing_index = 0
+        for branch in range(len(family.branches)):
+            if branch == certificate.winner:
+                continue
+            other = certificate.losing[losing_index]
+            losing_index += 1
+            branch_family = _branch_family(family, branch)
+            narrowed = replace(other, region=certificate.region)
+            problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
+            if isinstance(other, RegionalCertificate):
+                differences = []
+                for ours, theirs in zip(certificate.certificate.stage_values, other.stage_values):
+                    differences.append(_affine_add(ours, _affine_scale(-1, theirs)))
+                    if ours != theirs:
+                        break
+                if differences and _strict_feasible(
+                        _region_inequalities(certificate.region)
+                        + [(differences[-1][1], -differences[-1][0], True)]):
+                    problems.append(f"branch {branch}: bound can beat the winner")
+        return problems
+    if isinstance(certificate, RegionalCertificate):
+        return verify_region(family, certificate)
+    if isinstance(certificate, InfeasibleCertificate):
+        problems = []
+        if any(value < 0 for value in certificate.multipliers.values()):
+            problems.append("Farkas certificate has a negative multiplier")
+        combined = _combination([(row.form, Fraction(0)) for row in family.rows],
+                                certificate.multipliers)
+        pinned = {pin.variable: pin for pin in family.pins}
+        if any(value for variable, value in combined.items() if variable not in pinned):
+            problems.append("Farkas certificate leaves free coefficients")
+        contradiction = _affine_zero(len(family.parameters))
+        for row, value in certificate.multipliers.items():
+            contradiction = _affine_add(contradiction, _affine_scale(value, family.rows[row].bound))
+        for variable, value in combined.items():
+            if value:
+                contradiction = _affine_add(
+                    contradiction, _affine_scale(-value, pinned[variable].value))
+        if _strict_feasible(_region_inequalities(certificate.region)
+                            + [(tuple(-x for x in contradiction[1]), contradiction[0], False)]):
+            problems.append("Farkas certificate is not contradictory throughout its region")
+        return problems
+    problems = []
+    if certificate.stage < 0 or certificate.stage >= len(family.order):
+        return ["unbounded certificate refers to an absent stage"]
+    if len(certificate.direction) != len(family.names):
+        return ["unbounded direction has the wrong dimension"]
+    for row, item in enumerate(family.rows):
+        if sum(value * certificate.direction[i] for i, value in item.form.items()) > 0:
+            problems.append(f"unbounded direction violates row {row}")
+    fixed = {pin.variable for pin in family.pins} | set(family.order[:certificate.stage])
+    if any(certificate.direction[i] for i in fixed):
+        problems.append("unbounded direction moves a fixed coordinate")
+    target = family.order[certificate.stage]
+    if certificate.direction[target] <= 0:
+        problems.append(f"stage {family.names[target]} does not increase along unbounded direction")
+    return problems
+
+
+def verify_region(family: ParametricFamily, certificate: RegionalCertificate) -> list[str]:
+    """Rebuild all affine primal, pin, and lexicographic dual identities."""
+    problems: list[str] = []
+    k = len(family.parameters)
+    family_forms = ([row.bound for row in family.rows] + [pin.value for pin in family.pins])
+    region_forms = (list(certificate.region.nonnegative) + list(certificate.region.positive)
+                    + list(certificate.region.equal))
+    if any(len(form[1]) != k for form in family_forms + list(certificate.primal)
+           + list(certificate.stage_values) + region_forms):
+        return ["affine form has the wrong parameter dimension"]
+    if any(variable < 0 or variable >= len(family.names)
+           for row in family.rows for variable in row.form):
+        return ["row refers to an absent variable"]
+    if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in family.pins):
+        return ["pin refers to an absent variable"]
+    if any(target < 0 or target >= len(family.names) for target in family.order):
+        return ["objective order refers to an absent variable"]
+    if len({pin.variable for pin in family.pins}) != len(family.pins):
+        return ["family pins a variable more than once"]
+    if len(set(family.order)) != len(family.order):
+        return ["objective order repeats a variable"]
+    if len(certificate.primal) != len(family.names):
+        return ["primal map has the wrong dimension"]
+    if len(certificate.duals) != len(family.order):
+        problems.append("stage dual count differs from the objective order")
+    if len(certificate.stage_values) != len(family.order):
+        problems.append("stage value count differs from the objective order")
+    forms = certificate.primal
+    for pin in family.pins:
+        if pin.variable >= len(forms) or forms[pin.variable] != pin.value:
+            problems.append(f"pin {family.names[pin.variable]} is not reproduced by the primal map")
+    slacks: list[Affine] = []
+    for row in family.rows:
+        used = _affine_zero(k)
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, forms[variable]))
+        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    assumptions = _region_inequalities(certificate.region)
+    for row, slack in enumerate(slacks):
+        if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
+            problems.append(f"row {row} feasibility is not a region guard")
+    fixed = {pin.variable for pin in family.pins}
+    for stage, (target, dual) in enumerate(zip(family.order, certificate.duals)):
+        name = family.names[target]
+        if any(row < 0 or row >= len(family.rows) for row in dual):
+            problems.append(f"stage {name}: dual refers to an absent row")
+            continue
+        if any(value < 0 for value in dual.values()):
+            problems.append(f"stage {name}: negative dual multiplier")
+        combined = _combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        residual = {i: value for i, value in combined.items() if i not in fixed and value}
+        if residual:
+            problems.append(f"stage {name}: dual leaves free coefficients {residual}")
+        bound = _affine_zero(k)
+        for row, multiplier in dual.items():
+            bound = _affine_add(bound, _affine_scale(multiplier, family.rows[row].bound))
+        for variable, coefficient in combined.items():
+            bound = _affine_add(bound, _affine_scale(-coefficient, forms[variable]))
+        if stage >= len(certificate.stage_values) or certificate.stage_values[stage] != forms[target]:
+            problems.append(f"stage {name}: value is not the primal objective map")
+        if stage < len(certificate.stage_values) and bound != certificate.stage_values[stage]:
+            problems.append(f"stage {name}: primal and dual affine values differ")
+        fixed.add(target)
+    return problems
+
+
+def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
+    """Decide rational affine feasibility by strict Fourier--Motzkin elimination."""
+    system = list(inequalities)
+    dimensions = len(system[0][0]) if system else 0
+    for column in reversed(range(dimensions)):
+        positive = [item for item in system if item[0][column] > 0]
+        negative = [item for item in system if item[0][column] < 0]
+        zero = [item for item in system if item[0][column] == 0]
+        reduced = [(coefficients[:column] + coefficients[column + 1:], bound, strict)
+                   for coefficients, bound, strict in zero]
+        for upper in positive:
+            for lower in negative:
+                up_scale = -lower[0][column]
+                low_scale = upper[0][column]
+                coefficients = tuple(up_scale * a + low_scale * b
+                                     for a, b in zip(upper[0], lower[0]))
+                coefficients = coefficients[:column] + coefficients[column + 1:]
+                reduced.append((coefficients, up_scale * upper[1] + low_scale * lower[1],
+                                upper[2] or lower[2]))
+        system = reduced
+    return not any(bound < 0 or (strict and bound == 0) for _, bound, strict in system)
+
+
+def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction, ...], Fraction, bool], ...]]:
+    failures = []
+    for constant, coefficients in region.nonnegative:
+        failures.append(((coefficients, -constant, True),))  # form < 0
+    for constant, coefficients in region.positive:
+        failures.append(((coefficients, -constant, False),))  # form <= 0
+    for constant, coefficients in region.equal:
+        failures.append((
+            (coefficients, -constant, True),
+            (tuple(-value for value in coefficients), constant, True),
+        ))
+    return failures
+
+
+def _region_inequalities(region: ParameterRegion):
+    result = [(tuple(-value for value in coefficients), constant, False)
+              for constant, coefficients in region.nonnegative]
+    result += [(tuple(-value for value in coefficients), constant, True)
+               for constant, coefficients in region.positive]
+    for constant, coefficients in region.equal:
+        result.append((coefficients, -constant, False))
+        result.append((tuple(-value for value in coefficients), constant, False))
+    return result
+
+
+def verify_atlas(family: ParametricFamily,
+                 atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
+    """Verify regional identities and exact coverage of the nonnegative orthant."""
+    certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
+    problems: list[str] = []
+    for index, certificate in enumerate(certificates):
+        problems.extend(f"region {index}: {problem}" for problem in _verify_status(family, certificate))
+    if not certificates:
+        return problems + ["atlas does not cover the nonnegative parameter cone"]
+    if isinstance(atlas, ParametricAtlas):
+        orthant = [
+            (tuple(Fraction(-1) if i == j else Fraction(0)
+                   for i in range(len(family.parameters))), Fraction(0), False)
+            for j in range(len(family.parameters))
+        ]
+
+        def visit(node: AtlasTree, path, where: str):
+            if isinstance(node, AtlasEmpty):
+                if _strict_feasible(orthant + path):
+                    problems.append(f"{where}: split-tree empty leaf is feasible")
+                return
+            if isinstance(node, AtlasLeaf):
+                if node.certificate < 0 or node.certificate >= len(certificates):
+                    problems.append(f"{where}: split-tree leaf refers to an absent region")
+                    return
+                region = certificates[node.certificate].region
+                failures = [[(form[1], -form[0], True)] for form in region.nonnegative]
+                failures += [[(form[1], -form[0], False)] for form in region.positive]
+                failures += [[(form[1], -form[0], True),
+                              (tuple(-x for x in form[1]), form[0], True)]
+                             for form in region.equal]
+                for alternatives in failures:
+                    if any(_strict_feasible(orthant + path + [choice])
+                           for choice in alternatives):
+                        problems.append(
+                            f"{where}: split-tree leaf is not inside region {node.certificate}")
+                        return
+                return
+            constant, coefficients = node.form
+            negative = (coefficients, -constant, True)
+            positive = (tuple(-x for x in coefficients), constant, True)
+            at_most = (tuple(-x for x in coefficients), constant, False)
+            at_least = (coefficients, -constant, False)
+            visit(node.negative, path + [negative], where + "/negative")
+            visit(node.equal, path + [at_most, at_least], where + "/equal")
+            visit(node.positive, path + [positive], where + "/positive")
+
+        visit(atlas.tree, [], "root")
+        return problems
+    choices = [_region_failures(certificate.region) for certificate in certificates]
+    if any(not failures for failures in choices):
+        return problems
+    nonnegative = [
+        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(len(family.parameters))),
+         Fraction(0), False)
+        for j in range(len(family.parameters))
+    ]
+    for selected in product(*choices):
+        for alternatives in product(*selected):
+            if _strict_feasible(nonnegative + list(alternatives)):
+                problems.append("atlas does not cover the nonnegative parameter cone")
+                return problems
+    return problems
+
+
+def _rank(equations: Sequence[tuple[dict[int, Fraction], Fraction]], n: int) -> int:
+    matrix = [[form.get(i, Fraction(0)) for i in range(n)] for form, _ in equations]
+    rank = 0
+    for column in range(n):
+        pivot = next((row for row in range(rank, len(matrix)) if matrix[row][column]), None)
+        if pivot is None:
+            continue
+        matrix[rank], matrix[pivot] = matrix[pivot], matrix[rank]
+        scale = matrix[rank][column]
+        matrix[rank] = [value / scale for value in matrix[rank]]
+        for row in range(len(matrix)):
+            if row != rank and matrix[row][column]:
+                scale = matrix[row][column]
+                matrix[row] = [a - scale * b for a, b in zip(matrix[row], matrix[rank])]
+        rank += 1
+    return rank
+
+
+def _point_in_region(region: ParameterRegion, point: Sequence[Fraction]) -> bool:
+    at = lambda form: form[0] + sum(a * b for a, b in zip(form[1], point))
+    return (all(at(form) >= 0 for form in region.nonnegative)
+            and all(at(form) > 0 for form in region.positive)
+            and all(at(form) == 0 for form in region.equal))
+
+
+def _parameter_point(path, k: int) -> tuple[Fraction, ...] | None:
+    """Return a rational point in a strict affine cell, using HiGHS only as a proposer."""
+    from scipy.optimize import linprog
+
+    bounds = [(0.0, None)] * k + [(0.0, 1.0)]
+    a_ub, b_ub = [], []
+    for coefficients, bound, strict in path:
+        a_ub.append([float(value) for value in coefficients] + ([1.0] if strict else [0.0]))
+        b_ub.append(float(bound))
+    result = linprog([0.0] * k + [-1.0], A_ub=a_ub or None, b_ub=b_ub or None,
+                     bounds=bounds, method="highs")
+    if not result.success or result.x[-1] <= TOL:
+        if _strict_feasible(path):
+            # Equality-only cells need no margin; find any bounded point.
+            result = linprog([0.0] * (k + 1), A_ub=a_ub or None, b_ub=b_ub or None,
+                             bounds=bounds, method="highs")
+        if not result.success:
+            return None
+    point = tuple(Fraction(float(value)).limit_denominator(10**6) for value in result.x[:k])
+    if all(sum(a * b for a, b in zip(coefficients, point)) < bound if strict
+           else sum(a * b for a, b in zip(coefficients, point)) <= bound
+           for coefficients, bound, strict in path):
+        return point
+    return None
+
+
+def _unbounded_certificate(family: ParametricFamily, stage: int) -> UnboundedCertificate:
+    from scipy.optimize import linprog
+
+    n = len(family.names)
+    target = family.order[stage]
+    a_ub = [[float(row.form.get(i, 0)) for i in range(n)] for row in family.rows]
+    b_ub = [0.0] * len(a_ub)
+    bounds = [(None, None)] * n
+    fixed = {pin.variable for pin in family.pins} | set(family.order[:stage])
+    for variable in fixed:
+        bounds[variable] = (0.0, 0.0)
+    a_ub.append([float(-1 if i == target else 0) for i in range(n)])
+    b_ub.append(-1.0)
+    result = linprog([0.0] * n, A_ub=a_ub, b_ub=b_ub, bounds=bounds, method="highs")
+    if not result.success:
+        raise ValueError(f"could not reconstruct recession direction for stage {family.names[target]}")
+    direction = tuple(Fraction(float(value)).limit_denominator(DENOMINATOR) for value in result.x)
+    certificate = UnboundedCertificate(ParameterRegion(), stage, direction)
+    problems = _verify_status(family, certificate)
+    if problems:
+        raise ValueError("invalid recession direction: " + "; ".join(problems))
+    return certificate
+
+
+def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> FamilyCertificate:
+    n = len(family.names)
+    rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
+            for row in family.rows]
+    fixed = {pin.variable: pin.value[0] + sum(a * b for a, b in zip(pin.value[1], parameter))
+             for pin in family.pins}
+    polyhedron = Polyhedron(rows, n)
+    duals = []
+    point = None
+    for stage, target in enumerate(family.order):
+        result = polyhedron.maximize({target: 1.0}, fixed)
+        if not result.optimal or result.x is None or result.dual is None:
+            if result.status == "infeasible":
+                witness = infeasibility_witness(rows, n, fixed)
+                contradiction = _affine_zero(len(parameter))
+                for row, value in witness.items():
+                    contradiction = _affine_add(
+                        contradiction, _affine_scale(value, family.rows[row].bound))
+                for variable, value in fixed.items():
+                    pin = next((pin for pin in family.pins if pin.variable == variable), None)
+                    form = pin.value if pin is not None else _affine_zero(len(parameter))
+                    contradiction = _affine_add(contradiction, _affine_scale(-sum(
+                        witness.get(r, 0) * family.rows[r].form.get(variable, 0)
+                        for r in witness), form))
+                return InfeasibleCertificate(ParameterRegion(positive=(_affine_scale(-1, contradiction),)), witness)
+            return _unbounded_certificate(family, stage)
+        point = rational_point(rows, fixed, result.x)
+        duals.append(exact_dual(rows, n, set(fixed), target, result.dual[:len(rows)]))
+        fixed[target] = point[target]
+    if point is None:
+        result = polyhedron.maximize({}, fixed)
+        if not result.optimal or result.x is None:
+            raise ValueError(f"family is {result.status} at {parameter}")
+        point = rational_point(rows, fixed, result.x)
+
+    equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
+    tight = [index for index, (form, bound) in enumerate(rows)
+             if sum(value * point[i] for i, value in form.items()) == bound]
+    needed = n - _rank([(form, value[0]) for form, value in equations], n)
+    chosen = next((choice for choice in combinations(tight, needed)
+                   if _rank([(form, value[0]) for form, value in equations]
+                            + [rows[index] for index in choice], n) == n), None)
+    if chosen is None:
+        raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
+    symbolic = equations + [(family.rows[index].form, family.rows[index].bound) for index in chosen]
+    primal = []
+    for variable in range(n):
+        values = []
+        for coordinate in range(len(family.parameters) + 1):
+            numeric = [(form, bound[0] if coordinate == 0 else bound[1][coordinate - 1])
+                       for form, bound in symbolic]
+            solution = _solve_exact(numeric, list(range(n)))
+            if solution is None:
+                raise ValueError("singular optimal basis")
+            values.append(solution[variable])
+        primal.append((values[0], tuple(values[1:])))
+    slacks = []
+    for row in family.rows:
+        used = _affine_zero(len(parameter))
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
+        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    stage_values = tuple(primal[target] for target in family.order)
+    return RegionalCertificate(ParameterRegion(nonnegative=tuple(slacks)), tuple(primal),
+                               tuple(duals), stage_values)
+
+
+def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[FamilyCertificate], k: int,
+                index: int = 0, path=()) -> AtlasTree:
+    if not _strict_feasible(list(path)):
+        return AtlasEmpty()
+    if index == len(forms):
+        point = _parameter_point(path, k)
+        if point is None:
+            return AtlasEmpty()
+        match = next((i for i, certificate in enumerate(certificates)
+                      if _point_in_region(certificate.region, point)), None)
+        if match is None:
+            raise _Uncovered(point)
+        return AtlasLeaf(match)
+    form = forms[index]
+    constant, coefficients = form
+    negative = (coefficients, -constant, True)
+    positive = (tuple(-x for x in coefficients), constant, True)
+    at_most = (tuple(-x for x in coefficients), constant, False)
+    at_least = (coefficients, -constant, False)
+    return AtlasSplit(
+        form,
+        _split_tree(forms, certificates, k, index + 1, path + (negative,)),
+        _split_tree(forms, certificates, k, index + 1, path + (at_most, at_least)),
+        _split_tree(forms, certificates, k, index + 1, path + (positive,)),
+    )
+
+
+def _path_region(path) -> ParameterRegion:
+    nonnegative = []
+    positive = []
+    for coefficients, bound, strict in path:
+        form = (bound, tuple(-value for value in coefficients))
+        (positive if strict else nonnegative).append(form)
+    return ParameterRegion(tuple(nonnegative), tuple(positive))
+
+
+def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
+    branch_atlases = [explore(_branch_family(family, branch))
+                      for branch in range(len(family.branches))]
+    forms = []
+    for atlas in branch_atlases:
+        for certificate in atlas.regions:
+            forms.extend(certificate.region.nonnegative)
+            forms.extend(certificate.region.positive)
+            if isinstance(certificate, RegionalCertificate):
+                forms.extend(certificate.stage_values)
+    regional = [[certificate for certificate in atlas.regions
+                 if isinstance(certificate, RegionalCertificate)]
+                for atlas in branch_atlases]
+    for left in range(len(regional)):
+        for right in range(left + 1, len(regional)):
+            for a in regional[left]:
+                for b in regional[right]:
+                    forms.extend(_affine_add(x, _affine_scale(-1, y))
+                                 for x, y in zip(a.stage_values, b.stage_values))
+    forms = tuple(dict.fromkeys(form for form in forms if form[0] or any(form[1])))
+    certificates = []
+    k = len(family.parameters)
+    orthant = tuple((tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+                     Fraction(0), False) for j in range(k))
+
+    def build(index, path):
+        if not _strict_feasible(list(path)):
+            return AtlasEmpty()
+        if index < len(forms):
+            constant, coefficients = forms[index]
+            return AtlasSplit(
+                forms[index],
+                build(index + 1, path + ((coefficients, -constant, True),)),
+                build(index + 1, path + ((tuple(-x for x in coefficients), constant, False),
+                                         (coefficients, -constant, False))),
+                build(index + 1, path + ((tuple(-x for x in coefficients), constant, True),)))
+        point = _parameter_point(path, k)
+        if point is None:
+            return AtlasEmpty()
+        selected = [next(c for c in atlas.regions if _point_in_region(c.region, point))
+                    for atlas in branch_atlases]
+        feasible = [(branch, item) for branch, item in enumerate(selected)
+                    if isinstance(item, RegionalCertificate)]
+        if not feasible:
+            winner_branch = 0
+            certificate = selected[0]
+            narrowed = replace(certificate, region=_path_region(path))
+            certificates.append(narrowed)
+            return AtlasLeaf(len(certificates) - 1)
+        winner_branch, winner = max(
+            feasible, key=lambda pair: tuple(_at(value, point) for value in pair[1].stage_values))
+        losing = tuple(item for branch, item in enumerate(selected) if branch != winner_branch)
+        region = _path_region(path)
+        certificates.append(DisjunctiveCertificate(region, winner_branch, winner, losing))
+        return AtlasLeaf(len(certificates) - 1)
+
+    tree = build(0, orthant)
+    atlas = ParametricAtlas(tuple(certificates), tree)
+    problems = verify_atlas(family, atlas)
+    if problems:
+        raise ValueError("invalid explored disjunctive atlas: " + "; ".join(problems))
+    return atlas
+
+
+def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
+    return form[0] + sum(a * b for a, b in zip(form[1], point))
+
+
+def explore(family: ParametricFamily) -> ParametricAtlas:
+    """Discover exact regional bases until their guards cover the parameter orthant."""
+    if family.branches:
+        return _explore_disjunction(family)
+    k = len(family.parameters)
+    certificates: list[FamilyCertificate] = []
+    pending = [tuple(Fraction(0) for _ in range(k)), tuple(Fraction(1) for _ in range(k))]
+    while pending:
+        point = pending.pop()
+        if any(_point_in_region(certificate.region, point) for certificate in certificates):
+            continue
+        certificates.append(_solve_region(family, point))
+        forms = tuple(dict.fromkeys(
+            form for certificate in certificates for form in certificate.region.nonnegative
+            if form[0] or any(form[1])
+        ))
+        orthant = tuple(
+            (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+             Fraction(0), False)
+            for j in range(k)
+        )
+        try:
+            tree = _split_tree(forms, certificates, k, path=orthant)
+        except _Uncovered as error:
+            pending.append(error.point)
+            continue
+        atlas = ParametricAtlas(tuple(certificates), tree)
+        problems = verify_atlas(family, atlas)
+        if problems:
+            raise ValueError("invalid explored atlas: " + "; ".join(problems))
+        return atlas
+    raise ValueError("could not cover the parameter cone")
+
+

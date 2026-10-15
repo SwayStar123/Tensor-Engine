@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine.lp import (
+from tensor_engine.parametric import (
     AtlasEmpty,
     AtlasSplit,
     ParameterRegion,
@@ -159,3 +159,53 @@ def test_b6_certificate_mutations_are_rejected(mutation, message):
     else:
         pieces[0] = replace(pieces[0], duals=({0: Fraction(2)},))
     assert any(message in problem for problem in verify_atlas(family, pieces))
+
+
+def test_disjunctive_branch_wins_only_on_narrow_cone():
+    from tensor_engine.parametric import DisjunctiveCertificate, ParametricBranch
+
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u", "v"),
+        rows=(),
+        pins=(),
+        order=(0,),
+        branches=(
+            ParametricBranch(rows=(
+                ParametricRow({0: Fraction(1)}, affine(0, 1, Fraction(-1499, 1000))),
+                ParametricRow({0: Fraction(1)}, affine(0, -1, Fraction(1501, 1000))),
+            )),
+            ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0, 0)),)),
+        ),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    narrow = [certificate for certificate in atlas.regions
+              if isinstance(certificate, DisjunctiveCertificate)
+              and certificate.winner == 0
+              and _contains(certificate.region, (Fraction(3), Fraction(2)))]
+    assert narrow
+    broken = replace(narrow[0], losing=narrow[0].losing[:-1])
+    regions = tuple(broken if certificate is narrow[0] else certificate
+                    for certificate in atlas.regions)
+    assert any("losing branch certificate is missing" in problem
+               for problem in verify_atlas(family, replace(atlas, regions=regions)))
+
+
+def test_infeasible_and_unbounded_regions_are_certified():
+    from tensor_engine.parametric import InfeasibleCertificate, UnboundedCertificate
+
+    infeasible = ParametricFamily(
+        ("x",), ("u",),
+        (ParametricRow({0: Fraction(1)}, affine(-1, 0)),
+         ParametricRow({0: Fraction(-1)}, affine(-1, 0))),
+        (), (0,),
+    )
+    infeasible_atlas = explore(infeasible)
+    assert verify_atlas(infeasible, infeasible_atlas) == []
+    assert isinstance(infeasible_atlas.regions[0], InfeasibleCertificate)
+
+    unbounded = ParametricFamily(("x",), ("u",), (), (), (0,))
+    unbounded_atlas = explore(unbounded)
+    assert verify_atlas(unbounded, unbounded_atlas) == []
+    assert isinstance(unbounded_atlas.regions[0], UnboundedCertificate)
