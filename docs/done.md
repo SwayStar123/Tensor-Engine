@@ -1,12 +1,12 @@
 # Done
-- **Lean incremental rebuilds (2026-10-14, P0.12).** Modules import exactly what their declarations use
-  (`tools/lean_imports.py`, checked by a Lean test); the rule model is split by rule with one generated coefficient
+- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
+  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
+  imports under its declaration-constant criterion. The rule model is split by rule with one generated coefficient
   module per claim; 64 mixed proof files are split by dependence (`docs/formalization.md`). Rebuild sizes, modules
   (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
-  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. Mathlib closures never grow
-  (a module re-imports only the Mathlib modules its declarations use); the rule model is Lean core again, so
-  `rulecheck` links without Mathlib. Statements unchanged up to which proof of the Prop `ContinuousSMul ℝ ℝ` 26
-  derivative statements carry (import load order picks between two equal-priority instances).
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
+  A by-name comparison against `76f4e068` found zero statement-type changes modulo proof irrelevance; 26 raw terms
+  differed only in the proof chosen for the proposition-valued instance `ContinuousSMul ℝ ℝ`.
 
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit

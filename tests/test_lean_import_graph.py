@@ -1,5 +1,4 @@
-"""Incremental Lean rebuilds stay small: a module change rebuilds its transitive importers (`tools/lean_import_graph.py`),
-so proofs import the claims and rule-model modules they use, not hubs that hold them."""
+"""Regression tests for Lean incremental rebuild size and import precision."""
 from pathlib import Path
 
 import pytest
@@ -29,6 +28,79 @@ def test_transitive_reverse_dependents(tmp_path: Path):
     assert paths["TensorEngine.Leaf"] == package / "Leaf.lean"
     assert reverse_dependents(graph, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
     assert reverse_dependents(graph, "TensorEngine.Other") == {"TensorEngine"}
+
+
+def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
+    package = tmp_path / "TensorEngine"
+    package.mkdir()
+    for name in ("Plain", "Public", "Meta", "All"):
+        (package / f"{name}.lean").write_text("", encoding="utf-8")
+    (package / "Root.lean").write_text(
+        "import TensorEngine.Plain\npublic import TensorEngine.Public\n"
+        "meta import TensorEngine.Meta\nimport all TensorEngine.All\n", encoding="utf-8")
+    _, graph = import_graph(tmp_path)
+    assert graph["TensorEngine.Root"] == {
+        "TensorEngine.Plain", "TensorEngine.Public", "TensorEngine.Meta", "TensorEngine.All",
+    }
+
+
+class _FixtureExternal:
+    files = {"Mathlib.Data.Nat.Basic": None}
+
+    def imports(self, module):
+        return []
+
+    def closure(self, modules):
+        return set(modules)
+
+    def reduce(self, modules):
+        return sorted(modules)
+
+
+def _fixture_uses(tmp_path: Path, lines: list[str]) -> lean_imports.Uses:
+    dump = tmp_path / "uses.txt"
+    dump.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return lean_imports.Uses(dump)
+
+
+def test_checker_reports_redundant_project_and_external_imports(tmp_path: Path, monkeypatch):
+    a = tmp_path / "A.lean"
+    b = tmp_path / "B.lean"
+    a.write_text("import TensorEngine.B\nimport Mathlib.Data.Nat.Basic\ndef a := 1\n", encoding="utf-8")
+    b.write_text("def b := 1\n", encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "modules", lambda: {"TensorEngine.A": a, "TensorEngine.B": b})
+    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
+    uses = _fixture_uses(tmp_path, [
+        "TensorEngine.a\tTensorEngine.A\t3\t3\t\t",
+        "TensorEngine.b\tTensorEngine.B\t1\t1\t\t",
+    ])
+    assert lean_imports.check(uses)["TensorEngine.A"][0] == [
+        "TensorEngine.B", "Mathlib.Data.Nat.Basic",
+    ]
+
+
+def test_checker_requires_no_imports_for_declaration_free_module(tmp_path: Path, monkeypatch):
+    a = tmp_path / "A.lean"
+    b = tmp_path / "B.lean"
+    a.write_text("import TensorEngine.B\n", encoding="utf-8")
+    b.write_text("def b := 1\n", encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "modules", lambda: {"TensorEngine.A": a, "TensorEngine.B": b})
+    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
+    uses = _fixture_uses(tmp_path, ["TensorEngine.b\tTensorEngine.B\t1\t1\t\t"])
+    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [])
+
+
+def test_checker_derives_axiom_import_from_printed_theorem(tmp_path: Path, monkeypatch):
+    axioms = tmp_path / "Axioms.lean"
+    proof = tmp_path / "Proof.lean"
+    axioms.write_text("namespace TensorEngine\n#print axioms theorem_a\nend TensorEngine\n", encoding="utf-8")
+    proof.write_text("theorem theorem_a : True := by trivial\n", encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "modules", lambda: {
+        "TensorEngine.Axioms": axioms, "TensorEngine.Proof": proof,
+    })
+    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
+    uses = _fixture_uses(tmp_path, ["TensorEngine.theorem_a\tTensorEngine.Proof\t1\t1\t\t"])
+    assert lean_imports.check(uses)["TensorEngine.Axioms"] == ([], ["TensorEngine.Proof"])
 
 
 @pytest.fixture(scope="module")

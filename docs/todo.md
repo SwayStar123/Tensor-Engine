@@ -659,6 +659,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `forward`; isolating it needs per-rule statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs
     (160-850 modules; `Ops` is used by 589 at declaration level). Per-claim generated statement files measured no gain
     over per-area ones (11.7 vs 11.4 modules) for 511 more Lean modules (about +25% full-build CPU).
+    Re-run the exact-import checker on a complete local Lean build and fix any real-tree findings; the 2026-10-15
+    container build did not finish within the 20-minute test budget.
 
 ## P1 — the lr-free recipe
 

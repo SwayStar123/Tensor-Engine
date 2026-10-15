@@ -1,18 +1,6 @@
-"""Project imports in formal/TensorEngine that differ from what each module needs, from Lean's record of the
-constants each declaration uses.
+"""Check and rewrite direct Lean imports from declaration dependencies.
 
-A module needs the modules defining the project constants its declarations use, plus what proof terms do not record:
-the modules of rfl `@[simp]` lemmas about constants it uses (`simp` applies them definitionally) and of the names in
-its simp-family argument lists and `unfold`s (they must resolve even when unused). Its project imports must be exactly
-these, transitively reduced: importing a module only to pass a needed one through rebuilds it whenever the larger
-module changes. Areas' proof roots (they also gather what `Axioms/<Area>` checks) and modules without declarations
-are not checked; generated modules are reported, to be fixed in their source.
-
-    python tools/lean_imports.py [--write] [--uses FILE]   # needs the built formal/ tree
-
-`--write` sets the project imports of the hand-written modules to the needed ones. Their own external (Mathlib)
-imports stay; an external module that a dropped project import brought in is imported directly when the module's
-declarations use a constant it defines (so statements keep their instances). The external closure never grows."""
+Usage: `python tools/lean_imports.py [--write] [--uses FILE]`."""
 from __future__ import annotations
 
 import argparse
@@ -24,11 +12,13 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
+if __package__:
+    from tools.lean_import_parser import import_commands, imported_modules
+else:
+    from lean_import_parser import import_commands, imported_modules
+
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
-IMPORT = re.compile(r"^import\s+(\S+)\s*$", re.M)
-# Dependencies' headers may use the module system: in a `module` file only `public` imports reach its importers.
-EXTERNAL_IMPORT = re.compile(r"^(public\s+)?(?:meta\s+)?import\s+(?:all\s+)?(\S+)\s*$", re.M)
 # Constants Lean realizes on demand (possibly in another module) for a declaration: they stand for it.
 REALIZED = re.compile(r"\.(eq_\d+|eq_def|eq_unfold|induct|induct_unfolding|mutual_induct|fun_cases|splitter|_sunfold|"
                       r"congr_simp|else_eq|_f|_unsafe_rec)$")
@@ -40,6 +30,7 @@ PRIVATE = re.compile(r"^_private\.[\w.']+?\.0\.")
 SIMP_ARGS = re.compile(r"\b(?:simp|simp_all|dsimp|simp_rw|norm_num|field_simp|simpa)[?!]?\b[^\[\n]*\[([^\]]*)\]"
                        r"|\b(?:unfold|delta)\s+([^\n]*?)(?:\s+at\b|$)", re.M)
 IDENT = re.compile(r"[A-Za-z_][\w.'₀-₉]*")
+PRINT_AXIOMS = re.compile(r"^\s*#print\s+axioms\s+(\S+)\s*$", re.M)
 
 
 def modules() -> dict[str, Path]:
@@ -118,12 +109,16 @@ def scopes(text: str) -> set[str]:
 
 
 def needed(uses: Uses, paths: dict[str, Path], closure) -> dict[str, set[str]]:
-    """Per module: the modules it needs (see the module docstring)."""
+    """Return exact project dependencies; declaration-free modules require none.
+
+    Besides recorded declaration uses, named simp/unfold arguments, applicable rfl simp lemmas, and declarations
+    named by ``#print axioms`` are source-level dependencies that Lean's declaration records do not retain.
+    """
     used = defaultdict(set)      # module -> project declarations its declarations use
     for c in uses.raw:
         if not SHARED.search(c):
             used[uses.home(c)] |= uses.uses(c)
-    out = {m: {uses.module[u] for u in us} - {m} for m, us in used.items()}
+    out = {m: {uses.module[u] for u in used[m]} - {m} for m in paths}
     sources = {m: p.read_text(encoding="utf-8").splitlines() for m, p in paths.items()}
     rfl_simp = []
     for c, (l0, l1) in uses.lines.items():
@@ -141,6 +136,12 @@ def needed(uses: Uses, paths: dict[str, Path], closure) -> dict[str, set[str]]:
                 out[m].add(home)
         text = "\n".join(sources.get(m, []))
         prefixes = scopes(text)
+        for name in PRINT_AXIOMS.findall(text):
+            for prefix in prefixes:
+                c = f"{prefix}.{name}" if prefix else name
+                if c in decl:
+                    out[m].add(uses.home(c))
+                    break
         for args in SIMP_ARGS.findall(text):
             for name in IDENT.findall(" ".join(args)):
                 for prefix in prefixes:
@@ -166,7 +167,8 @@ class External:
             p = self.files.get(m)
             text = p.read_text(encoding="utf-8") if p else ""
             module = re.search(r"^module\s*$", text, re.M) is not None
-            self._imports[m] = [x for public, x in EXTERNAL_IMPORT.findall(text) if public or not module]
+            self._imports[m] = [command.module for command in import_commands(text)
+                                if command.public or not module]
         return self._imports[m]
 
     def closure(self, mods) -> set[str]:
@@ -188,7 +190,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
     """Modules whose project imports are not the needed modules, transitively reduced: (extra, absent) imports.
     `write` sets them to the needed ones."""
     paths = modules()
-    graph = {m: [x for x in IMPORT.findall(p.read_text(encoding="utf-8")) if x in paths] for m, p in paths.items()}
+    direct = {m: list(imported_modules(p.read_text(encoding="utf-8"))) for m, p in paths.items()}
+    graph = {m: [x for x in imports if x in paths] for m, imports in direct.items()}
     memo: dict[str, set[str]] = {}
 
     def closure(m: str) -> set[str]:
@@ -198,7 +201,6 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         return memo[m]
 
     need = needed(uses, paths, closure)
-    roots = {x for m, imps in graph.items() if m.startswith("TensorEngine.Axioms.") for x in imps}
     external = External()
     used_external = defaultdict(set)
     for c, mods in uses.external.items():
@@ -206,23 +208,50 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
     wrong = {}
     for m, p in sorted(paths.items()):
         text = p.read_text(encoding="utf-8")
-        if m not in need or m in roots:
-            continue
+        if PRINT_AXIOMS.search(text):
+            required = set(need[m])
+            covers = {x: required & closure(x) for x in graph[m]}
+            if required <= set().union(*covers.values()):
+                retained = list(graph[m])
+                for x in graph[m]:
+                    without = [y for y in retained if y != x]
+                    if required <= set().union(*(covers[y] for y in without)):
+                        retained = without
+                need[m] = set(retained)
         keep = sorted(x for x in need[m] if not any(x in closure(y) - {y} for y in need[m]))
-        if set(keep) == set(graph[m]):
+        own = [x for x in direct[m] if x not in paths]
+        project_external = [x for y in keep for z in closure(y) for x in imported_modules(
+                            paths[z].read_text(encoding="utf-8")) if x not in paths]
+        retained_external = list(own)
+        redundant_external = []
+        for x in own:
+            without = retained_external.copy()
+            without.remove(x)
+            if used_external[m] <= external.closure(without + project_external):
+                retained_external = without
+                redundant_external.append(x)
+        extra = sorted(set(graph[m]) - set(keep)) + redundant_external
+        absent = sorted(set(keep) - set(graph[m]))
+        if not extra and not absent:
             continue
-        wrong[m] = (sorted(set(graph[m]) - set(keep)), sorted(set(keep) - set(graph[m])))
+        wrong[m] = (extra, absent)
         if write and "GENERATED" not in "".join(text.splitlines()[:2]):
             lines = text.splitlines()
-            at = [i for i, line in enumerate(lines) if line.startswith("import ")]
+            at = [i for i, line in enumerate(lines) if import_commands(line)]
+            if not at:
+                raise ValueError(f"{p}: cannot add imports to a module without an import block")
             if at != list(range(at[0], at[-1] + 1)):
                 raise ValueError(f"{p}: the import lines are not one block")
-            own = [line.split()[1] for line in lines if line.startswith("import ") and line.split()[1] not in paths]
+            original = {command.module: line for line in lines for command in import_commands(line)}
+            own = [command.module for line in lines for command in import_commands(line)
+                   if command.module not in paths and command.module not in redundant_external]
             reached = lambda mods: external.closure(own + [x for y in mods for z in closure(y)
-                                                           for x in IMPORT.findall(paths[z].read_text(encoding="utf-8"))
+                                                           for x in imported_modules(paths[z].read_text(encoding="utf-8"))
                                                            if x not in paths])
             lost = external.reduce(used_external[m] & reached(graph[m]) - reached(keep))
-            block = [f"import {x}" for x in own + lost + keep]
+            block = [original.get(x, f"import {x}") for x in own]
+            block += [f"import {x}" for x in lost]
+            block += [original.get(x, f"import {x}") for x in keep]
             lines[at[0]:at[-1] + 1] = block
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
