@@ -54,9 +54,22 @@ def key_position_null_identity : Prop :=
     (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
-    Used by: capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption). -/
+    Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/
 def depth_cone_identity : Prop :=
   ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
+
+/-- Mean centering gives the exact rank-one split, and descent makes a residual projection nonnegative.
+    Used by: capture.certificates (rule B's exact mean/remainder split and the nonnegative coefficient of each first-update residual tangent). -/
+def capture_structural_witnesses_identity : Prop :=
+  (∀ (m n N : ℕ) (g : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ),
+    let b := fun i => (N : ℝ)⁻¹ * ∑ s, g s i
+    let mu := fun j => (N : ℝ)⁻¹ * ∑ s, x s j
+    let Y := fun i j => ∑ s, g s i * x s j
+    let R := fun i j => Y i j - N * b i * mu j
+    ∀ i j, Y i j = N * b i * mu j + R i j) ∧
+  ∀ (r : ℕ) (residual tangent : Fin r → ℝ), 0 < ∑ i, residual i ^ 2 →
+    0 ≤ ∑ i, residual i * tangent i →
+    0 ≤ (∑ i, residual i * tangent i) / ∑ i, residual i ^ 2
 
 end TensorEngine

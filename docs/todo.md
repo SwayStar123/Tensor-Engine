@@ -601,7 +601,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        persistence and depth obligations per parameter; rule A and descent are proved for the executed
        `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); a diffuse
        obstruction is only a conditional alternative and does not change the lr or its capture contract. Open:
-       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (a) rule B still needs the cotangent mean share and remainder-dominance data; the depth cone still needs a
+       depth-uniform residual share, conditioning, comparable size, transport, and momentum preservation;
        (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
        separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
@@ -612,8 +613,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
        the executed ops; (g) depth-tied parameters are reported undetermined because descent for
-       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
-       learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
+       their summed gradient does not establish per-layer descent; derive a shared-parameter condition. (h) Done.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28

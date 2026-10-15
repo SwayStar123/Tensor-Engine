@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Normalised residual capture depends on alpha and subtraction
+
+For a normalised update, the captured write is alpha times `branch - stream`, not the branch or the renormalised
+output. Its law can therefore remain the stream law when alpha vanishes, become mean-carrying when the write dominates,
+or become unknown when co-leading shared components can cancel. The engine now reports those structural alternatives.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

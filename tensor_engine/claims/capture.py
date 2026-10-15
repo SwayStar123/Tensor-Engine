@@ -80,12 +80,31 @@ KEY_POSITION_NULL = Claim(
 
 CONE_BOUND = Claim(
     name="depth_cone",
-    used_by="capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption)",
+    used_by="capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption)",
     statement="The weighted Kantorovich inequality gives the stated cone-coherence bound.",
     terms=(),
     lean_identity="""
 ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
   4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
+""",
+)
+
+STRUCTURAL_WITNESSES = Claim(
+    name="capture_structural_witnesses",
+    used_by=("capture.certificates (rule B's exact mean/remainder split and the nonnegative coefficient of each "
+             "first-update residual tangent)"),
+    statement="Mean centering gives the exact rank-one split, and descent makes a residual projection nonnegative.",
+    terms=(),
+    lean_identity="""
+(∀ (m n N : ℕ) (g : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ),
+  let b := fun i => (N : ℝ)⁻¹ * ∑ s, g s i
+  let mu := fun j => (N : ℝ)⁻¹ * ∑ s, x s j
+  let Y := fun i j => ∑ s, g s i * x s j
+  let R := fun i j => Y i j - N * b i * mu j
+  ∀ i j, Y i j = N * b i * mu j + R i j) ∧
+∀ (r : ℕ) (residual tangent : Fin r → ℝ), 0 < ∑ i, residual i ^ 2 →
+  0 ≤ ∑ i, residual i * tangent i →
+  0 ≤ (∑ i, residual i * tangent i) / ∑ i, residual i ^ 2
 """,
 )
 
@@ -95,6 +114,7 @@ def ledger(mu: float) -> float:
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND)
+CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND,
+                            STRUCTURAL_WITNESSES)
 
 __all__ = claim_exports(globals())

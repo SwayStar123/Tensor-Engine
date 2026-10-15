@@ -234,8 +234,10 @@ Statement review (what each says; what it does not):
   `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
   eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; that the first-update tangents J U (a
   nonlinear map of the residual, with ⟨r, J U⟩ ≥ 0 by descent) behave like a PSD kernel with bounded condition number
-  is the stated `capture.DEPTH_CONE`. The engine prints the frame and descent constants in its certificates; no
-  coefficient depends on them. Open: rule B's mean-gradient witness, a population frame gap from the graph.
+  still requires `capture.DEPTH_CONE_GEOMETRY` and `capture.DEPTH_RESIDUAL_SHARE`. The exact rule-B mean/remainder
+  split and each first-update residual projection's nonnegative coefficient are proved by
+  `capture_structural_witnesses`; their quantitative data bounds remain stated. The engine prints the frame and
+  descent constants in its certificates; no coefficient depends on them. Open: a population frame gap from the graph.
 
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)

@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
+  branch-minus-stream law. Rule B now derives its exact mean/remainder split and input mean-energy share; depth
+  residual placement and first-update nonnegative projection are derived. Remaining data premises are narrower.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

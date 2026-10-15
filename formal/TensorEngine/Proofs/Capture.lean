@@ -233,6 +233,15 @@ theorem orthogonalise_descent {m n : ℕ} (k : ℕ) (eps : ℝ) (heps : 0 ≤ ep
 
 end Capture
 
+theorem capture_structural_witnesses_identity_holds : capture_structural_witnesses_identity := by
+  constructor
+  · intro m n N g x
+    dsimp
+    intro i j
+    ring
+  · intro r residual tangent hr hdescent
+    exact div_nonneg hdescent hr.le
+
 theorem capture_frame_identity_holds : capture_frame_identity := by
   intro m n N k eps γ g x heps
   refine ⟨fun u => ⟨by simpa using Capture.orthogonalise_quad_ge k eps heps g u, ?_⟩, fun hrow => ?_⟩
