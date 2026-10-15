@@ -689,6 +689,8 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
                                       gradients) -> None:
     """Compare gradients with relative, global and cancellation roundoff bounds."""
+    gradients = {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                 for key, value in gradients.items()}
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -1643,11 +1645,12 @@ class _Builder:
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
             if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm is not supported")
-            if any(b.sparse for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding sparse gradients are not supported")
-            if len({(b.padding_idx, b.scale_grad_by_freq) for b in builds}) != 1:
+                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
+            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
+            if mod.sparse and mod.scale_grad_by_freq:
+                raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
             ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
             self.traced.integer_inputs[ids.name] = n.args[0].name
@@ -2070,13 +2073,14 @@ class _Builder:
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
             if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm is not supported")
+                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
             if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
                 raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if any(sparse):
-                raise FrontendError(f"{n1.name}: F.embedding sparse gradients are not supported")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1:
+            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
+            if sparse[0] and scale_by_freq[0]:
+                raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
             self.traced.integer_inputs[encoded.name] = n1.args[0].name
@@ -2634,6 +2638,7 @@ class _Builder:
         if not (isinstance(w, Value) and w.kind == "param"):
             raise FrontendError(f"{n.name}: lerp weight must be a parameter")
         a, b = self.materialize_virtual_broadcast(n, a, b)
+        self.traced.parameter_layouts[w.param] = "broadcast"
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
         output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
