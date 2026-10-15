@@ -3,16 +3,15 @@
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qD_moment_calculus.txt`). Relevant to todo P0.10.1 (moment
 propagation through primitives) and P0.7.3 (reuse and coherence).
 
-**Constructed counterexamples (exact; each is a statement about a fixed state of mean, bulk variance and finitely many
-linear spikes).**
+**Counterexamples to a fixed state of mean, bulk variance and finitely many linear spikes (as stated by the source).**
 - **The law matters beyond two moments.** $A=\pm1$ and $B\in\{-\sqrt2,0,\sqrt2\}$ (probabilities $\tfrac14,\tfrac12,\tfrac14$) both have
   mean 0, variance 1. For $F_n(x)=\tfrac1n\sum_i(\mathrm{ReLU}(x_i)-\tfrac12)$: $\mathbb EF_n(A)^2=\tfrac1{4n}$, $\mathbb EF_n(B)^2=(\tfrac{\sqrt2}4-\tfrac12)^2+\tfrac3{8n}$,
   so the RMS exponents are $-\tfrac12$ against 0.
 - **Dependence must be kept.** $(X,X)$ and $(X,-X)$ have equal marginals; a residual add separates them (needs
   cross-tensor provenance / shared source).
-- **A fixed map reads the covariance, not the spectrum.** $C_A=P+\varepsilon Q$, $C_B=Q+\varepsilon P$ have the same spectrum;
-  $W=P$ gives $\tfrac12$ against $\varepsilon/2$ (needs $\mathrm{tr}(WCW^\top)$; the transcription does not define $P,Q$ or the
-  normalisation, presumably complementary projections of equal rank).
+- **A fixed map reads the covariance, not the spectrum.** Two covariances $P+\varepsilon Q$ and $Q+\varepsilon P$ with equal
+  spectrum give different outputs under the map $W=P$ (needs $\mathrm{tr}(WCW^\top)$). The transcription does not define
+  $P,Q$ or the normalisation, so its values ($\tfrac12$ against $\varepsilon/2$) are not reproduced here.
 - **Sign-Adam produces unbounded structure from rank two.** $G_{ij}=i/n-(j+\tfrac12)/n$ has rank $\le2$, yet $\mathrm{sign}(G)$ has $k$
   leading singular values of order $n$ for any fixed $k$ (the kernel $\mathrm{sign}(a_i-b_j)$ is the compact description).
   A fixed spike count cannot close under one Adam step.

@@ -65,7 +65,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gradient joint-law bound (W_v); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
-       softmax-dependent joint law before certifying a row. See the unverified transformer witnesses and conditional coefficients in `adam_feature_learning.md`. Parked 2026-10-10 after four gpt-6-astra rounds
+       softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds
        (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an
        explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
        Calibrate checkpoint `f_hat` against its null on three seeds;
@@ -76,7 +76,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4). SGD target: prove
        B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
-       gap), with error-controlled quadrature past c = 10⁴. External, unverified (`docs/research/adam_feature_learning.md`, transformer section): an analytic SiLU / GELU bracket ≥ 1/16 for SGD and Adam at every c > 0; not yet checked. The Adam target is a different integral (findings
+       gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
@@ -251,7 +251,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           uses share one covariance); the same machinery with stacked uses;
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
-        - external, unverified (`docs/research/moment_calculus.md`): reuse statistics (κ_G, Gram Hadamard form) and tied-readout self-channel exponents; relational state proposed;
+        - see `docs/research/moment_calculus.md` (unverified: reuse statistics, tied-readout self channel);
    4. **Limits along axes other than width.** Every Lean limit is a width limit; round 6 (T1) added depth limits for the
       pre-norm stack (below).
       - Template: width limit at a fixed second axis k, then prove the limit object is Θ(k^e) with e the solver's
@@ -266,7 +266,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
           multi-step): initialisation-dependent losses give κ = Θ(L) after three SGD or Adam steps, so a theorem must
-          restrict to fixed-data terminal losses and prove a drift budget. External, unverified (`hdepth_one_step.md`, ordinary-training section): even a fixed squared-error loss with zero-init residual outputs gives κ = Θ(L) after one SGD step at α = ½; the causal-proxy lemma and a response-energy lower bound stay open. The engine continues to expose whole-channel
+          restrict to fixed-data terminal losses and prove a drift budget. See `hdepth_one_step.md`, ordinary-training section (unverified: a fixed-loss zero-init counterexample). The engine continues to expose whole-channel
           coherence as a stated policy rather than importing the external calculation as a derivation.
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
@@ -285,7 +285,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           prop channel's prefix bound and O(1) own-change depth sums, both still hypotheses): prove them for gradient
           histories. No depth-independent finite-width all-prefix constant exists on an unbounded depth sequence (external, unverified,
           `docs/research/attention_prefix_bound.md`); target the fixed-prefix expectation through the
-          martingale-decoupling certificate (open step: a causal-proxy estimate); the open lemma is stated in `hdepth_one_step.md` (ordinary-training section, unverified); a finite-horizon $K_\delta(L)$ bound is a
+          martingale-decoupling certificate (open step: a causal-proxy estimate); lemma in `hdepth_one_step.md` (unverified); a finite-horizon $K_\delta(L)$ bound is a
           separate possible target. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
           sign-symmetric init-map case, and the fixed-rank obstruction. Existing measurements are finite-range evidence
           only (findings 2026-10-14); add a preregistered slope test with uncertainty and held-out depths. Cross-type
@@ -536,7 +536,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
-       Moment propagation (means / covariances) through primitives is open; an external, unverified result (`docs/research/moment_calculus.md`) shows a fixed mean / bulk / spike state cannot close; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
+       Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
        Parked 2026-10-11 after eight rounds (branch `w-nondeg`, not merged). Missing: region-wise change scales through
@@ -592,7 +592,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets). External, unverified (`adam_clock_rule.md`, last section): joint-transition compiler with explicit `NO_JOINT_DRIFT_DIFFUSION_SCALING` output and a measurement protocol.
+       second-moment forcing across budgets). See `adam_clock_rule.md`, last section (unverified).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -646,7 +646,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        |Z_t − Z_0|, |v_t − v_0| ≤ η Σ_s C_s; (L3) the large-Z_0 readout momentum term η Σ_(r<t) β₁^(t−r) λ_r p_r²/d_r ≥
        η β₁^(t−1)|θ_0|; (L4) the explicit box event. β₁ = 0 needs its own statement (incremental movement vanishes
        when θ_t = 0). TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
-       (`docs/papers/tp4b.md` 9a). External, unverified (`adam_feature_learning.md`, transformer section): no uniform temporal floor, E_t/E_1 → 0 at rate β₁^(2(t−1)); restoring conditions listed. For the six-input batch counterexample, prove the conjectured population cancellation
+       (`docs/papers/tp4b.md` 9a). See `adam_feature_learning.md`, transformer section (unverified: no uniform temporal floor). For the six-input batch counterexample, prove the conjectured population cancellation
        as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
        proves neither a rate nor that invariant.
     - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
@@ -688,7 +688,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k (3/3 seeds) and the best levels sit 1.4-2x
      above DoG's (T6's direction is wrong). Next, before any default change: (a) 32k at d_model 128 and a second
      width/depth at 2k-16k, 3 seeds, with neighbouring arms and a fixed r = 8 report; (b) a theory for the faster decay from a higher level (the model has
-     the level's direction wrong and γ rising with T, measured falling). External, unverified (`adam_clock_rule.md`, last section): cooldown-endpoint exponents 0.55 / 0.42 / 0.36 / 0.32 for r = 0..3 and anytime-vs-horizon caveats.
+     the level's direction wrong and γ rising with T, measured falling). See `adam_clock_rule.md`, last section (unverified).
    - New (T6) (items 1-2 run 2026-10-06, see above):
      1. GPU: level sweep (η0 × 0.5, 0.7, 1, 1.4) times α ∈ {1/3, 1/2}, T up to 32k (predictions P1, P2 in the findings
         entry): the cheapest experiment that separates "level" from the other causes;
@@ -788,7 +788,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     target group's conditional optimum and, from matched increments, its drift and the drift / own-noise covariance
     (marginal q/r alone does not set the gain). Tracking predicts the frozen-arm optimum is about an order of magnitude
     lower; if it is not, tracking is not the explanation. Then: per-group geometry estimation plus a test of whether
-    covariance-aware adaptation or transport closes the gap, under one shared schedule. External, unverified (`per_group_constants.md`, last section): a causal quadratic-replay estimator with a regret bound on coupled-group quadratics; its check is still the falsification protocol there.
+    covariance-aware adaptation or transport closes the gap, under one shared schedule. See `per_group_constants.md`, last section (unverified: causal quadratic replay).
 
 ## P2 — connect to reality
 

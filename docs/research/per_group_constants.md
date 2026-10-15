@@ -73,8 +73,7 @@ covariance-aware adaptation or transport closes the gap in feature-learning nets
 in the Gaussian-location construction).
 
 ## Online constants by causal quadratic replay (external, gpt-pro 2026-10-15, unverified)
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15f:staged/results/qE_lr_free_constants.txt`). The source also wrote
-`quadratic_constant_checks.py` (not in the repo). Not a cheap optimizer: it needs virtual states and a joint candidate grid.
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15f:staged/results/qE_lr_free_constants.txt`). Causal replay needs virtual states over a joint candidate grid.
 
 **Proved by the source (additive-noise quadratics $f=(x-m_t)^\top H(x-m_t)/2$, $x^+=x-s_tD(c)g$, moving optimum
 $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
@@ -107,9 +106,3 @@ $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
 **Refuted or limiting examples (constructed).** One global scalar can be arbitrarily worse than per-group constants (two
 groups, ratio $\Theta(\varepsilon^{-1/2})$); dropping $C$ misses exact cancellation ($v=-a_0\xi$ has zero innovation risk at
 $a_0$); on-policy statistics need not identify the counterfactual response ($v(a)=(-a+F(a))\xi$).
-
-**Source's own checks (unverified; its script is not here).** Replay discrepancy $2.2\times10^{-16}$; covariance recurrence 0.04909
-against Monte Carlo 0.04913; cross-fit $C=-0.5$ gives $-0.49966$ against $-0.70199$ with one audit; $Q=0.25$ gives
-0.24827 against naive 0.65274; the global scalar is 500x worse at $\varepsilon=10^{-6}$. Proposed falsification: two scalar
-groups, unit Hessians, fixed clock, prescribed $(\xi,v)$ law, joint replay against $C$ deleted against best global scalar
-against the exact grid oracle; then 32 to 128 power-law modes with coupling.

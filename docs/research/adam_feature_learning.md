@@ -28,7 +28,6 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
 
 ## Transformer coefficients and the every-step floor (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qB_transformer_coefficients.txt`).
-$q_0=\varphi(2)$ below is as written in the source ($\varphi$ presumably the standard normal density; not re-derived).
 
 **Proved (source's statements).**
 - **Smooth readout bracket.** $f=F'$ with $F$ = SiLU or exact GELU: $f(-x)=1-f(x)$, global $-\tfrac16\le f\le\tfrac76$. For any
@@ -42,7 +41,7 @@ $q_0=\varphi(2)$ below is as written in the source ($\varphi$ presumably the sta
   radial Jacobian is $\epsilon_N/r^3$ (zero at $\epsilon_N=0$).
 - **Two-step zeros.** Adam, $\ell=\theta^2/2$, $\theta_0=a$, $\eta=(1+\beta_1)(a+\epsilon)$: $\theta_1=-\beta_1a$, $\hat m_2=0$.
   SGD mean-field two-layer ReLU at $\eta=1/y$, $y=\tfrac34+\tfrac1{2\pi}$: $f_1=y$ exactly and second-step gradients vanish,
-  $E_2=0$ with $E_1\ge q_0^2>0$.
+  $E_2=0$ with $E_1>0$.
 - **No uniform temporal floor under Adam.** A Gaussian two-layer example (any $0<\beta_1,\beta_2<1$, $\eta,\epsilon>0$; a
   hinge-type loss $(r_*-f)_+^2/(2r_*)$ that goes flat after step 1) has $E_t>0$ at every $t$ but
   $E_t/E_1\le C\beta_1^{2(t-1)}\to0$, $E_t$ the mean-square feature movement. This refines the every-finite-$t$ positivity
@@ -53,7 +52,7 @@ $q_0=\varphi(2)$ below is as written in the source ($\varphi$ presumably the sta
   $\mathrm{dist}^2(R_{tt},\mathrm{span}\,R_{t,<t})\ge\nu_*E_1$ gives $E_t\ge(1-\beta_1)^2\nu_*E_1$.
 - **Tested-use coefficients** of attention (hypothesis: the empirical input-coordinate law converges to $N(0,S)$ given
   limiting globals $H$, with $b$ $H$-measurable): SGD action $\chi_k=(Sb)_k$, Adam action $\chi_k/\sqrt\omega\cdot m(\epsilon/\sqrt\omega)$,
-  $\omega=b^\top Sb$, $m(r)=\mathbb EZ^2/(|Z|+r)\ge2q_0/(2+r)$. The squared coefficient is positive iff
+  $\omega=b^\top Sb$, $m(r)=\mathbb EZ^2/(|Z|+r)\ge c_0/(2+r)$ for an explicit Gaussian constant $c_0>0$. The squared coefficient is positive iff
   $P(\omega>0,\chi_k\ne0)>0$; event bounds follow. Without that Gaussian hypothesis (fixed-head attention keeps non-Gaussian
   globals) the conditional laws and margins are open for an arbitrary transformer.
 - Softmax contrast: $|z|\le H$ gives $\|C(p)a\|\ge e^{-2H}v_*/K$. For $S=I$, $\epsilon=0$ the value-gradient coefficient is
