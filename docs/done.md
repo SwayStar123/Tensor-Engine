@@ -1,4 +1,8 @@
 # Done
+- **P0.7.4 propagation split (2026-10-16).** Init-map and grown-map channels have distinct assumptions and complete
+  witness provenance; two-seed checks distinguish coherent zero-init grown terms from a Gaussian-init control. The
+  external one-input, one-SGD-step prefix bound remains unverified, and general gradient histories remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
