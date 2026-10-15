@@ -129,4 +129,20 @@ def activation_derivative_sups_identity : Prop :=
     (∀ x : ℝ, |Ops.geluVjp 1 x| ≤ ((5 : ℝ) / 4)) ∧
     (∀ x y : ℝ, |Ops.geluVjp 1 x - Ops.geluVjp 1 y| ≤ ((4 : ℝ) / 5) * |x - y|))
 
+/-- For every real shift coefficient c and all centred Gaussian variances, including zero, the nested expectation of the executed SiLU derivative D(s) D(s-c D(s)u) is at least 1/16.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): lower bound for the hidden-update readout under executed SiLU. -/
+def smooth_readout_bracket_silu_identity : Prop :=
+  ∀ c : ℝ, ∀ σ τ : NNReal,
+    ((1 : ℝ) / 16) ≤ ∫ p : ℝ × ℝ, Ops.siluVjp 1 p.1 *
+      Ops.siluVjp 1 (p.1 - c * Ops.siluVjp 1 p.1 * p.2)
+      ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)
+
+/-- For every real shift coefficient c and all centred Gaussian variances, including zero, the nested expectation of the executed exact-GELU derivative D(s) D(s-c D(s)u) is at least 1/16.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): lower bound for the hidden-update readout under executed exact GELU. -/
+def smooth_readout_bracket_gelu_identity : Prop :=
+  ∀ c : ℝ, ∀ σ τ : NNReal,
+    ((1 : ℝ) / 16) ≤ ∫ p : ℝ × ℝ, Ops.geluVjp 1 p.1 *
+      Ops.geluVjp 1 (p.1 - c * Ops.geluVjp 1 p.1 * p.2)
+      ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)
+
 end TensorEngine
