@@ -654,6 +654,51 @@ lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n →
   refine ⟨x', y', hx', hy', ?_⟩
   simpa only [y', s] using scaling_cols ε A x' y C hC
 
+/-- The row half of a round preserves a uniform left-potential ratio.  This is
+    the numeric companion to the first half of `row_col_scaling`. -/
+lemma row_step_potential_ratio {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (ε m ρ : ℝ) (hA : ∀ i j, 0 < A i j) (hx : ∀ i, 0 < x i)
+    (hy : ∀ j, 0 < y j) (hε : 0 ≤ ε) (hm : 0 < m)
+    (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hrows : ∀ i, m ≤ ∑ j, B i j) (hρ : 0 ≤ ρ)
+    (hcross : ∀ i k j, A k j ≤ ρ * A i j) :
+    ∀ i k, x i / (∑ j, B i j + ε) ≤
+      ρ * (1 + ε / m) * (x k / (∑ j, B k j + ε)) := by
+  let b : Fin n → ℝ := fun i => ∑ j, A i j * y j
+  have hb : ∀ i, 0 < b i := fun i =>
+    Finset.sum_pos (fun j _ => mul_pos (hA i j) (hy j)) ⟨i, Finset.mem_univ i⟩
+  have hr : ∀ i, ∑ j, B i j = x i * b i := by
+    intro i
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun j _ => by rw [hB i j]; ring
+  have hbratio : ∀ i k, b k ≤ ρ * b i :=
+    weighted_row_ratio A y ρ (fun j => (hy j).le) hcross
+  intro i k
+  exact row_ratio hε hm hρ (hx i) (hx k) (hb i) (hb k) (hrows i) (hrows k)
+    (hr i) (hr k) (hbratio i k)
+
+/-- The column half of a round preserves a uniform right-potential ratio. -/
+lemma col_step_potential_ratio {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (ε m ρ : ℝ) (hA : ∀ i j, 0 < A i j) (hx : ∀ i, 0 < x i)
+    (hy : ∀ j, 0 < y j) (hε : 0 ≤ ε) (hm : 0 < m)
+    (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hcols : ∀ j, m ≤ ∑ i, B i j) (hρ : 0 ≤ ρ)
+    (hwithin : ∀ i j l, A i l ≤ ρ * A i j) :
+    ∀ j l, y j / (∑ i, B i j + ε) ≤
+      ρ * (1 + ε / m) * (y l / (∑ i, B i l + ε)) := by
+  let b : Fin n → ℝ := fun j => ∑ i, x i * A i j
+  have hb : ∀ j, 0 < b j := fun j =>
+    Finset.sum_pos (fun i _ => mul_pos (hx i) (hA i j)) ⟨j, Finset.mem_univ j⟩
+  have hs : ∀ j, ∑ i, B i j = y j * b j := by
+    intro j
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by rw [hB i j]; ring
+  have hbratio : ∀ j l, b l ≤ ρ * b j :=
+    weighted_col_ratio A x ρ (fun i => (hx i).le) hwithin
+  intro j l
+  exact col_ratio hε hm hρ (hy j) (hy l) (hb j) (hb l) (hcols j) (hcols l)
+    (hs j) (hs l) (hbratio j l)
+
 /- Remaining iteration-uniform proof: show that `row_col_scaling`'s witnesses satisfy the numeric fields using
 `row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
@@ -977,3 +1022,5 @@ end TensorEngine
 #print axioms TensorEngine.initial_cols_row_floor
 #print axioms TensorEngine.initial_cols_invariant
 #print axioms TensorEngine.row_col_scaling
+#print axioms TensorEngine.row_step_potential_ratio
+#print axioms TensorEngine.col_step_potential_ratio

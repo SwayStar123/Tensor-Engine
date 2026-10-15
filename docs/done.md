@@ -1,4 +1,7 @@
 # Done
+- **Executed Sinkhorn round ratios, partial (2026-10-15).** Lean derives the updated left and right potential-ratio
+  bounds from kernel ratios and the incoming normalization-mass floor; mass-floor preservation and iteration remain open.
+
 - **Executed Sinkhorn initial state (2026-10-15).** Lean packages the first column normalization's positive diagonal
   potentials, ratio bounds, and uniform row-mass floor into the invariant used by later rounds.
 
