@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
+
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -133,7 +135,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-14)
+## Current beliefs (summary; updated 2026-10-15)
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -151,10 +153,14 @@ The α = ½ trained-transformer theorem is conditional on prefix and own-channel
 gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
-Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined.
-When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
-co-scaled response data do not determine them.
+Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
+normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
+$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
+covariance scalings are distinct inputs to the same
+matching equations; co-scaled response data do not determine them.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian

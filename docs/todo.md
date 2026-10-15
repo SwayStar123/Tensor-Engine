@@ -588,7 +588,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
        these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
        one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
-       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
+       cumulants. Prove the decoupled-decay product limit under explicit positive coefficient and schedule-mass
+       hypotheses, including the vanishing, finite-positive, and divergent log-shrinkage regimes. Replaces the
+       current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets).
@@ -650,8 +652,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
+    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
+      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
+      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
+      then consume stated response data in the engine (the implemented rules still assume fixed beta).
 
 12. **Test runtime follow-up.** Reduce the sampled-walk and uncached rulecheck corpus costs (no caching of mutable
     objects); re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch
