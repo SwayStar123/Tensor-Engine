@@ -644,7 +644,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        scalar Adam steps on H_s = θ_s v_(s−1) φ'(Z_(s−1)), second moments included); (L2) the drift bound
        |Z_t − Z_0|, |v_t − v_0| ≤ η Σ_s C_s; (L3) the large-Z_0 readout momentum term η Σ_(r<t) β₁^(t−r) λ_r p_r²/d_r ≥
        η β₁^(t−1)|θ_0|; (L4) the explicit box event. β₁ = 0 needs its own statement (incremental movement vanishes
-       when θ_t = 0). TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
+       when θ_t = 0). External, unverified (`external/2026-10-15e:staged/results/qB_transformer_coefficients.txt` §3):
+       a flat-loss Gaussian two-layer Adam example has E_t > 0 at every t but E_t/E_1 → 0, so no uniform floor holds
+       without a stated coercivity or persistent-innovation condition. TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
        (`docs/papers/tp4b.md` 9a). For the six-input batch counterexample, prove the conjectured population cancellation
        as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
        proves neither a rate nor that invariant.
