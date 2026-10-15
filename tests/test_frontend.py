@@ -2202,13 +2202,192 @@ class MaskedAttention(nn.Module):
         return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
 
 
-def test_sdpa_softmax_mask_follows_is_causal():
+def test_sdpa_softmax_mask_follows_is_causal_and_fixed_mask():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
-    with pytest.raises(FrontendError, match="attn_mask"):
-        trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    masked = trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    assert masks(masked) == {"causal"}
+
+    class NearCausal(MaskedAttention):
+        def __init__(self, width):
+            super().__init__(width)
+            self.mask[0, 1] = True
+
+    with pytest.raises(FrontendError, match="fixed attention mask has no derivable visible-key scaling law"):
+        trace(NearCausal, TOKENS, (32, 64), {"idx": "BT"})
+
+
+@pytest.mark.parametrize("frontend", ["sdpa", "mha"])
+@pytest.mark.parametrize("growing_window", [False, True])
+@pytest.mark.parametrize("mask_dtype", [torch.bool, torch.float32])
+@pytest.mark.parametrize("visibility", ["full", "causal", "sliding"])
+def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_window, mask_dtype, visibility):
+    if visibility != "sliding" and growing_window:
+        pytest.skip("only sliding visibility has a window")
+
+    def mask_value(allowed, true_means_visible):
+        if mask_dtype == torch.bool:
+            return allowed if true_means_visible else ~allowed
+        return torch.zeros_like(allowed, dtype=mask_dtype).masked_fill(~allowed, float("-inf"))
+
+    class SDPA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.q_proj = nn.Linear(width, width)
+            self.k_proj = nn.Linear(width, width)
+            self.v_proj = nn.Linear(width, width)
+            self.query, self.key = query, key
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            allowed = {"full": torch.ones(query, key, dtype=torch.bool),
+                       "causal": k <= q,
+                       "sliding": (k <= q) & (q - k < window)}[visibility]
+            self.register_buffer("mask", mask_value(allowed, True)[None, None])
+
+        def forward(self, query, memory):
+            q = self.q_proj(query)
+            k = self.k_proj(memory)
+            v = self.v_proj(memory)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class MHA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            self.query, self.key = query, key
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            allowed = {"full": torch.ones(query, key, dtype=torch.bool),
+                       "causal": k <= q,
+                       "sliding": (k <= q) & (q - k < window)}[visibility]
+            self.register_buffer("mask", mask_value(allowed, False))
+
+        def forward(self, query, memory):
+            return self.attn(query, memory, memory, attn_mask=self.mask, need_weights=False)[0]
+
+    model_type = SDPA if frontend == "sdpa" else MHA
+    width = lambda model: model.q_proj.in_features if frontend == "sdpa" else model.attn.embed_dim  # noqa: E731
+    example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
+                             torch.randn(2, model.key, width(model)))
+    axes = {"width": (8, 16), "query": (6, 12), "key": (8, 16)}
+    if growing_window:
+        axes["window"] = (2, 4)
+        build = model_type
+    else:
+        build = lambda width, query, key: model_type(width, query, key, 2)
+    traced = trace(build, example, widths=None, axes=axes,
+                   layouts={"query": "BTF", "memory": "BTF"})
+
+    expected_keys = (Mono.of(window=1) if growing_window else
+                     Mono.of(key=1) if visibility in ("full", "causal") else Mono())
+    ops = {kind: next(op for op in traced.graph.ops if op.kind == kind)
+           for kind in ("contract", "softmax", "attend")}
+    if visibility == "sliding":
+        ops["keymask"] = next(op for op in traced.graph.ops if op.kind == "keymask")
+    for kind in ops:
+        assert ops[kind].attrs["keys"] == expected_keys
+    assert ops["softmax"].attrs["mask"] == ("causal" if visibility == "causal" else "none")
+    if visibility == "sliding":
+        count = ops["keymask"].attrs["count"]
+        assert count.size == expected_keys if growing_window else count == 2
+    if frontend == "sdpa":
+        coefficients = derive(traced.graph)
+        assert coefficients.forward[ops["softmax"].output.name] == -expected_keys
+        assert coefficients.grad[ops["contract"].output.name].get("window") == -expected_keys.get("window")
+        assert coefficients.forward[ops["attend"].output.name].get("window") == -expected_keys.get("window") / 2
+
+    configs = [{"width": 8, "query": 6, "key": 8},
+               {"width": 16, "query": 12, "key": 16}]
+    if growing_window:
+        configs[0]["window"], configs[1]["window"] = 2, 4
+    for config in configs:
+        model = build(**config)
+        inputs = example(model)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
+
+
+def test_attention_masks_reject_missing_rules_precisely():
+    class Mask(nn.Module):
+        def __init__(self, width, kind):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+            if kind == "irregular":
+                value = torch.eye(5, dtype=torch.bool)
+                value[0, 1] = True
+            elif kind == "bias":
+                value = torch.arange(25, dtype=torch.float32).reshape(5, 5) / 25
+            else:
+                value = None
+            if value is not None:
+                self.register_buffer("mask", value)
+            self.kind = kind
+
+        def forward(self, x):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class RuntimeMask(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+
+        def forward(self, x, mask):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+
+    example = lambda m: (torch.randn(2, 5, m.proj.in_features),)  # noqa: E731
+    with pytest.raises(FrontendError, match="fixed attention mask has no derivable visible-key scaling law"):
+        trace(lambda width: Mask(width, "irregular"), example, (8, 16), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="finite additive attention bias needs a fixed-table score rule"):
+        trace(lambda width: Mask(width, "bias"), example, (8, 16), {"x": "BTF"})
+    runtime_example = lambda m: (*example(m), torch.ones(5, 5, dtype=torch.bool))  # noqa: E731
+    with pytest.raises(FrontendError, match="runtime attention mask needs a visible-count law"):
+        trace(RuntimeMask, runtime_example, (8, 16), {"x": "BTF", "mask": "TT"})
+
+
+def test_rectangular_causal_attention_executes_with_shared_scaling_law():
+    class Rectangular(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.width = width
+            self.length = length
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+    example = lambda m: (torch.randn(2, 3 * m.length, m.width),  # noqa: E731
+                         torch.randn(2, 5 * m.length, m.width),
+                         torch.randn(2, 5 * m.length, m.width))
+    traced = trace(Rectangular, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={name: "BTF" for name in ("q", "k", "v")})
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["mask"] == "causal"
+    assert softmax.attrs["keys"] == Mono.of(length=1)
+    for config in ({"width": 8, "length": 1}, {"width": 16, "length": 2}):
+        model = Rectangular(**config)
+        inputs = example(model)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
+
+    class Independent(Rectangular):
+        def __init__(self, width, query, key):
+            super().__init__(width, 1)
+            self.query = query
+            self.key = key
+
+    independent = lambda m: (torch.randn(2, m.query, m.width),  # noqa: E731
+                             torch.randn(2, m.key, m.width), torch.randn(2, m.key, m.width))
+    with pytest.raises(FrontendError, match="independently scaling query and key lengths"):
+        trace(Independent, independent, widths=None,
+              axes={"width": (8, 16), "query": (3, 6), "key": (5, 20)},
+              layouts={name: "BTF" for name in ("q", "k", "v")})
 
 
 class ManualAttention(nn.Module):

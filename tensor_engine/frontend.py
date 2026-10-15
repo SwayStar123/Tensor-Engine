@@ -137,7 +137,11 @@ def canonical_extent(extent):
     return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
 
 
-def finite_key_count(query_axis: Axis, key_axis: Axis, causal: bool = False):
+CAUSAL_RECTANGULAR = ("causal attention with a key extent different from the query extent (independently scaling "
+                      "query and key lengths) needs a rectangular visible-count rule")
+
+
+def finite_key_count(query_axis: Axis, key_axis: Axis):
     """The key positions' count expression when their extent differs from the queries' (cross-attention, appended
     positions), else None: the keys are the queries' positions."""
     if key_axis.runtime_position is None and query_axis.runtime_position is not None:
@@ -146,9 +150,6 @@ def finite_key_count(query_axis: Axis, key_axis: Axis, causal: bool = False):
     key = canonical_extent(key_axis.runtime_position)
     if key == canonical_extent(query_axis.runtime_position):
         return None
-    if causal:
-        raise FrontendError("causal attention with a key extent different from the query extent needs a "
-                            "rectangular visible-count rule")
     return key
 
 
@@ -1857,20 +1858,85 @@ class _Builder:
             return self.flatten(n, x, mod.start_dim, mod.end_dim)
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
-    def attention(self, n, q, k, v, over, axes, scales, *, causal, dropout, training, prefix,
+    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
                   output_name, attention_layout, query_axis, key_axis):
         """Compose attention once for module and functional frontends. A key position extent that differs from
-        the query's (cross-attention) is the finite key count."""
-        count = finite_key_count(query_axis, key_axis, causal)
-        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales),
+        the query's (cross-attention, appended positions) is the finite key count."""
+        count = finite_key_count(query_axis, key_axis)
+        if count is not None and mask != "none":
+            if keys == ONE:
+                raise FrontendError(f"{n.name}: " + (CAUSAL_RECTANGULAR if mask == "causal" else
+                                                     "a sliding-window mask over a fixed key extent different from "
+                                                     "the query extent has no visible-count rule"))
+            count = None        # query and key lengths share one scaling law: the key exponent is all there is
+        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  key_count=count)
         scores.producer.attrs["base_factor"] = float(scales[0])
-        probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none", key_count=count)
+        if mask == "window":
+            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
+            mask = "none"
+            keys = None
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
+
+    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible):
+        """Classify a fixed attention mask by its executed values in every build."""
+        if value is None:
+            return "none", None
+        if isinstance(value, fx.Node) and self.val(value).kind != "const":
+            raise FrontendError(f"{n.name}: runtime attention mask needs a visible-count law and exact "
+                                "broadcast-gradient rule")
+        masks = [record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
+        modes, counts = [], []
+        for mask, queries, keys in zip(masks, query_sizes, key_sizes):
+            if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
+                raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
+            if not (mask.shape[-2] in (1, queries) and mask.shape[-1] in (1, keys)):
+                raise FrontendError(f"{n.name}: attention mask shape {tuple(mask.shape)} is not broadcastable to "
+                                    f"({queries}, {keys})")
+            if mask.dtype == torch.bool:
+                visible = mask if true_means_visible else ~mask
+            elif mask.is_floating_point():
+                if torch.all((mask == 0) | (mask == float("-inf"))):
+                    visible = mask == 0
+                elif torch.isfinite(mask).all():
+                    raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
+                else:
+                    raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf")
+            else:
+                raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
+            visible = visible.expand(*visible.shape[:-2], queries, keys)
+            flat = visible.reshape(-1, queries, keys)
+            if not torch.all(flat == flat[0]):
+                raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
+                                    "its visible-key scaling law is not derivable")
+            visible = flat[0]
+            if visible.all():
+                modes.append("none")
+                counts.append(None)
+                continue
+            causal = torch.ones(queries, keys, dtype=torch.bool, device=visible.device).tril()
+            if torch.equal(visible, causal):
+                modes.append("causal")
+                counts.append(None)
+                continue
+            window = next((width for width in range(1, keys + 1)
+                           if torch.equal(visible, causal & (torch.arange(queries, device=visible.device)[:, None]
+                                                            - torch.arange(keys, device=visible.device)[None, :]
+                                                            < width))), None)
+            if window is None:
+                raise FrontendError(f"{n.name}: fixed attention mask has no derivable visible-key scaling law")
+            modes.append("window")
+            counts.append(window)
+        if len(set(modes)) != 1:
+            raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
+        if modes[0] != "window":
+            return modes[0], None
+        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -1890,20 +1956,7 @@ class _Builder:
                                 "its visible-key scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
-        if attn_mask is not None:
-            masks = [r[attn_mask.name] if isinstance(attn_mask, fx.Node) else attn_mask for r in self.records]
-            def causal_mask(mask):
-                if not isinstance(mask, torch.Tensor) or mask.ndim != 2 or mask.shape[0] != mask.shape[1]:
-                    return False
-                forbidden = torch.ones_like(mask, dtype=torch.bool).triu(1)
-                if mask.dtype == torch.bool:
-                    return torch.equal(mask, forbidden)
-                return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
-            if not causal or not all(causal_mask(mask) for mask in masks):
-                raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-            if (mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn):
-                raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask with appended key/value positions "
-                                    "requires rectangular mask semantics")
+        appended = mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn
         if (mod.bias_k is None) != (mod.bias_v is None):
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
         inputs = [self.val(node) for node in n.args[:3]]
@@ -1917,6 +1970,20 @@ class _Builder:
                             [value.axes[1], value.axes[0], *value.axes[2:]])
                       for value, label in zip(inputs, "qkv")]
         x, key, value = inputs
+        query_sizes = self.sizes(n.args[0], 1 if mod.batch_first else 0)
+        key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
+        if causal and self.factor(*query_sizes) != self.factor(*key_sizes):
+            raise FrontendError(f"{n.target}: {CAUSAL_RECTANGULAR}")
+        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                               true_means_visible=False)
+        if appended and attn_mask is not None:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask with appended key/value positions "
+                                "requires rectangular mask semantics")
+        if causal:
+            if mask not in ("none", "causal"):
+                raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
+            mask = "causal"
+        keys = self.factor(*key_sizes)
         model_dim = x.axes[-1].dim
         separate = mod.in_proj_weight is None
         if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
@@ -1978,7 +2045,7 @@ class _Builder:
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
-            causal=causal, dropout=[m[n.target].dropout for m in self.modules],
+            mask=mask, mask_count=mask_count, keys=keys, dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
             output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
@@ -2820,23 +2887,31 @@ class _Builder:
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
-        """F.scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal, scale): a scaled
-        contraction, a softmax (causal iff is_causal) and an attend. An explicit attn_mask is not modelled."""
+        """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
         q, k, v = [self.canonical_operand(n, value, f"_operand{i}_canonical")
                    for i, value in enumerate(args[:3])]
 
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
-        if arg("attn_mask", 3) is not None:
-            raise FrontendError(f"{n.name}: scaled_dot_product_attention with an attn_mask is not supported")
+        query_sizes = self.sizes(n.args[0], -2)
+        key_sizes = self.sizes(n.args[1], -2)
+        causal = bool(arg("is_causal", 5, False))
+        if causal and self.factor(*query_sizes) != self.factor(*key_sizes):
+            raise FrontendError(f"{n.name}: {CAUSAL_RECTANGULAR}")
+        mask, mask_count = self.attention_mask(n, arg("attn_mask", 3), query_sizes, key_sizes,
+                                               true_means_visible=True)
+        if causal:
+            if mask != "none":
+                raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")
+            mask = "causal"
         heads = self.sizes(n.args[0], -1)
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                                     causal=bool(arg("is_causal", 5, False)), dropout=rates,
+                                     mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(q),
                                      key_axis=position_axis(k))

@@ -136,9 +136,9 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
 def causal_softmax(scores):
     """Softmax over keys (dim 2), each query attending to itself and earlier positions."""
     import torch
-    positions = scores.shape[1]
-    allowed = torch.ones(positions, positions, dtype=torch.bool, device=scores.device).tril()
-    allowed = allowed.view(1, positions, positions, *([1] * (scores.dim() - 3)))
+    queries, keys = scores.shape[1:3]
+    allowed = torch.ones(queries, keys, dtype=torch.bool, device=scores.device).tril()
+    allowed = allowed.view(1, queries, keys, *([1] * (scores.dim() - 3)))
     return torch.softmax(scores.masked_fill(~allowed, float("-inf")), dim=2)
 
 
