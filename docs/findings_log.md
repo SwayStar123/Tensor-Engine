@@ -10,6 +10,26 @@ mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-
 unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
 not change these rules.
 
+## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
+
+For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
+are $O_p(n^{-1/2})$.  Conditional on $R$, $\|R^Ta_0\|_2=\Theta_p(n^{-1/2})$ gives the required Gaussian small-ball
+bound for the weight-independent cotangent $a_0$.  Writing the coupled gain cotangent as $q=q_0+e$, the operator
+bounds give $\|e\|_2=O_p(n^{-1})$; thresholding at $n^{-4/3}$ proves an $O_p(n^{-1/3})$ sign-flip fraction, not the
+previously claimed $O_p(n^{-1/2})$.  For Gaussian normalized inputs,
+$\|\hat x\|_\infty=O_p(\sqrt{\log n})$, so bounded $W$ and scaled $R$ operators make the resulting hidden-RMS, logit,
+and loss-linearization errors $O_p(\eta n^{-1/6}\sqrt{\log n})$.  Constant gain lr therefore retains the initialized
+$\Theta(\eta)$ scales under the prior nondegeneracy premise, with actual loss descent only for sufficiently small
+$\eta$.
+
+For $W_T=W_0+\Delta W$, $R_T=R_0+\Delta R$, and $a_T=\operatorname{softmax}(R_TW_Th)-e_y$, the exact difference from
+$q_0=W_0^TR_0^Ta_0$ contains $\Delta W^TR_T^Ta_T$ and the corresponding readout and cotangent terms.  The engine's
+finite-step operator sizes bound each only at $O_p(n^{-1/2})$, the order of $q_0$ itself.  Low rank does not control
+this adaptive projection: a rank-one, bounded-operator $\Delta W$ can cancel $q_0$.  Moreover, entrywise Adam does not
+preserve the rank of a batch gradient.  A trained-weight result therefore needs anti-concentration and nonvanishing
+weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
+$R_{ij}=\Theta(n^{-1/2})$ cases remain open.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
