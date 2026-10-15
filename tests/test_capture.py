@@ -314,8 +314,25 @@ def test_persistence_and_depth_obligations():
     assert shared
     assert all(tied.capture[name].depth.outcome is Outcome.UNDETERMINED for name in shared)
     assert all(tied.capture[name].depth.stated == () for name in shared)
+    assert all("syntactic sharing" in tied.capture[name].depth.reason for name in shared)
+    assert all("depth-varying values or Jacobian transport" in tied.capture[name].depth.reason for name in shared)
     assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
     assert all(untied.capture[name].depth.stated == (DEPTH_CONE,) for name in shared)
+
+
+def test_executed_shared_update_counterexample():
+    """Executed summed descent does not imply descent at every tied use."""
+    generator = torch.Generator().manual_seed(3108)
+    gradient = torch.randn(6, 4, generator=generator, dtype=torch.float64)
+    uses = torch.stack((-gradient, 2 * gradient))
+    total = uses.sum(dim=0)
+    shared_update = orthogonalise(total, steps=NEWTON_SCHULZ_STEPS, eps=1e-7)
+    first_alignment = (uses[0] * shared_update).sum()
+    second_alignment = (uses[1] * shared_update).sum()
+    summed_alignment = (total * shared_update).sum()
+    assert torch.equal(total, gradient)
+    assert summed_alignment > 0
+    assert first_alignment < 0 < second_alignment
 
 
 def test_law_lattice():
