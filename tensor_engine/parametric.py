@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import gcd, lcm
 
 from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
-                 _solve_exact)
+                 _solve_exact_many)
 from .exponents import Envelope, Mono
 from itertools import product
 
@@ -15,6 +16,8 @@ Affine = tuple[Fraction, tuple[Fraction, ...]]
 Bound = Affine | Mono | Envelope
 DENOMINATOR = 1000
 TOL = 1e-7
+
+_feasibility_cache: ContextVar[dict | None] = ContextVar("_feasibility_cache", default=None)
 
 
 def _affine_add(left: Affine, right: Affine) -> Affine:
@@ -441,6 +444,18 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
 
 
 def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
+    """Decide affine feasibility, reusing exact-content queries within one exploration."""
+    key = tuple(inequalities)
+    cache = _feasibility_cache.get()
+    if cache is not None and key in cache:
+        return cache[key]
+    result = _strict_feasible_uncached(key)
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
     """Decide affine feasibility with an exactly certified maximum strict margin."""
     dimensions = len(inequalities[0][0]) if inequalities else 0
     margin = dimensions
@@ -724,14 +739,10 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
     if len(basis) != n:
         raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
     symbolic = equations + [(family.rows[index].form, family.rows[index].bound) for index in chosen]
-    solutions = []
-    for coordinate in range(len(family.parameters) + 1):
-        numeric = [(form, bound[0] if coordinate == 0 else bound[1][coordinate - 1])
-                   for form, bound in symbolic]
-        solution = _solve_exact(numeric, list(range(n)))
-        if solution is None:
-            raise ValueError("singular optimal basis")
-        solutions.append(solution)
+    numeric = [(form, (bound[0],) + bound[1]) for form, bound in symbolic]
+    solutions = _solve_exact_many(numeric, list(range(n)))
+    if solutions is None:
+        raise ValueError("singular optimal basis")
     primal = [(solutions[0][variable], tuple(solution[variable] for solution in solutions[1:]))
               for variable in range(n)]
     slacks = []
@@ -967,6 +978,16 @@ def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
 
 def explore(family: ParametricFamily) -> ParametricAtlas:
     """Discover exact regional bases until their guards cover the parameter orthant."""
+    if _feasibility_cache.get() is not None:
+        return _explore(family)
+    token = _feasibility_cache.set({})
+    try:
+        return _explore(family)
+    finally:
+        _feasibility_cache.reset(token)
+
+
+def _explore(family: ParametricFamily) -> ParametricAtlas:
     if _has_symbolic_bounds(family):
         return _explore_symbolic(family)
     if family.disjunctions:

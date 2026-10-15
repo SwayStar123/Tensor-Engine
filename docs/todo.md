@@ -542,8 +542,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        a regional relaxation map and recursively branches only when that map violates a group. Open: replacement of `_couplings`,
        engine integration (Stage C): the 127-variable Adam-with-positions transformer family now explores in 11.7 s.
        Piecewise bounds are now refined lazily at their active pieces rather than by a global arrangement. A prior
-       DeepSeek-V4 integration attempt did not return within four minutes and exceeded 750 MB; integration, exact-content
-       implication caching, and DeepSeek Adam/Muon measurement remain open. Also open: the Lean lemma that a checked atlas covers every
+       Exact-content feasibility/implication caching is done. DeepSeek-V4 remains blocked before integration: the exact
+       family has 1,057 variables, about 2,300 rows and 267 disjunction groups; Adam and Muon each certified only two
+       regional solves before a 120 s exploration cap. Exact affine basis reconstruction dominates (about 54 s selecting
+       independent rows and 52 s eliminating one 1,057-column rational system per region), so sparse incremental exact
+       factorisation remains open. Also open: the Lean lemma that a checked atlas covers every
        nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
        equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
        using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the

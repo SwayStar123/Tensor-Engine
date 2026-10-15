@@ -419,3 +419,28 @@ def test_redundant_tight_rows_reconstruct_the_full_affine_basis():
         primal = certificate_primal(certificate)
         assert primal is not None
         assert primal == (affine(0, 1),) * variables
+
+
+def test_explore_caches_identical_feasibility_queries(monkeypatch):
+    """Split containment and final verification share exact feasibility answers."""
+    import tensor_engine.parametric as parametric
+
+    family = ParametricFamily(
+        ("x",), ("u", "v"),
+        (ParametricRow({0: Fraction(1)}, affine(0, 1, 0)),
+         ParametricRow({0: Fraction(1)}, affine(0, 0, 1))),
+        (), (0,),
+    )
+    original = parametric._strict_feasible_uncached
+    queries = set()
+
+    def unique(inequalities):
+        key = tuple(inequalities)
+        assert key not in queries
+        queries.add(key)
+        return original(inequalities)
+
+    monkeypatch.setattr(parametric, "_strict_feasible_uncached", unique)
+    atlas = explore(family)
+    assert sorted(evaluate(certificate_primal(certificate)[0], (2, 1))
+                  for certificate in atlas.regions if _contains(certificate.region, (2, 1))) == [Fraction(1)]

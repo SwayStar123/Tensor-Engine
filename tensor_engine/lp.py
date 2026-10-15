@@ -111,6 +111,41 @@ def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns
     return solution
 
 
+def _solve_exact_many(equations: list[tuple[dict[int, Fraction], tuple[Fraction, ...]]],
+                      unknowns: list[int]) -> list[dict[int, Fraction]] | None:
+    """Solve one exact coefficient matrix for several right-hand sides."""
+    width = len(equations[0][1]) if equations else 0
+    column = {unknown: i for i, unknown in enumerate(unknowns)}
+    matrix = [[Fraction(0)] * (len(unknowns) + width) for _ in equations]
+    for row, (form, right) in enumerate(equations):
+        for unknown, coefficient in form.items():
+            matrix[row][column[unknown]] += coefficient
+        matrix[row][-width:] = right
+    pivots = []
+    pivot_row = 0
+    for col in range(len(unknowns)):
+        pivot = next((row for row in range(pivot_row, len(matrix)) if matrix[row][col]), None)
+        if pivot is None:
+            continue
+        matrix[pivot_row], matrix[pivot] = matrix[pivot], matrix[pivot_row]
+        scale = matrix[pivot_row][col]
+        matrix[pivot_row] = [value / scale for value in matrix[pivot_row]]
+        for row in range(len(matrix)):
+            if row != pivot_row and matrix[row][col]:
+                scale = matrix[row][col]
+                matrix[row] = [left - scale * right
+                               for left, right in zip(matrix[row], matrix[pivot_row])]
+        pivots.append(col)
+        pivot_row += 1
+    if any(any(values[-width:]) and not any(values[:-width]) for values in matrix):
+        return None
+    solutions = [{unknown: Fraction(0) for unknown in unknowns} for _ in range(width)]
+    for row, col in enumerate(pivots):
+        for coordinate in range(width):
+            solutions[coordinate][unknowns[col]] = matrix[row][-width + coordinate]
+    return solutions
+
+
 def _combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
     result: dict[int, Fraction] = {}
     for r, multiplier in dual.items():

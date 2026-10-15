@@ -1,4 +1,8 @@
 # Done
+
+- **P0.10.1 parametric query reuse (2026-10-15).** One exploration caches exact-content feasibility and implication
+  queries, and reconstructs all affine right-hand sides with one rational elimination. DeepSeek integration remains
+  blocked.
 - **P0.10.1 lazy piecewise bounds (2026-10-15).** Parametric exploration linearises each `Envelope` only at an
   uncovered point and guards that active piece, instead of constructing the global arrangement of every piece pair.
   The verifier independently checks those guards; DeepSeek integration remains open.
