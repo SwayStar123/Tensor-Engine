@@ -82,6 +82,7 @@ INTENTIONAL_RULE_GAPS = {
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
+    "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }

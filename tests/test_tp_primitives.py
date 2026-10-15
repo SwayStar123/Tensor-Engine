@@ -8,6 +8,8 @@ operations (bilinear moments, smooth maps, fixed linear maps, a selection), so t
 backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
+import re
+
 import pytest
 import torch
 
@@ -441,8 +443,20 @@ def test_unfold_limit_rejects():
     from tensor_engine.primitives.unfold import conformance_graph
 
     op = next(op for op in conformance_graph().ops if op.kind == "unfold")
-    with pytest.raises(NotImplementedError, match="sliding-window position covariance"):
-        of(op).limit(op, None, [], 0, "unfold@0")
+    rule = of(op)
+    covariance = "sliding-window position covariance"
+    calls = {
+        "limit": (lambda: rule.limit(op, None, [], 0, "unfold@0"),
+                  f"unfold@0: unfold TP requires {covariance} statistics"),
+        "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
+        "first_step": (lambda: rule.first_step(op, [], None, None),
+                       f"{op.output.name}: unfold requires first-step gradient statistics"),
+        "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
+                              f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
+    }
+    for hook, (call, message) in calls.items():
+        with pytest.raises(NotImplementedError, match=re.escape(message)):
+            call()
 
 
 def test_position_mean_limit():

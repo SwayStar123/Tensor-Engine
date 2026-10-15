@@ -76,6 +76,8 @@ TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
     "transposed convolution is not supported: its effective input/output tap-count fans need rule-model encoding "
     "and rulecheck differential witnesses")
 
+TRANSPOSED_CONVOLUTION_FUNCTIONS = (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)
+
 
 def _spatial_tuple(value, dimensions: int) -> tuple:
     return (value,) * dimensions if isinstance(value, int) else tuple(value)
@@ -1455,8 +1457,8 @@ class _Builder:
         return self.visit_materialized(n1)
 
     def visit_materialized(self, n1):
-        if n1.target in (F.conv_transpose1d, F.conv_transpose2d) or n1.op == "call_module" and isinstance(
-                self.modules[0][n1.target], (nn.ConvTranspose1d, nn.ConvTranspose2d)):
+        if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
+                self.modules[0][n1.target], nn.modules.conv._ConvTransposeNd):
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         physical = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: physical.append(self.values.get(node.name)))
@@ -3053,6 +3055,7 @@ class _Builder:
                 "conv", source, kernel[axis], config["stride"][axis],
                 config["padding"][axis], config["dilation"][axis])
             extents.append(extent)
+
         def fixed_output(axis):
             source = self.sizes(node.args[0], axis + 2)[0]
             return ((source + 2 * config["padding"][axis]
@@ -3062,7 +3065,7 @@ class _Builder:
         position = None if not any(extents) else ("mul", *[
             extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
         gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
-                               {"kind": "spatial", **config})
+                                 {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
         output.producer.attrs["physical_identity"] = True
         self.traced.tensor_nodes[gathered.name] = node.name

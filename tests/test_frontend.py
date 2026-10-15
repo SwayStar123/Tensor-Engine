@@ -2658,20 +2658,25 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
 
 
 @pytest.mark.parametrize("functional", [False, True])
-def test_transposed_convolution_rejects(functional):
+@pytest.mark.parametrize("dimensions", [1, 2, 3])
+def test_transposed_convolution_rejects(functional, dimensions):
+    module = getattr(nn, f"ConvTranspose{dimensions}d")
+    function = getattr(F, f"conv_transpose{dimensions}d")
+
     class Convolution(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.conv = nn.ConvTranspose1d(4, width, 2, stride=2)
+            self.conv = module(4, width, 2, stride=2)
 
         def forward(self, x):
             if functional:
-                return F.conv_transpose1d(x, self.conv.weight, self.conv.bias, stride=2)
+                return function(x, self.conv.weight, self.conv.bias, stride=2)
             return self.conv(x)
 
-    example = lambda model: (torch.randn(2, 4, 3),)  # noqa: E731
+    layout = {1: "BCT", 2: "BCHW", 3: "BCTHW"}[dimensions]
+    example = lambda model: (torch.randn(2, 4, *[3] * dimensions),)  # noqa: E731
     with pytest.raises(FrontendError, match="transposed convolution is not supported"):
-        trace(Convolution, example, (4, 8), {"x": "BCT"})
+        trace(Convolution, example, (4, 8), {"x": layout})
 
 
 @pytest.mark.parametrize("functional", [False, True])
