@@ -7,8 +7,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import gcd, lcm
 
-from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
-                 _solve_exact_many)
+from .lp import Polyhedron, exact_dual, infeasibility_witness, rational_point
 from .exponents import Envelope, Mono
 from itertools import product
 
@@ -597,25 +596,53 @@ def _relative_interior(region: ParameterRegion, dimensions: int) -> tuple[Fracti
     return _parameter_point(inequalities, dimensions)
 
 
-def _extend_row_basis(basis: dict[int, list[Fraction]], form: dict[int, Fraction], n: int) -> bool:
-    """Add a row to an exact echelon basis, returning whether it increased the rank."""
-    row = [form.get(column, Fraction(0)) for column in range(n)]
-    for pivot, existing in basis.items():
-        if row[pivot]:
-            scale = row[pivot]
-            row = [left - scale * right for left, right in zip(row, existing)]
-    pivot = next((column for column, value in enumerate(row) if value), None)
-    if pivot is None:
-        return False
-    scale = row[pivot]
-    row = [value / scale for value in row]
-    for existing in basis.values():
-        if existing[pivot]:
-            factor = existing[pivot]
-            for column in range(n):
-                existing[column] -= factor * row[column]
-    basis[pivot] = row
-    return True
+class _SparseFactorization:
+    """Incremental exact row echelon factorisation with affine right-hand sides."""
+
+    def __init__(self, n: int, k: int, column_weight: dict[int, int]):
+        self.n = n
+        self.k = k
+        self.column_weight = column_weight
+        self.rows: list[tuple[int, dict[int, Fraction], Affine]] = []
+
+    def add(self, form: dict[int, Fraction], right: Affine, *, required: bool = False) -> bool:
+        row = {column: value for column, value in form.items() if value}
+        rhs = right
+        for pivot, existing, existing_rhs in self.rows:
+            factor = row.pop(pivot, Fraction(0))
+            if not factor:
+                continue
+            for column, value in existing.items():
+                if column == pivot:
+                    continue
+                updated = row.get(column, Fraction(0)) - factor * value
+                if updated:
+                    row[column] = updated
+                else:
+                    row.pop(column, None)
+            rhs = _affine_add(rhs, _affine_scale(-factor, existing_rhs))
+        if not row:
+            if required and rhs != _affine_zero(self.k):
+                raise ValueError("dependent required equations have inconsistent affine values")
+            return False
+        pivot = min(row, key=lambda column: (self.column_weight.get(column, 0), column))
+        scale = row[pivot]
+        row = {column: value / scale for column, value in row.items()}
+        rhs = _affine_scale(Fraction(1, 1) / scale, rhs)
+        self.rows.append((pivot, row, rhs))
+        return True
+
+    def solve(self) -> tuple[Affine, ...]:
+        if len(self.rows) != self.n:
+            raise ValueError("factorisation is not square")
+        solution = [_affine_zero(self.k) for _ in range(self.n)]
+        for pivot, row, rhs in reversed(self.rows):
+            value = rhs
+            for column, coefficient in row.items():
+                if column != pivot:
+                    value = _affine_add(value, _affine_scale(-coefficient, solution[column]))
+            solution[pivot] = value
+        return tuple(solution)
 
 
 def _point_in_region(region: ParameterRegion, point: Sequence[Fraction]) -> bool:
@@ -727,24 +754,19 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
         equations.append(({target: Fraction(1)}, value))
     tight = [index for index, (form, bound) in enumerate(rows)
              if sum(value * point[i] for i, value in form.items()) == bound]
-    basis = {}
-    for form, _ in equations:
-        _extend_row_basis(basis, form, n)
-    chosen = []
-    for index in tight:
-        if _extend_row_basis(basis, rows[index][0], n):
-            chosen.append(index)
-        if len(basis) == n:
+    candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
+    column_weight = {column: sum(column in form for form in candidate_forms)
+                     for column in range(n)}
+    factorization = _SparseFactorization(n, len(parameter), column_weight)
+    for form, bound in equations:
+        factorization.add(form, bound, required=True)
+    for index in sorted(tight, key=lambda item: len(rows[item][0])):
+        factorization.add(rows[index][0], family.rows[index].bound)
+        if len(factorization.rows) == n:
             break
-    if len(basis) != n:
+    if len(factorization.rows) != n:
         raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
-    symbolic = equations + [(family.rows[index].form, family.rows[index].bound) for index in chosen]
-    numeric = [(form, (bound[0],) + bound[1]) for form, bound in symbolic]
-    solutions = _solve_exact_many(numeric, list(range(n)))
-    if solutions is None:
-        raise ValueError("singular optimal basis")
-    primal = [(solutions[0][variable], tuple(solution[variable] for solution in solutions[1:]))
-              for variable in range(n)]
+    primal = factorization.solve()
     slacks = []
     for row in family.rows:
         used = _affine_zero(len(parameter))

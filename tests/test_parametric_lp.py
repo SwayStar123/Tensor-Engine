@@ -421,6 +421,24 @@ def test_redundant_tight_rows_reconstruct_the_full_affine_basis():
         assert primal == (affine(0, 1),) * variables
 
 
+def test_sparse_factorization_shares_rank_selection_and_affine_solve():
+    """A sparse dependency chain reconstructs every affine right-hand side exactly."""
+    from tensor_engine.parametric import _SparseFactorization
+
+    factorization = _SparseFactorization(3, 2, {0: 1, 1: 2, 2: 2})
+    assert factorization.add({0: Fraction(1), 1: Fraction(1)}, affine(1, 1, 0))
+    assert factorization.add({1: Fraction(2), 2: Fraction(1)}, affine(2, 0, 1))
+    assert not factorization.add({0: Fraction(2), 1: Fraction(2)}, affine(2, 2, 0))
+    with pytest.raises(ValueError, match="dependent required equations"):
+        factorization.add({0: Fraction(2), 1: Fraction(2)}, affine(2, 0, 0), required=True)
+    assert factorization.add({2: Fraction(1)}, affine(3, 1, 1))
+    assert factorization.solve() == (
+        affine(Fraction(3, 2), Fraction(3, 2), 0),
+        affine(Fraction(-1, 2), Fraction(-1, 2), 0),
+        affine(3, 1, 1),
+    )
+
+
 def test_explore_caches_identical_feasibility_queries(monkeypatch):
     """Split containment and final verification share exact feasibility answers."""
     import tensor_engine.parametric as parametric

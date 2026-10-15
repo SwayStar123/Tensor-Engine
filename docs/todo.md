@@ -541,12 +541,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        certificates. Independent disjunction groups are represented and checked exactly; exploration first certifies
        a regional relaxation map and recursively branches only when that map violates a group. Open: replacement of `_couplings`,
        engine integration (Stage C): the 127-variable Adam-with-positions transformer family now explores in 11.7 s.
-       Piecewise bounds are now refined lazily at their active pieces rather than by a global arrangement. A prior
-       Exact-content feasibility/implication caching is done. DeepSeek-V4 remains blocked before integration: the exact
-       family has 1,057 variables, about 2,300 rows and 267 disjunction groups; Adam and Muon each certified only two
-       regional solves before a 120 s exploration cap. Exact affine basis reconstruction dominates (about 54 s selecting
-       independent rows and 52 s eliminating one 1,057-column rational system per region), so sparse incremental exact
-       factorisation remains open. Also open: the Lean lemma that a checked atlas covers every
+       Piecewise bounds are now refined lazily at their active pieces rather than by a global arrangement.
+       Exact-content feasibility/implication caching and sparse exact regional factorisation are done. The latter keeps
+       rows sparse, orders tight candidates by support, and shares rank selection with all affine right-hand sides.
+       DeepSeek-V4 integration and its atlas measurement remain open. The shipped sampled derivations still take
+       395.49 s together for its Adam and Muon frontier cases on this branch, versus 127.951 s and 56.085 s on the
+       recorded master run, because this factorisation is not yet wired into `_couplings`. An Adam profile attributes
+       160.7 s to the existing propagation sweep before parametric coupling (126.0 s in delta-term construction).
+       Omitting unused auxiliary coordinates also requires a certificate/verifier redesign, because the verifier currently checks a
+       full feasible primal map. Also open: the Lean lemma that a checked atlas covers every
        nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
        equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
        using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the

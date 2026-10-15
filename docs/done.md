@@ -1,5 +1,8 @@
 # Done
 
+- **P0.10.1 sparse regional factorisation (2026-10-15).** One sparsity-ordered exact echelon factorisation now both
+  selects independent tight rows and reconstructs every affine right-hand side; full-map certificates remain in use.
+
 - **P0.10.1 parametric query reuse (2026-10-15).** One exploration caches exact-content feasibility and implication
   queries, and reconstructs all affine right-hand sides with one rational elimination. DeepSeek integration remains
   blocked.
