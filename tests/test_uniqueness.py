@@ -391,15 +391,14 @@ def test_the_residual_multipliers_are_determined_on_depth():
     assert d.undetermined() == [] and d.unmet() == {}
 
 
-def test_the_tied_embeddings_gauge_runs_through_the_frozen_norm_inputs():
+def test_the_tied_embeddings_gauge_survives_exact_norm_inputs():
     """Tied embedding and head: the embedding's scale against the residual multipliers and the head's multiplier is a
-    symmetry of the derivation, but the norms after the stream hold its scale at x*'s (rows built from the previous
-    solve, `Frozen`): exact on every other row."""
+    symmetry of the derivation. The norms after the stream read its exact scale (the single term sigma[embed]), so no
+    row is frozen at the previous solve and the symmetry is exact on every row."""
     a = [a for a in analyses("DeepTiedAdam") if a.call.axis == "width"][0]
     (g,) = [g for g in a.gauge if str(g.pivot) == "sigma[embed]"]
     assert {str(v): c for v, c in g.direction.items()} == {
         "sigma[embed]": -1, "mu[embed]": -1, "alpha[res_attn]": -1, "alpha[res_mlp]": -1, "alpha[unembed]": 1}
-    # Exact-input desiderata now retain their affine input expressions rather than freezing them at x*.
     assert not a.lp.frozen
 
 

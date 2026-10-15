@@ -100,7 +100,9 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
-    assert with_memo.coupled == without_memo.coupled and with_memo.issues == without_memo.issues
+    assert with_memo.coupled == without_memo.coupled
+    assert with_memo.joint_optimality_unchecked == without_memo.joint_optimality_unchecked
+    assert with_memo.issues == without_memo.issues
 
 
 def test_memo_does_not_leak_between_derive_calls_or_failures():
@@ -115,7 +117,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
 
 
 def test_memo_returns_copies():
-    """Callers add entries to the returned solution (`_couplings` adds gradient scales): a memo hit must not see them."""
+    """A caller may add entries to its returned solution; a memo hit must not see them."""
     token = solve._solve_memo.set({})
     try:
         rows = _rows([({A: 1}, 1)])
@@ -202,7 +204,7 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _ = solve._couplings(
+    envelopes, _, _ = solve._couplings(
         SimpleNamespace(params={}), [], (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
         lambda values, weights: SimpleNamespace(params={}),
@@ -217,6 +219,160 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
     envelope = envelopes[("mu", "weight")]
     assert envelope.kind == "min"
     assert set(envelope.terms) == expected
+
+
+def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
+    """An exact component must not overwrite a sampled coupling of the same variable."""
+    from types import SimpleNamespace
+
+    axes = ["a", "b", "c", "d"]
+    variable = Var("mu", "weight")
+    left, right = Var("bound", "left"), Var("bound", "right")
+    rows = [
+        (Affine(Mono.of(a=-1), ((left, F(1)),)), "left <= a"),
+        (Affine(Mono.of(b=-1), ((left, F(1)),)), "left <= b"),
+        (Affine(Mono.of(c=-1), ((right, F(1)),)), "right <= c"),
+        (Affine(Mono.of(d=-1), ((right, F(1)),)), "right <= d"),
+        (Affine(Mono(), ((variable, F(1)), (left, F(-1)), (right, F(-1)))), "mu <= left + right"),
+    ]
+
+    real_explore = solve.explore
+
+    def explore(family, max_regions=None):
+        if family.parameters == ("c", "d"):
+            raise solve.WorkBudgetExceeded(0)
+        return real_explore(family, max_regions=max_regions)
+
+    monkeypatch.setattr(solve, "explore", explore)
+    envelopes, labels, unchecked = solve._couplings(
+        SimpleNamespace(params={}), rows, (), [variable, left, right], [variable, left, right], axes,
+        {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
+                for axis in axes} for item in (variable, left, right)}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
+    assert "(a, b): certified fixed-support atlas" in labels[str(variable)]
+    assert "(c, d): sampled-on-budget:" in labels[str(variable)]
+    assert "budget exhausted after 0 work units" in labels[str(variable)]
+    assert unchecked == []
+
+
+def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
+    """The solve-level result keeps an exact component when another component exhausts its atlas budget."""
+    from types import SimpleNamespace
+
+    from tensor_engine.graph import Param
+
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    variable = Var("mu", "weight")
+    sigma = Var("sigma", "weight")
+    left, right = Var("bound", "left"), Var("bound", "right")
+    rows = [
+        (Affine(Mono.of(a=-1), ((left, F(1)),)), "left <= a"),
+        (Affine(Mono.of(b=-1), ((left, F(1)),)), "left <= b"),
+        (Affine(Mono.of(c=-1), ((right, F(1)),)), "right <= c"),
+        (Affine(Mono.of(d=-1), ((right, F(1)),)), "right <= d"),
+        (Affine(Mono(), ((variable, F(1)), (left, F(-1)), (right, F(-1)))), "mu <= left + right"),
+        (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"),
+        (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0"),
+    ]
+    order = [variable, left, right, sigma]
+    monkeypatch.setattr(solve, "_build", lambda *args: (rows, (), (), (), (), (), ()))
+    monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
+
+    def evaluated(g, scales, assumptions, factors):
+        result = SimpleNamespace(mu=scales["weight"].mu, grad=Mono())
+        return solve.Derivation(g, assumptions, {"weight": result}, {}, {}, {}, {})
+
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    real_explore = solve.explore
+
+    def explore(family, max_regions=None):
+        if family.parameters == ("c", "d"):
+            raise solve.WorkBudgetExceeded(0)
+        return real_explore(family, max_regions=max_regions)
+
+    monkeypatch.setattr(solve, "explore", explore)
+    derivation = solve._solve(
+        graph, solve.Assumptions(desiderata=()), (), {}, set(), {}, {}, frozenset(), couplings=True,
+    )
+
+    rule = derivation.params["weight"].mu
+    assert rule.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
+    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)]
+    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)]
+
+
+def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        rate = lambda axis: weights.get(axis, F(0))
+        return {variable: min(rate("a") / 65, rate("b") / 65)}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.kind == "min"
+    assert set(envelope.terms) == {Mono.of(a=F(1, 65)), Mono.of(b=F(1, 65))}
+
+
+def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
+    """A verified piece is adopted even when the old small ray grid cannot see it."""
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+    bounds = (Mono.of(u=1, v=F(-1499, 1000)),
+              Mono.of(u=-1, v=F(1501, 1000)), Mono())
+    rows = [(Affine(-bound, ((variable, F(1)),)), f"bound {index}")
+            for index, bound in enumerate(bounds)]
+    values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
+    envelopes, labels, unchecked = solve._couplings(
+        SimpleNamespace(params={}), rows, (), [variable], [variable], ["u", "v"], values,
+        lambda weights: {}, lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.at({"u": F(3), "v": F(2)}) == 0
+    assert labels[str(variable)].startswith("certified for fixed-support component")
+    assert unchecked == []
+
+
+def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+    interior = solve._rays(2, (1, 2, 4))
+    failed_ray = interior[len(interior) // 2]
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        ray = tuple(int(weights.get(axis, 0)) for axis in ("a", "b"))
+        divisor = np.gcd.reduce(ray) if any(ray) else 1
+        if tuple(x // divisor for x in ray) == failed_ray:
+            raise solve.Infeasible("probe failure")
+        return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, sampled, unchecked = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    assert envelopes == {}
+    assert sampled == {}
+    assert unchecked == [f"every mu / alpha over (a, b): no stable point with the inits held along "
+                         f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():

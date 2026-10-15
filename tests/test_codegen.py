@@ -5,6 +5,8 @@ import sys
 import itertools
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
@@ -92,6 +94,71 @@ def test_small_gpt_with_tied_head_multiplier():
     assert torch.allclose(model(idx), plain * 32 / 256)
     for h in handles:
         h.remove()
+
+
+@pytest.mark.parametrize("frontend", ["sdpa", "mha"])
+@pytest.mark.parametrize("mask_dtype", [torch.bool, torch.float32])
+def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(frontend, mask_dtype):
+    def mask_value(allowed, true_means_visible):
+        if mask_dtype == torch.bool:
+            return allowed if true_means_visible else ~allowed
+        return torch.zeros_like(allowed, dtype=mask_dtype).masked_fill(~allowed, float("-inf"))
+
+    class SDPA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.width, self.query, self.key = width, query, key
+            self.q_proj = nn.Linear(width, width)
+            self.k_proj = nn.Linear(width, width)
+            self.v_proj = nn.Linear(width, width)
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), True))
+
+        def forward(self, query, memory):
+            return F.scaled_dot_product_attention(self.q_proj(query), self.k_proj(memory), self.v_proj(memory),
+                                                  attn_mask=self.mask)
+
+    class MHA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.width, self.query, self.key = width, query, key
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), False))
+
+        def forward(self, query, memory):
+            return self.attn(query, memory, memory, attn_mask=self.mask, need_weights=False)[0]
+
+    model_type = SDPA if frontend == "sdpa" else MHA
+    build = lambda width, length, window: model_type(width, 3 * length, 4 * length, window)  # noqa: E731
+    example = lambda width, query, key: (torch.randn(2, query, width), torch.randn(2, key, width))  # noqa: E731
+    traced = trace(build, lambda m: example(m.width, m.query, m.key), widths=None,
+                   axes={"width": (8, 16), "length": (2, 4), "window": (2, 4)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    target = {"width": 16, "length": 4, "window": 4}
+    eager = build(**target)
+    generated = build(**target)
+    torch.manual_seed(123)
+    traced.init_(eager, rules, target)
+    torch.manual_seed(123)
+    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8).load()
+    runtime["init_"](generated)
+    traced.apply_multipliers(eager, rules, target)
+    runtime["apply_multipliers"](generated)
+
+    eager_inputs = tuple(value.requires_grad_() for value in example(16, 12, 16))
+    generated_inputs = tuple(value.detach().clone().requires_grad_() for value in eager_inputs)
+    eager_output = eager(*eager_inputs)
+    generated_output = generated(*generated_inputs)
+    torch.testing.assert_close(generated_output, eager_output)
+    eager_grads = torch.autograd.grad(eager_output.square().sum(), eager_inputs + tuple(eager.parameters()))
+    generated_grads = torch.autograd.grad(generated_output.square().sum(),
+                                          generated_inputs + tuple(generated.parameters()))
+    for actual, expected in zip(generated_grads, eager_grads):
+        torch.testing.assert_close(actual, expected)
 
 
 def test_marker_multiplier_uses_public_frontend_setter():
