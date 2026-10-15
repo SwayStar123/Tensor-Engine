@@ -116,7 +116,7 @@ def sinkhorn_step_derivative_scaling : Prop :=
   ∀ (N ν k : ℝ), 0 < N →
     (N ^ ν) ^ 2 / (N ^ k) ^ 2 = (N ^ ((1 : ℝ) * ν + (-1 : ℝ) * k)) ^ 2
 
-/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that log-ratio bound. After the initial column normalization and r further rounds, the bound is exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least 1 / (4 exp(8 H)).
+/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that log-ratio bound. After the initial column normalization and r further rounds, the bound is exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least 1 / (4 exp(8 H)). For two bounded-logit inputs, the next final column step has column-defect change at most eps / m^2 times the pre-final column-sum change, with the latter bounded by s_j (exp(2 * 4^(r+1) v) - 1).
     Used by: the sinkhorn primitive's forward rule and the hyper_residual deviation and column-defect rules.
     Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound. -/
 def sinkhorn_executed_identity : Prop :=
@@ -171,10 +171,20 @@ def sinkhorn_executed_identity : Prop :=
       (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
       ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
         Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
-    ∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
+    (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
       (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
       ∀ j, 1 / (4 * Real.exp (8 * H)) ≤ ∑ i, Ops.sinkhornRows ε
-        (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j
+        (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j) ∧
+    ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), 1 ≤ n →
+      (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
+      (∀ i j, |Z i j - Z' i j| ≤ v) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+      let A := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
+        (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)))
+      let B := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
+        (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')))
+      ∀ j, |(1 - ∑ i, Ops.sinkhornCols ε A i j) - (1 - ∑ i, Ops.sinkhornCols ε B i j)| ≤
+        (ε / (1 / (4 * Real.exp (8 * H))) ^ 2) *
+          ((Real.exp (2 * (4 : ℝ) ^ (r + 1) * v) - 1) * ∑ i, A i j)
 
 /-- Exponent reading of `sinkhorn_executed_identity` (coefficients generated from the engine). -/
 def sinkhorn_executed_scaling : Prop :=

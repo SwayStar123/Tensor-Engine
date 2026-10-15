@@ -1338,6 +1338,98 @@ theorem sinkhorn_prefinal_floor {n : ℕ} (r : ℕ) (ε H : ℝ)
     ring
   exact hlo.trans (by simpa only [heq] using hfloor j)
 
+/-- Paired bounded-logit inputs have epsilon-scaled sensitivity of the column
+    defects produced by the next (final) column normalization. -/
+theorem sinkhorn_column_defect_sensitivity {n : ℕ} (r : ℕ) (ε H v : ℝ)
+    (Z Z' : Fin n → Fin n → ℝ) (hn : 1 ≤ n)
+    (hZ : ∀ i j, |Z i j| ≤ H) (hZ' : ∀ i j, |Z' i j| ≤ H)
+    (hpert : ∀ i j, |Z i j - Z' i j| ≤ v) (hε : 0 ≤ ε)
+    (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    let A := sinkhornRows ε (sinkhornRounds ε r
+      (sinkhornCols ε (sinkhornSoftmax ε Z)))
+    let B := sinkhornRows ε (sinkhornRounds ε r
+      (sinkhornCols ε (sinkhornSoftmax ε Z')))
+    ∀ j, |(1 - ∑ i, sinkhornCols ε A i j) -
+        (1 - ∑ i, sinkhornCols ε B i j)| ≤
+      (ε / (1 / (4 * Real.exp (8 * H))) ^ 2) *
+        ((Real.exp (2 * (4 : ℝ) ^ (r + 1) * v) - 1) * ∑ i, A i j) := by
+  dsimp only
+  intro j
+  have hv : 0 ≤ v := (abs_nonneg (Z j j - Z' j j)).trans (hpert j j)
+  let X := sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z))
+  let X' := sinkhornRounds ε r (sinkhornCols ε (sinkhornSoftmax ε Z'))
+  let A := sinkhornRows ε X
+  let B := sinkhornRows ε X'
+  let d : ℝ := 2 * (4 : ℝ) ^ (r + 1) * v
+  have rows_pos : ∀ (Y : Fin n → Fin n → ℝ), (∀ i k, 0 < Y i k) →
+      ∀ i k, 0 < sinkhornRows ε Y i k := by
+    intro Y hY i k
+    rw [sinkhornRows_apply]
+    exact div_pos (hY i k) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun l _ => hY i l) ⟨k, Finset.mem_univ k⟩) hε)
+  have cols_pos : ∀ (Y : Fin n → Fin n → ℝ), (∀ i k, 0 < Y i k) →
+      ∀ i k, 0 < sinkhornCols ε Y i k := by
+    intro Y hY i k
+    rw [sinkhornCols_apply]
+    exact div_pos (hY i k) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun l _ => hY l k) ⟨i, Finset.mem_univ i⟩) hε)
+  have rounds_pos : ∀ q (Y : Fin n → Fin n → ℝ), (∀ i k, 0 < Y i k) →
+      ∀ i k, 0 < sinkhornRounds ε q Y i k := by
+    intro q
+    induction q with
+    | zero => simpa [sinkhornRounds]
+    | succ q ih =>
+        intro Y hY
+        simp only [sinkhornRounds]
+        exact ih _ (cols_pos _ (rows_pos Y hY))
+  have soft_pos : ∀ (Y : Fin n → Fin n → ℝ) i k,
+      0 < sinkhornSoftmax ε Y i k := by
+    intro Y i k
+    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
+      Finset.sum_pos (fun l _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩) hε
+  have hX : ∀ i k, 0 < X i k := fun i k => by
+    exact rounds_pos r _ (cols_pos _ (soft_pos Z)) i k
+  have hX' : ∀ i k, 0 < X' i k := fun i k => by
+    exact rounds_pos r _ (cols_pos _ (soft_pos Z')) i k
+  have hratioX := ratio_prefinal r v ε Z Z' hε hpert
+  have hratio := (ratio_step ((4 : ℝ) ^ (r + 1) * v) ε X X'
+    (mul_nonneg (by positivity) hv) hε hX hX' hratioX).1
+  have hA : ∀ i k, 0 ≤ A i k := fun i k => (rows_pos X hX i k).le
+  have hsum := ratio_column_sums d A B (by positivity) hA (by
+    intro i k
+    simpa only [A, B, d, neg_mul, mul_assoc] using hratio i k) j
+  have hm : 0 < 1 / (4 * Real.exp (8 * H)) := by positivity
+  have hlo := sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall j
+  have hlo' := sinkhorn_prefinal_floor r ε H Z' hn hZ' hε hsmall j
+  have hden : (1 / (4 * Real.exp (8 * H))) ^ 2 ≤
+      ((∑ i, A i j) + ε) * ((∑ i, B i j) + ε) := by
+    dsimp only [A, B]
+    nlinarith
+  have hid : (∑ i, sinkhornCols ε A i j) =
+      (∑ i, A i j) / ((∑ i, A i j) + ε) := by
+    simp only [sinkhornCols_apply, ← Finset.sum_div]
+  have hid' : (∑ i, sinkhornCols ε B i j) =
+      (∑ i, B i j) / ((∑ i, B i j) + ε) := by
+    simp only [sinkhornCols_apply, ← Finset.sum_div]
+  rw [hid, hid', sub_sub_sub_cancel_left]
+  rw [abs_sub_comm]
+  have hscalar : |(∑ i, A i j) / ((∑ i, A i j) + ε) -
+      (∑ i, B i j) / ((∑ i, B i j) + ε)| ≤
+      (ε / (1 / (4 * Real.exp (8 * H))) ^ 2) *
+        |(∑ i, A i j) - ∑ i, B i j| := by
+    have hpos : 0 < (∑ i, A i j) + ε := by linarith
+    have hpos' : 0 < (∑ i, B i j) + ε := by linarith
+    rw [show (∑ i, A i j) / ((∑ i, A i j) + ε) -
+        (∑ i, B i j) / ((∑ i, B i j) + ε) =
+      ε * ((∑ i, A i j) - ∑ i, B i j) /
+        (((∑ i, A i j) + ε) * ((∑ i, B i j) + ε)) by field_simp <;> ring]
+    rw [abs_div, abs_mul, abs_of_nonneg hε, abs_of_pos (mul_pos hpos hpos'),
+      div_mul_eq_mul_div]
+    exact div_le_div_of_nonneg_left (mul_nonneg hε (abs_nonneg _)) (sq_pos_of_pos hm) hden
+  simpa only [A, d, mul_assoc] using
+    hscalar.trans (mul_le_mul_of_nonneg_left hsum (div_nonneg hε (sq_nonneg _)))
+
 /-- Every executed Sinkhorn entry is uniform up to the stated exponential
     condition number, independently of the iteration count. -/
 theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
@@ -1548,7 +1640,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     fun r d A B hd hA hB hratio => ?_, fun r v Z Z' hratio => ?_,
     fun d A B hd hA hratio => ?_, fun iters Z => ?_,
     ⟨fun iters H Z hn hiters hZ hsmall => ?_,
-      fun r H Z hn hZ hsmall => ?_⟩⟩
+      ⟨fun r H Z hn hZ hsmall => ?_,
+        fun r H v Z Z' hn hZ hZ' hpert hsmall => ?_⟩⟩⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
     have hκ0 : 0 < κ := by
@@ -1638,6 +1731,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
   · exact sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall
+  · exact sinkhorn_column_defect_sensitivity r ε H v Z Z' hn hZ hZ' hpert hε hsmall
 
 theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   intro N e hN
@@ -1788,4 +1882,5 @@ end TensorEngine
 #print axioms TensorEngine.ratio_column_sums
 #print axioms TensorEngine.sinkhornRounds_succ_last
 #print axioms TensorEngine.sinkhorn_prefinal_floor
+#print axioms TensorEngine.sinkhorn_column_defect_sensitivity
 #print axioms TensorEngine.sinkhorn_executed_identity_holds

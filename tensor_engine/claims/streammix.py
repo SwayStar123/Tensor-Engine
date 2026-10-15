@@ -200,7 +200,9 @@ SINKHORN_EXECUTED = Claim(
                "log-ratio bound. After the initial column normalization and r further rounds, the bound is "
                "exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times "
                "exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least "
-               "1 / (4 exp(8 H))."),
+               "1 / (4 exp(8 H)). For two bounded-logit inputs, the next final column step has "
+               "column-defect change at most eps / m^2 times the pre-final column-sum change, with the latter "
+               "bounded by s_j (exp(2 * 4^(r+1) v) - 1)."),
     terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
@@ -254,10 +256,20 @@ SINKHORN_EXECUTED = Claim(
     (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
     ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
       Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
-  ∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
+  (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
     (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
     ∀ j, 1 / (4 * Real.exp (8 * H)) ≤ ∑ i, Ops.sinkhornRows ε
-      (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j
+      (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j) ∧
+  ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), 1 ≤ n →
+    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
+    (∀ i j, |Z i j - Z' i j| ≤ v) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    let A := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
+      (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)))
+    let B := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
+      (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')))
+    ∀ j, |(1 - ∑ i, Ops.sinkhornCols ε A i j) - (1 - ∑ i, Ops.sinkhornCols ε B i j)| ≤
+      (ε / (1 / (4 * Real.exp (8 * H))) ^ 2) *
+        ((Real.exp (2 * (4 : ℝ) ^ (r + 1) * v) - 1) * ∑ i, A i j)
 """,
     lean_scaling="""
 ∀ (N e : ℝ), 0 < N →
