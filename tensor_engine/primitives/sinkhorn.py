@@ -63,15 +63,6 @@ class Sinkhorn(Primitive):
     def regime_reads(self, op):
         return (RegimeRead(0, "input"),)
 
-    def unattained_inputs(self, op, claim, graph):
-        """`SINKHORN_STEP_DERIVATIVE` fails where the gradient arriving at the projection is constant across a stream's
-        copies, which the projection annihilates (`onset.column_constant_gradients`: declared by the consumer, passed
-        back through transparent ops)."""
-        from ..onset import column_constant_gradients
-        if claim.name != SINKHORN_STEP_DERIVATIVE.name or op.output.name in column_constant_gradients(graph):
-            return super().unattained_inputs(op, claim, graph)
-        return frozenset()
-
     def forward(self, op, xs, p, ctx):
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)

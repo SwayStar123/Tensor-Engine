@@ -5,12 +5,13 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
 
-For copied hyper-residual streams the Sinkhorn backward annihilates the leading mixing gradient (its gradient is column-constant across a copied
-stream's copies, `onset.column_constant_gradients`); the shipped test measures the logits as L^-1/2, as
+The Sinkhorn claim's lower bound is unproved in general (copied streams, where the backward annihilates the leading
+mixing gradient, are one known failure; the projection is also gauge-invariant), so every Sinkhorn leaves its
+upstream updates unattained and its read is never enforced; the shipped test measures mHC's logits as L^-1/2, as
 derived. Direct operand reads are classified from separately tracked attained forward and change alternatives: a
 gradient is attained if some path from the loss is, and a change term only if it rests on attained claims and updates
 (an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
-logits nondegenerate again. Parameter, composite and non-copy-stream reads remain open.
+logits nondegenerate again. Parameter and composite reads remain open.
 
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
 

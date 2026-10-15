@@ -110,20 +110,9 @@ class Primitive:
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
-        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose claim fails only
-        in some structure (e.g. streams that are copies) returns fewer."""
+        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
+        differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
-
-    def column_constant_inputs(self, op) -> frozenset[int]:
-        """The inputs whose gradient is constant across the copies of a stream by this op's structure (read by
-        `onset.column_constant_gradients`)."""
-        return frozenset()
-
-    def column_constant_gradient_inputs(self, op) -> frozenset[int]:
-        """The inputs whose gradient is column-constant whenever the output's is, proved by this op's own backward (a
-        fixed scalar or other copy-uniform linear map; an input-dependent Jacobian, as an activation's, does not).
-        Default: none."""
-        return frozenset()
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""

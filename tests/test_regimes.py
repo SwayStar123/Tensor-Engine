@@ -288,45 +288,19 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
                         ("ln_f", "collapse"): True}
 
 
-def _sinkhorn_behind_a_scale() -> Graph:
-    """A Sinkhorn projection behind a transparent scale, weighting a mix (no stream, no hyper-residual)."""
+def test_a_sinkhorn_never_attains_its_upstream_updates():
+    """`SINKHORN_STEP_DERIVATIVE` is an upper bound whose lower bound is unproved (copies are one known failure, the
+    projection's row / column gauge shifts another): an ordinary consumer, no copied stream, still leaves the logits'
+    parameter weak, so a zero-init bias's grown size is no attained alternative of the read through it."""
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
-    weights = g.scale(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), Mono(), "B_scaled")
+    logits = g.bias(g.linear(x, (n, n), "W_res"), "S_res")
+    weights = g.sinkhorn(logits, n, n, "B")
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
-    return g
-
-
-def test_a_declared_column_constant_gradient_reaches_the_sinkhorn_through_a_transparent_op(monkeypatch):
-    """The consumer's declaration (`Primitive.column_constant_inputs`) passes back through the scale (`carried`) to the
-    Sinkhorn, whose claim then fails; without a declaration nothing does."""
-    from tensor_engine.primitives.mix import Mix
-    g = _sinkhorn_behind_a_scale()
-    assert _weak(g) == (set(), set())
-    monkeypatch.setattr(Mix, "column_constant_inputs", lambda self, op: frozenset({0}))
-    assert _weak(g) == ({"W_res"}, {"W_res"})
-
-
-def test_an_input_dependent_backward_does_not_pass_the_property_back(monkeypatch):
-    """A gelu between the Sinkhorn and the declaring consumer multiplies the gradient by an input-dependent derivative:
-    it does not preserve a column-constant gradient, so nothing is weak."""
-    from tensor_engine.primitives.mix import Mix
-    g = Graph()
-    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
-    weights = g.act(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), "gelu", "gate")
-    g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
-    monkeypatch.setattr(Mix, "column_constant_inputs", lambda self, op: frozenset({0}))
-    assert _weak(g) == (set(), set())
-
-
-def test_a_consumer_attribute_named_copies_does_not_weaken_a_sinkhorn():
-    """Only a declaration counts: the primitive's own graph with an unrelated consumer claiming ``copies``."""
-    g = PRIMITIVES["sinkhorn"].conformance_case().graph()
-    assert _weak(g) == (set(), set())
-    next(op for op in g.ops if op.kind == "mix").attrs["copies"] = True
-    assert _weak(g) == (set(), set())
+    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
+    (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]
+    assert not read.attained
 
 
 def _two_branches() -> Graph:

@@ -142,19 +142,6 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     return invariant_params(graph, _copies(graph)) - invariant_params(graph)
 
 
-def column_constant_gradients(graph: Graph) -> frozenset[str]:
-    """Tensors whose gradient is constant across the copies of a stream: declared where it arises
-    (`Primitive.column_constant_inputs`, e.g. a doubly-stochastic mixing of a stream that started as copies) and passed
-    back through the ops whose backward provably preserves it (`Primitive.column_constant_gradient_inputs`)."""
-    found: set[str] = set()
-    for op in reversed(graph.ops):
-        primitive = of(op)
-        found.update(op.inputs[i].name for i in primitive.column_constant_inputs(op))
-        if op.output.name in found:
-            found.update(op.inputs[i].name for i in primitive.column_constant_gradient_inputs(op))
-    return frozenset(found)
-
-
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
                     null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
