@@ -32,7 +32,7 @@ class CertificateDerivation:
     run: Callable[[], Derivation]
     optimizer: Optimizer
     gauge: Gauge
-    eta_range: tuple[Fraction, Fraction] = (Fraction(1, 10 ** 4), Fraction(1, 4))
+    eta_range: tuple[Fraction, Fraction] = (Fraction(1, 10 ** 4), Fraction(10))
 
 
 def derivations() -> tuple[CertificateDerivation, ...]:
@@ -43,7 +43,7 @@ def derivations() -> tuple[CertificateDerivation, ...]:
 
     gauge = MultiplierFree()
     muon = Chain(Orthogonal(rank="one"), "muon")
-    def case(name, description, graph, optimizer, eta_range=(Fraction(1, 10 ** 4), Fraction(1, 4)), **derive_args):
+    def case(name, description, graph, optimizer, eta_range=(Fraction(1, 10 ** 4), Fraction(10)), **derive_args):
         return CertificateDerivation(
             name, description, lambda: derive_for(graph, optimizer, **derive_args), optimizer, gauge, eta_range)
 
@@ -57,7 +57,8 @@ def derivations() -> tuple[CertificateDerivation, ...]:
         case("MlpTanhAdam", "derive_for(mlp(act='tanh'), adam)", mlp(act="tanh"), ADAM, eta_range=wide_eta),
         case("MlpSiluSgd", "derive_for(mlp(act='silu'), sgd)", mlp(act="silu"), SGD),
         case("MlpSigmoidMuon", "derive_for(mlp(act='sigmoid'), muon, rank one)", mlp(act="sigmoid"), muon, eta_range=wide_eta),
-        case("MlpGeluAdam", "derive_for(mlp(act='gelu'), adam)", mlp(act="gelu"), ADAM),
+        case("MlpGeluAdam", "derive_for(mlp(act='gelu'), adam)", mlp(act="gelu"), ADAM,
+             eta_range=(Fraction(1, 10 ** 4), Fraction(1, 4))),
     )
 
 

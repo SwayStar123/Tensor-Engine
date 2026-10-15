@@ -40,7 +40,7 @@ class Claim:
     ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
     claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
     ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
-    ``{k_<name>}``.
+    ``{k_<name>}``. ``activations`` records the executed activations for which an activation claim is instantiated.
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
     (``{c<i>_<input>}`` placeholders), or None if the claim has none.
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
@@ -56,6 +56,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    activations: tuple[str, ...] = ()
     unattained: str = ""
     regime: Stated | None = None
 
