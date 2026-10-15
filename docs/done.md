@@ -1,6 +1,6 @@
 # Done
-- **Executed Sinkhorn initial state (2026-10-15).** Lean proves that the first column normalization has explicit
-  positive diagonal potentials, inherits the kernel's within-row ratio, and gives every row a uniform mass floor.
+- **Executed Sinkhorn initial state (2026-10-15).** Lean packages the first column normalization's positive diagonal
+  potentials, ratio bounds, and uniform row-mass floor into the invariant used by later rounds.
 
 - **Executed Sinkhorn potentials, partial (2026-10-15).** Lean defines the post-column invariant, proves that an
   executed row/column round carries explicit positive diagonal potentials, and derives the bounded-logit within-row

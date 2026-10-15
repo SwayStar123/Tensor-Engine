@@ -610,6 +610,21 @@ lemma initial_cols_row_floor {n : ℕ} (A : Fin n → Fin n → ℝ) (ε m ρ : 
   rw [div_le_iff₀ (by positivity : 0 < 2 * ρ)]
   nlinarith [hupper']
 
+/-- The first column normalization establishes the full state carried by later
+    rounds: constant left potential, controlled right potential, and row floor. -/
+lemma initial_cols_invariant {n : ℕ} (A : Fin n → Fin n → ℝ) (ε m qy ρ : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hε : 0 ≤ ε) (hm0 : 0 < m) (hεm : ε ≤ m)
+    (hcols : ∀ j, m ≤ ∑ i, A i j) (hqy : 1 ≤ qy) (hρ : 0 < ρ)
+    (hrow : ∀ i j l, A i l ≤ qy * A i j)
+    (hcross : ∀ i k j, A k j ≤ ρ * A i j) :
+    ∃ x y, PostColumnInvariant A (sinkhornCols ε A) x y 1 qy (1 / (2 * ρ)) := by
+  obtain ⟨y, hy, hscale, hyratio⟩ :=
+    initial_cols_scaling_ratio A ε qy hA hε hqy hrow
+  refine ⟨fun _ => 1, y, fun _ => zero_lt_one, hy, hscale, ?_, hyratio, ?_⟩
+  · intro i k
+    simp
+  · exact initial_cols_row_floor A ε m ρ hA hε hm0 hεm hcols hρ hcross
+
 /-- A row/column round preserves the positive diagonal-scaling representation.  The witnesses are
     the actual updated potentials, rather than potentials reconstructed after the iteration. -/
 lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (ε : ℝ)
@@ -639,8 +654,7 @@ lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n →
   refine ⟨x', y', hx', hy', ?_⟩
   simpa only [y', s] using scaling_cols ε A x' y C hC
 
-/- Remaining iteration-uniform proof: instantiate the initial `PostColumnInvariant` from the
-row-mass floor, then show that `row_col_scaling`'s witnesses satisfy the numeric fields using
+/- Remaining iteration-uniform proof: show that `row_col_scaling`'s witnesses satisfy the numeric fields using
 `row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
@@ -961,4 +975,5 @@ end TensorEngine
 #print axioms TensorEngine.initial_cols_potential_ratio
 #print axioms TensorEngine.initial_cols_scaling_ratio
 #print axioms TensorEngine.initial_cols_row_floor
+#print axioms TensorEngine.initial_cols_invariant
 #print axioms TensorEngine.row_col_scaling
