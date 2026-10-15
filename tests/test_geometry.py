@@ -3,6 +3,8 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.capture import GRADIENT_MEAN_SHARE, Law, input_laws
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -32,6 +34,41 @@ def test_normalized_stream_derives_ngpt_step_as_residual_multiplier():
     _, d, rules = derived("ngpt")
     for step in ("step_attn", "step_mlp"):
         assert d.params[step].sigma == Mono.of(depth=-1)
+
+
+def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
+    graph = deep_transformer(stream=PRESETS["ngpt"].stream)
+    d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
+    laws = input_laws(graph, {name: d.trained(name) for name in graph.tensors}, d.evaluated_factors,
+                      {name: p.sigma for name, p in d.params.items()})
+    assert laws["res_attn"] is Law.FRAME
+    assert laws["res_mlp"] is Law.FRAME
+    assert d.capture["W_o"].law is Law.MEAN
+    assert d.capture["W_o"].population.stated == (GRADIENT_MEAN_SHARE,)
+
+
+def test_normalized_stream_capture_uses_accumulated_not_initial_step_scale():
+    """Capture concerns the trained learned-step value, so an accumulated leading step changes the joined law."""
+    from copy import deepcopy
+    from dataclasses import replace
+
+    from tensor_engine.capture import _trained_param_scales
+
+    graph = deep_transformer(stream=PRESETS["ngpt"].stream)
+    d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
+    name = "step_attn"
+    init = d.params[name].sigma
+    accumulated = Mono.of(depth=1)
+    assert init == Mono.of(depth=-1)
+    trained = deepcopy(d)
+    trained.scales[name] = replace(trained.scales[name], grown=accumulated)
+    init_scales = {name: p.sigma for name, p in d.params.items() if p.sigma is not None}
+    trained_scales = _trained_param_scales(trained)
+    assert trained_scales[name] == accumulated
+    laws_at_init = input_laws(graph, d.forward, d.evaluated_factors, init_scales)
+    laws_after_training = input_laws(graph, d.forward, d.evaluated_factors, trained_scales)
+    assert laws_at_init["res_attn"] is Law.FRAME
+    assert laws_after_training["res_attn"] is Law.UNKNOWN
 
 
 def test_hyperp_mixes_structures_per_parameter():

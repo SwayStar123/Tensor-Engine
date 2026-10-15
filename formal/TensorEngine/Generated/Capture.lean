@@ -54,7 +54,7 @@ def key_position_null_identity : Prop :=
     (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
-    Used by: capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption). -/
+    Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/
 def depth_cone_identity : Prop :=
   ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2

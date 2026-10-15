@@ -80,7 +80,7 @@ KEY_POSITION_NULL = Claim(
 
 CONE_BOUND = Claim(
     name="depth_cone",
-    used_by="capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption)",
+    used_by="capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption)",
     statement="The weighted Kantorovich inequality gives the stated cone-coherence bound.",
     terms=(),
     lean_identity="""
@@ -88,7 +88,6 @@ CONE_BOUND = Claim(
   4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 """,
 )
-
 
 def ledger(mu: float) -> float:
     """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
