@@ -8,10 +8,11 @@ from .core import Claim, claim_exports  # noqa: F401
 from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SEMANTICS, _binders
 
 AREA = "TrainedStack"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.HasLaw",
-                                 "TensorEngine.Proofs.TrainedStack.TfWitness",
-                                 "TensorEngine.Proofs.TrainedStack.SubWitness")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Independence.Basic",
+                                 "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
+                                 "TensorEngine.Proofs.TrainedStack.TfWitness", "TensorEngine.Proofs.TrainedStack.SubWitness",
+                                 "TensorEngine.Proofs.TrainedStack.WitnessGain",
+                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
@@ -56,6 +57,17 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.mgs_of_adamw", "Rules.TrainedDeep.tf_trained_one", "Rules.TrainedDeep.ptHop_of_gauss",
     "Rules.TrainedDeep.measure_ptEvent_compl", "Rules.TrainedDeep.tf_trained_one_natural",
     "Rules.TrainedDeep.TfWitness.net_adam", "Rules.TrainedDeep.TfWitness.zs_law",
+    "Rules.TrainedDeep.substack_half", "Rules.TrainedDeep.prefix_split",
+    "Rules.TrainedDeep.PNTf.initProp_eq", "Rules.TrainedDeep.PNTf.tf_trained_half_of",
+    "Rules.TrainedDeep.gram_rank_obstruction", "Rules.TrainedDeep.certificate_depth_le",
+    "Rules.TrainedDeep.ms_add_eq", "Rules.TrainedDeep.mxs_smul", "Rules.TrainedDeep.prefix_closure",
+    "Rules.TrainedDeep.prefix_of_cross", "Rules.TrainedDeep.measurable_ms", "Rules.TrainedDeep.measurable_crossN",
+    "Rules.TrainedDeep.orth_prefix", "Rules.TrainedDeep.linear_neg", "Rules.TrainedDeep.attn_flipO",
+    "Rules.TrainedDeep.mlp_flipB", "Rules.TrainedDeep.PNTf.TfSym.out", "Rules.TrainedDeep.PNTf.TfSym.emb_eq",
+    "Rules.TrainedDeep.PNTf.TfSym.fwd", "Rules.TrainedDeep.PNTf.TfSym.out_flip", "Rules.TrainedDeep.PNTf.sym_prefix",
+    "Rules.TrainedDeep.tf_trained_half_prefix", "Rules.TrainedDeep.tf_trained_half_cross",
+    "Rules.TrainedDeep.TfWitness.netHalf_adam",
+    "Rules.TrainedDeep.TfWitness.tf_half_conditional_bound",
 )
 
 _MUON = (
@@ -366,7 +378,7 @@ SUBSTACK_STREAM_BOUND = Claim(
                "(4 mxs s_0 + 4 c2) exp(4 c1) <= S0 with c1 >= k² L² Λ and c2 >= k² L² (U0 + U1), then mxs s_j <= (4 mxs s_0 + 4 c2) "
                "exp(4 c1) for every j <= L: uniform in the depth when k² L² = O(1) (alpha = 1: k = c/L) and the constants are O(1). "
                "(2) the base-point stream stays bounded, mxs x_j <= 2 mxs x_0 + 2 k² L² F, when the output bound holds. alpha = 1/2 is "
-               "not covered (it needs the incoherence of the propagated changes)."),
+               "not covered (it needs the incoherence of the propagated changes, `prenorm_transformer_alpha_half_trained`)."),
     terms=(),
     lean_identity="""(∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ S0 c1 c2 : ℝ) (L : ℕ),
     0 < L → 0 ≤ U0 → 0 ≤ U1 → 0 ≤ Λ → k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1 → k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2 →
@@ -569,12 +581,172 @@ SUBSTACK_NONVACUOUS = Claim(
     (4 * Rules.TrainedDeep.mxs T n s0 + 4 * 0) * Real.exp (4 * (c ^ 2 * (4 / eps)))""",
 )
 
+_HALF = (
+    "Over L exact sublayers with branch multiplier k, base stream x_l, change s_l (`subx`, `subs`), PREFIX incoherence of "
+    "changes v_l with constant K (`Prefix`) is k² mxs(Σ_{l<j} v_l) <= (K/L) Σ_{l<j} mxs s_l for every j <= L. ")
+
+PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION = Claim(
+    name="prenorm_transformer_alpha_half_reduction",
+    used_by=("the independent reading of untied propagated changes (`rules.depth_coherence`, stated "
+             "`assumptions.DEPTH_COHERENCE`) on `deep_transformer` at alpha = 1/2: the hypotheses that reading stands for "
+             "on the exact transformer"),
+    statement=("Deterministic, one draw and input, the exact transformer `PNTf` (any training history). " + _HALF +
+               "If the own channels' depth sums k² mxs(Σ db_S) + k² mxs(Σ db_L) are at most c2 at every partial depth, the "
+               "INIT sublayers on the moved inputs, Q_l = out_l^init(x_l^trained) - out_l^init(x_l^init), are prefix-"
+               "incoherent with K0, and every sublayer's remainder (its prop change minus γ Q_l, one scalar γ for all "
+               "sublayers) obeys mxs <= R mxs s_l with k² L² R <= KE, then the trained stream's displacement is at most "
+               "(4 mxs s_0 + 4 c2) exp(4 (2 γ² K0 + 2 KE)) at every sublayer. None of c2, K0, KE is bounded here. "
+               "R = O(1/L) needs steps O(L^-1/2) and second-order smoothness; under the engine's alpha = 1/2 decay "
+               "(lr wd depth-independent) it fails: decaying W_o, W_v alone gives exactly (P_o P_v - γ) Q_l, the other "
+               "decays are O(1) and not multiples of Q_l. `prenorm_transformer_alpha_half_trained` avoids the split."),
+    terms=(),
+    lean_identity="""∀ (Ω : ℝ → Type) (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (ω : Ω N)
+    (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (L : ℕ), 0 < L → ∀ (c2 γ K0 R KE : ℝ), 0 ≤ K0 → 0 ≤ R →
+  Mt.kres N ^ 2 * (L : ℝ) ^ 2 * R ≤ KE →
+  (∀ j ≤ L, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+      (Mt.emb false N ω X) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) j 0)
+    + Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+      (Mt.emb false N ω X) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) j 1) ≤ c2) →
+  Rules.TrainedDeep.Prefix (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
+    (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a)
+    (fun l i a => Mt.out false T N ω l (Mt.fwd true N ω X l) i a - Mt.out false T N ω l (Mt.fwd false N ω X l) i a)
+    L K0 →
+  (∀ l < L, Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.remProp (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X)
+      (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) γ l)
+    ≤ R * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X l i a - Mt.fwd false N ω X l i a)) →
+  ∀ j ≤ L, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
+    ≤ (4 * Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.emb true N ω X i a - Mt.emb false N ω X i a) + 4 * c2)
+      * Real.exp (4 * (2 * γ ^ 2 * K0 + 2 * KE))""",
+)
+
+ALPHA_HALF_CERTIFICATE_DEPTH = Claim(
+    name="alpha_half_certificate_depth",
+    used_by=("which incoherence hypothesis the alpha = 1/2 reading may rest on: the Gram certificate lambda_max(B) <= K/L "
+             "(`docs/research/hdepth_one_step.md`, tenth follow-up) is not depth-uniform at a fixed width; the prop "
+             "channel's prefix bound of `prenorm_transformer_alpha_half_trained` is the target"),
+    statement=("Deterministic. For L sequences u_l of T tokens of width n (u_l = Q_l / D_l, the input-normalised propagated "
+               "changes, B_ij = <u_i, u_j> over all tokens and features), if every weighting obeys |Σ y_l u_l|² <= (K/L) "
+               "Σ y_l² (lambda_max(B) <= K/L) and tr B = Σ |u_l|² >= β > 0, then L <= K T n / β (B has rank <= T n). A "
+               "non-lazy stack (tr B of order one) meets the certificate at a fixed T n only up to depth O(T n)."),
+    terms=(),
+    lean_identity="""∀ (T n L : ℕ), 0 < L → ∀ (u : ℕ → Fin T → Fin n → ℝ) (K β : ℝ), 0 < β →
+  β ≤ ∑ l ∈ Finset.range L, Rules.TrainedDeep.fro T n (u l) →
+  (∀ y : ℕ → ℝ, Rules.TrainedDeep.fro T n (fun i a => ∑ l ∈ Finset.range L, y l * u l i a)
+    ≤ K / L * ∑ l ∈ Finset.range L, y l ^ 2) →
+  (L : ℝ) ≤ K * T * n / β""",
+)
+
+ALPHA_HALF_PREFIX_FROM_CROSS = Claim(
+    name="alpha_half_prefix_from_cross",
+    used_by=("a width-first sufficient condition for the prefix bounds of `prenorm_transformer_alpha_half_trained` "
+             "(the prop channel, `tf_trained_half_cross`) and `prenorm_transformer_alpha_half_reduction` (the init "
+             "maps); measured as `b_cum` in experiments/attention_coherence.py"),
+    statement=("Deterministic, any exact sublayer stack (`Sub`), one draw, any changes v_l. " + _HALF + "Write q_j = k v_j "
+               "at token i and S_j = Σ_{l<j} q_l. If at every token ms(q_j) <= (a/L) mxs s_j and the cumulative cross "
+               "terms obey Σ_{j<J} <S_j, q_j>_n <= (b/L) Σ_{j<J} √(mxs s_j) √(ms S_j) for every J <= L, then v is "
+               "prefix-incoherent with K = (b + √(b² + a))², the root of K = a + 2 b √K (`prefix_closure`: the earlier "
+               "prefixes sum to at most K Σ mxs s, and 2 d √X <= r d² + X/r). The condition matches the width-first drift "
+               "picture (per-block correlation O(k)); at a fixed width its first terms fluctuate like √(a L)/J, so a "
+               "depth-uniform b is a width-first hypothesis. Not proved for gradient histories."),
+    terms=(),
+    lean_identity="""∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
+    (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ), 0 < L → ∀ (a b : ℝ), 0 ≤ a → 0 ≤ b →
+  (∀ j < L, ∀ i, Rules.TrainedDeep.ms n (fun c => k * v j i c)
+    ≤ a / L * Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j)) →
+  (∀ J ≤ L, ∀ i, ∑ j ∈ Finset.range J, Rules.TrainedDeep.crossN (fun c => ∑ l ∈ Finset.range j, k * v l i c)
+      (fun c => k * v j i c)
+    ≤ b / L * ∑ j ∈ Finset.range J, Real.sqrt (Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j))
+      * Real.sqrt (Rules.TrainedDeep.ms n (fun c => ∑ l ∈ Finset.range j, k * v l i c))) →
+  Rules.TrainedDeep.Prefix S k x0 s0 v L ((b + Real.sqrt (b ^ 2 + a)) ^ 2)""",
+)
+
+_OWN = """(∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω)
+        (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) j 0)
+      + Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Rules.TrainedDeep.subsum (Mt.blocks T N ω) (Mt.kres N)
+        (Mt.emb false N ω X) (Mt.s0 N ω X) j 1) ≤ c2) →
+    Rules.TrainedDeep.Prefix (Mt.blocks T N ω) (Mt.kres N) (Mt.emb false N ω X) (Mt.s0 N ω X) (Mt.prop N ω X)
+      (2 * Lb N) K →
+    ∀ j ≤ 2 * Lb N, Rules.TrainedDeep.mxs T (n N) (fun i a => Mt.fwd true N ω X j i a - Mt.fwd false N ω X j i a)
+      ≤ S"""
+
+PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
+    name="prenorm_transformer_alpha_half_trained",
+    used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
+             "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
+             "deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py)"),
+    statement=("For a fixed-head `PNTf` satisfying `PTAdamW` and `PTHop`, bounded own-channel sums and a prefix bound "
+               "on the executed propagated channel imply a depth-uniform stream-displacement bound at α=½. Both "
+               "bounds remain hypotheses for gradient histories."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+    (mu kexp : Rules.Exp) (uG : ℝ), Rules.TrainedDeep.PTAdamW Mt Lb A r mu kexp uG → Rules.TrainedDeep.PTHop Mt Lb E →
+  ∀ (Cx c2 K : ℝ), 0 ≤ K →
+  ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
+    """ + _OWN,
+)
+
+PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX = Claim(
+    name="prenorm_transformer_alpha_half_sym_prefix",
+    used_by=("the init maps' prefix bound of `prenorm_transformer_alpha_half_reduction` for histories that ignore each "
+             "block's last init matrix, in expectation at one token only (not the executed prop channel, the maximum "
+             "over tokens or a pathwise bound)"),
+    statement=("A measure-preserving last-matrix sign symmetry makes the init-map prefix cross terms vanish in "
+               "expectation at one token. This does not cover gradient histories or provide a symmetry witness."),
+    terms=(),
+    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] (d0 n m D : ℝ → ℕ) (H : ℕ)
+    (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (N : ℝ) (E : Set (Ω N)), MeasurableSet E →
+  ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ) (i : Fin T) (J L : ℕ) (a : ℝ) (τ : ℕ → Ω N ≃ᵐ Ω N),
+  (∀ l < J, MeasurePreserving (τ l) volume volume) → (∀ l < J, ∀ ω, τ l ω ∈ E ↔ ω ∈ E) →
+  (∀ l < J, Mt.TfSym N (τ l) l) → (∀ l < J, Measurable fun ω => Mt.kQ N ω X i l) →
+  (∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l))) →
+  (∀ l < J, Integrable (E.indicator fun ω => Rules.TrainedDeep.mxs T (n N)
+    (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c))) →
+  (∀ l < J, ∀ ω ∈ E, Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l)
+    ≤ a / L * Rules.TrainedDeep.mxs T (n N) (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) →
+  ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range J, Mt.kQ N ω X i l c)) ω
+      = ∑ l ∈ Finset.range J, ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.ms (n N) (Mt.kQ N ω X i l)) ω ∧
+    ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun c => ∑ l ∈ Finset.range J, Mt.kQ N ω X i l c)) ω
+      ≤ a / L * ∑ l ∈ Finset.range J, ∫ ω, E.indicator (fun ω => Rules.TrainedDeep.mxs T (n N)
+        (fun j c => Mt.fwd true N ω X l j c - Mt.fwd false N ω X l j c)) ω""",
+)
+
+_HW = f"{_TW}.netHalf H b1 b2 ε t c w qk φ g"
+
+PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
+    name="prenorm_transformer_alpha_half_conditional_bound",
+    used_by=("the conditional displacement bound for an alpha = 1/2 transformer witness on a ray where width and "
+             "depth grow, for AdamW on any gradients"),
+    statement=("The witness transformer of `prenorm_transformer_hypotheses_satisfiable` with the branch multiplier "
+               "N^-1/2 (`TfWitness.netHalf`; width H (ceil(N) + 1), L = ceil(N) + 1 blocks, Gaussian init at the "
+               "engine's scales, block learning rate c N^-1 and decay w N, 0 <= c w <= 2, every gradient family) satisfies "
+               "`PTAdamW` with k² = O(L^-1) and, on its Gaussian operator-norm event, the conclusion of "
+               "`prenorm_transformer_alpha_half_trained` holds for it conditional on the own sums and prefix bound. "
+               "Those antecedents are not witnessed and no positive stream displacement is claimed."),
+    terms=(),
+    lean_identity=f"""∀ (H : ℕ), 0 < H → ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 < ε → ∀ (t : ℕ), 1 ≤ t →
+  ∀ (c w : ℝ), 0 ≤ c * w → c * w ≤ 2 → ∀ (qk : Option ℝ), (∀ e, qk = some e → 0 < e) → ∀ (φ : ℝ → ℝ) (Lφ : ℝ),
+  Rules.TrainedDeep.ActOK φ Lφ → ∀ (g : {_TW}.Grad H) (Cx c2 K : ℝ), 0 ≤ K →
+  Rules.TrainedDeep.PTAdamW ({_HW}) Rules.TrainedDeep.Witness.Lb Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r
+    (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1/2)) 0 ∧
+  ∃ S : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PTEvent Rules.TrainedDeep.Witness.Lb ({_TW}.zs H) N,
+    ∀ (T : ℕ) (X : Fin T → Fin (Rules.TrainedDeep.Witness.d0 N) → ℝ),
+    (∀ i, Rules.TrainedDeep.ms (Rules.TrainedDeep.Witness.d0 N) (X i) ≤ Cx) →
+    """ + _OWN.replace("Mt.", f"({_HW}).").replace("(n N)", f"({_TW}.nW H N)").replace("Lb N",
+        "Rules.TrainedDeep.Witness.Lb N"),
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
                              PRENORM_GAIN_TRAINED_NONVACUOUS,
                              SUBSTACK_STREAM_BOUND, ATTENTION_OPS_GLOBAL, ATTENTION_SCORE_FEATURES,
                              ATTENTION_SUBLAYER_BOUNDS, MLP_SUBLAYER_BOUNDS, PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE,
-                             PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS)
+                             PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,
+                             PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION, ALPHA_HALF_CERTIFICATE_DEPTH,
+                             ALPHA_HALF_PREFIX_FROM_CROSS, PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX,
+                             PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED, PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND)
 
 __all__ = claim_exports(globals())

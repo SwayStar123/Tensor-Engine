@@ -5,6 +5,8 @@ import functools
 
 from .. import provenance, rulelang
 from ..activations import ACTIVATIONS
+from ..capture import Law
+from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..rulelang import NOTHING, And, Case, Change, Do, If, Input, Require, Str, StrIn, Var, claim, present, present_
 from .base import Primitive
@@ -64,6 +66,19 @@ class Act(Primitive):
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
+
+    def capture_law(self, op, laws, scales):
+        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, and a phi with
+        a nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input gives every coordinate that mean (ReLU:
+        1 / pi)."""
+        if laws[0] is not Law.DIFFUSE:
+            return laws[0]
+        a = ACTIVATIONS[op.attrs["fn"]]
+        if a.odd:
+            return Law.DIFFUSE
+        if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
+            return Law.UNKNOWN
+        return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def variant(self, op):
         return op.attrs["fn"]

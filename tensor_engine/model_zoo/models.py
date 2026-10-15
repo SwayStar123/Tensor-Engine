@@ -332,19 +332,31 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
     return g
 
 
-def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False) -> Graph:
-    """A pre-norm residual relu-MLP stack: a dense input -> W_e -> stream -> [RMS norm ln -> W_a -> relu -> W_b] added
-    to the stream with the multiplier ``branch_scale`` over L = depth blocks (None: derived, alpha = 1; e.g.
-    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2) -> RMS norm ln_f
-    -> W_out (fixed output). No biases; the norms have no gain unless ``gain`` / ``final_gain``. Used by the TrainedDeep
-    rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean, tests/test_claims_trained_deep.py)."""
+def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False,
+                      stream: str = "prenorm") -> Graph:
+    """Residual ReLU MLP stack (W_e -> L blocks W_a, relu, W_b -> W_out, no biases) with pre-norm or a learned-step
+    normalized stream. ``branch_scale``: the residual multiplier (None: derived; ``Mono.of(depth="-1/2")`` imposes
+    alpha = 1/2). Used by the TrainedDeep rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean,
+    tests/test_claims_trained_deep.py).
+    """
     from tensor_engine import Mono
     g = Graph()
     d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
-    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
-    b = g.linear(g.act(g.linear(g.norm(h, "ln", gain=gain), d_ff, "W_a"), "relu", name="act"), d, "W_b")
-    h = g.residual(h, b, "res", scale=branch_scale)
-    g.loss(g.linear(g.norm(h, "ln_f", gain=final_gain), d_out, "W_out"))
+    if stream not in {"prenorm", "normalized"}:
+        raise ValueError(f"unknown stream {stream!r}")
+    normalized = stream == "normalized"
+    if normalized and (gain or final_gain):
+        raise ValueError("normalized stream does not support gain or final_gain")
+    embedded = g.linear(g.input("x", d_in, encoding="dense"), d, "W_e")
+    h = g.stream(g.norm(embedded, "embed_norm", gain=False) if normalized else embedded,
+                 "stream", depth=Mono.of(depth=1))
+    block_input = h if normalized else g.norm(h, "ln", gain=gain)
+    b = g.linear(g.act(g.linear(block_input, d_ff, "W_a"), "relu", name="act"), d, "W_b")
+    if normalized:
+        b = g.norm(b, "branch_norm", gain=False)
+    h = g.residual(h, b, "res", scale=branch_scale, normalized="step" if normalized else None)
+    final = h if normalized else g.norm(h, "ln_f", gain=final_gain)
+    g.loss(g.linear(final, d_out, "W_out"))
     return g
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
+from ..capture import shifted
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import Primitive
@@ -23,6 +24,9 @@ class Offset(Primitive):
         added instead (e.g. a buffer), for an executor (not used by the derivation)."""
         attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
+
+    def capture_law(self, op, laws, scales):
+        return shifted(laws[0])
 
     # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

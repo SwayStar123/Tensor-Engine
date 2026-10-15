@@ -1,5 +1,6 @@
 """Fixed-count position means: scale-preserving linear reductions."""
 from .. import rulelang
+from ..capture import averaged
 from .base import POSITION, Primitive, passes
 
 
@@ -40,6 +41,9 @@ class PositionMean(Primitive):
                          reduced_dims=reduced)
 
     rule_set = rulelang.identity("position_mean")
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[0])
 
     def homogeneous(self, op):
         return (0,)
@@ -86,8 +90,9 @@ class PositionMean(Primitive):
 
     def conformance_case(self):
         from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
-                                                        ("seq", 3), ("batch", 2)))
+        return ConformanceCase(conformance_graph, optimizers=("adam",),
+                               kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
+                                       ("seq", 3), ("batch", 2)))
 
 
 def conformance_graph():

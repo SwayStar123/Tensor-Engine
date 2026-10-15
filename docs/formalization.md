@@ -230,6 +230,23 @@ Statement review (what each says; what it does not):
 - `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
+## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
+- [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
+  (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
+  when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
+- [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
+- [x] Key null (`key_position_null`): `Ops.causalSoftmax` is invariant under row-constant score shifts (the engine's
+  KEYS invariance); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
+  position-constant input directions
+- [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
+- Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
+  The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
+  `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
+  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; that the first-update tangents J U (a
+  nonlinear map of the residual, with ⟨r, J U⟩ ≥ 0 by descent) behave like a PSD kernel with bounded condition number
+  is the stated `capture.DEPTH_CONE`. The engine prints the frame and descent constants in its certificates; no
+  coefficient depends on them. Open: rule B's mean-gradient witness, a population frame gap from the graph.
+
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
 - [x] polynomial averaging: weights (r+1)(s)_r/(T)_{r+1} exactly for natural r; sum 1, nonnegative (checked against the executed `_anytime_update`)
@@ -1007,7 +1024,7 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
-- [x] New area `TrainedStack` (16 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness}.lean`):
+- [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
   - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
@@ -1023,13 +1040,22 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     depth and length, with constants exponential in the Lipschitz constants; envelopes from the operator-norm event, the decay
     product and Adam's bounded entries), `prenorm_transformer_hypotheses_satisfiable` (any gradients; no positive
     stream-displacement conclusion).
+  - α = ½ (`HalfStack.lean`, `HalfSym.lean`, `HalfTf.lean`, `HalfWitness.lean`): `prenorm_transformer_alpha_half_trained`
+    (AdamW: displacement from the prop channel's prefix bound and the own sums, both hypotheses),
+    `prenorm_transformer_alpha_half_conditional_bound` (`TfWitness.netHalf`, branch multiplier N^-1/2; the displacement
+    conclusion remains conditional on the own sums and prefix bound), `prenorm_transformer_alpha_half_reduction`
+    (prefix bound from the init maps and remainders),
+    `alpha_half_prefix_from_cross` (prefix bound from a Lipschitz and a cumulative cross bound; width-first),
+    `prenorm_transformer_alpha_half_sym_prefix` (sign-symmetric histories: the init maps' cross terms vanish in
+    expectation at a token), `alpha_half_certificate_depth` (λ_max(B) ≤ K/L forces L ≤ K T n / tr B).
 - Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
-  with growing heads or at α = ½, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
+  with growing heads, the α = ½ transformer's prefix bound for gradient histories and its own sums, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
   Muon witness, the full-limit-object Θ(L^e) at training step 1.
 - Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
-  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1).
+  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), the trained transformer (fixed heads, α = 1;
+  α = ½ given the prop channel's prefix bound and the own sums).
 - Verification: a full `lake build` completes with no error; every theorem's axiom list is [propext, Classical.choice, Quot.sound].
 
 T2 (attention):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
+from ..capture import join_scaled
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, claim, pick, present
@@ -28,6 +29,9 @@ class Lerp(Primitive):
         p = graph.params.get(param_name) or graph._param(param_name, dims)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
+
+    def capture_law(self, op, laws, scales):
+        return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

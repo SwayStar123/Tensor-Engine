@@ -24,6 +24,9 @@ class Expand(Primitive):
         in grouped-query attention). The gradient then sums over the copies."""
         return graph._op(Expand.kind, (x,), dims, name)
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
     # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)

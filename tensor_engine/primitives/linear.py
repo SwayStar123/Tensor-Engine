@@ -155,6 +155,9 @@ class Linear(Primitive):
                                 param_activation=PARAM_ACTIVATION)
     claims = rule_set.claims()
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]  # W x carries its input's frame or mean (iid W at init)
+
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))

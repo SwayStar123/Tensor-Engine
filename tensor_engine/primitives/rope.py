@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..capture import Law
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
@@ -57,6 +58,10 @@ class Rope(Primitive):
         position_scale = position_scales[0]
         return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], inverse=inverse,
                                     position_scale=position_scale), list(x.axes))
+
+    def capture_law(self, op, laws, scales):
+        # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
+        return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     rule_set = rulelang.RuleSet(

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import rulelang
+from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import COPIES, DX, G, ONE_, X, Else, Need, Var, claim, pick, present
 from .base import ALL, POSITION, SHIFTS, Primitive, passes
@@ -26,6 +27,9 @@ class Bias(Primitive):
             p = graph._param(param_name or name, expected, zero_init=zero_init)
         return graph._op(Bias.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, expected, name=name))
+
+    def capture_law(self, op, laws, scales):
+        return shifted(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies

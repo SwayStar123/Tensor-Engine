@@ -385,9 +385,12 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
-    def transforms(optimizer):          # keep only transform-owned assumptions
+    def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
-        return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
+        d = derive_for(mlp(), optimizer)
+        capture = {s for c in d.capture.values() for s in c.stated}
+        assert capture <= set(d.stated)
+        return tuple(s for s in d.stated if s not in primitive | capture)
 
     assert transforms(MUON) == (
         *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)

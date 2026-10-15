@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
+from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X, Change, Input, claim, present
@@ -19,6 +20,14 @@ class Mul(Primitive):
         """Elementwise product of two activations (e.g. a GLU gate)."""
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
+
+    def capture_law(self, op, laws, scales):
+        if Law.UNKNOWN in laws:
+            return Law.UNKNOWN
+        if Law.DIFFUSE not in laws:
+            return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
+        # Separate parameters can become correlated after a shared-loss update; no joint law is recorded here.
+        return Law.UNKNOWN
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # its change: da b + a db + da db (claims.MUL_DELTA)
