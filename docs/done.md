@@ -1,4 +1,8 @@
 # Done
+- **P0.11 post-filter clock, partial (2026-10-15).** Proved complete filter-tap power sums, positive derived
+  tau_w/N_cov relations, explicit analytic CDF and two-point sign response identities, and conditional clock algebra.
+  Nonlinear response scaling, functional limits, the corrector, and engine consumption remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
