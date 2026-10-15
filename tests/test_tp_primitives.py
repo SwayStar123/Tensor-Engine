@@ -89,6 +89,26 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
         torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
 
 
+def test_zero_limit_has_exact_values_and_backward_runs():
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    zero = g.zero(source, "zero")
+    g.loss(g.linear(g.add(source, zero, "out"), g.dim("classes"), "W_out"))
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "width": 4, "classes": 3}, virtual=4, sample=16, seed=0)
+    tokens = torch.zeros(2, 3, dtype=torch.long)
+    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
+    values = model.forward(tokens, inputs=inputs)
+    assert values[("zero", 0)].value.terms == {}
+    model.backward(tokens)
+    assert values[("zero", 0)].grad is not None
+
+
 @pytest.mark.parametrize("width", [2, 4])
 def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     from fractions import Fraction
@@ -381,6 +401,7 @@ def test_grouped_heads_limit(optimizer):
 
 # Finite-width comparisons or explicit unsupported-layout rejection: kind -> test.
 VALUE_CHECKED = {
+    "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
