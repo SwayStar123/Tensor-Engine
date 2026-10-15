@@ -309,7 +309,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
     statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1: the branch multiplier N^-1, widths and block "
                "count Theta(N), independent standard Gaussian init at the engine's scales, input 1, norm eps 1) with a "
                "NONZERO training history: every layer is trained by the shipped Adam for t >= 1 steps (any betas "
-               "0 <= b1, b1^2 < b2 < 1, any epsilon >= 0, any scale c) on a FROZEN gradient (the constant sequence 1; "
+               "0 <= b1 < 1, 0 < b2 < 1, any epsilon >= 0, any scale c) on a FROZEN gradient (the constant sequence 1; "
                "Adam's executed direction is then gamma / (|gamma| + epsilon) = 1 / (1 + epsilon), "
                "`adamDir_frozen`) with the engine's learning-rate scales eta = c (embedding), c N^-1 (blocks and "
                "readout); the step at count t is -eta adamDir and the grown part the sum of the t - 1 earlier steps "
@@ -323,7 +323,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
                "independence hypothesis (it fails for them), nor alpha = 1/2 with a nonzero history (the "
                "depth-sum hypothesis HDEPTH is then not verified)."),
     terms=(),
-    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNet b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r (Rules.PreNorm.width (-1))
       (Rules.PreNorm.depth (-1)) ∧
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
@@ -426,7 +426,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
              "growing width-and-depth ray (alpha = 1/2), HDEPTH and HORTH derived"),
     statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1/2: branch multiplier N^-1/2, widths and block count Theta(N), "
                "independent standard Gaussian init at the engine's scales, input 1, norm eps 1) with a NONZERO training "
-               "history: every layer is trained by the shipped Adam for t >= 1 steps (any betas 0 <= b1, b1^2 < b2 < 1, any "
+               "history: every layer is trained by the shipped Adam for t >= 1 steps (any betas 0 <= b1 < 1, 0 < b2 < 1, any "
                "epsilon >= 0, any scale c) on a FROZEN gradient (constant 1; Adam's executed direction is 1/(1 + epsilon)) "
                "with the engine's alpha = 1/2 learning-rate scales eta = c (embedding), c N^(-3/2) = c depth^-1/2 width^-1 "
                "(blocks), c N^-1 (readout) (`Hist.adamHalf`). For c ≠ 0 every step is nonzero at every width and, for t >= 2, "
@@ -437,7 +437,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
                "not depend on the init weights or on a loss); it does not show that gradient-based histories satisfy "
                "the symmetry (they do not)."),
     terms=(),
-    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
   Rules.TrainedDeep.PNBase0 ({_W}.histNetH b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r Rules.TrainedDeep.muHalf
       (Rules.PreNorm.depth (-1/2)) ∧
   (c ≠ 0 → ∀ N : ℝ, 0 < N →
