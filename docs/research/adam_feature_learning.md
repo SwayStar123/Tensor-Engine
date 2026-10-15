@@ -59,3 +59,28 @@ External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/
   $\tfrac2\pi p_k^2P_{\rm eff}$, $P_{\rm eff}=1/\sum p^2\in[\max(1,Ke^{-2H}),K]$.
 - Depth rows: with $\kappa\sim L^\zeta$ two-sided, the binding block lr exponent is $b=\alpha-(1+\zeta)/2$; the executed
   transformer prefix estimate and joint lower margin are unproved.
+
+## Attention init: tested-use coefficients via $\sigma_K$, $\tau_K$ (external, gpt-pro 2026-10-16, unverified)
+External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`; the source's
+`attention_init_certificate.py` is not in the repo). Targets the 7 open attention rows of todo P0.3. Hypotheses: last query only,
+$K$ attended keys, fixed $H$ (globals) with head dimension $d\to\infty$ and $(Z,A)$ jointly Gaussian ($\mathrm{Cov}Z=\delta\delta\delta$,
+$\mathrm{Cov}A=I$, $A$ independent of $Z$), RMS normalisation without additive $\epsilon$, optimizer $\epsilon=0$.
+
+**Proved (the source's statements; $p=\mathrm{softmax}(Z)$, $C=\mathrm{diag}p-pp^\top$).**
+- The signed expected action is exactly 0 for all six groups ($u\to-u$); the positive result is for the mean-square tested-use action.
+- With $\sigma_K=\mathbb E\sum p_j^2$ and $\tau_K=\mathbb E\,\mathrm{tr}C^2$, the SGD coefficients are $W_v$: $\sigma_K/K$, $W_q$: $\tau_K$,
+  $W_k$: $\tau_K/K$, $g_q$: $3\tau_K$, $g_k$: $(1+2/K)\tau_K$, shared gain $g$: $(1+2/K)\sigma_K+(4+2/K)\tau_K$; sign constants
+  $2/(\pi K)$, $2/\pi$, $2/(\pi K)$, 1, 1, 1.
+- Certified bounds: $\sigma_K\ge1/K$; $\tau_K\ge\tfrac{K-1}{K^2}e^{-4}(2\Phi(1)-1)^K>\tfrac{K-1}{55K^2}(17/25)^K$. For $K=2$: $\sigma_2\in[0.6364249,0.6372514]$,
+  $\tau_2\in[0.1478998,0.1483131]$ (interval enclosures, not kernel-checked here), giving SGD lower bounds $W_v$ 0.3182, $W_q$ 0.1479,
+  $W_k$ 0.0739, $g_q$ 0.4437, $g_k$ 0.2958, $g$ 2.0123.
+- Scalar per-head gains: coefficient $J_K=\mathbb E\|C(z)z\|^2>0$, $J_2\in[0.0542980,0.0548879]$.
+
+**Conditional on a different regime.**
+- Fixed $d$ as $H\to\infty$ (q/k RMS norm, $d\ge3$): scores are non-Gaussian with density $\propto(1-z^2/d)^{(d-3)/2}$ and the coefficients
+  change (formulas in the source); the $K=2$, $d=3$ lower bounds are $W_v$ 0.25, $W_q$ $4.9\times10^{-4}$, $W_k$ $2.4\times10^{-4}$. Exceptions: $d=1$
+  ($W_q$, $W_k$ coefficients 0) and $d=2$ (SGD second moments infinite). Without q/k norm the coefficients are positive for every $d\ge1$.
+- Gains shared across heads: $g_q$: $(H+2)\tau_K$, $g_k$: $(H+2/K)\tau_K$ at fixed $H$.
+
+**Not claimed.** No positive deterministic bound for every realized init (fixed-head randomness); local tested-use only, no claim
+about cancellation at the final attention output.

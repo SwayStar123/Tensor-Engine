@@ -365,3 +365,26 @@ equal to horizon-aware trajectories.
 
 **Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
 `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.
+
+## Is a constant decay horizon final-loss optimal? (external, gpt-pro 2026-10-16, unverified)
+External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). Bears on the todo P0.11
+"Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
+(decay exposure), $\tau=1/u$.
+
+**Proved (the source's theorem, fixed $B$, $D\to\infty$).** Hypotheses: a quadratic with power-law Hessian spectrum $\lambda_i=\lambda_0i^{-p}$,
+initial error energy $\propto i^{-q}$ with random signs (no cross term with the target), noise $\sigma_i^2\sim s_0^2i^{-r}$, target energy $\propto i^{-s}$,
+stable steps, a decay schedule with the stated endpoint behaviour. Write $\alpha=(q-1)/p$, $\beta=\min((s-1)/p,2)$.
+- $\alpha<\beta$: optimal exposure $u^*\sim c\log D$; $\alpha=\beta$: $u^*=\Theta(1)$; $\alpha>\beta$: $u^*\sim D^{-(\alpha-\beta)/(\alpha+v)}$ ($v$ from the
+  schedule endpoint and noise exponent). So a constant horizon is optimal only at spectral matching. Example $p=2,q=4,r=0$: a finite-support
+  target gives $\tau^*\sim1/\log D$, an $i^{-4}$ target $\Theta(1)$, an $i^{-3.5}$ target $\sim D^{1/12}$.
+- Smooth target, white noise, $p>1$: constant horizon optimal exactly at $q=2p+1$.
+- A zero power exponent is not a constant horizon (the $\log$ changes the loss exponent). Zero-ending schedules do not remove decay
+  bias. With a fixed parameter count (spectral gap), $\tau^*\sim D/(\log D)^{b+1}$ grows.
+
+**Refuted for the joint optimum.** $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
+which the large-exposure first-order conditions exclude. Holding $\eta$ fixed, $\tau^*\sim D^{-1+(1-b)/(\beta+\kappa)}$ can equal $D^{-0.527}$ (linear schedule,
+$p=2$, $q=s=3.02$, $r=1.9058\ldots$), but optimising $\eta$ jointly in the same example gives $\tau^*=\Theta(1)$.
+
+**Conditional / caveats.** The source reads Power Lines as fitting $\lambda$ at a per-model lr (AdamW, linear schedule with warmup), not a joint
+optimum. In the literal model $\|x^*\|$ does not fix the target spectrum or alignment, and the joint infimum can be zero without a minimizer
+(finite-time bias cancellation). A quadratic-model result, not an LLM measurement.

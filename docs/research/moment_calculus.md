@@ -44,3 +44,34 @@ projection makes a martingale depth energy) is lost after training.
 **Measurement.** The probe measures means, raw moments, use / cross-use contractions, norm denominators, per-use gradient
 energy $D_G=\sum\|\delta_s\|^2\|x_s\|^2$ with $\kappa_G=\|\mathrm{param.grad}\|^2/D_G$ (no $P\times P$ Gram), and executed
 update action $H_U$. The source says measurements falsify guards and estimate slopes; they do not prove asymptotics.
+
+## When the iid exponent calculus is exact at init (external, gpt-pro 2026-10-16, unverified)
+External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qH_iid_calculus_validity.txt`). Relevant to
+todo P0.10.1 (moment propagation and nondegeneracy). Ensemble sense: $c\le n^{-2a}\mathbb EQ(X)\le C$ with $Q=\|X\|_F^2/N$; the
+realized $Q^{1/2}=\Theta_P(n^a)$ is a different statement.
+
+**Proved (the source's theorem).** Hypotheses: a graph whose every step satisfies C0–C7, at init with fresh Gaussian weights.
+- C1 genuine freshness; C2 an activation on a fresh Gaussian preactivation with $0<c_\phi\le\mathbb E\phi(\sqrt qZ)^2\le C$;
+  C3 noncancelling merges (unique largest exponent, a fresh centred summand, or a cross-use Gram bound $\mathbf1^\top G\mathbf1\ge c\sum G_{jj}$);
+  C4 certified contractions (singular-value sandwich on a certified subspace); C5 nonzero normalisation input, $\epsilon$ not dominating;
+  C6 shape/index/alias-correct ops; C7 embeddings at fixed indices with collision Gram, attention with values fresh given Q/K
+  (participation $\Theta(1/P)$ if a $P^{-1/2}$ factor is used); C0 regular roots, pure-power aggregation, uniform integrability.
+- Conclusion: $cn^{2a}\le\mathbb EQ(X_v)\le Cn^{2a}$ for every accepted nonzero tensor (realized version for LLN-covered wide tensors).
+  Basis: $Y_{i,:}\mid F\sim N(0,s^2K_X)$ iid, so $\mathbb E[Q(Y)\mid F]=s^2Q(X)$ and a fresh innovation cannot cancel.
+- **Checking vs finding.** Verifying a certificate (provenance bitsets, aliases, shapes, patterns, witnesses) is polynomial in graph plus
+  certificate size; discovery is not claimed. For arbitrary computable width-dependent fixed tables the question is undecidable.
+  Proposed contract: `CERTIFIED_EXACT` / `CERTIFIED_DIFFERENT` / `UNKNOWN`.
+
+**Refuted: the iid exponent calculus is not universal (counterexamples listed by the source).** Centring before pooling
+($n^{-1}\sum(g)_+\to1/\sqrt{2\pi}$); a projection shared across positions (average exponent 0); a fixed map $11^\top/n$ on a fresh
+tensor (exponent 0); a non-Gaussian law with equal mean and variance but a different ReLU mean (mean and covariance do not close
+under nonlinearities); a tied readout $e^\top e/n\to1$; cancellation $g+(-g+h/n)$; a permutation alias $g-\Pi g$ ($\mathbb EQ=4/n$);
+$\mathrm{ReLU}(-1)=0$; $\epsilon$ at scale $g/n$; LayerNorm's centred energy; size-weighted concat; a fixed embedding row $n\mathbf1$;
+dependent scores/values; one-hot attention; causal averaging with RMS $\sim\sqrt{\log n/n}$. Closure: no universal fixed-dimensional
+state (moment-matching laws); the exact semantics is the pushforward of the joint law of live tensors and aliases.
+
+**Conditional (repair rules, each with its own hypotheses).** Fixed maps $\mu_Y=T\mu$, $C_Y=TCT^\top$; residual
+$M_{X+Z}=M_X+M_Z+M_{XZ}+M_{ZX}$; norms as exact realized-Gram transforms with exponent $a-\max(a,e)$; concat exponent
+$\tfrac12[\max(b_j+2a_j)-\max b_j]$; tied readout $\mathbb Ef^2=r^2+s^2/n$; attention values fresh given $F$: $\mathbb EQ=s^2\mathrm{tr}(AKA^\top)/I$.
+Reuse of one Gaussian matrix (transcript $WU=Y$, $W^\top V=Z$): $W\mid$ transcript $=W^*+(I-P_V)\tilde W(I-P_U)$. A vanishing leading
+cross-Gram is unresolved (needs the subleading term).
