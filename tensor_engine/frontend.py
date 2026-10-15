@@ -191,7 +191,8 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
-    linear_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)  # output -> executed (input, output) nodes
+    # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
+    linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
@@ -432,8 +433,20 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
-    """Attach diagnostic forward and roles-swapped P_eff measurements to dense linear uses."""
+    """Attach finite-example joint-gradient diagnostics to supported linear uses."""
     from .probes import linear_effective_positions
+
+    linear_uses = {}
+    for op in builder.g.ops:
+        if op.kind == "linear":
+            linear_uses.setdefault(op.param.name, []).append(op)
+    for name, uses in linear_uses.items():
+        for op in uses:
+            if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1:
+                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing joint-gradient rule for "
+                                    "this non-dense linear layout")
+            if op.output.name not in builder.traced.linear_nodes:
+                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing traced activation rule")
 
     measured = []
     for gm, inputs in zip(builder.gms, examples):
@@ -447,40 +460,73 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
                 raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
             loss.backward()
-        measured.append(recorder.values)
+        measured.append((gm, recorder.values))
 
-    linear_uses = {}
-    for op in builder.g.ops:
-        if op.kind == "linear":
-            linear_uses.setdefault(op.param.name, []).append(op)
-    shared = {name: uses for name, uses in linear_uses.items() if len(uses) > 1}
-    if shared:
-        names = ", ".join(f"{name} ({len(uses)} uses)" for name, uses in shared.items())
-        raise FrontendError(f"P_eff probe does not support shared parameters without joint gradients: {names}")
-
-    for op in builder.g.ops:
-        if op.kind != "linear":
-            continue
-        if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1 or "embedding" in op.attrs:
-            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): this linear layout is unsupported")
-        nodes = builder.traced.linear_nodes.get(op.output.name)
-        if nodes is None:
-            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): no traced activation node")
-        input_node, output_node = nodes
-        forward, backward = [], []
-        for values in measured:
-            x, y = values[input_node], values[output_node]
-            if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
-                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
+    for name, uses in linear_uses.items():
+        joint_forward, joint_backward, joint_energy, use_energies, cross = [], [], [], [], []
+        per_use = [[] for _ in uses]
+        for gm, values in measured:
+            candidates = {id(parameter): parameter for parameter_name, parameter in
+                          gm.named_parameters(remove_duplicate=False)
+                          if builder.traced.engine_name(parameter_name) == name}
+            if len(candidates) != 1:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): expected one shared module parameter, "
+                                    f"found {len(candidates)}")
+            parameter = next(iter(candidates.values()))
+            state = []
+            for op in uses:
+                input_node, output_node, transposed = builder.traced.linear_nodes[op.output.name]
+                x, y = values[input_node], values[output_node]
+                if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
+                    raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing activation or output gradient")
+                signal = y.grad
+                if transposed:
+                    if x.is_floating_point():
+                        raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing one-hot lookup rule for "
+                                            "a floating-point transposed use")
+                    encoded = F.one_hot(x, num_classes=parameter.shape[0]).to(signal.dtype)
+                    embedding = op.attrs.get("embedding", {})
+                    padding_idx = embedding.get("padding_idx")
+                    if padding_idx is not None:
+                        encoded[..., padding_idx] = 0
+                    if embedding.get("scale_grad_by_freq"):
+                        counts = torch.bincount(x.reshape(-1), minlength=parameter.shape[0]).clamp_min(1)
+                        signal = signal / counts[x][..., None]
+                    state.append((signal, encoded))
+                else:
+                    state.append((x, signal))
             try:
-                forward.append(float(linear_effective_positions([(x, y.grad)])))
-                backward.append(float(linear_effective_positions([(y.grad, x)])))
+                diagnostic = linear_effective_positions([state])
             except ValueError as exc:
-                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
-        op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): {exc}") from exc
+            assembled = diagnostic.gradients[0].to(parameter.grad)
+            if assembled.shape != parameter.shape:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint gradient shape "
+                                    f"{tuple(assembled.shape)} differs from parameter shape {tuple(parameter.shape)}")
+            try:
+                torch.testing.assert_close(assembled, parameter.grad)
+            except AssertionError as exc:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint use gradient differs from "
+                                    "autograd parameter gradient") from exc
+            joint_forward.append(float(diagnostic.forward))
+            joint_backward.append(float(diagnostic.backward))
+            joint_energy.append(float(diagnostic.gradient_energy))
+            use_energies.append(tuple(float(value) for value in diagnostic.use_energies))
+            cross.append(float(diagnostic.cross_use))
+            for destination, value in zip(per_use, diagnostic.uses):
+                destination.append((float(value[0]), float(value[1])))
+        report = {
+            "joint": (tuple(joint_forward), tuple(joint_backward)),
+            "uses": tuple(tuple(values) for values in per_use),
+            "joint_gradient_energy": tuple(joint_energy),
+            "use_gradient_energies": tuple(use_energies),
+            "cross_use_gradient_energy": tuple(cross),
+        }
+        for op in uses:
+            op.attrs["probed_effective_positions"] = report
         assumption = Stated(
             "probed effective positions",
-            "Finite-size P_eff diagnostics for the supplied examples and loss.",
+            "Finite-size joint-gradient P_eff diagnostics for the supplied examples and loss.",
         )
         if assumption not in builder.g.stated:
             builder.g.stated.append(assumption)
@@ -1938,9 +1984,9 @@ class _Builder:
             if transpose_storage:
                 self.traced.transposed.add(name)
             y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
-            input_node = self.traced.tensor_nodes.get(x.name)
+            input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
             if input_node is not None:
-                self.traced.linear_nodes[y.name] = (input_node, node)
+                self.traced.linear_nodes[y.name] = (input_node, node, transpose_storage)
             return y
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         alias = f"{module}.{name.rsplit('.', 1)[-1]}" if use_module is not None else name
@@ -1949,9 +1995,9 @@ class _Builder:
             self.traced.free_modules.append(module)
         y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
                           free_axes=free, uses=uses, over=over)
-        input_node = self.traced.tensor_nodes.get(x.name)
+        input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
         if input_node is not None:
-            self.traced.linear_nodes[y.name] = (input_node, node)
+            self.traced.linear_nodes[y.name] = (input_node, node, transpose_storage)
         return y
 
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:

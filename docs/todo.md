@@ -242,13 +242,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
-        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
-          integrate the joint-use check in tensor_engine/frontend.py.
-        - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
-          explicit assumptions; shape counts and finite-size probes do not determine them;
+        - coherence-law derivation parked 2026-10-15 after two gpt-6-astra rounds: in the Gaussian block model,
+          `K tr(Gamma S) / tr((Gamma S)^2)` is symmetric in `S` and `Gamma` by trace cyclicity, so a distinct
+          roles-swapped law needs a model beyond it (for example, coordinate-normalised actions). Missing are graph
+          provenance rules for `S` and `Gamma` (iid batches, broadcasts and one-hot collisions with their spread
+          terms); causal mixing and residual paths remain explicit `Stated` assumptions;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
-        - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are not in the model (its
-          uses share one covariance); the same machinery with stacked uses;
+        - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are diagnosed jointly,
+          but are not in the population model (its uses share one covariance);
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
    4. **Limits along axes other than width.** Every Lean limit is a width limit; round 6 (T1) added depth limits for the
