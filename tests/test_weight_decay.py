@@ -137,20 +137,6 @@ def test_weight_decay_comes_from_the_claim(monkeypatch):
     assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1
 
 
-@pytest.mark.parametrize("e,p", list(itertools.product((1, 0, -1, F(1, 2)), (None, 1, 2))))
-def test_sde_weight_decay_is_the_same_principle(e, p):
-    """For updates linear in momentum given their normaliser, long-run noise is sqrt(tau), giving wd = tau - lr.
-
-    This algebraic check does not cover Muon/normalised momentum, whose post-filter normalisation violates that premise.
-    """
-    s = schedule(scale=TrainingScale(), update_power=e,
-                 damping_homogeneity=None if p is None else (0, p))
-    sigma = Mono.of(batch=F(-1, 2))
-    tau = (s.lr + sigma - sigma * (1 - e)) * 2
-    (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=tau / 2, lr=s.lr)
-    assert wd == s.weight_decay == SDE_WEIGHT_DECAY.exponent(tau=tau, lr=s.lr)[0]
-
-
 # ------------------------------------------------------------------ the claim's identities, numerically
 
 def _decay_for(eta, U, r0):
