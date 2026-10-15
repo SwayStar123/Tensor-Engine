@@ -3,14 +3,6 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-15 — Split propagation must preserve depth-summed mixing stability
-
-Separating initialization-map and grown-map propagation exposed an omitted constraint on a depth-summed mixing gate:
-the gate must bound its accumulated action on every propagated stream channel. Restoring that constraint gives the
-existing `L^-1` initialization for the MHC residual mixing gate; the relaxed `L^-1/2` result was a routing artifact.
-The coherent grown-map reading is an unconditional Cauchy--Schwarz upper bound, but using it as an attained
-nondegeneracy alternative assumes that grown-map propagated changes attain the coherent sum.
-
 ## 2026-10-15 — Zero-init propagation exposed two engine errors
 
 For a zero-initialised residual output map, the engine falsely reported no stable parameterization at depth exponent
