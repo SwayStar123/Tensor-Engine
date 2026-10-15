@@ -1,0 +1,63 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 1 (exact piecewise-linear normal
+forms and parametric-LP coverage). Unverified.
+
+MAIN: two different types. Scale = continuous, positively homogeneous, rational PL function on C = R^k_{>=0}. Policy
+(LP solution) = guarded rational piecewise-affine map with explicit boundary cases (b0 != 0 destroys homogeneity;
+lexicographic selection over a union of LPs can destroy continuity). Exact, polynomial-in-explicit-output methods exist
+for fixed parameter dimension; no polynomial bound in the size of an expression DAG, and none in compact input size plus
+region count for compact disjunctions (SAT-hard).
+
+A1 (canonical form). Work on the section Delta = {w >= 0, 1^T w = 1}, d = k - 1. Intrinsic components S(f) = gradients on
+full-dimensional linearity regions. The arrangement of hyperplanes (a - b)^T w = 0 (a != b in S(f)) restricted to Delta,
+labelled by the active component per full-dimensional cell, is canonical (fixed coordinate order, primitive integer
+normals, sorted). O((s^2 + k + 1)^d) cells; polynomial in s for fixed k. Canonical, not minimal. Flat max-min with M distinct
+forms: O(M^(2(k-1))) cells, evaluate at one exact interior point per cell, no Cartesian distribution.
+A2 (operations without distribution). Keep a cover {(P_alpha, a_alpha)} by rational polyhedral cones. On R = P cap Q:
+sum labels a + b; max splits R by sign of (a - b)^T w with labels a / b (min reversed); negation and rational scaling
+relabel. Polynomial in explicit input regions; canonicalise afterwards (boundary-only labels must not enter S(f)).
+A3 (comparison). On a common refinement f - g = d_P^T w per cell; f <= g iff max over P cap Delta of d_P^T w <= 0 for every
+cell; positive optimum gives a rational witness ray. Farkas certificate on P = {H_P w >= 0}: lambda_P >= 0 with
+-d_P = H_P^T lambda_P. Do not test only coordinate rays.
+A4 (limit). Linear-size DAG with 2^r regions: h_{r+1} = min{2 h_r, 2(s - h_r)} (tent-map composition) on k = 2. Polynomial
+only in explicit geometric size; a compact DAG can expand exponentially; keep DAG sharing.
+A5 (example). F = max_{i<12} q_i, q_i a min of four forms (four-piece tents centred at a_i + 2, a_i = 6i): 48 linearity
+regions (47 breakpoints, checked in exact arithmetic; full arrangement 138 intervals), while distributing -F gives 4^12 =
+16,777,216 groups. Sum example G = sum_i min{3u, 2u + s_i v, u + (2 s_i + 1) v, (3 s_i + 3) v}, s_i = 4i + 1: 37 regions.
+A6. Difference of support functions f = h_P - h_Q gives an exact arithmetic backend (f + g <-> (P + R, Q + S),
+-f <-> (Q, P), max <-> (conv((P + S) u (R + Q)), Q + S)); on C, f <= g iff P + S subset R + Q - R^k_{>=0}. Nonunique; not a
+normal form.
+
+B1 (semantics). Lexicographic objectives may not determine x: return the optimal face or a declared selector (then
+minimise ||x||_1, then lexicographically minimise x_1..x_n). b0 = 0: homogeneous pieces; b0 != 0: affine pieces. Unions
+under lexicographic selection can be discontinuous (example: branches {(w1, 0)} and {(w2, w1 + w2)}; second coordinate
+jumps on w1 = w2); a fixed weighted objective x1 + eps x2 is wrong near the tie. Output needs strict guards and
+lower-dimensional strata.
+B2 (regional certificate, Theorem B1). Candidate affine X(w) = X0 + X1 w is lexicographically optimal on region Q if:
+feasible in one branch (A_b X(w) <= r_b(w) on Q); every other branch is infeasible (z_s >= 0, A_s^T z_s = 0, z_s^T r_s(w)
+< 0 on Q) or no better: constant multipliers y_sj >= 0, lambda_sj with A_s^T y_sj + C_{<j}^T lambda_sj = c_j, bound
+U_sj(w) = r_s(w)^T y_sj + sum_h lambda_sj,h v_h(w) <= v_j(w) up to the first priority where it is strict. All conditions
+linear in w. Losing branches need bounds only up to the priority where they lose.
+B3 (finite coverage, Theorem B2). For explicit rational branches with affine right-hand sides, the finite-optimum domain
+has a finite cover by such certificates (basic primal solutions, basic stagewise duals, basic Farkas certificates: finite
+sets); with a unique selector the maps agree on overlaps; no nondegeneracy or facet-to-facet assumption needed. Fast path:
+basis I with lexicographically nonpositive reduced costs rho_j = D_j - D_I M_I^-1 M_j is optimal on {M_I^-1 r(w) >= 0}.
+B4 (algorithm). Loop: w = exact uncovered point of the domain (sign stratification of all guard hyperplanes incl.
+coordinate faces, equality strata and the origin; strict inequalities via a margin LP); solve every branch exactly at w;
+take the winning basic primal map and certificates; region = intersection of their validity guards; record. Coverage
+certificate: a split tree (h < 0, h = 0, h > 0), each leaf certified or proved empty. Infeasible / unbounded statuses are
+separate certified regions (recession direction for unboundedness at a priority). No finite-difference reconstruction.
+B5 (complexity). O(K J p) lexicographic stage LP solves; H = O(K(m + Jp) + k) guard hyperplanes; O((H + 1)^d) strata;
+polynomial in explicit certificate output for fixed d, not in input size (exponential parametric-LP examples are classical).
+Compact disjunctions on optimisation variables encode SAT even for k = 1, so fixed k does not make them easy.
+B6 (adversarial cone). max x s.t. x <= u - 1.499 v, x <= 1.501 v - u, x <= 0: the middle constraint binds only on
+1.499 <= u/v <= 1.501; every sample in {1,2,4}^2 misses it, and the two-piece reconstruction agrees at all nine samples
+but gives x(3, 2) = 1/500 instead of 0. Certificate-driven exploration finds the gap because regions end at 1.499 and 1.501.
+
+C (priorities). C1: eliminate false disjunctions first: z <= min(a, b) is a conjunction (one LP); only z >= min(a, b)
+(or an upper bound on a max) is disjunctive; when the choice depends only on w, split the parameter space once instead of
+branching over optimisation variables. C2: accept piecewise-linear right-hand sides (refine parameter regions first);
+do not let the LP matrix depend on w; reduce to the intrinsic parameter rank when r_s(w) factors through rank T < k.
+C3: report each rule as formula + guard (G w >= 0, H w > 0, E w = 0) + optimality (certified against all branches) +
+uniqueness (intrinsic or by declared tie-break) + assumptions + certificates + other atlas cases outside the guard; a
+coverage certificate proves the modelled LP solved everywhere, not the network assumptions behind it. Use floating
+solvers only to propose bases; verify rationally (SoPlex supports exact rational LP).
