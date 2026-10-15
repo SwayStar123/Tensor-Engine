@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -188,6 +189,11 @@ the discrepancy is unexplained.
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
+
+The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
+induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
+finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
+Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
