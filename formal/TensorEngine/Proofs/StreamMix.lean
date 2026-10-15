@@ -349,8 +349,74 @@ lemma rows_sum_band {n : ℕ} (ε m : ℝ) (B : Fin n → Fin n → ℝ)
   · rw [div_le_one hden]
     exact le_add_of_nonneg_right hε
 
-/- Remaining iteration-uniform proof: establish the row/column potential-ratio and sum-floor lemmas, combine them
-with these scaling and mass-band lemmas into the post-column invariant, then induct over `sinkhornRounds`. -/
+/-- A row step controls the new left-potential ratio once the kernel-weighted row
+    masses and incoming row sums have the corresponding bounds. -/
+lemma row_ratio {ε m ρ xi xk bi bk ri rk : ℝ}
+    (hε : 0 ≤ ε) (hm : 0 < m) (hρ : 0 ≤ ρ) (hxi : 0 < xi) (hxk : 0 < xk)
+    (hbi : 0 < bi) (hbk : 0 < bk) (hri : m ≤ ri) (hrk : m ≤ rk)
+    (hri_eq : ri = xi * bi) (hrk_eq : rk = xk * bk) (hbkbi : bk ≤ ρ * bi) :
+    xi / (ri + ε) ≤ ρ * (1 + ε / m) * (xk / (rk + ε)) := by
+  have hri0 : 0 < ri := hm.trans_le hri
+  have hrk0 : 0 < rk := hm.trans_le hrk
+  have hdeni : 0 < ri + ε := add_pos_of_pos_of_nonneg hri0 hε
+  have hdenk : 0 < rk + ε := add_pos_of_pos_of_nonneg hrk0 hε
+  have hbase : xi * rk ≤ ρ * xk * ri := by
+    rw [hri_eq, hrk_eq]
+    nlinarith [mul_le_mul_of_nonneg_left hbkbi (mul_pos hxi hxk).le]
+  have heps : m * ε ≤ ri * ε := mul_le_mul_of_nonneg_right hri hε
+  rw [div_le_iff₀ hdeni]
+  field_simp
+  have hxim : xi * m ≤ ρ * xk * ri := (mul_le_mul_of_nonneg_left hrk hxi.le).trans hbase
+  nlinarith [hbase, hxim, heps, mul_nonneg hρ (mul_pos hxk hri0).le,
+    mul_nonneg hρ (mul_nonneg hxk.le hε)]
+
+/-- Column-dual of `row_ratio`. -/
+lemma col_ratio {ε m ρ yi yl bj bl sj sl : ℝ}
+    (hε : 0 ≤ ε) (hm : 0 < m) (hρ : 0 ≤ ρ) (hyi : 0 < yi) (hyl : 0 < yl)
+    (hbj : 0 < bj) (hbl : 0 < bl) (hsj : m ≤ sj) (hsl : m ≤ sl)
+    (hsj_eq : sj = yi * bj) (hsl_eq : sl = yl * bl) (hblbj : bl ≤ ρ * bj) :
+    yi / (sj + ε) ≤ ρ * (1 + ε / m) * (yl / (sl + ε)) :=
+  row_ratio hε hm hρ hyi hyl hbj hbl hsj hsl hsj_eq hsl_eq hblbj
+
+/-- A bound on left-potential ratios and on kernel columns gives a floor for every row mass. -/
+lemma sum_floor_after_cols {n : ℕ} (B : Fin n → Fin n → ℝ) (x : Fin n → ℝ)
+    (A : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (q ρ : ℝ)
+    (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hx0 : ∀ i, 0 ≤ x i) (hA0 : ∀ i j, 0 ≤ A i j) (hy0 : ∀ j, 0 ≤ y j)
+    (hx : ∀ i k, x i ≤ q * x k) (hA : ∀ i k j, A k j ≤ ρ * A i j) :
+    ∀ i, (∑ k, ∑ j, B k j) ≤ n * q * ρ * ∑ j, B i j := by
+  intro i
+  calc
+    ∑ k, ∑ j, B k j ≤ ∑ _k : Fin n, q * ρ * ∑ j, B i j := by
+      apply Finset.sum_le_sum
+      intro k _
+      rw [Finset.mul_sum]
+      apply Finset.sum_le_sum
+      intro j _
+      rw [hB k j, hB i j]
+      have hqxi : 0 ≤ q * x i := (hx0 k).trans (hx k i)
+      have h1 : x k * A k j ≤ (q * x i) * (ρ * A i j) :=
+        mul_le_mul (hx k i) (hA i k j) (hA0 k j) hqxi
+      have hxy : x k * A k j ≤ q * ρ * (x i * A i j) := by nlinarith [h1]
+      simpa only [mul_assoc] using mul_le_mul_of_nonneg_right hxy (hy0 j)
+    _ = n * q * ρ * ∑ j, B i j := by simp; ring
+
+/-- Row-dual of `sum_floor_after_cols`. -/
+lemma sum_floor_after_rows {n : ℕ} (B : Fin n → Fin n → ℝ) (x : Fin n → ℝ)
+    (A : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (q ρ : ℝ)
+    (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hx0 : ∀ i, 0 ≤ x i) (hA0 : ∀ i j, 0 ≤ A i j) (hy0 : ∀ j, 0 ≤ y j) (hy : ∀ j l, y j ≤ q * y l)
+    (hA : ∀ i j l, A i l ≤ ρ * A i j) :
+    ∀ j, (∑ i, ∑ l, B i l) ≤ n * q * ρ * ∑ i, B i j := by
+  intro j
+  rw [Finset.sum_comm]
+  have h := sum_floor_after_cols (fun l i => B i l) y (fun l i => A i l) x q ρ
+    (fun l i => by rw [hB i l]; ring) hy0 (fun l i => hA0 i l) hx0 hy
+    (fun l k i => hA i l k) j
+  convert h using 1 <;> simp only [Finset.sum_comm]
+
+/- Remaining iteration-uniform proof: combine the potential-ratio and sum-floor lemmas with the scaling and
+mass-band lemmas into the post-column invariant, then induct over `sinkhornRounds`. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
@@ -658,3 +724,7 @@ end TensorEngine
 #print axioms TensorEngine.scaling_cols
 #print axioms TensorEngine.cols_sum_band
 #print axioms TensorEngine.rows_sum_band
+#print axioms TensorEngine.row_ratio
+#print axioms TensorEngine.col_ratio
+#print axioms TensorEngine.sum_floor_after_cols
+#print axioms TensorEngine.sum_floor_after_rows
