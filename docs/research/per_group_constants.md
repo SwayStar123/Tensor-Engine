@@ -71,3 +71,45 @@ terminal risk at fixed T; nothing here covers seedwise, duration, depth, residua
 covariance with own noise can change a group's best gain, so an lr-free method should estimate them; whether
 covariance-aware adaptation or transport closes the gap in feature-learning nets is untested (transport is proved only
 in the Gaussian-location construction).
+
+## Online constants by causal quadratic replay (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15f:staged/results/qE_lr_free_constants.txt`). The source also wrote
+`quadratic_constant_checks.py` (not in the repo). Not a cheap optimizer: it needs virtual states and a joint candidate grid.
+
+**Proved by the source (additive-noise quadratics $f=(x-m_t)^\top H(x-m_t)/2$, $x^+=x-s_tD(c)g$, moving optimum
+$m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
+- Innovation covariance $W(A)=A\Sigma A^\top+AC^\top+CA+Q$: the cross term with $C=\mathrm{Cov}(\zeta,\xi)$ is leading. Endogenous
+  tracking is covered: the conditional optimum of group $g$ moves with the other groups' constants ($d_g,Q_g,C_g$ change when
+  they do).
+- **Regret.** Finite candidate grid of $N$ constant vectors, one virtual trajectory each, replayed with the exact gradient
+  $g+H(x^{(j)}-x)$ and an audit loss from an independent audit gradient; exponential weights over blocks of length $\tau$,
+  the sampled candidate executed on the physical run. If the common ball has radius $R$, every candidate contracts
+  $\|I-sD(c)H\|_H\le1-\gamma$ and audit scores have range $\Lambda$, then
+  $\mathbb E\sum f(x_t)-\min_j\mathbb E\sum f(x^{(j)}_t)\le\Lambda\sqrt{T\tau\log N/2}+2R^2T/(\gamma\tau)$, i.e. $O(\gamma^{-1/3}T^{2/3}(\log N)^{1/3})$.
+  No independence between motion and noise is needed. A continuous grid adds $TRL_A\delta/\gamma$.
+- **Power-law model** (commuting; $\lambda_i=\lambda_0i^{-p}$, $\lambda_ie_i^2/2=Ai^{-q}$, $\beta=(q-1)/p$): $R_T(a)=K(aT)^{-\beta}+Va$, so the
+  optimal rate is $\propto T^{-\beta/(\beta+1)}$ with constants fixed by the residual alignment and the noise; $(1\pm\epsilon)$
+  errors in $K,V$ keep the risk within $(1+\epsilon)/(1-\epsilon)$. Under a residual-energy envelope the regret is
+  dimension-free: $\tilde O(T^{(\beta+1)/(2\beta+1)})$ for $\beta<1$, $\tilde O(T^{2/3})$ for $\beta\ge1$. Not extended to noncommuting coupling.
+
+**Conditional or limiting.**
+- Scaling stability needs a joint curvature cap $s_t\lambda_{\max}(D_{\max}^{1/2}\bar HD_{\max}^{1/2})\le1$ (per-group $H_{gg}$ checks are
+  insufficient: $\mathbf1\mathbf1^\top+\varepsilon I$) and bounded constants $0<c_-\le c_g\le c_+$ on every axis; an extra needed power
+  is a failed scaling certificate. The shared schedule must be broadcast identically to all candidates.
+- Estimator hypotheses: two independent audit gradients separate from the update gradient (cross-fitting). One audit
+  biases the statistics: $\mathbb Ev^a(g-g^a)^\top=\mathbb Ev\xi^\top-H^{-1}V$ is artificially negative.
+- Errors add: score error $\varepsilon_t$ costs $2\sum\varepsilon_t$; a covariance error is amplified by $1/(\gamma(2-\gamma))$; a
+  relative-risk guarantee needs relative covariance bounds (near cancellation), otherwise additive.
+- Not covered: sign / Adam response is not determined by two moments (Rademacher against sparse three-point noise:
+  $\mathbb E\,\mathrm{sign}(\mu+\xi)$ is $0$ against $1-p$), contraction for actual Adam / Muon histories, efficient certified compression
+  (joint replay is exponential in the number of groups), unexcited curvature, target jumps, the terminal-risk ratio.
+
+**Refuted or limiting examples (constructed).** One global scalar can be arbitrarily worse than per-group constants (two
+groups, ratio $\Theta(\varepsilon^{-1/2})$); dropping $C$ misses exact cancellation ($v=-a_0\xi$ has zero innovation risk at
+$a_0$); on-policy statistics need not identify the counterfactual response ($v(a)=(-a+F(a))\xi$).
+
+**Source's own checks (unverified; its script is not here).** Replay discrepancy $2.2\times10^{-16}$; covariance recurrence 0.04909
+against Monte Carlo 0.04913; cross-fit $C=-0.5$ gives $-0.49966$ against $-0.70199$ with one audit; $Q=0.25$ gives
+0.24827 against naive 0.65274; the global scalar is 500x worse at $\varepsilon=10^{-6}$. Proposed falsification: two scalar
+groups, unit Hessians, fixed clock, prescribed $(\xi,v)$ law, joint replay against $C$ deleted against best global scalar
+against the exact grid oracle; then 32 to 128 power-law modes with coupling.

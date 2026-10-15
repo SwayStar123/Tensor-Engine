@@ -347,3 +347,47 @@ integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment 
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
+
+## Joint-transition compiler, filtered normalisers, anytime (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Only items
+not in the follow-ups above. Notation: $h=B/D$, $\delta=1-\beta$; reference weak force $g=D^{-1/2}F(\theta)+B^{-1/2}Z$.
+
+**Conditional on a limit theorem** (hypotheses: the optimizer as one joint transition of slow state $Y$ and fast state
+$Z$ sharing the gradient innovation; corrected retained process with converging drift and quadratic variation, Lindeberg,
+compact containment, initial convergence, unique martingale problem; fast Markov correction by the Poisson equation):
+- With frozen stationary fast states, drift $-(\eta/h)\mu$ and diffusion $(\eta^2/h)\Gamma$. Exponents $\eta\sim B^{r_B}D^{r_D}$,
+  $\mu\sim B^pD^p$, $\Gamma\sim B^qD^q$ must satisfy $r+p=(1,-1)$, $2r+q=(1,-1)$, hence $2p-q=(1,-1)$: necessary only,
+  shapes must also match. The source calls the output a conditional compiler, not an exponent table.
+- Memory classes by clock: fixed ($\delta\to\delta_0$), sub-horizon ($\delta\to0$, $h/\delta\to0$), horizon ($\delta/h\to\lambda$),
+  longer ($\delta/h\to0$, with bias correction retained). Rates for the normaliser of an EMA-filtered gradient:
+  fixed $\sqrt{B/D}$, sub-horizon $\sqrt{(B/D)\delta}$, horizon $B/D$ (Adam $\sqrt{B/D}$; raw / linear momentum $B/\sqrt D$).
+- Gaussian filtered gradient $X=\sum_jw_jg_{k-j}$, odd degree-zero normaliser $R$: $\eta\sim\sqrt{hQ_2}$ ($Q_2=\sum w^2$), with the
+  Hermite bound $J_RJ_R^\top/Q_2\preceq\Gamma_R(w)\preceq V_R/Q_2$. Sign: $J=\sqrt{2/\pi}$, $\Gamma=1+\tfrac4\pi\sum_l\arcsin\rho_l$.
+  Pure-EMA sign, $\delta\to0$: $\delta\Gamma\to2\log2$, $\eta=c\sqrt{h\delta}$ gives $d\theta=-\tfrac{2c}{\sqrt\pi}F\,ds+c\sqrt{2\log2}\,dW$.
+  Horizon EMA $\delta=\lambda h$: $\eta=ch$, $d\theta=-c\,\mathrm{sign}(M)ds$ with $M$ an Ornstein–Uhlenbeck state, not a parameter
+  diffusion. Lion hybrid ($\delta=\lambda h$, $q\to q_*>0$, $\eta=c\sqrt h$): the diffusion is correlated with the sign noise
+  (marginal covariance data are insufficient). Executed Newton–Schulz: no singular floor; use $J_{NS}=\mathbb E[\Psi_K(G)\langle G,E\rangle]$.
+- $\epsilon$ follows its operand ($\sqrt v+\epsilon$ scales as $\sqrt v$; $\sqrt{v+\epsilon}$ as $v$); decoupled decay $\lambda\sim h/\eta$;
+  schedule profiles: drift sees $f$, diffusion $f^2$ (equal lr area is not equal trajectories).
+
+**Refuted or limiting.** Lattice noise: $\pm1$ gradient noise, odd $B$, force $D^{-1/2}F$ inside the $1/B$ gap when
+$B/\sqrt D\to0$ gives zero susceptibility despite the CLT (needs a local response certificate). Third cumulants:
+fixed-memory bias $O(\sqrt D/B)$, sub-horizon $O(\delta\sqrt D/B)$ (as in the Eighth follow-up).
+
+**The 0.36 exponent (conditional on a power-law residual-weighted spectrum and a cosine-type cooldown; see the third follow-up).** Trajectory transfer, terminal-optimal and
+anytime targets are distinct; the two coincide only if $R(c)=A+rR(c)+o(r)$ uniformly on a compact set with a unique
+interior minimiser. Fast memory: drift exponent $1-d$, diffusion $(1+q)/2$; 0.36 needs $d=0.64$, $q=-0.28$. Cooldown
+$\gamma=((r+1)p-r)/((r+1)p+1)$, $p=1.2292$ at cosine, for endpoint order $r=0,1,2,3$: 0.5514, 0.4217, 0.36, 0.3239. The
+lagged-second-moment route needs $\mathbb Eg^2\sim N^{-1.28}$, fast $\beta_1,\beta_2\sim1/N$ and a mean update $\sim N^{-0.64}$;
+with both slow, ½ returns. Weight-decay $\lambda\sim D^{\gamma-1}$ is a confound, not a derivation. Moving optimum:
+$\eta_*^3=4Bv^2/(\kappa\sigma^2)$, $\gamma=(2q-s)/3$; tracking-optimal EMA $\delta^3\sim4Bv^2/\sigma^2$ (not $B/D$). Until interventions
+identify the mechanism, 0.36 belongs in a terminal-optimality certificate.
+
+**Anytime.** Elapsed-token averaging weights $w_j\sim B_j(Q_j+Q_0)^p$, age-based $\beta$ and $\eta_k=cB^a(Q+Q_0)^{-\gamma}$ are
+horizon-free but not equal to horizon-aware trajectories; a 2-D quadratic shows optimal horizons are not prefixes (5/9
+against $\{1,\tfrac12\}$).
+
+**Measurement protocol (source).** Frozen-checkpoint replays through the actual optimizer program estimating $\mu_0$, $J$ (paired
+$\pm\epsilon$ forcing, several $\epsilon$), $\Gamma$ (HAC, truncation sensitivity); interventions on endpoint order, fixed vs
+horizon $\beta_2$ / $\beta_1$, matched decay exposure, scaled vs fixed $\epsilon$, independent $B$ and $D$ sweeps; telling 0.36 from
+0.50 needs slope SE $\approx0.05$. The report should carry an explicit `NO_JOINT_DRIFT_DIFFUSION_SCALING` output.
