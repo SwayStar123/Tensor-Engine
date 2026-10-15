@@ -455,7 +455,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
         if all(m is None for m in change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
-        local = solve._EvalContext(a, factors)
+        local = solve._EvalContext(graph, a, factors)
         terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:

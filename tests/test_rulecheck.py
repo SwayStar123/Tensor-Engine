@@ -251,7 +251,7 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
     xs = [d.forward[t.name] for t in op.inputs]
 
     def terms(channel):
-        ctx = solve._EvalContext(d.assumptions, d.factors)
+        ctx = solve._EvalContext(d.graph, d.assumptions, d.factors)
         ctx.channel = channel
         out = rules.forward(op, xs, p, ctx)
         assert ctx.channel == channel, "the context's channel is restored"

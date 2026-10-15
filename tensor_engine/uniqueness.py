@@ -549,7 +549,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     for op in graph.ops:
         runs = []
         for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
-            ctx = solve._EvalContext(assumptions, factors)
+            ctx = solve._EvalContext(graph, assumptions, factors)
             runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
                                       solved.get(op.param.name) if op.param else None, ctx))
         (before, after), moves = runs, set()

@@ -602,7 +602,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     def delta_terms(op, xs, change, live, frozen, ctx):
         out = real_terms(op, xs, change, live, frozen, ctx)
         # replay on a fresh evaluation context (the same multipliers and assumptions)
-        replay = solve._EvalContext(ctx.assumptions, ctx.factors)
+        replay = solve._EvalContext(ctx.graph, ctx.assumptions, ctx.factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
         fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(ctx.exact(op, xs[0])),
@@ -1056,7 +1056,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
     if direction == "delta":
         # Check weighted and absent input changes.
         op = next(op for op in depth_stack_graph().ops if op.kind == "depth_stack")
-        ctx = solve._EvalContext(Assumptions(), {})
+        ctx = solve._EvalContext(graph, Assumptions(), {})
         assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
                            ctx) == [Mono.of(width=1, depth=2)]
         assert rules.delta(op, [Mono.of(width=2)], [None], None, ctx) == []

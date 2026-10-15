@@ -1649,6 +1649,7 @@ def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
 
 class _EvalContext(_Channels):
     def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono]):
+        self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
         self.factors = factors

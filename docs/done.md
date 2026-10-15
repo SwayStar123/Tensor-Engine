@@ -1,8 +1,8 @@
 # Done
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
-  symmetry, derives and exports its inverse-composed-depth epsilon, and rejects conflicting consumers. Lean proves the
-  bounded-logit entry floor, Theta(epsilon) defect band, and epsilon-scaled final-column-sum Lipschitz bound. The full
-  logit-Jacobian and Lean models of `mix` / `copy_backward` remain open.
+  symmetry, derives and exports its inverse-composed-depth epsilon, uses that exponent in copy propagation and rejects
+  conflicting consumers. Lean proves the bounded-logit entry floor, Theta(epsilon) defect band, and epsilon-scaled
+  final-column-sum Lipschitz bound; the full logit-Jacobian and Lean `mix` / `copy_backward` models remain open.
 
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
@@ -721,5 +721,3 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
-- **P0.8.1 partial (2026-10-15):** positive-epsilon Sinkhorn copy propagation now reads the same derived numeric
-  epsilon exponent as execution; its copy and mean-forcing rules cite SINKHORN_EXECUTED's defect sensitivity.
