@@ -172,8 +172,14 @@ class HyperResidual(Primitive):
         # (claims.HYPER_STREAM_DEVIATION); dM dX: the change's own deviation, at most dX
         deviation = rules._present(HYPER_STREAM_DEVIATION, start=None if op.attrs.get("copies") else stream,
                                    factor=k, depth=depth, write=write, branch=branch)
-        mixes = [t for gain in over_depth for dev in deviation
+        mixing_channel = rules.Channel.PROP_GROWN if ctx.channel == rules.Channel.PROP else ctx.channel
+        mixing_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(mixing_channel, tied))
+        mixes = [t for gain in mixing_depth for dev in deviation
                  for t in rules._product_delta(None, d_mixing, dev, d_stream, gain + sources)]
+        if ctx.channel == rules.Channel.PROP:
+            for term in mixes:
+                ctx.emit(rules.Channel.PROP_GROWN, term)
+            mixes = []
         return rules._keep(*through, *writes, *mixes)
 
     def backward(self, op, xs, g, p, factor, a):
