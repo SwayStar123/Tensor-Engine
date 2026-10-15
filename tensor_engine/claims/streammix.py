@@ -199,7 +199,8 @@ SINKHORN_EXECUTED = Claim(
                "softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that "
                "log-ratio bound. After the initial column normalization and r further rounds, the bound is "
                "exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times "
-               "exp(4^(r+1) v) - 1."),
+               "exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least "
+               "1 / (4 exp(8 H))."),
     terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
@@ -249,10 +250,14 @@ SINKHORN_EXECUTED = Claim(
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
     (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
-  ∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n → 1 ≤ iters →
+  (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n → 1 ≤ iters →
     (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
     ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
-      Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n
+      Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
+  ∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
+    (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    ∀ j, 1 / (4 * Real.exp (8 * H)) ≤ ∑ i, Ops.sinkhornRows ε
+      (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j
 """,
     lean_scaling="""
 ∀ (N e : ℝ), 0 < N →

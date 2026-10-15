@@ -1284,6 +1284,60 @@ lemma sinkhornRounds_exponential_state {n : ℕ} (A : Fin n → Fin n → ℝ)
         hwithinA hInv
       exact ih _ x₁ y₁ hInv₁ hcols₁
 
+/-- The recursive implementation's last complete round is a row step followed
+    by the final column step. -/
+lemma sinkhornRounds_succ_last {n : ℕ} (ε : ℝ) (r : ℕ) (B : Fin n → Fin n → ℝ) :
+    sinkhornRounds ε (r + 1) B =
+      sinkhornCols ε (sinkhornRows ε (sinkhornRounds ε r B)) := by
+  induction r generalizing B with
+  | zero => rfl
+  | succ r ih =>
+      rw [show r + 1 + 1 = (r + 1) + 1 by omega]
+      simp only [sinkhornRounds]
+      exact ih (sinkhornCols ε (sinkhornRows ε B))
+
+/-- The matrix immediately before the final column normalization has the floor
+    required by the final-sum Lipschitz estimate. -/
+theorem sinkhorn_prefinal_floor {n : ℕ} (r : ℕ) (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
+    (hε : 0 ≤ ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ j, 1 / (4 * Real.exp (8 * H)) ≤
+      ∑ i, sinkhornRows ε (sinkhornRounds ε r
+        (sinkhornCols ε (sinkhornSoftmax ε Z))) i j := by
+  let A := sinkhornSoftmax ε Z
+  let B := sinkhornCols ε A
+  let i₀ : Fin n := ⟨0, hn⟩
+  have hH : 0 ≤ H := (abs_nonneg (Z i₀ i₀)).trans (hZ i₀ i₀)
+  have hA : ∀ i j, 0 < A i j := fun i j => by
+    simp only [A, sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
+      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  obtain ⟨x, y, hInv⟩ := initial_exponential_invariant ε H Z i₀ hε hsmall hZ
+  obtain ⟨x', y', hFinal⟩ := sinkhornRounds_exponential_invariant A ε H hH hε
+    hsmall hA (sinkhornSoftmax_cross_row_ratio ε H Z hε hZ)
+    (sinkhornSoftmax_row_ratio ε H Z hε hZ) r B x y hInv
+  rcases hFinal with ⟨hx, hy, hscale, _hxratio, hyratio, hrows⟩
+  have hm : 0 < 1 / (4 * Real.exp (8 * H)) := by positivity
+  have hεm : ε ≤ 1 / (4 * Real.exp (8 * H)) := by
+    rw [le_div_iff₀ (by positivity)]
+    nlinarith
+  have hfloor := row_step_col_floor A (sinkhornRounds ε r B) x' y' ε
+    (1 / (4 * Real.exp (8 * H))) (2 * Real.exp (2 * H)) (Real.exp (2 * H))
+    hscale (fun i => (hx i).le) (fun i j => (hA i j).le) (fun j => (hy j).le)
+    hε hm hεm hrows hyratio (sinkhornSoftmax_row_ratio ε H Z hε hZ) (by positivity)
+  intro j
+  have he : Real.exp (4 * H) ≤ Real.exp (8 * H) := Real.exp_le_exp.mpr (by linarith)
+  have hlo : 1 / (4 * Real.exp (8 * H)) ≤ 1 / (4 * Real.exp (4 * H)) :=
+    one_div_le_one_div_of_le (by positivity) (by nlinarith)
+  have heq : 2 * (2 * Real.exp (2 * H)) * Real.exp (2 * H) =
+      4 * Real.exp (4 * H) := by
+    rw [show Real.exp (4 * H) = Real.exp (2 * H) * Real.exp (2 * H) by
+      rw [← Real.exp_add]
+      congr 1
+      ring]
+    ring
+  exact hlo.trans (by simpa only [heq] using hfloor j)
+
 /-- Every executed Sinkhorn entry is uniform up to the stated exponential
     condition number, independently of the iteration count. -/
 theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
@@ -1493,7 +1547,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_,
     fun r d A B hd hA hB hratio => ?_, fun r v Z Z' hratio => ?_,
     fun d A B hd hA hratio => ?_, fun iters Z => ?_,
-    fun iters H Z hn hiters hZ hsmall => ?_⟩
+    ⟨fun iters H Z hn hiters hZ hsmall => ?_,
+      fun r H Z hn hZ hsmall => ?_⟩⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
     have hκ0 : 0 < κ := by
@@ -1582,6 +1637,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact ratio_column_sums d A B hd hA hratio
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
+  · exact sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall
 
 theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   intro N e hN
@@ -1730,4 +1786,6 @@ end TensorEngine
 #print axioms TensorEngine.ratio_softmax
 #print axioms TensorEngine.ratio_prefinal
 #print axioms TensorEngine.ratio_column_sums
+#print axioms TensorEngine.sinkhornRounds_succ_last
+#print axioms TensorEngine.sinkhorn_prefinal_floor
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
