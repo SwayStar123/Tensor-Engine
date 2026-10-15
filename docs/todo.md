@@ -276,7 +276,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         changes the constant, not the exponent. Multistep training and the joint width-depth ray remain open.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
-          a joint width-depth ray, or construct a diverging witness. The engine continues to expose whole-channel
+          a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
+          multi-step): initialisation-dependent losses give κ = Θ(L) after three SGD or Adam steps, so a theorem must
+          restrict to fixed-data terminal losses and prove a drift budget. The engine continues to expose whole-channel
           coherence as a stated policy rather than importing the external calculation as a derivation.
         - **HDEPTH for gradient-based histories**: an external, unverified source claims a depth-uniform,
           learning-rate-dependent bound for the width-limit analogue of the full propagated channel (grown weights
@@ -293,7 +295,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½ (`prenorm_transformer_alpha_half_trained`: the AdamW-trained transformer from the
           prop channel's prefix bound and O(1) own-change depth sums, both still hypotheses): prove them for gradient
-          histories. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
+          histories. No depth-independent finite-width all-prefix constant exists on an unbounded depth sequence (external, unverified,
+          `docs/research/attention_prefix_bound.md`); target the fixed-prefix expectation through the
+          martingale-decoupling certificate (open step: a causal-proxy estimate); a finite-horizon $K_\delta(L)$ bound is a
+          separate possible target. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
           sign-symmetric init-map case, and the fixed-rank obstruction. Existing measurements are finite-range evidence
           only (findings 2026-10-14); add a preregistered slope test with uncertainty and held-out depths. Cross-type
           conditions appear width-first; the sign-symmetric
@@ -480,7 +485,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
     - the copy deviation is in the IR (`copies`) and the executed ε-final Sinkhorn is represented soundly (findings
-      2026-10-14). Open:
+      2026-10-14); the external result on the executed map is summarised in
+      `docs/research/mhc_executed_sinkhorn.md` (unverified until proved here). Open:
       - prove a quantitative entry floor for `Ops.sinkhorn` under bounded logits, uniform in declared axes, before
         restoring positive-epsilon geometric memory;
       - re-enable the DeepSeek expert-exposure, Muon-gradient and mixing-depth replica assertions once that entry
@@ -559,7 +565,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
        dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
        update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit.
+       so LoRA's desiderata case split stays within the certified limit. External, unverified route: certified region-wise PL
+       scales and parametric-LP coverage (`docs/research/pl_scales_parametric_lp.md`); verify before implementation.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -679,7 +686,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).
    - Candidate explanations (external, `docs/research/adam_clock_rule.md`): residual-weighted spectrum exponent q
      with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), or a decaying signal-to-noise
-     profile. Measure q and check whether β was held fixed in the tuned runs.
+     profile. Measure q and check whether β was held fixed in the tuned runs. External, unverified
+     (`docs/research/adam_clock_rule.md`, third follow-up): a horizon-long β2 with a fast β1 is a second candidate
+     (γ = 1 − ν/2); test the schedule endpoint and the per-beta clocks.
    - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k). gamma, the horizon
      exponent of the tuned peak lr, is ≈ 0.36 (2 seeds) vs the engine's 1/2, and the finite-T prediction "decay exponent
      = gamma" fails at that value (α = 1/3 loses to α = ½ at 8000 steps; `docs/done.md`).

@@ -291,9 +291,32 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
   within eps L = O(1)) is proved in Lean and implemented (findings 2026-10-14); this note's mixing-gate lr analysis
   stays unverified.
 
+## Multi-step (external, gpt-pro 2026-10-15, unverified)
+Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
+- **An adversarial loss family gives κ = Θ(L) after three steps.** $\kappa^{s\to t}=\|\sum_lP_l^{s\to t}\|_n^2/
+  \sum_l\|P_l^{s\to t}\|_n^2$ with $P_l^{s\to t}=c[F_l^t(h_l^t)-F_l^t(h_l^s)]$, $c=L^{-1/2}$. Setting: $F=B\tanh(AN(x))$,
+  iid $N(0,1/n)$ $A,B$, fixed gains, $h_0=\mathbf1$; three SGD steps at any prescribed positive stored lr
+  $\eta^{\rm SGD}_{n,L}$ (its width and depth factors included), or three bias-corrected Adam steps (zero initial
+  moments) with matrix lr $\eta_0c/n$, $\eta_0>0$ fixed, fixed $\beta_1,\beta_2\in[0,1)$ and any $\epsilon_{n,L}>0$. For each $L$ the loss is a different, initialisation-dependent
+  parameter objective, locally affine in the $B_l$ (smooth, bounded below): it prescribes $h_l+a_LJ_l^\top v$ with
+  $a_L=e^{-L^2}/L$ and $q_L=0$ (the output returns to its initial value). Constant gradients make Adam reproduce the
+  same checkpoints. Then, with $b_0,C,\gamma>0$ independent of $n,L$ and for $n,L$ large,
+  $P(\kappa^{0\to3},\kappa^{2\to3}\ge b_0L)\ge1-CLe^{-\gamma n}-CL^2e^{C\sqrt L-2L^2}$ ($\kappa\le L$ always): width-first
+  ($n\to\infty$, then $L\to\infty$) and on $L\asymp n$; the alignment ($caJ_lJ_l^\top v$ projects positively on $v$) is
+  already in the initial-map channel. This is a coherence statement about tiny, stable updates, not instability; a
+  fixed-data terminal loss excludes the construction but is not proved to give κ = O(1).
+- **Stability does not need κ = O(1).** Per-block energy $L^{-2}$ with coherence $L$ sums to $L^{-1}$.
+- **Criterion.** $\|S_m\|^2=V_m+2\sum_{l<m}\langle S_l,P_l\rangle$. If $P_{l,t}=\xi+b$, with a martingale-difference
+  innovation $\xi$ and predictable drift $b$ satisfying $\sum\mathbb E\|b\|^2\le(B_T/L)\sum\mathbb E\|\xi\|^2$, then
+  $\mathbb E\|\sum P\|^2\le(1+\sqrt{B_T})^2\sum\mathbb E\|P\|^2$. That is a ratio of expectations: $\mathbb E\kappa$ also
+  needs self-averaging. The criterion does not follow from lr exponents. Alternatively, an input-normalised upper bound
+  plus a separate response lower bound give $\kappa\le K_T/\nu_T$.
+- **Joint ray.** Needs $L\,\epsilon_{n,L,T}=O(1)$ for the Gram error.
+
 ## Open
-- Three or more feature-learning steps: the two local estimates of the fourth follow-up; learned gains beyond one
-  step and at α ≠ ½; other losses for Adam.
+- Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses fail, above): the drift
+  budget; the two local estimates of the fourth follow-up; learned gains beyond one step and at α ≠ ½; other losses
+  for Adam.
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
