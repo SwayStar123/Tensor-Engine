@@ -306,8 +306,9 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
   (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
 - **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,
   s_B = σ/√B, and take m′ from an independent second batch at the same parameters; then E[d²(m − m′)]/s_B³ = κ3/√B
-  estimates the skew (d alone is symmetric). Certifying the weak force at scale s_B √h needs ~D/B independent batches,
-  which the source shows is unavoidable (Gaussian mean testing).
+  estimates the skew (d alone is symmetric). For iid token gradients, the raw third cumulant is proportional to B^−2,
+  and normalising by s_B³ gives the B^−1/2 standardised-skew decay. Certifying the weak force at scale s_B √h needs
+  ~D/B independent batches, which the source shows is unavoidable (Gaussian mean testing).
 
 ## Open
 
