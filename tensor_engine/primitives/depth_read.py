@@ -251,12 +251,13 @@ def _logit_change(op, dxs, p, ctx) -> list:
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
     gains = rules.update_gains(op.output.size, ONE, _structure(op, a), op.attrs.get("positions", ONE))
-    out = []
+    update = []
     if p is not None and p.mu is not None:
-        out += [p.mu + gain for gain in gains]
-    if p is not None and p.grown is not None and any(dx is not None for dx in dxs):
-        out += [p.grown + gain for gain in gains]
-    return out
+        update = [p.mu + gain for gain in gains]
+    changed = any(dx is not None for dx in dxs)
+    init = []
+    grown = [] if p is None or p.grown is None or not changed else [p.grown + gain for gain in gains]
+    return update + rules.parameter_dx_terms(ctx, init, grown)
 
 
 def source_keys(values, features: tuple, eps: float = 1e-12):

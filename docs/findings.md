@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
+
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -262,10 +264,15 @@ before they are relied on.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
-  - The untied whole-PROP independent reading is a stated policy. An external, unverified width-first proof supports
-    the full propagated channel at one step with a learning-rate-dependent constant: the grown piece can be
-    Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
-    coherence is explicitly assumed for momentum, decoupled decay, and stale state.
+  - Propagation is split by its acting map: an initialization map sends an inherited stream change to the independent
+    propagated channel, while a grown map sends it to the coherent grown-propagation channel. The former behavior
+    falsely classified the grown term as independent and, for a zero-initialised residual output map, falsely reported
+    no stable parameterization at alpha = 1/2.
+  - External, unverified Theorem 1 in `docs/research/depth_ordinary_training.md` states that its one-input,
+    one-SGD-step grown-map construction has coherence factor kappa proportional to depth L. The three-seed finite-depth
+    check is evidence for that construction, not a verification of the theorem. General gradient histories, multiple
+    steps, and joint width-depth limits remain open; coherence for momentum, decoupled decay, and stale state remains
+    assumed.
 
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
   derivations are order independent up to a certified gauge. The full quotient claim remains open.

@@ -1,4 +1,9 @@
 # Done
+- **P0.7.4 propagation split, partial (2026-10-15).** Parameter-on-change terms now route by their acting map:
+  initialization maps to the independent propagated channel and grown maps to the coherent grown-propagation channel.
+  A three-seed finite one-step check covers the external zero-init construction; the external theorem and general
+  gradient histories remain unverified.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

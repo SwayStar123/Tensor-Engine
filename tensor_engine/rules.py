@@ -42,7 +42,8 @@ class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
-    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
+    PROP = "prop"       # inherited stream change acted on by an independent init map
+    PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -50,7 +51,7 @@ class Channel(Choice):
     EXAMPLE_NOISE = "example_noise"     # a mask per example, shared over its positions and features (drop-path)
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -156,7 +157,7 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
     propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
     blocks share their weights (``tied``); a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN) or (tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
@@ -264,10 +265,29 @@ def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
 
+def parameter_dx_terms(ctx: Context, init: list, grown: list) -> list:
+    """Route a parameter map acting on an input change according to the map's provenance."""
+    if ctx.channel == Channel.PROP:
+        for term in grown:
+            ctx.emit(Channel.PROP_GROWN, term)
+        return init
+    if ctx.channel == Channel.PROP_GROWN:
+        for term in init:
+            ctx.emit(Channel.PROP, term)
+        return grown
+    return init + grown
+
+
 def _present(claim, **inputs) -> list:
     """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
+    return _present_terms(claim, range(len(claim.terms)), **inputs)
+
+
+def _present_terms(claim, indices, **inputs) -> list:
+    """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple(term for term in claim.terms if all(name in present for name, _ in term))
+    kept = tuple(claim.terms[index] for index in indices
+                 if all(name in present for name, _ in claim.terms[index]))
     return replace(claim, terms=kept).exponent(**present)
 
 

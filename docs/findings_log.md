@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Zero-init propagation exposed two engine errors
+
+For a zero-initialised residual output map, the engine falsely reported no stable parameterization at depth exponent
+alpha = 1/2 and falsely classified the trained map's action on an inherited stream change as independent across depth.
+The parameter-on-change rule now routes an initialization map to the independent propagated channel and a grown map
+to the coherent grown-propagation channel.
+
+External, unverified Theorem 1 in `docs/research/depth_ordinary_training.md` states that the grown-map construction's
+coherence factor kappa grows proportionally to depth L. A finite one-input, one-SGD-step check at three seeds and L in
+{8, 16, 32, 64} tests its same-sign lower bound and fitted log-log slope against an incoherent control; it does not
+verify the theorem or establish asymptotic scaling.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
