@@ -105,6 +105,16 @@ class Optimizer:
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity
 
+    def rule_data_for(self, param, geometry: ParamGeometry) -> TransformRuleData:
+        transform = self.transform_for(param, geometry)
+        return transform_rule_data(
+            transform,
+            memory_class=self.memory_class_for(param, geometry),
+            output_homogeneity=self.output_homogeneity_for(param, geometry),
+            damping_homogeneity=self.damping_homogeneity_for(param, geometry),
+            second_moment_normalised=self.second_moment_normalised(param, geometry),
+        )
+
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")
 
@@ -214,6 +224,41 @@ def _linear_map(rows: int, cols: int) -> Callable:
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
+@dataclasses.dataclass(frozen=True)
+class TransformRuleData:
+    """The fully resolved transform and manifold data used by the duration rule."""
+    transform: "Transform"
+    memory_class: MemoryClass
+    output_homogeneity: tuple[int, int]
+    damping_homogeneity: tuple[int, int] | None
+    second_moment_normalised: bool
+    stationary_response_degree: int | None
+    entrywise: bool
+
+    def momentum_filter(self, betas):
+        return self.transform.momentum_filter(betas)
+
+    def __str__(self):
+        return str(self.transform)
+
+
+def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
+                        damping_homogeneity=..., second_moment_normalised=None,
+                        normalised_after_filter: bool = False) -> TransformRuleData:
+    """Resolve the duration-rule declaration for an executed transform."""
+    return TransformRuleData(
+        transform=transform,
+        memory_class=MemoryClass(memory_class or transform.memory_class),
+        output_homogeneity=((0, 0) if normalised_after_filter else
+                            transform.output_homogeneity if output_homogeneity is None else output_homogeneity),
+        damping_homogeneity=(transform.damping_homogeneity if damping_homogeneity is ... else damping_homogeneity),
+        second_moment_normalised=(transform.second_moment_normalised if second_moment_normalised is None else
+                                  second_moment_normalised) and not normalised_after_filter,
+        stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
+        entrywise=transform.entrywise and not normalised_after_filter,
+    )
+
+
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
@@ -229,6 +274,8 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
+    # Gradient degree of a proved centred fixed-memory response; None means underived.
+    stationary_response_degree = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -351,6 +398,7 @@ class Identity(Transform):
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     memory_class: MemoryClass = MemoryClass.SLOW
+    stationary_response_degree = 1
 
     def __post_init__(self):
         try:
@@ -444,6 +492,10 @@ class Elementwise(Transform):
     @property
     def second_moment_normalised(self):
         return self.damped
+
+    @property
+    def stationary_response_degree(self):
+        return 0 if self.damped else None
 
     @property
     def damping_homogeneity(self):
@@ -1301,13 +1353,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).second_moment_normalised
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
-        transform = self._for(param, geometry)
-        imposed = (MemoryClass.FIXED,) if transform.normalises_after_filter else ()
-        return _composed_memory_class(self.name, transform.memory_class, *imposed)
+        return self._for(param, geometry).memory_class
 
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
-        transform = self._for(param, geometry)
-        return (0, 0) if transform.normalises_after_filter else transform.output_homogeneity
+        return self._for(param, geometry).output_homogeneity
 
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self._for(param, geometry).damping_homogeneity
@@ -1459,6 +1508,13 @@ class Assignment(Optimizer):
         if manifold is not None and manifold.normalises_after_filter(False):
             return (0, 0)
         return optimizer.output_homogeneity_for(param, geometry)
+
+    def rule_data_for(self, param, geometry):
+        data = super().rule_data_for(param, geometry)
+        optimizer, manifold = self._update(param, geometry)
+        if manifold is not None and manifold.normalises_after_filter(False):
+            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False)
+        return data
 
     def below_damping_degree(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

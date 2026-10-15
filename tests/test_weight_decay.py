@@ -15,7 +15,7 @@ from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFre
                            parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
-from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
+from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.walk import decay_correlation_factor, lag_correlation
@@ -135,20 +135,6 @@ def test_weight_decay_comes_from_the_claim(monkeypatch):
     patch_claim(monkeypatch, calculus, "WEIGHT_DECAY_EQUILIBRIUM", patched)
     _, rules = _rules(ADAM, decay_radius="init")
     assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1
-
-
-@pytest.mark.parametrize("e,p", list(itertools.product((1, 0, -1, F(1, 2)), (None, 1, 2))))
-def test_sde_weight_decay_is_the_same_principle(e, p):
-    """For updates linear in momentum given their normaliser, long-run noise is sqrt(tau), giving wd = tau - lr.
-
-    This algebraic check does not cover Muon/normalised momentum, whose post-filter normalisation violates that premise.
-    """
-    s = schedule(scale=TrainingScale(), update_power=e,
-                 damping_homogeneity=None if p is None else (0, p))
-    sigma = Mono.of(batch=F(-1, 2))
-    tau = (s.lr + sigma - sigma * (1 - e)) * 2
-    (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=tau / 2, lr=s.lr)
-    assert wd == s.weight_decay == SDE_WEIGHT_DECAY.exponent(tau=tau, lr=s.lr)[0]
 
 
 # ------------------------------------------------------------------ the claim's identities, numerically

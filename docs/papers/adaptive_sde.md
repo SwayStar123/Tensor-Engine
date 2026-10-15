@@ -153,14 +153,23 @@ General protocol: constant-shape LR schedule with warm-up and decay; number of s
 
 ### 9b. Discrepancies with our files
 
-Compared: `tensor_engine/sde.py`, `tensor_engine/claims/schedules.py` (claims `sde_*`), `tests/references.py`, `tests/test_batch_duration.py`, `docs/research/complete_d_p.md`, `CLAUDE.md`, `docs/findings_log.md`. (`docs/research/lr_large_scale.md` does not discuss this paper.)
+Compared: `tensor_engine/sde.py`, `tensor_engine/claims/schedules.py`, `tests/references.py`,
+`tests/test_batch_duration.py`, `docs/research/complete_d_p.md`, `CLAUDE.md`, and `docs/findings_log.md`.
 
-Agreements (checked): `tensor_engine/sde.py:3` ($\sigma\sim B^{-1/2}$) matches [prelim:76-77]; `sde.py:6` ($s\sim\sigma$ for normalising optimizers "while gradient noise dominates") matches the paper's $\sigma\gg\|\bar{\mathbf g}\|$ condition [sde:69, 121]; the engine's SDE time $\tau=(\eta\sigma/s)^2$ [`sde_injected_variance`, claims/schedules.py:104-123] equals $\eta^2$ for Adam, the paper's time per step [prelim:229-230]; `sde.schedule(True)` at fixed $D$ gives $\eta\propto B^{1/2}$ and $\epsilon\propto B^{-1/2}$ [`tests/test_batch_duration.py:19-23`; `docs/research/complete_d_p.md:99`] matching $\eta'=\eta\sqrt\kappa$, $\epsilon'=\epsilon/\sqrt\kappa$ [sqrt_scaling:9]; $1-\beta\propto\tau=\eta^2\propto B/D$ at fixed $D$ gives $1-\beta\propto B$, matching $\beta'=1-\kappa(1-\beta)$ [sqrt_scaling:9; `claims sde_ema_complement`].
+Agreement: in the weak-force Adam row, `schedule(transform, TrainingScale(...))` gives
+$\eta\propto B^{1/2}$, $\epsilon\propto B^{-1/2}$, and $1-\beta\propto B$ when $D$ is fixed, matching
+$\eta'=\eta\sqrt\kappa$, $\epsilon'=\epsilon/\sqrt\kappa$, and
+$\beta'=1-\kappa(1-\beta)$ [sqrt_scaling:9]. The engine derives this row from its two stated moment scales rather
+than treating noise dominance as an API switch.
 
-Mismatches:
-1. Attribution of weight-decay rules to Malladi et al. `tests/references.py:74` ("Malladi et al. (2022): SGD linear rule, Adam square-root rule (fixed data); AdamLH wd ~ m_eta^2"), `tests/test_batch_duration.py:19-23` (test named `test_malladi_rules_at_fixed_data` asserts `weight_decay_decoupled == lr*2`, which is Complete(d)P's $m_\lambda=m_\eta^2$, not Malladi's) and, weakly, `tensor_engine/sde.py:16` ("full SDE invariance (Malladi et al.)" right after a principle list that includes weight decay, `sde.py:13`). (`docs/findings_log.md:5044` credits Complete(d)P correctly and is not a misattribution.) The paper has no weight-decay term in its SDEs or rules and holds weight decay at $10^{-4}$ in every experiment (Section 4). Its invariance covers $\eta,\beta,\epsilon$ and the step count only. The $\sqrt{B}$ coupled weight-decay and $B$ decoupled weight-decay rules are the engine's own (`claims sde_weight_decay`, `sde_weight_decay_decoupled`) and Complete(d)P's, not Malladi's. (`docs/research/complete_d_p.md:9` states the extension correctly: "Malladi et al. 2022 extended to AdamW weight decay".)
-2. SGD linear rule. `tests/test_batch_duration.py:21` and `tests/references.py:74` credit Malladi et al. with the SGD linear rule. In this paper the SGD linear rule is a recalled prior result (attributed to jastrzkebski2017three, krizhevsky2014one, goyal2017accurate [intro:8-14, prelim:178-182]), not a theorem or experiment of this paper.
-3. Duration axis. This paper has no token-budget ($D$) rule; the engine/CLAUDE.md `lr, wd ∝ √(B/D)`, `1−β ∝ B/D` (CLAUDE.md:48-49, `sde.py:111-133`) come from the engine's iso-horizon principle and Complete(d)P. The paper's only duration statement is that steps scale by $1/\kappa$ with $\eta\to\eta\sqrt\kappa$ to keep the same continuous time $k\eta^2$ (fixed epochs) [sqrt_scaling:25, appendix_sqrtscaling_exps:3]. At fixed $D$ the two agree.
-4. $\epsilon$ and $D$. `CLAUDE.md:49` states $\epsilon\propto\sqrt{D/B}$ while `sde.py:129` (`SDE_EPS`) and `tests/test_batch_duration.py:40,73` give $\epsilon\propto B^{-1/2}$ with no $D$ factor (`tests/references.py:83-90`, `KNOWN_DISAGREEMENTS` for `COMPLETE_D_P_SCHEDULE`, `eps`). The paper fixes $\epsilon_0=\epsilon\eta$ and $\sigma_0=\sigma\eta$ together, so $\epsilon/\sigma$ is fixed: $\epsilon\propto\sigma$ (the engine: $B^{-1/2}$, no $D$) and $\epsilon\propto1/\eta$ (Complete(d)P: $\sqrt{D/B}$) coincide under batch scaling and diverge only when $D$ changes, on which the paper is silent. CLAUDE.md:49's $\sqrt{D/B}$ is Complete(d)P's; the engine follows $\epsilon\propto\sigma$ (recorded in `tests/references.py` `KNOWN_DISAGREEMENTS` and `docs/findings_log.md:5047-5048`).
-5. Signal regime. `sde.py:116-121` asserts that in the signal regime "all timescales are per step; nothing depends on B or D except the step count". The paper makes no claim there other than that no SDE approximation exists when $\sigma\ll\|\bar{\mathbf g}\|$ [theoretical_prelims:36-57]; the engine's choice is an engine extension (and the paper's measurements say the noise regime fails for large batches early in training [appendix_experiments:8]).
-6. Optimizer coverage. The engine's damping exponent $p=2$ rules for Adafactor/Shampoo (`sde.py:107-108`, `tests/test_batch_duration.py:62-77`) and Muon/Shampoo$^2$ update powers are not in the paper (only RMSprop and Adam).
+Mismatches and scope:
+1. The paper has no weight-decay rule and keeps weight decay fixed in its experiments. The engine's coupled and
+   decoupled decay factors are its own extension, also compared with Complete(d)P in `tests/references.py`.
+2. The SGD linear rule is recalled prior work [intro:8-14, prelim:178-182], not a theorem or experiment of this paper.
+3. The paper has no token-budget $D$ rule. The engine's $D$ exponents come from its stated iso-horizon hypothesis;
+   only the fixed-$D$ batch slice is compared above.
+4. The paper fixes $\epsilon/\sigma$. This agrees with the engine's co-scaled weak-force row at fixed $D$, while the
+   recorded Complete(d)P epsilon disagreement concerns duration scaling, on which this paper is silent.
+5. The paper supplies no SDE approximation in the signal-dominated regime [theoretical_prelims:36-57]. The engine's
+   other dominance rows are conditional extensions of its two-moment rule.
+6. The paper covers RMSprop and Adam, not the other transforms supported by the engine.
