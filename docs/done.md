@@ -1,4 +1,8 @@
 # Done
+- **P0.10.6 fixed-state validation protocol, partial (2026-10-15).** Crossed batch-duration runs train through the
+  rendered model and optimizer; frozen-state estimates, disjoint experiments and analytic one-statistic alternatives
+  exercise the held-out decision machinery. Shipped-path power, precise null calibration and the GPU run remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
