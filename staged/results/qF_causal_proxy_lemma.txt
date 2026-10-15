@@ -1,0 +1,42 @@
+External result (gpt-pro, 2026-10-16), condensed transcription of the reply to prompt F (the causal-proxy lemma for a
+nonzero-init MLP stack, alpha = 1/2). Unverified.
+
+MAIN. Proved: one-input (P = 1), one-step SGD prefix bound (*) in the width-first limit with explicit depth-uniform
+C_nu = 1/nu + 2/nu^2. General P, later steps: jointly orthogonal proxies constructed on the width-limit probability space;
+the remaining estimate is a whitened transpose-reuse correction bound (29). No counterexample in the class.
+
+Model: h_{l+1} = h_l + c B_l phi(A_l N(h_l)), c = L^-1/2, N(x) = x/sqrt(nu + ||x||_n^2), A, B iid N(0, 1/n) nonzero, E rows
+iid centered Gaussian (any fixed covariance), readout f = v^T h_L/n, v iid N(0,1), squared loss, SGD eta_{A,B} = b,
+eta_E = a n, eta_v = d n. phi = tanh or ReLU (phi'(0) = 0).
+
+THEOREM (P = 1, t = 1). For every L, 0 <= m <= L: lim_n E||sum_{l<m} Q_l^1||^2 <= (1/L)(1/nu + (m+1)/(L nu^2)) sum_{l<m} D_l^2,
+D_l^2 = lim_n E||h_l^1 - h_l^0||^2; hence (*) with C = 1/nu + 2/nu^2 uniformly in L. Width-first only (no finite-width rate).
+
+Exact SGD history (2)-(6): A_l^t, B_l^t, E^t, v^t as sums of r_a^s q^s u^T etc.; moved stream (5). B_l^0 enters earlier
+gradients through queries (B_l^0)^T g_{l+1}^s.
+Gaussian conditioning (7): B = U Q^+ + V (V^T V)^+ R^T (I - Pi_Q) + (I - Pi_V) B~ (I - Pi_Q); keep the first (regression) term.
+Joint width limit: Z^{Bw} = Zhat^{Bw} + Zdot^{Bw}, Gaussian families of distinct oriented matrices independent. Proxy
+xi_l = Zhat^{B_l^0 w_l}, rho_l = Zdot^{B_l^0 w_l}, w_l = phi(A_l^0 N(h_l^t)) - phi(A_l^0 N(h_l^0)); filtration (9) F_l =
+sigma(other Gaussian families, H_k^B, k < l): xi_l in F_{l+1}, E[xi_l | F_l] = 0 (on the limiting space, not a finite-width
+filtration). Correction energy (11): rho = sum_i G_i (Sigma^+ m)_i, E|rho|^2 = m^T Sigma^+ m, Sigma_ij = E[G_i G_j], m_i =
+E[zeta_i Z^{w}] (pseudoinverse; no ReLU differentiation). Tanh fixed-depth moments from the moment-extended TP theorem; ReLU
+later steps need nonsmooth justification.
+
+One-step construction (P = 1): r^0 -> -y; backward G_L = V ~ N(0,1), G_l = G_{l+1} + (c/s_l^0) Omega_l, Omega_l independent
+centered, E Omega^2 = tau_{l+1} chi_l, chi_l = E phi'(Z_l^0)^2, 1 <= tau_l <= e^{1/nu}. Moved stream H_l^1 = S_l + R_l G_l,
+(S_l, H_l^0) independent of G_l, S_0 = H_0, R_0 = a y ||x||^2; coercivity D_l^2 = E(S_l - H_l^0)^2 + R_l^2 tau_l >= R_l^2 tau_l.
+A-reuse: theta_l = c R_l/(s_l^1 s_l^0), Z^# = Zhat_l^1 + theta_l phi'(Z_l^0) beta_l, beta_l ~ N(0, tau_{l+1}); trained
+Z^tr with theta~ = theta + b c y k_l^u. B-reuse: Z^{B_l^0 phi(Z^#)} = Fhat^# + gamma^# G_{l+1}, gamma^# = theta_l
+E[phi'(Z^#) phi'(Z^0)] (Stein; weak derivative for ReLU). Y_l = xi_l + rho_l, xi_l = Fhat^# - Fhat^0 (independent across l,
+independent of the rho family), rho_l = gamma^# G_{l+1}. Induction R_{l+1} = R_l + c gamma^tr + b c^2 y k_l^p, S_{l+1} = S_l +
+(c R_l/s_l^0) Omega_l + c Fhat^tr. Bounds: E rho^2 <= theta^2 tau_{l+1} <= (c^2/nu^2) D_l^2; E xi^2 <= (1/nu + c^2/nu^2) D_l^2;
+independence + Cauchy-Schwarz give the theorem. Uniform integrability at each fixed L.
+
+Remaining. P > 1: H^1 = S + R G, G in R^P, C_l = E G G^T, C_l = C_{l+1} + c^2 K_l, K_l = diag(1/s)(C_{l+1} (.) E[phi' phi'^T])
+diag(1/s); E|rho_{l,a}|^2 <= (c^2/s^2) r_a K_l r_a^T vs D_a^2 >= r_a C_l r_a^T; needed (28): r K_l r^T <= K* D^2 uniformly
+(P = 1: K <= C/nu). General t: (29) P_{l,t,a} = m^T Sigma^+ m <= (K_T/L) D^2 (whitened cross-moment bound, not a
+conditioning assumption); innovation E|xi|^2 <= (4/nu) D^2 always; (29) gives C_T = (2/sqrt nu + sqrt K_T)^2. Ordinary
+projection bounds give P <= E|w|^2, losing the 1/L.
+Adam: conditioning (7) holds for adaptive histories, but (2)-(6) are SGD identities; needs the TP IVb adaptive formalism.
+Literal fixed raw eps > 0 with eta = a_W c/n: hidden updates vanish in the width limit (||dB||_F = O(1/n)); the theorem then
+covers it with b = 0, a -> a/eps. Eps at the raw-gradient scale (nonvanishing hidden updates) not covered.
