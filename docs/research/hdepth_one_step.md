@@ -357,6 +357,7 @@ External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16a:staged/
 **F: prefix bound at α = ½, nonzero-init MLP (proved for one input and one SGD step; the source's statement).**
 Hypotheses: $h_{l+1}=h_l+cB_l\phi(A_lN_\nu(h_l))$, $c=L^{-1/2}$, $A,B$ iid $N(0,1/n)$ (nonzero), $\phi$ = tanh or ReLU, embedding
 rows iid centred Gaussian, squared loss, readout $v^\top h_L/n$, SGD with $\eta_{A,B}=b$, $\eta_E=an$, $\eta_v=dn$, $P=1$ input, $t=1$.
+($D_l^2=\lim_n\mathbb E\|h^1_l-h^0_l\|^2$; $v$ iid $N(0,1)$; $\phi'(0)=0$ for ReLU; uniform integrability at each fixed $L$.)
 Then $\lim_n\mathbb E\|\sum_{l<m}Q^1_l\|^2\le\tfrac1L(\tfrac1\nu+\tfrac{m+1}{L\nu^2})\sum_{l<m}D_l^2$, so the prefix bound of the
 previous section holds with $C=1/\nu+2/\nu^2$ uniformly in $L$. No finite-width rate. The proof uses Gaussian-conditioning
 proxies $\xi_l$ (martingale differences on the width-limit space) and a correction $\rho_l$ with $\mathbb E\rho_l^2\le(c^2/\nu^2)D_l^2$;
@@ -366,21 +367,20 @@ ReLU uses weak derivatives.
   Tanh later steps use the moment-extended TP theorem; ReLU later steps need a nonsmooth justification.
 - **Adam.** The conditioning step holds for adaptive histories, but the exact history identities are SGD ones (needs the TP
   adaptive formalism). A fixed raw $\epsilon>0$ with $\eta=a_Wc/n$ makes hidden updates vanish, so the SGD theorem covers it
-  with $b=0$; $\epsilon$ at the raw-gradient scale is not covered.
+  with $b=0$, $a\to a/\epsilon$; $\epsilon$ at the raw-gradient scale is not covered.
 
 **G: per-role lower bounds are false (counterexample; the source's statement).** Hypotheses: tanh, $P=2$, inputs $x=\pm1$, equal
 labels $y_+=y_-=\sqrt\rho$, nonzero Gaussian $A,B$, nonzero inputs, learned gains, positive rates. By oddness $f(-1)=-f(1)$, so the
 residual energy $f^2+\rho\ge\rho$ sits in a symmetry-forbidden output direction, and the last-block role Gram
 $G_{L-1,BB}^{0\to1}\le C(n+2)/n^2\to0$ for SGD (all $L$, $\alpha\in\{\tfrac12,1\}$) and for first-step Adam with $\epsilon$ at the
-gradient scale. For $L=1$ with all groups trained, the $\gamma$, $A$, $B$ role Grams tend to 0 and step-2 SGD gives
+gradient scale ($\eta=br_L/n$, $\epsilon=\bar\epsilon c/n$: bound $(b^2/\bar\epsilon^2)(1+L^{1-2\alpha})(n+2)/n^2$). For $L=1$ with all groups trained, the $\gamma$, $A$, $B$ role Grams tend to 0 and step-2 SGD gives
 $O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. nonvanishing at finite width is not a margin
 (the width limit is 0). Pure sign Adam ($\epsilon=0$) is not refuted by this example.
-- **Conditional (what a margin needs).** (a) residual-to-role excitation, (b) updated tested-use non-degeneracy, (c) a coercive
-  transported sum; diagonal transported energies are $O(1/L)$, so an order-one margin needs coherent cross terms. Zero
-  conditions (tanh, invertible Gaussian $A$, $B$): $V_\gamma=0$ iff $(\Gamma^1-\Gamma^0)U=0$, $V_A=0$ iff $\Delta A\,\Gamma^1U=0$,
-  $V_B=0$ iff $\Delta B\,W^1=0$. Adam's tangent progress is positive but has no lower bound from residual energy.
-- **Scope.** Refutes the universal margin for nonzero Gaussian $B$ only for symmetry-forbidden residuals (antipodal data);
-  generic data is untouched.
+- **Needed for a margin (the source's list, unproved).** (a) residual-to-role excitation, (b) updated tested-use non-degeneracy,
+  (c) a coercive transported sum; diagonal transported energies are $O(1/L)$, so an order-one margin needs coherent cross terms.
+- **Identities (tanh, invertible Gaussian $A$, $B$).** $V_\gamma=0$ iff $(\Gamma^1-\Gamma^0)U=0$, $V_A=0$ iff $\Delta A\,\Gamma^1U=0$,
+  $V_B=0$ iff $\Delta B\,W^1=0$. Adam's tangent progress is positive but has no lower bound from residual energy (source remark).
+- **Scope.** The source does not address generic (non-symmetric) data; the example also defeats step-2 SGD and transported margins.
 
 ## Open
 - Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses and zero-init $B$ fail, above): the drift
