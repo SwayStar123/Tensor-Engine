@@ -52,7 +52,7 @@ External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/
   $\mathrm{dist}^2(R_{tt},\mathrm{span}\,R_{t,<t})\ge\nu_*E_1$ gives $E_t\ge(1-\beta_1)^2\nu_*E_1$.
 - **Tested-use coefficients** of attention (hypothesis: the empirical input-coordinate law converges to $N(0,S)$ given
   limiting globals $H$, with $b$ $H$-measurable): SGD action $\chi_k=(Sb)_k$, Adam action $\chi_k/\sqrt\omega\cdot m(\epsilon/\sqrt\omega)$,
-  $\omega=b^\top Sb$, $m(r)=\mathbb EZ^2/(|Z|+r)\ge c_0/(2+r)$ for an explicit Gaussian constant $c_0>0$. The squared coefficient is positive iff
+  $\omega=b^\top Sb$, $m(r)=\mathbb EZ^2/(|Z|+r)\ge 2arphi(2)/(2+r)$. The squared coefficient is positive iff
   $P(\omega>0,\chi_k\ne0)>0$; event bounds follow. Without that Gaussian hypothesis (fixed-head attention keeps non-Gaussian
   globals) the conditional laws and margins are open for an arbitrary transformer.
 - Softmax contrast: $|z|\le H$ gives $\|C(p)a\|\ge e^{-2H}v_*/K$. For $S=I$, $\epsilon=0$ the value-gradient coefficient is
