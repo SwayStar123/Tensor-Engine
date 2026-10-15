@@ -72,6 +72,17 @@ _MULTIPLIERS: dict[str, float] = {}
 _PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
 
 
+TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
+    "transposed convolution is not supported: its effective input/output tap-count fans need rule-model encoding "
+    "and rulecheck differential witnesses")
+
+TRANSPOSED_CONVOLUTION_FUNCTIONS = (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)
+
+
+def _spatial_tuple(value, dimensions: int) -> tuple:
+    return (value,) * dimensions if isinstance(value, int) else tuple(value)
+
+
 def original_parameter_name(name: str) -> str:
     """The model's parameter name before torch parametrization renamed its state-dict key."""
     match = _PARAMETRIZATION_NAME.match(name)
@@ -1446,6 +1457,9 @@ class _Builder:
         return self.visit_materialized(n1)
 
     def visit_materialized(self, n1):
+        if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
+                self.modules[0][n1.target], nn.modules.conv._ConvTransposeNd):
+            raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         physical = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: physical.append(self.values.get(node.name)))
         tensors = [value for value in physical if isinstance(value, Value) and value.kind == "float"]
@@ -1459,7 +1473,8 @@ class _Builder:
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or _is_pad_target(n1.target) \
+        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target is F.unfold \
+            or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave"}
         handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
@@ -1498,7 +1513,8 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Flatten, nn.MultiheadAttention, _BatchNorm,
+            if not linear and not isinstance(module, (nn.Conv2d, nn.Unfold,
+                                                       nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         op = n1.op
@@ -1672,6 +1688,15 @@ class _Builder:
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+        if isinstance(mod, nn.Unfold):
+            builds = [modules[path] for modules in self.modules]
+            configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
+                        "dilation": _spatial_tuple(module.dilation, 2),
+                        "padding": _spatial_tuple(module.padding, 2),
+                        "stride": _spatial_tuple(module.stride, 2)} for module in builds]
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
+            return self.spatial_unfold(n, x, configs[0], path)
         if isinstance(mod, nn.Conv2d):
             if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
                 raise FrontendError(f"{n.name}: Conv2d requires batch, channel, and two spatial axes")
@@ -1996,6 +2021,22 @@ class _Builder:
             return args[0]
         if t in POOL_FUNCTIONS:
             return self.pooling(n1, args[0], n1.name)
+        if t is F.unfold:
+            names = ("kernel_size", "dilation", "padding", "stride")
+            defaults = (None, 1, 0, 1)
+            values = [self.literal(n1, k + 1, name, default) for k, (name, default)
+                      in enumerate(zip(names, defaults))]
+            configs = []
+            for build in range(len(self.records)):
+                config = {}
+                for name, entries in zip(names, values):
+                    value = entries[build]
+                    pair = tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+                    config[name] = pair
+                configs.append(config)
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{n1.name}: F.unfold configuration differs between builds")
+            return self.spatial_unfold(n1, args[0], configs[0], n1.name)
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return replace(args[0], tensor=self.g.stop_gradient(args[0].tensor, n1.name))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
@@ -2163,6 +2204,8 @@ class _Builder:
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
             start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
             return self.flatten(n1, args[0], start, end)
+        if n1.op == "call_method" and t == "unfold":
+            return self.tensor_unfold(n1, args[0])
         if n1.op == "call_method" and t in ("mean", "sum", "amax") or t in (torch.mean, torch.sum, torch.amax):
             return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
@@ -3002,6 +3045,78 @@ class _Builder:
         if len(sizes) > 1:
             raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
                                 "a pooled count that grows with a scaling axis is not modelled")
+
+    def spatial_unfold(self, node, x: Value, config: dict, what: str) -> Value:
+        """Represent PyTorch's two-dimensional im2col gather without freezing spatial extents."""
+        if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
+            raise FrontendError(f"{what}: unfold requires (batch, channel, height, width) axis roles")
+        if any(value <= 0 for name in ("kernel_size", "dilation", "stride") for value in config[name]):
+            raise FrontendError(f"{what}: unfold kernel size, dilation, and stride must be positive")
+        if any(value < 0 for value in config["padding"]):
+            raise FrontendError(f"{what}: unfold padding must be nonnegative")
+        for shape in self.shapes(node.args[0]):
+            for axis in range(2):
+                output = ((shape[axis + 2] + 2 * config["padding"][axis]
+                           - config["dilation"][axis] * (config["kernel_size"][axis] - 1) - 1)
+                          // config["stride"][axis] + 1)
+                if output <= 0:
+                    raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        kernel = config["kernel_size"]
+        taps = self.dim(*([math.prod(kernel)] * len(self.records)))
+        output_feature = self.dim(*self.sizes(node, 1))
+        sources = [x.axes[k].runtime_position for k in (2, 3)]
+        extents = []
+        for axis, source in enumerate(sources):
+            extent = None if source is None else (
+                "conv", source, kernel[axis], config["stride"][axis],
+                config["padding"][axis], config["dilation"][axis])
+            extents.append(extent)
+
+        def fixed_output(axis):
+            source = self.sizes(node.args[0], axis + 2)[0]
+            return ((source + 2 * config["padding"][axis]
+                     - config["dilation"][axis] * (kernel[axis] - 1) - 1)
+                    // config["stride"][axis] + 1)
+
+        position = None if not any(extents) else ("mul", *[
+            extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
+        gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
+                                 {"kind": "spatial", **config})
+        output = self.g.reshape(gathered, (output_feature,), node.name)
+        output.producer.attrs["physical_identity"] = True
+        self.traced.tensor_nodes[gathered.name] = node.name
+        return Value(output, [Axis("batch"), Axis("feat", output_feature),
+                              Axis("pos", runtime_position=position)],
+                     physical_axes=["batch", "feat", "pos"])
+
+    def tensor_unfold(self, node, x: Value) -> Value:
+        """Represent a sliding-window view along one physical position dimension."""
+        dimensions = self.literal(node, 1, "dimension")
+        sizes = self.literal(node, 2, "size")
+        steps = self.literal(node, 3, "step")
+        ranks = [len(record[node.args[0].name].shape) for record in self.records]
+        normalized = tuple(dimension % rank for dimension, rank in zip(dimensions, ranks))
+        if len(set(zip(normalized, sizes, steps))) != 1:
+            raise FrontendError(f"{node.name}: Tensor.unfold configuration differs between builds")
+        dimension, size, step = normalized[0], sizes[0], steps[0]
+        if x.axes[dimension].role != "pos":
+            raise FrontendError(
+                f"{node.name}: Tensor.unfold has no scaling rule for a {x.axes[dimension].role} axis")
+        if size <= 0 or step <= 0:
+            raise FrontendError(f"{node.name}: Tensor.unfold size and step must be positive")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        axes = list(x.axes)
+        source = axes[dimension].runtime_position
+        extent = None if source is None else ("add", ("floordiv", ("add", source, -size), step), 1)
+        axes[dimension] = Axis("pos", runtime_position=extent)
+        taps = self.dim(*([size] * len(self.records)))
+        axes.append(Axis("feat", taps))
+        output = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name,
+                               {"kind": "tensor", "dimension": dimension, "size": size, "step": step})
+        return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def pooling(self, node, x: Value, what: str) -> Value:
         """Validate and represent a module or functional spatial pool."""

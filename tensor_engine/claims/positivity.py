@@ -664,6 +664,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('spatial_transform', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: padding/cropping can discard output-gradient energy, and interpolation sums repeated-copy '
          'gradients that can cancel'),
+    # ----- unfold -----
+    ('unfold', 'forward', 'passthrough', 0, 'x0'):
+        ('upper_only: F.unfold padding adds zero entries and a stride or step beyond the window drops inputs, so the '
+         'gathered energy can fall below the input scale; attained for unpadded windows covering every input'),
+    ('unfold', 'delta', 'passthrough', 0, 'dx0'):
+        ('upper_only: padding adds zero change and a stride or step beyond the window drops inputs, so the gathered '
+         'change energy can fall below the input-change scale; attained for unpadded windows covering every input'),
+    ('unfold', 'backward', 'passthrough', 0, 'in0: g'):
+        ('upper_only: the gradient of an input is the sum over the windows copying it, which can cancel, and '
+         'gradients on padded entries or windows of a dropped stride are discarded'),
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,

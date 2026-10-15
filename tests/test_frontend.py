@@ -2657,6 +2657,86 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     assert convolution.attrs["spatial"] == expected
 
 
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("dimensions", [1, 2, 3])
+def test_transposed_convolution_rejects(functional, dimensions):
+    module = getattr(nn, f"ConvTranspose{dimensions}d")
+    function = getattr(F, f"conv_transpose{dimensions}d")
+
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = module(4, width, 2, stride=2)
+
+        def forward(self, x):
+            if functional:
+                return function(x, self.conv.weight, self.conv.bias, stride=2)
+            return self.conv(x)
+
+    layout = {1: "BCT", 2: "BCHW", 3: "BCTHW"}[dimensions]
+    example = lambda model: (torch.randn(2, 4, *[3] * dimensions),)  # noqa: E731
+    with pytest.raises(FrontendError, match="transposed convolution is not supported"):
+        trace(Convolution, example, (4, 8), {"x": layout})
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
+    class Windows(nn.Module):
+        def __init__(self, width, height):
+            super().__init__()
+            self.height = height
+            self.projection = nn.Conv2d(3, width, 1)
+            self.unfold = nn.Unfold((2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+
+        def forward(self, x):
+            x = self.projection(x)
+            if functional:
+                return F.unfold(x, (2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+            return self.unfold(x)
+
+    example = lambda model: (torch.randn(2, 3, model.height, 10, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, height: Windows(width, height), example, None, {"x": "BCHW"},
+                   axes={"width": (4, 8), "height": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {
+        "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
+        "padding": (1, 0), "stride": (2, 1)}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_executes_and_tracks_window_as_fixed_features():
+    class Windows(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.length = length
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(1, 3, 2)
+
+    example = lambda model: (torch.randn(2, model.length, 3, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, length: Windows(width, length), example, None, {"x": "BTF"},
+                   axes={"width": (4, 8), "length": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {"kind": "tensor", "dimension": 1, "size": 3, "step": 2}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
+    class Windows(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(-1, 2, 1)
+
+    with pytest.raises(FrontendError, match="unfold: Tensor.unfold has no scaling rule for a feat axis"):
+        trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
+
+
 @pytest.mark.parametrize("groups", [1, 2])
 def test_conv2d_hard_uses_follow_strided_output_positions(groups):
     class Convolution(nn.Module):
