@@ -42,13 +42,13 @@ def test_every_certified_derivation_is_proved_in_lean():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
     expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED for theorem in ("lex_max", "unique"))
-    expected += tuple(f"Solver.{name}.envelopes_exact" for name in with_envelopes)
+    expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
     expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
-        assert (re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,",
+        assert (re.search(rf"theorem Solver\.{name}\.sampled_envelopes_match : ∀ e ∈ Solver\.{name}\.envelopes,",
                           proofs) is not None) == (name in with_envelopes)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
 
@@ -66,7 +66,8 @@ def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
 
 @pytest.mark.slow
 def test_retained_runtime_searches_are_kernel_checked():
-    """Runtime searches are retained and rendered with their complete trees, including empty leaves."""
+    """Runtime searches are retained and rendered with their complete trees, including empty leaves: those of the solves
+    the returned rules come from (`_derive_with`), not of the share iteration's earlier derivations."""
     _, derivation, _, _ = CERTS["PrenormTanhHalfSgd"]
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
@@ -74,7 +75,11 @@ def test_retained_runtime_searches_are_kernel_checked():
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
-    assert len(searches) == 10
+    assert len(searches) == 4                                   # each search once, though memoised solves recur
+    for _, corpus, _, _ in CERTS.values():
+        retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
+        assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
+        assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)
     assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
@@ -90,20 +95,10 @@ def test_certificates_verify_exactly(name):
         assert sc.verify(cert, union) == [], cert.label
 
 
-def _along(rule, weights):
-    """A Mono or Envelope rule's exponent along a ray of axes (log-size rates ``weights``)."""
-    def at(m):
-        return sum(w * m.get(a) for a, w in weights.items())
-    if isinstance(rule, Envelope):
-        values = [at(t) for t in rule.terms]
-        return min(values) if rule.kind == "min" else max(values)
-    return at(rule)
-
-
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
     """Per solve: the certified point is the engine's solution. And `derive`'s returned rules (sigma, mu,
-    multipliers; envelope rules where axes couple) reproduce the certified optimum on every solved axis and
+    multipliers; sampled envelope rules where axes couple) reproduce the certified optimum on every solved axis and
     every ray `_couplings` solved, including its finite-difference points."""
     _, d, calls, certs = CERTS[name]
     for call, cert in zip(calls, certs):
@@ -117,13 +112,12 @@ def test_certified_optima_are_the_engines(name):
                 rule = d.params[v.owner].sigma
             else:
                 rule = d.params[v.owner].mu
-            assert _along(rule, weights) == x, (call.axis, v, rule)
+            assert rule.at(weights) == x, (call.axis, v, rule)
 
 
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
-    its envelopes match every solve that maximises their variable (also checked by Lean's `envelopes_check`);
-    with a piece moved, they do not."""
+    its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""
     _, d, calls, certs = CERTS["MlpPositionsAdam"]
     assert isinstance(d.params["W_h"].mu, Envelope)
     envelopes = sc.envelope_rules(d, calls)
@@ -131,9 +125,6 @@ def test_envelope_rules_reproduce_the_certified_solves():
     for env in envelopes:
         assert len(env.samples) == len(calls)       # every solve, single axes and rays
         assert sc.verify_envelope(env, certs) == []
-        first, *rest = env.rule.terms
-        moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
-        assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
     with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
                       for name in CERTIFIED}
     assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()

@@ -142,6 +142,14 @@ class Stated:
     statement: str
 
 
+def attained_divisors(names) -> Stated:
+    """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
+    return Stated("attained divisors",
+                  f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
+                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
+                  "than derived.")
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "

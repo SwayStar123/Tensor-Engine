@@ -46,7 +46,7 @@ from .. import roles
 from ..param_geometry import param_geometry
 from .. import torch_ops as ops
 from ..calculus import Transform, with_settings
-from ..exponents import Envelope, Mono
+from ..exponents import Envelope
 from ..graph import Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
@@ -69,15 +69,9 @@ def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
     at = _Ones({**ratios, "width": 1.0})
-    if isinstance(m, Mono):
-        return Scalar(m.value(at), m.get("width"))
-    if isinstance(m, Envelope):
-        terms = [(t.get("width"), t.value(at)) for t in m.terms]
-        pick = min if m.kind == "min" else max
-        e = pick(t[0] for t in terms)
-        c = pick(t[1] for t in terms if t[0] == e)
-        return Scalar(c, e)
-    raise TypeError(m)
+    groups = m.groups if isinstance(m, Envelope) else ((m,),)
+    e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
+    return Scalar(c, e)
 
 
 def transform_of(optimizer, param, geometry, momentum: float | None = None) -> Transform:

@@ -455,12 +455,16 @@ class StepContext:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
         return float(self.batch * self.seq_len)
 
-    def uses_of(self, x: Stat) -> Uses:
+    def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
+        positions = self.seq_len if positions is None else positions
         if x.uses is not None:
+            if x.uses.within.shape != (positions, positions):
+                raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
+                                 f"({positions}, {positions}) for this position axis")
             return x.uses
         across = x.rho if x.rho_across is None else x.rho_across
-        return Uses(equicorrelated(self.seq_len, x.rho), across)
+        return Uses(equicorrelated(positions, x.rho), across)
 
     def pair_correlation(self, x: Stat) -> float:
         """The average correlation of a tensor's values over two distinct uses of the batch: within one sequence for the fraction
