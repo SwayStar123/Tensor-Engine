@@ -89,6 +89,12 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        self._fixed_buffer_names: dict[str, str] = {}
+        for index, name in enumerate(dict.fromkeys(op.attrs["buffer"] for op in graph.ops
+                                                   if "buffer" in op.attrs)):
+            storage = f"_fixed_buffer_{index}"
+            self.register_buffer(storage, torch.empty(0))
+            self._fixed_buffer_names[name] = storage
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
         def validate_lineage(value, op):
@@ -146,7 +152,16 @@ class GraphModel(torch.nn.Module):
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
-                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size)
+                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
+                           buffer=self.fixed_buffer)
+
+    def fixed_buffer(self, name: str) -> torch.Tensor:
+        if name not in self._fixed_buffer_names:
+            raise ValueError(f"unknown fixed graph buffer {name!r}")
+        value = getattr(self, self._fixed_buffer_names[name])
+        if value.numel() == 0:
+            raise ValueError(f"fixed graph buffer {name!r} has not been loaded")
+        return value
 
     def _runtime_size(self, name: str, axis: int) -> int:
         if name not in self._runtime_shapes:

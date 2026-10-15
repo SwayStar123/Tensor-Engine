@@ -283,7 +283,7 @@ BATCH_NORMS = {"1d_features": (nn.BatchNorm1d, (), "BF"), "1d_positions": (nn.Ba
 def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
     """Torch normalises with batch statistics in training mode or without running statistics, and applies the
     running statistics otherwise (torch/nn/modules/batchnorm.py, `bn_training`): the first executes exactly, the
-    second rejects whether or not the graph is checked."""
+    second executes from the module's running-statistic buffers."""
     norm, positions, layout = BATCH_NORMS[case]
 
     class BatchNorm(nn.Module):
@@ -306,11 +306,6 @@ def test_batch_norm_modes_match_module_or_reject(case, training, statistics):
         width = model.norm.num_features
         return (torch.randn(4, *positions, width) if layout == "BTF" else torch.randn(4, width, *positions),)
 
-    if not training and statistics == "tracked":
-        for check in (True, False):
-            with pytest.raises(FrontendError, match=f"{norm.__name__} in eval mode applies its running statistics"):
-                trace(BatchNorm, example, (8, 16), {"x": layout}, check=check)
-        return
     traced = trace(BatchNorm, example, (8, 16), {"x": layout})
     model = BatchNorm(8)
     _assert_traced_input_gradient(traced, model, example(model))
@@ -320,6 +315,52 @@ def test_batch_norm_statistics_must_agree_between_builds():
     build = lambda width: nn.Sequential(nn.BatchNorm1d(width)).train(width == 8)  # noqa: E731
     with pytest.raises(FrontendError, match="uses batch statistics in some builds only"):
         trace(build, lambda m: (torch.randn(4, m[0].num_features),), (8, 16), {"input_1": "BF"}, check=False)
+
+
+@pytest.mark.parametrize("norm, layout", [(nn.BatchNorm1d, "BCT"), (nn.BatchNorm2d, "BCHW")])
+def test_eval_batch_norm_reads_changed_buffers_at_runtime_and_changed_build(norm, layout):
+    class Model(nn.Module):
+        def __init__(self, channels, side):
+            super().__init__()
+            self.norm = norm(channels).eval()
+            self.projection = nn.Linear(side, side)
+
+        def forward(self, x, auxiliary):
+            return self.norm(x), self.projection(auxiliary)
+
+    def build(channels, side):
+        return Model(channels, side)
+
+    def example(model, positions=5):
+        shape = (2, model.norm.num_features, positions)
+        if norm is nn.BatchNorm2d:
+            shape += (positions + 1,)
+        x = torch.randn(shape, requires_grad=True)
+        auxiliary = torch.randn(2, model.projection.in_features, requires_grad=True)
+        return x, auxiliary
+
+    traced = trace(build, lambda model: example(model), None, {"x": layout, "auxiliary": "BF"},
+                   axes={"channels": (3, 5), "side": (4, 6)})
+    for channels, side, positions in ((3, 4, 7), (5, 6, 4)):
+        model = build(channels, side)
+        model.norm.running_mean.copy_(torch.linspace(-2, 1, channels))
+        model.norm.running_var.copy_(torch.linspace(0.25, 3, channels))
+        inputs = example(model, positions)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        with torch.no_grad():
+            recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values,
+                     traced.ratios({"channels": channels, "side": side}))
+
+
+def test_eval_batch_norm_rejects_eps_that_differs_between_builds():
+    def build(width):
+        return nn.Sequential(nn.BatchNorm1d(width, eps=1e-5 if width == 3 else 1e-4)).eval()
+
+    with pytest.raises(FrontendError, match="BatchNorm1d eps differs between builds"):
+        trace(build, lambda model: (torch.randn(2, model[0].num_features),), (3, 5),
+              {"input_1": "BF"}, check=False)
 
 
 def test_batch_norm_native_reduction_matches_through_residual_stack():

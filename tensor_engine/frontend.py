@@ -35,7 +35,8 @@ uses), and every block's parameters map to the representative block's rules.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
 norm whose statistics are per channel over batch x positions (same scale rules as a feature norm; in eval mode
-with running statistics it is a fixed per-channel affine map and rejects); pools and position means require a
+with running statistics it executes a fixed per-channel affine map from the concrete buffers); pools and position
+means require a
 pooled count that does not change between builds; a parameter used directly as an activation (a position table,
 a CLS token) is an embedding of the ids indexing it. A parameter with requires_grad=False is frozen
 (`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing and is left out of the graph.
@@ -196,6 +197,7 @@ class Traced:
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
+    fixed_buffers: dict[str, str] = field(default_factory=dict)  # graph name -> concrete module buffer path
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -559,6 +561,17 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
     return parameters
 
 
+def _load_check_buffers(traced: Traced, model: nn.Module, engine) -> None:
+    buffers = dict(model.named_buffers())
+    with torch.no_grad():
+        for graph_name, module_name in traced.fixed_buffers.items():
+            if module_name not in buffers:
+                raise FrontendError(f"graph check: no module buffer maps to {module_name!r}")
+            value = buffers[module_name]
+            storage = engine._fixed_buffer_names[graph_name]
+            setattr(engine, storage, value.detach().clone())
+
+
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
                        gm: fx.GraphModule | None = None):
     from .parameterize import Rule
@@ -573,6 +586,7 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     ratios = ratios or {axis: 1.0 for axis in set(traced.bases) | set(traced.stacks.values())}
     engine = GraphModel(traced.graph, None, rules, Shape(base, ratios, blocks)).double()
     engine.factors = {op.output.name: 1.0 for op in traced.graph.free_scales}
+    _load_check_buffers(traced, model, engine)
 
     members = _concrete_stack_members(traced, gm) if gm is not None and traced.stacks else None
     return engine, _load_check_parameters(traced, model, engine, members)
@@ -1727,10 +1741,7 @@ class _Builder:
                                     for m in self.modules}
                 if len(batch_statistics) != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
-                if not batch_statistics.pop():
-                    raise FrontendError(f"{path}: {type(mod).__name__} in eval mode applies its running statistics, "
-                                        "a fixed per-channel affine map the frontend does not represent; trace the "
-                                        "model in training mode")
+                uses_batch_statistics = batch_statistics.pop()
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
@@ -1744,6 +1755,22 @@ class _Builder:
                     raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
                 over = self.feat_dims(x.axes)[-count:]
                 affine = mod.elementwise_affine
+            if batch_norm and not uses_batch_statistics:
+                epses = [m[path].eps for m in self.modules]
+                if any(value != epses[0] for value in epses[1:]):
+                    raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
+                rank = len(x.physical_axes or x.storage_axes)
+                mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
+                self.traced.fixed_buffers[mean_name] = mean_name
+                self.traced.fixed_buffers[variance_name] = variance_name
+                shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
+                shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
+                                              physical_rank=rank, buffer_negate=True)
+                scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
+                scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
+                                             physical_rank=rank, buffer_rsqrt_shift=epses[0])
+                x = replace(x, tensor=scaled)
+
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
@@ -1752,9 +1779,12 @@ class _Builder:
             default_eps = eps is None
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
-            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                            gain_dims=over if affine else None, stats=stats,
-                            kind=kind, eps=eps, default_eps=default_eps)
+            if batch_norm and not uses_batch_statistics:
+                y = self.g.gain(x.tensor, n.name + "_gain", over, param_name=name) if affine else x.tensor
+            else:
+                y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
+                                gain_dims=over if affine else None, stats=stats,
+                                kind=kind, eps=eps, default_eps=default_eps)
             if affine:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
