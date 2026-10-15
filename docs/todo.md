@@ -282,9 +282,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
           normalisation fixes it); α = ½ (`prenorm_transformer_alpha_half_trained`: the AdamW-trained transformer from the
           prop channel's prefix bound and O(1) own-change depth sums, both still hypotheses): prove them for gradient
-          histories. Its finite-width all-prefix high-probability form is false (external, unverified,
+          histories. No depth-independent finite-width all-prefix constant exists on an unbounded depth sequence (external, unverified,
           `docs/research/attention_prefix_bound.md`); target the fixed-prefix expectation through the
-          martingale-decoupling certificate, whose open step is a causal-proxy estimate. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
+          martingale-decoupling certificate (open step: a causal-proxy estimate); a finite-horizon $K_\delta(L)$ bound is a
+          separate possible target. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
           sign-symmetric init-map case, and the fixed-rank obstruction. Existing measurements are finite-range evidence
           only (findings 2026-10-14); add a preregistered slope test with uncertainty and held-out depths. Cross-type
           conditions appear width-first; the sign-symmetric

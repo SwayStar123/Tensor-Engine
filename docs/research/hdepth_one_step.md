@@ -292,11 +292,13 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
 Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
 - **An adversarial loss family gives κ = Θ(L) after three steps.** $\kappa^{s\to t}=\|\sum_lP_l^{s\to t}\|_n^2/
   \sum_l\|P_l^{s\to t}\|_n^2$ with $P_l^{s\to t}=c[F_l^t(h_l^t)-F_l^t(h_l^s)]$, $c=L^{-1/2}$. Setting: $F=B\tanh(AN(x))$,
-  iid $N(0,1/n)$ $A,B$, fixed gains, $h_0=\mathbf1$; SGD at any stored lr, or bias-corrected Adam with matrix lr
-  $\eta_0c/n$, any fixed betas and any positive ε. For each $L$ the loss is a different, initialisation-dependent
+  iid $N(0,1/n)$ $A,B$, fixed gains, $h_0=\mathbf1$; three SGD steps at any prescribed positive stored lr
+  $\eta^{\rm SGD}_{n,L}$ (its width and depth factors included), or three bias-corrected Adam steps (zero initial
+  moments) with matrix lr $\eta_0c/n$, $\eta_0>0$ fixed, fixed $\beta_1,\beta_2\in[0,1)$ and any $\epsilon_{n,L}>0$. For each $L$ the loss is a different, initialisation-dependent
   parameter objective, locally affine in the $B_l$ (smooth, bounded below): it prescribes $h_l+a_LJ_l^\top v$ with
   $a_L=e^{-L^2}/L$ and $q_L=0$ (the output returns to its initial value). Constant gradients make Adam reproduce the
-  same checkpoints. Then $P(\kappa^{0\to3},\kappa^{2\to3}\ge b_0L)\ge1-CLe^{-\gamma n}-CL^2e^{C\sqrt L-2L^2}$: width-first
+  same checkpoints. Then, with $b_0,C,\gamma>0$ independent of $n,L$ and for $n,L$ large,
+  $P(\kappa^{0\to3},\kappa^{2\to3}\ge b_0L)\ge1-CLe^{-\gamma n}-CL^2e^{C\sqrt L-2L^2}$ ($\kappa\le L$ always): width-first
   ($n\to\infty$, then $L\to\infty$) and on $L\asymp n$; the alignment ($caJ_lJ_l^\top v$ projects positively on $v$) is
   already in the initial-map channel. This is a coherence statement about tiny, stable updates, not instability; a
   fixed-data terminal loss excludes the construction but is not proved to give κ = O(1).

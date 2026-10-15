@@ -341,15 +341,9 @@ have zero susceptibility in the Rademacher example. Lion's direct-gradient weigh
 retraction terms remain undetermined where that response is not stated.
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
-Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and measurements there). Trajectory
-transfer (preserve a process; the SDE rules) and optimal tuning (best held-out loss at a stopping time) differ. It
-independently re-derives the cooldown formula above (q = 59/48, predicted excess-loss exponent 0.787) and adds:
-- **SDE matching.** Fast-mixing updates at frozen parameters, executed-update mean $\propto D^{-d_\mu}$ and integrated
-  covariance $\propto D^{c_\Gamma}$ (same direction and shape) give drift and diffusion exponents $1-d_\mu$ and
-  $(1+c_\Gamma)/2$, so 0.36 needs $d_\mu=0.64$, $c_\Gamma=-0.28$. Mixing the $D^{-1}$ and $D^{-1/2}$ rules gives a local
-  exponent in $[\tfrac12,1]$; under well-tracked, fast-$\beta_1$ Adam a growing raw noise scale gives $\ge\tfrac12$.
-- **Second-moment lag.** Fast $\beta_1$, a $\beta_2$ memory proportional to the horizon, $\epsilon\ll\sqrt{\hat v}$ and
-  $\mathbb Eg^2\propto s^{-\nu}$ with $1<\nu<2$ give a noise-matching exponent $1-\nu/2$ (0.36 at $\nu=1.28$); a
-  horizon-long $\beta_1$ as well restores ½. It is an optimal-lr exponent only if the tracked reference optimum is ½.
-- **Anytime.** In the cooldown model the optimal base constant is horizon-free; a non-cooldown $\eta_k\propto k^{-g}$
-  has $g=q/(q+1)$, not the cosine exponent. Optimal finite-horizon trajectories need not be prefixes of one another.
+Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
+there). It re-derives the cooldown formula above and adds two candidates: fast-mixing executed-update mean and
+integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment lagging behind integrably decaying
+gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
+$1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
+an exponent below ½.

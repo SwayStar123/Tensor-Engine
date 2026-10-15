@@ -6,7 +6,7 @@ input-propagated channel, $D_j$ the input movement), the prefix hypothesis of `p
 
 - **No depth-independent all-prefix bound at finite width.** At $n=T=1$ with iid Gaussian init and one actual Adam
   step (positive ε, or sign Adam at boundary rates): for every finite $K$,
-  $\lim_{L\to\infty}P(\max_{m\le L}L|\sum_{j<m}Q_j|^2/\sum_{j<m}D_j^2>K)=1$. A finite-$L$ bound with $K$ growing in $L$ is not
+  $\lim_{L\to\infty}P(\max_{1\le m\le L}L|\sum_{j<m}Q_j|^2/\sum_{j<m}D_j^2>K)=1$ (a zero denominator counts as ratio 0). A finite-$L$ bound with $K$ growing in $L$ is not
   excluded (the Gaussian repair below). The limiting prefix ratio is
   $(\sum\beta_jH_j)^2/(8\sum H_j^2)$ with $\beta_j$ centred and $H_j$ predictable: a martingale whose LIL fluctuations are
   unbounded. This is sequential fluctuation, not $\Theta(L)$ alignment, and it is invisible at $L\le128$. Not refuted:
@@ -23,7 +23,7 @@ input-propagated channel, $D_j$ the input movement), the prefix hypothesis of `p
   stop_gradient does not help. The open gap is a causal-proxy estimate: removing block $j$'s anticipative influence
   must change its unscaled old-map response by $O(L^{-1/2}D_j)$.
 - **High-probability repair.** Gaussian innovations $\xi_j\mid\mathcal F_j\sim N(0,v_jI_n)$ with prefix variances
-  $V_m\in[V_{\min},V_{\max}]$, $J=\lceil\log_2(V_{\max}/V_{\min})\rceil$ dyadic bins, and a pathwise remainder bound give,
+  $V_m\in[V_{\min},V_{\max}]$, $V_{\min}>0$, over the checked prefixes $1\le m\le L$, $J=\lceil\log_2(V_{\max}/V_{\min})\rceil$ dyadic bins, and a pathwise remainder bound give,
   with probability $\ge1-\delta$ for all prefixes, $K_\delta=(4\sqrt{a[\log5+\log((J+1)/\delta)/n]}+b)^2$. A variance
   range polynomial in $L$ gives $J=O(\log L)$, so this is depth-uniform when $n\gtrsim\log(1/\delta)+\log\log L$.
 - **Stability needs less.** The expectation bound plus a direct-source bound $A$ gives
@@ -32,5 +32,5 @@ input-propagated channel, $D_j$ the input movement), the prefix hypothesis of `p
   $\sup_m\sup_v[\|U(m,0)^*v\|+L^{-1}\sum_k\|U(m,k+1)^*v\|]$.
 - **For the engine.** Certify α = ½ through a declared mechanism (filtration plus fresh-Gaussian or proxy witness with
   $a_t,b_t$, and a source budget), recording the channel identity and the probability scope. Independent Gaussian init
-  is not enough. A one-pass runtime diagnostic, $\max_mL\|\sum_{j<m}Q_j\|^2/\sum_{j<m}D_j^2$, certifies only the
+  is not enough. A one-pass runtime diagnostic, $\max_mL\|\sum_{j<m}Q_j\|^2/\sum_{j<m}D_j^2$ over prefixes with a positive denominator, certifies only the
   evaluated history.

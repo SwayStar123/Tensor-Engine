@@ -20,12 +20,12 @@ Bears on P0.10.1's region-wise change scales and on PR #10's missing cone covera
   the priority where it loses). All conditions are linear in $w$.
 - **Finite coverage.** For a finite, explicit set of rational branches with fixed matrices and affine right-hand
   sides, finitely many such certificates cover the finite-optimum domain (basic primal, stagewise dual and Farkas
-  solutions are finite); that is existence. No nondegeneracy is needed. Construction, with exact rational LPs: take an
-  exact uncovered point (sign strata of all guard hyperplanes, including faces and the origin; strict inequalities by
-  a margin LP; lower-dimensional strata kept explicitly), solve every branch exactly there, record the winner's
-  validity region, repeat. A split tree certifies
-  coverage, and infeasible / unbounded regions are certified separately. The cost is polynomial in the explicit output
-  for fixed $k$, not in the input size; compact disjunctions on optimisation variables are SAT-hard even for $k=1$.
+  solutions are finite); that is existence. No nondegeneracy is needed. The source also
+  proposes a construction (exact uncovered point, solve every branch there, record the winner's validity region,
+  repeat), with a split tree as the coverage certificate and a cost polynomial in the explicit output for fixed $k$.
+  It does not specify the exact union-coverage query (subtracting each new region and keeping lower-dimensional
+  residual cells), so termination is argued from finiteness only. Compact disjunctions on optimisation variables are
+  SAT-hard even for $k=1$.
 - **Sampling misses cones.** $\max x$ s.t. $x\le u-1.499v$, $x\le1.501v-u$, $x\le0$: every $\{1,2,4\}^2$ sample misses
   the cone $1.499\le u/v\le1.501$, and a two-piece reconstruction agrees on all nine samples but gives $x(3,2)=1/500$,
   not 0.
