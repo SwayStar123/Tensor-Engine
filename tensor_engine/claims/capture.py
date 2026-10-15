@@ -89,12 +89,34 @@ CONE_BOUND = Claim(
 """,
 )
 
+TIED_COHERENCE = Claim(
+    name="tied_coherence",
+    used_by="capture.certificates (why the depth-tied shared-update obligation remains undetermined)",
+    statement=("With Frobenius norms and the executed shared Muon direction, a per-use cone is sufficient by "
+               "summation but is not graph-derived; a nonzero-sum counterexample shows summed descent is insufficient."),
+    terms=(),
+    lean_identity="""
+(∀ (L m n steps : ℕ) (eps rho : ℝ) (g : Fin L → Fin m → Fin n → ℝ),
+  let total := fun i j => ∑ l, g l i j
+  let u := Ops.orthogonalise steps eps total
+  (∀ l, rho * Real.sqrt (∑ i, ∑ j, g l i j ^ 2) * Real.sqrt (∑ i, ∑ j, u i j ^ 2)
+    ≤ ∑ i, ∑ j, g l i j * u i j) →
+  rho * Real.sqrt (∑ i, ∑ j, u i j ^ 2) * (∑ l, Real.sqrt (∑ i, ∑ j, g l i j ^ 2))
+    ≤ ∑ l, ∑ i, ∑ j, g l i j * u i j) ∧
+(∃ (g : Fin 2 → Fin 1 → Fin 1 → ℝ),
+  (fun i j => ∑ l, g l i j) ≠ 0 ∧
+  let u := Ops.orthogonalise 0 1 (fun i j => ∑ l, g l i j)
+  0 < ∑ i, ∑ j, (∑ l, g l i j) * u i j ∧
+  ∑ i, ∑ j, g 0 i j * u i j < 0 ∧ 0 < ∑ i, ∑ j, g 1 i j * u i j)
+""",
+)
+
 
 def ledger(mu: float) -> float:
     """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND)
+CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND, TIED_COHERENCE)
 
 __all__ = claim_exports(globals())

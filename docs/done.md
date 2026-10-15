@@ -1,4 +1,7 @@
 # Done
+- **Depth-tied capture obstruction (2026-10-15).** Frobenius-norm cone summation and a nonzero-sum counterexample for
+  the executed shared Muon direction are formalized; they leave P0.10.8(g)'s graph-to-transport step open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
