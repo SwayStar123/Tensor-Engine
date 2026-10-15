@@ -14,6 +14,7 @@ from tensor_engine.probes import (
     effective_positions,
     gradient_noise_scale,
     linear_effective_positions,
+    linear_lookup_use,
     muon_effective_rank,
     optimizer_response_fraction,
     position_correlation_beta,
@@ -269,26 +270,53 @@ def test_linear_effective_positions_averages_squared_conditional_coherence():
     assert mean_of_reciprocals == pytest.approx(6.25)
     assert expected != pytest.approx(unconditional_coherence)
     assert expected != pytest.approx(mean_of_reciprocals)
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(expected)
 
 
 def test_linear_effective_positions_has_an_explicit_conditional_state_axis():
 
     state_1 = (torch.eye(2), torch.tensor([[1.0], [0.0]]))
     state_2 = (torch.ones(2, 2), torch.ones(2, 1))
-    result = linear_effective_positions([state_1, state_2])
-    per_state = [linear_effective_positions([state]) for state in (state_1, state_2)]
-    pooled = linear_effective_positions([(torch.cat([state_1[0], state_2[0]]),
-                                          torch.cat([state_1[1], state_2[1]]))])
+    result = linear_effective_positions([[state_1], [state_2]]).forward
+    per_state = [linear_effective_positions([[state]]).forward for state in (state_1, state_2)]
+    pooled = linear_effective_positions([[(torch.cat([state_1[0], state_2[0]]),
+                                           torch.cat([state_1[1], state_2[1]]))]]).forward
     assert result == pytest.approx(4 / 3)
     assert result != pytest.approx(sum(per_state) / 2)
     assert result != pytest.approx(pooled)
 
 
+def test_linear_effective_positions_weights_entries_not_fx_uses():
+    short_values = torch.tensor([[1.0, 0.0]])
+    short_signals = torch.tensor([[1.0, 2.0]])
+    long_values = torch.tensor([[0.0, 1.0], [1.0, 1.0], [2.0, -1.0]])
+    long_signals = torch.tensor([[2.0, 0.0], [1.0, -1.0], [-1.0, 2.0]])
+    uses = [(short_values, short_signals), (long_values, long_signals)]
+    joined = [(torch.cat((short_values, long_values)), torch.cat((short_signals, long_signals)))]
+
+    split = linear_effective_positions([uses])
+    concatenated = linear_effective_positions([joined])
+    assert torch.equal(split.gradients[0], torch.tensor([[0.0, 4.0], [5.0, -3.0]], dtype=torch.float64))
+    assert float(split.forward) == pytest.approx(680 / 319)
+    assert float(split.backward) == pytest.approx(1000 / 569)
+    assert float(split.forward) == pytest.approx(float(concatenated.forward))
+    assert float(split.backward) == pytest.approx(float(concatenated.backward))
+
+
+def test_linear_effective_positions_per_use_averages_coherence_before_inverting():
+    coherent = (torch.ones(2, 2), torch.ones(2, 1))
+    partial = (torch.eye(2), torch.tensor([[1.0], [0.0]]))
+    result = linear_effective_positions([[coherent], [partial]])
+    assert float(result.uses[0][0]) == pytest.approx(4 / 3)
+    assert float(result.uses[0][0]) != pytest.approx((1.0 + 2.0) / 2)
+    assert float(result.uses[0][1]) == pytest.approx(8 / 5)
+    assert float(result.uses[0][1]) != pytest.approx((1.0 + 4.0) / 2)
+
+
 def test_linear_effective_positions_includes_zero_coherence_states():
     zero = (torch.ones(2, 2), torch.zeros(2, 1))
     coherent = (torch.ones(2, 2), torch.ones(2, 1))
-    assert linear_effective_positions([zero, coherent]) == pytest.approx(2.0)
+    assert linear_effective_positions([[zero], [coherent]]).forward == pytest.approx(2.0)
 
 
 def test_optimizer_response_aggregates_checkpoint_row_statistics():
@@ -362,8 +390,8 @@ def test_linear_effective_positions_swaps_action_roles():
 
     values = torch.ones(8, 3)
     signals = torch.eye(8)
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(1.0)
-    assert linear_effective_positions([(signals, values)]) == pytest.approx(8.0)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(1.0)
+    assert linear_effective_positions([[(signals, values)]]).forward == pytest.approx(8.0)
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -376,7 +404,7 @@ def test_linear_effective_positions_averages_zero_coherence_entries(swap, values
 
     if swap:
         values, signals = signals, values
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected[swap])
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(expected[swap])
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -390,14 +418,102 @@ def test_linear_effective_positions_matches_full_covariance(swap):
     gamma = covariance @ signals
     denominator = covariance.diag()[:, None] * (signals * gamma).sum(0)[None, :]
     expected = (gamma.square() / denominator).mean().reciprocal()
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(float(expected), rel=1e-12)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(float(expected), rel=1e-12)
 
 
-@pytest.mark.parametrize("signals", [torch.zeros(2, 2), torch.tensor([[1.0, 0.0], [-1.0, 0.0]])])
-def test_linear_effective_positions_rejects_zero_aggregate(signals):
+def test_linear_effective_positions_keeps_cross_use_cancellation():
+    values = torch.eye(2)
+    signals = torch.eye(2)
+    result = linear_effective_positions([[(values, signals), (values, -signals)]])
+    assert math.isinf(float(result.forward))
+    assert math.isinf(float(result.backward))
+    assert tuple(float(pair[0]) for pair in result.uses) == pytest.approx((2.0, 2.0))
+    assert float(result.gradient_energy) == pytest.approx(0.0)
+    assert tuple(float(value) for value in result.use_energies) == pytest.approx((2.0, 2.0))
+    assert float(result.cross_use) == pytest.approx(-4.0)
 
-    with pytest.raises(ValueError, match="linear probe has zero input-gradient covariance"):
-        linear_effective_positions([(torch.ones(2, 2), signals)])
+
+def test_lookup_and_tied_read_match_dense_one_hot_oracle_in_both_orientations():
+    ids = torch.tensor([0, 1, 0])
+    lookup_signals = torch.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    read_values = torch.tensor([[1.0, 0.0], [0.0, 2.0], [1.0, -1.0]])
+    read_signals = torch.tensor([[1.0, 0.0, 2.0, 0.0],
+                                 [0.0, 1.0, 0.0, 3.0],
+                                 [2.0, -1.0, 1.0, 0.0]])
+    one_hot = torch.nn.functional.one_hot(ids, 4).double()
+
+    def coherence(values, gradient):
+        values = values.double()
+        denominator = values.square().mean(-1)[:, None] * gradient.square().mean(-1)[None, :]
+        overlap = values @ gradient.T / values.shape[-1]
+        terms = (overlap.square() / denominator.masked_fill(denominator == 0, 1)).masked_fill(
+            denominator == 0, 0)
+        return terms.sum(), terms.numel()
+
+    lookup_use = linear_lookup_use(ids, lookup_signals, 4)
+    dense = linear_effective_positions([[(one_hot, lookup_signals)]])
+    single_lookup = linear_effective_positions([[lookup_use]])
+    assert float(single_lookup.forward) == pytest.approx(float(dense.forward), rel=1e-12)
+    assert float(single_lookup.backward) == pytest.approx(float(dense.backward), rel=1e-12)
+    assert float(single_lookup.uses[0][0]) == pytest.approx(float(dense.uses[0][0]), rel=1e-12)
+    assert float(single_lookup.uses[0][1]) == pytest.approx(float(dense.uses[0][1]), rel=1e-12)
+
+    report = linear_effective_positions([[lookup_use, (read_values, read_signals)]])
+    joint = lookup_use.contribution + read_signals.double().T @ read_values.double()
+    forward_terms = [coherence(one_hot, joint.T), coherence(read_values, joint)]
+    backward_terms = [coherence(lookup_signals, joint), coherence(read_signals, joint.T)]
+    expected_forward = sum(value for value, _ in forward_terms) / sum(count for _, count in forward_terms)
+    expected_backward = sum(value for value, _ in backward_terms) / sum(count for _, count in backward_terms)
+    assert float(report.forward) == pytest.approx(float(expected_forward.reciprocal()), rel=1e-12)
+    assert float(report.backward) == pytest.approx(float(expected_backward.reciprocal()), rel=1e-12)
+
+    lookup_gradient = lookup_use.contribution
+    read_gradient = read_signals.double().T @ read_values.double()
+    own_oracles = [
+        (coherence(one_hot, lookup_gradient.T), coherence(lookup_signals, lookup_gradient)),
+        (coherence(read_values, read_gradient), coherence(read_signals, read_gradient.T)),
+    ]
+    for measured, expected in zip(report.uses, own_oracles):
+        assert float(measured[0]) == pytest.approx(float((expected[0][0] / expected[0][1]).reciprocal()), rel=1e-12)
+        assert float(measured[1]) == pytest.approx(float((expected[1][0] / expected[1][1]).reciprocal()), rel=1e-12)
+
+
+@pytest.mark.parametrize("values, signals, expected", [
+    (torch.eye(2), torch.eye(2), 1.0),
+    (torch.ones(3, 1), torch.ones(3, 1), 3.0),
+    (torch.ones(2, 1), torch.tensor([[1.0], [-1.0]]), 0.0),
+])
+def test_linear_gradient_coherence_has_hand_computed_cases(values, signals, expected):
+    result = linear_effective_positions([[(values, signals)]])
+    assert float(result.gradient_coherence) == pytest.approx(expected)
+    assert float(result.diagonal_gradient_energy) == pytest.approx(
+        float((values.square().sum(-1) * signals.square().sum(-1)).sum())
+    )
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_linear_gradient_energy_matches_position_gram_identity(swap):
+    generator = torch.Generator().manual_seed(125)
+    values = torch.randn(5, 3, generator=generator, dtype=torch.float64)
+    signals = torch.randn(5, 4, generator=generator, dtype=torch.float64)
+    alpha = torch.randn(5, generator=generator, dtype=torch.float64)
+    if swap:
+        values, signals = signals, values
+
+    result = linear_effective_positions([[(values, signals * alpha[:, None])]])
+    value_gram = values @ values.T
+    signal_gram = signals @ signals.T
+    explicit = alpha @ (value_gram * signal_gram) @ alpha
+    assert float(result.gradient_energy) == pytest.approx(float(explicit), rel=1e-12)
+    expected_diagonal = (alpha.square() * value_gram.diag() * signal_gram.diag()).sum()
+    assert float(result.diagonal_gradient_energy) == pytest.approx(float(expected_diagonal), rel=1e-12)
+    gradient = (signals * alpha[:, None]).T @ values
+    for query in range(len(values)):
+        coefficients = alpha * value_gram[:, query]
+        action_energy = (gradient @ values[query]).square().sum()
+        assert float(action_energy) == pytest.approx(
+            float(coefficients @ signal_gram @ coefficients), rel=1e-12
+        )
 
 
 def test_uniform_attention_has_all_keys_effective_per_head():

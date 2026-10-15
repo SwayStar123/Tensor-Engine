@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Lookup diagnostics must preserve dense linear-action orientation
+
+A lookup is a dense linear use whose values are one-hot rows. Its forward action selects rows of the summed gradient;
+the roles-swapped action multiplies every row by the lookup signal. The optimized lookup probe now matches that dense
+formulation for both joint and per-use P_eff, including when the parameter also has a tied dense read.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
