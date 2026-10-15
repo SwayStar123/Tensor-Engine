@@ -329,7 +329,7 @@ Not done:
   the per-file `rejects_*` re-checks are gone and the negative controls live once, on a two-variable toy, in
   `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
-  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `envelopes_exact`, `unique`,
+  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `sampled_envelopes_match`, `unique`,
   `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
 
 - [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
@@ -340,7 +340,7 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `Solver.<Name>.lex_max` / `.sampled_envelopes_match` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
   `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
   enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,

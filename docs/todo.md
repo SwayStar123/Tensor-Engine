@@ -19,7 +19,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
    prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
    suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
+   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
+   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
+   read): decide whether that read is real or a gauge artifact of the gain.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -549,14 +551,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified; its 2026-10-16 section: sufficient conditions C0–C7 for the iid exponent calculus and counterexamples); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
-       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
-       Parked 2026-10-11 after eight rounds (branch `w-nondeg`, not merged). Missing: region-wise change scales through
-       negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
-       dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
-       update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit. External, unverified route: certified region-wise PL
-       scales and parametric-LP coverage (`docs/research/pl_scales_parametric_lp.md`); verify before implementation.
+       Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
+       sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
+       pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
+       (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
+       terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
+       division by them is neither stated nor checked; (b) the frozen-row fixed point is not
+       shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
+       exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
+       with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
+       Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
+       derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
+       path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
+       (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
+       n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
+       on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
+       construction). Post-change timings are not measured (the cloud profiling runs timed out).
+       (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
+       they could order parts by it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

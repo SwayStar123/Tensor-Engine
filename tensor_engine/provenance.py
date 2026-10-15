@@ -37,10 +37,11 @@ The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 
 from .assumptions import Propagation, Structure
 from .exponents import ONE, Mono, mono_max
-from .graph import Graph, Param, Tensor
+from .graph import Graph, Param, Tensor, along_scale
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
@@ -344,6 +345,7 @@ class BuiltPart:
     input: str
     change: Mono | None      # the input's change per step (None: it does not change)
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
+    settled: bool = True     # the evaluations it was read off reached their fixed points
 
     @property
     def share(self) -> Mono | None:
@@ -407,6 +409,7 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
+    settled = ctx.settled
     parts = []
     for use in uses:
         x = use.inputs[0]
@@ -421,7 +424,9 @@ def built_parts(d) -> list[BuiltPart]:
                 factor = ctx.factor(v) if v.has_factor else None
                 init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
                 (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
-                seeds.setdefault(v.inputs[0], []).append(gx)
+                if gx is not None:
+                    seeds.setdefault(v.inputs[0], []).append(gx)
+        ctx.settled = True
         through, _ = solve._backward(graph, acts, scales, ctx, seeds)
         scaled = {}
         for name, s in scales.items():
@@ -429,16 +434,18 @@ def built_parts(d) -> list[BuiltPart]:
                              if o.param is graph.params[name] and through[o.output] is not None
                              and grad[o.output] is not None)
             scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        _, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
+        built_ctx, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
         built = _size(built_change[x])
-        forward = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, mono_max(v for v in (built, forward)
-                                                                                   if v is not None)))
+        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
+        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
+                               mono_max(v for v in (built, forward) if v is not None),
+                               settled and ctx.settled and built_ctx.settled and forward_settled))
     return parts
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
-    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation.
+def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
+    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation, and
+    whether that evaluation settled.
 
     A use v of the same weight in the opposite orientation (W^T z where ``use`` applies W) rotates every change of its
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
@@ -461,17 +468,53 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
         if size is not None:
             injected[v.output] = size
     if not injected:
-        return None
+        return None, True
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
-    _, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
-    return _size(via_forward[use.inputs[0]])
+    swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
+    return _size(via_forward[use.inputs[0]]), swept.settled
 
 
 def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
-    whole change built (0) for every use not listed."""
-    shares = tuple((p.use, p.share) for p in built_parts(d) if p.change is not None and p.share != ONE)
-    return Propagation(shares)
+    whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
+    point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
+    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
+    parts = built_parts(d)
+    shares = {p.use: p.share for p in parts if p.change is not None}
+    unsettled = [p.use for p in parts if p.change is not None and not p.settled]
+    if unsettled:
+        axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
+        along = {axis: {p.use: p for p in built_parts(_along(d, axis))} for axis in axes}
+        for use in unsettled:
+            per_axis = {axis: along[axis].get(use) for axis in axes}
+            exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
+            shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
+                                          for axis, q in per_axis.items()}) if exact else ONE
+            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
+                    f"{shares[use]} is kept, joint optimality is not checked")
+            if note not in d.joint_optimality_unchecked:
+                d.joint_optimality_unchecked.append(note)
+    return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
+
+
+@dataclass(frozen=True)
+class _Along:
+    """A derivation's evaluated parameterization along one axis (`Graph.along`): what `built_parts` reads."""
+    graph: Graph
+    assumptions: object
+    scales: dict
+    evaluated_factors: dict
+
+
+def _along(d, axis: str) -> _Along:
+    from . import solve
+    from .rules import ParamScales
+    rates = {axis: Fraction(1)}
+    graph = d.graph.along(rates)
+    scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
+              for name, s in d.scales.items()}
+    return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,
+                  {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:

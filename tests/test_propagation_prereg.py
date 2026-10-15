@@ -49,6 +49,15 @@ EXPERT_USE_REASONS = {
     "mu": ("the optimizer transform applies to the routed-linear maximal-update bound: Adam keeps n^-1, while "
            "Muon follows sigma and gains granularity^-1/2"),
 }
+NARROW_INPUT = ("the expert narrows along granularity but the built share of its input's change along granularity is "
+                "read per axis (g^-1/2 under Adam, g^-1/4 under Muon; findings 2026-10-14), so the input matrix's init "
+                "factor is 1 under Adam (the old default's init) and granularity^-1/4 under Muon, not granularity^-1/2")
+ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
+                   "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
+                   "where width and the experts grow together, a degenerate read the derivation reports")
+ROUTER_ISSUE = ("degenerate: {} vanishes in training on the ray experts=1, width=1 (init scale or change "
+                "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of "
+                "its own: it stays in its linear regime")
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -67,6 +76,17 @@ def _leaf_paths(old, new, path=()):
 def _record(changes, prefix, names, old, new, reason):
     for name in names:
         changes[prefix + (name,)] = (old, new, reason)
+
+
+def _router_changes(changes, routers, optimizer):
+    for router in routers:
+        changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
+        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
+        if optimizer == "muon":
+            changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
+                                                         ROUTER_VANISHES)
+    if optimizer == "muon":
+        changes[("issues",)] = ([], [ROUTER_ISSUE.format(router) for router in routers], ROUTER_VANISHES)
 
 
 def _expert_use_leaves(changes, names, optimizer):
@@ -98,7 +118,7 @@ def _deepseek_changes(version, optimizer):
         indexers = [f"{stage}.0.attn.body.indexer.{name}.weight"
                     for stage in ("dec", "enc") for name in ("weights", "wq")]
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
-        experts = [f"{stage}.0.moe.body" for stage in ("dec", "enc")]
+        experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
     _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
     for name in indexers:
@@ -112,24 +132,23 @@ def _deepseek_changes(version, optimizer):
         params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
         prefix = "L^-1 "
         narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
-        narrow_new = ["granularity^(-1/2) n^(-1/2)",
-                      "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"]
-        for name in params[:2]:
-            changes[("params", name)] = (narrow_old, narrow_new, EXPERT_PARAM)
+        if optimizer == "muon":
+            for name in params[:2]:
+                changes[("params", name)] = (narrow_old, ["granularity^(-1/4) n^(-1/2)", "granularity^(-1/2) n^(-1/2)"],
+                                             NARROW_INPUT)
         down_old = [prefix + "n^(-1/2)", prefix + ("n^-1" if optimizer == "adam" else "n^(-1/2)")]
         down_new = [prefix + "granularity^(1/2) n^(-1/2)",
                     ("min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)" if optimizer == "adam"
                      else prefix + "granularity^(1/2) n^(-1/2)")]
         changes[("params", params[2])] = (down_old, down_new, EXPERT_PARAM)
-        router = f"{body}.router.weight"
-        changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
-        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)",
-                                                        "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
         names = [f"{body}.w_gate", f"{body}.w_up"]
         _expert_use_leaves(changes, names, optimizer)
         for name in names:
+            changes[("uses", name, "sigma")] = (None, "n^(-1/2)" if optimizer == "adam" else "granularity^(-1/4) n^(-1/2)",
+                                                NARROW_INPUT)
             changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
                                                    EXPERT_USE_REASONS["input"])
+    _router_changes(changes, [f"{body}.router.weight" for body in experts], optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     return changes
@@ -148,14 +167,11 @@ def _kimi_changes(optimizer):
                     "min(granularity^(1/2) n^(-1/2), granularity n^-1)" if optimizer == "adam"
                     else "granularity^(1/2) n^(-1/2)"]
         changes[("params", f"{body}.w_out")] = (narrow_old, wide_new, EXPERT_PARAM)
-        router = f"{body}.router.weight"
-        changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
-        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)",
-                                              "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
         names = [f"{body}.w_gate", f"{body}.w_in"]
         _expert_use_leaves(changes, names, optimizer)
         for name in names:
             changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
+    _router_changes(changes, [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
     return changes
 
 
@@ -239,7 +255,7 @@ POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
 NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
                   "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
                   "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
-                  "carry more of it)")
+                  "carry more of it); the output matrix gains the matching granularity^1/2 factor")
 
 
 @pytest.mark.slow
@@ -250,16 +266,25 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
-POSTHOC_CHANGED = {"moe_granularity": {"W_gate", "W_up"},        # NARROW_EXPERTS
-                   "tied_roundtrip": set()}      # the share of W's detached use is 0 (built through the opposite
-                                                  # orientation), the old default's reading: nothing changes
+# Besides NARROW_EXPERTS, the sampled coupled rules: under Muon the router's change vanishes where width and the experts
+# (granularity) grow together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is
+# clean, so it is returned; under Adam the narrow experts' sampled down-projection lr makes their change grow where
+# width and granularity grow together unless the stream's own change shrinks there: embed and ln take
+# max(g^-1/2, n^-1/2) (exact evaluation; findings 2026-10-12).
+POSTHOC_CHANGED = {
+    "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
+    "moe_granularity/sgd": {"W_gate", "W_up"},
+    "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
+    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
+    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+}
 
 
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
 def test_posthoc_changes_are_explained(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
-    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key.split("/")[0]], NARROW_EXPERTS
+    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key], NARROW_EXPERTS
 
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------

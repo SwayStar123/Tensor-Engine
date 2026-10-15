@@ -34,7 +34,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Mono, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .graph import Op
 
 
@@ -93,7 +93,7 @@ class Context(Protocol):
 
     def issue(self, message: str) -> None: ...
 
-    def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
+    def saturate(self, op: Any, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
 
     def factor(self, op: Op) -> Any: ...
 
@@ -151,7 +151,7 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
         return size * EQUICORRELATED_SUM.value("independent_fraction")
     effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
-    if isinstance(effective, Mono) and not ONE.le(effective):
+    if isinstance(effective, (Mono, Envelope)) and not ONE.le(effective):
         raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
 
@@ -174,7 +174,7 @@ def stream_depth_tied(op, assumptions) -> bool:
 
 
 def _prune(terms: list) -> list:
-    """Drop terms another term dominates on every axis (of two equal ones, the first is kept).
+    """Drop terms another term dominates on every ray (of two equal ones, the first is kept).
 
     Terms are compared through their difference, so this also works on `Affine` terms that differ by a
     constant (the same unknowns in each)."""

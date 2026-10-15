@@ -100,11 +100,22 @@ def test_the_binding_rows_on_depth():
 
 
 def test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs():
-    """A width-only input exponent cannot disable a norm's relative-change arm on depth."""
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: ONE):
-        assert _choices(deep_transformer(kv_groups=True))["depth"] == {ATTN_CHOICE, MLP_CHOICE}
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: Mono.of(width="-1/2")):
-        assert _choices(deep_transformer())["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+    """A width-only input exponent cannot disable a norm's relative-change arm on depth (the exact minimum): reading
+    every norm input as exactly unit scale or as n^-1/2 keeps both depth trade-offs."""
+    def reading(graph, scale):
+        normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
+
+        def known_reads(self, expr):
+            self.divisors = {name: x for name, x in self.divisors.items() if name not in normed}
+            self.known = {**self.known, **dict.fromkeys(normed, scale)}
+            return real(self, expr)
+        return known_reads
+
+    real = solve._LPContext._known_reads
+    for g, scale in ((deep_transformer(kv_groups=True), ONE), (deep_transformer(), Mono.of(width="-1/2"))):
+        with mock.patch.object(solve._LPContext, "_known_reads", reading(g, scale)):
+            assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+
 
 
 def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():

@@ -70,11 +70,8 @@ class Claim:
         for term in self.terms:
             m = Mono()
             for name, coef in term:
-                # a unit coefficient adds the input as is and a zero one drops it, so inputs that only
-                # support addition (an `Envelope`, a min / max of monomials) pass through such terms
-                if coef == 0:
-                    continue
-                m = m + (inputs[name] if coef == 1 else inputs[name] * coef)
+                if coef:
+                    m = m + inputs[name] * coef
             out.append(m)
         return out
 
