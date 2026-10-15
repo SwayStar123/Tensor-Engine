@@ -78,7 +78,7 @@ class SinkSoftmax(Primitive):
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         return [mono_max(BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g, size=op.attrs["keys"]))]
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]

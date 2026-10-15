@@ -52,7 +52,7 @@ class Softmax(Primitive):
         # gives O(v)
         return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
         from ..exponents import mono_max
 

@@ -32,10 +32,10 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
         if _normalized(op):
-            return super().copy_backward(op, xs, g, p, factor, a, sym)
+            return super().copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{} for _ in op.inputs]
         for axis in sym.out_axes:

@@ -475,7 +475,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, mHC:**
     - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
       `docs/research/mhc_executed_sinkhorn.md`. Open:
-      - prove an iteration-uniform full logit-Jacobian bound (the proved defect Lipschitz bound reduces this to the pre-final sums);
+      - land the parallel SINKHORN_EXECUTED defect-sensitivity proof; the Python copy and mean-forcing rules are
+        conditional on its bounded-logit hypotheses;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
       - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the

@@ -139,7 +139,7 @@ class Mix(Primitive):
         d_values = [term + targets for term in WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)]
         return [mono_max(d_weights), mono_max(d_values)]
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
         part <g_k, x_i - mean x> is first order in the values' deviation; where it is only a target (k) it is the output
         gradient's centered part (claims.COEFFICIENT_GRADIENT on them). Values that are copies along the summed dims

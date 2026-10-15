@@ -70,7 +70,7 @@ class Act(Primitive):
         own = ACTIVATIONS[op.attrs["fn"]].backward_claim
         return (ACT_BACKWARD if own is None else getattr(all_claims, own)).exponent(g=g)
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of ``phi'(x) g``: ``phi'(x) dg + phi''(x) dx g``."""
         from ..exponents import mono_max
 

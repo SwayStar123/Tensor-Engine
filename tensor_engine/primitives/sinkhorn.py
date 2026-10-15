@@ -70,9 +70,15 @@ class Sinkhorn(Primitive):
         depth = next(iter(distinct), None)
         if depth is None or not depth.powers:
             return {}
-        return {"eps": (-depth,
+        return {"eps": (self._eps_scale(depth),
                         f"{op.output.name}.eps scales as the inverse of the composed mixing depth so eps * depth "
                         "stays fixed (positive-epsilon Sinkhorn mean retention)")}
+
+    @staticmethod
+    def _eps_scale(composition_depth):
+        if composition_depth is None:
+            raise ValueError("positive-epsilon Sinkhorn needs a resolved composition depth")
+        return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -97,13 +103,14 @@ class Sinkhorn(Primitive):
         exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
         return frozenset({op.attrs["rows"].name}) if op.attrs["eps"] == 0 and exact else frozenset()
 
-    def mixing_bound(self, op, source):
+    def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:
             return None
         iters, eps = op.attrs["iters"], op.attrs["eps"]
-        scale = None if eps == 0 else Mono()
+        scale = None if eps == 0 else self._eps_scale(composition_depth)
         text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
-                "geometrically, and the column-defect variation is O(eps) times the pre-final-sum variation "
+                "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
+                "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE)")
         if scale is None:
             return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
@@ -111,16 +118,17 @@ class Sinkhorn(Primitive):
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
             text + f"; the numeric eps has scale {scale}"),
-            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True, defect_tracks_composition=True)
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True)
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
-        scale = None if op.attrs["eps"] == 0 else Mono()
+        scale = numeric_scales.get((op.output.name, "eps"))
         centered = dict.fromkeys(sym.axes[0], grads[0])
         if axis in sym.out_axes:
             part = sym.centered[axis]
+            # SINKHORN_EXECUTED defect sensitivity: under BOUNDED_LOGITS the source-constant VJP is O(eps).
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + (
                 [] if scale is None else [grads[0] + scale])
             centered[axis] = mono_max(terms) if terms else None

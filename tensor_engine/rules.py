@@ -342,11 +342,11 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     return primitives.of(op).backward(op, xs, g, p, factor, a)
 
 
-def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions,
+def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
                   sym) -> tuple[list, list]:
     """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
     (`copies.OpSymmetry`; `Primitive.copy_backward`)."""
-    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, sym)
+    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
 
 
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:

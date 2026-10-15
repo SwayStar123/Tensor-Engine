@@ -1648,10 +1648,13 @@ def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
 
 class _EvalContext(_Channels):
-    def __init__(self, assumptions: Assumptions, factors: dict[str, Mono]):
+    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono]):
         self.assumptions = assumptions
         self.deviations = {}
         self.factors = factors
+        self.numeric_scales = {(op.output.name, attribute): value[0]
+                               for op in graph.ops
+                               for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
         self.issues: list[str] = []
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
@@ -1767,7 +1770,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx = _EvalContext(assumptions, factors)
+        ctx = _EvalContext(graph, assumptions, factors)
         ctx.deviations = deviations
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
         if updated == streams:
@@ -2188,7 +2191,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             gxs, cxs = rules.backward(op, xs, g, p, factor, ctx.assumptions), [{} for _ in op.inputs]
         else:
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
-            gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions,
+            gxs, cxs = rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
                                            symmetry.at(op, fwd[op.output], out))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             gains = repeated.get((id(op), i))

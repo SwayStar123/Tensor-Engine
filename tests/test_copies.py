@@ -97,7 +97,7 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
                             {axis: None for axis in axes}, {}, frozenset())
 
     grads, centered = Sinkhorn().copy_backward(
-        op, [ONE], ONE, None, None, solve.Assumptions(), sym)
+        op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
 
     assert centered[0][rows.name] is None
     if distinct_axes:
@@ -107,7 +107,8 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
         assert grads == [None]
 
 
-def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent():
+@pytest.mark.parametrize("eps_scale", [Mono.of(width=-1), Mono.of(width=-2)])
+def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent(eps_scale):
     """A finite positive-eps column step only suppresses, rather than annihilates, this cotangent."""
     graph = Graph()
     streams = graph.dim("streams", width=1)
@@ -120,10 +121,11 @@ def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent
                             {streams.name: None}, {}, frozenset())
 
     grads, centered = Sinkhorn().copy_backward(
-        op, [ONE], ONE, None, None, solve.Assumptions(), sym)
+        op, [ONE], ONE, None, None, solve.Assumptions(),
+        {("projected", "eps"): eps_scale}, sym)
 
     assert grads[0] == Mono.of(width=-1)
-    assert centered[0][streams.name] == grads[0]
+    assert centered[0][streams.name] == grads[0] + eps_scale
 
 
 def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
@@ -263,7 +265,7 @@ def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     centered = {(stream_output, "copies"): ONE}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered))
-    ctx = solve._EvalContext(solve.Assumptions(), {})
+    ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     solve._backward(graph, {}, {}, ctx)
     assert any("stream gradients did not reach a fixed point" in issue and "copies" in issue for issue in ctx.issues)
 
@@ -275,7 +277,7 @@ def test_stream_noise_nonconvergence_is_reported(monkeypatch):
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_noise_channels", lambda graph: ("test-noise",))
     monkeypatch.setattr(solve, "_noise_terms", lambda *args: [ONE])
-    ctx = solve._EvalContext(solve.Assumptions(), {})
+    ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     solve._propagate_noise(graph, {}, ctx, fwd, change)
     assert any("test-noise did not reach a fixed point" in issue and "last state" in issue for issue in ctx.issues)
 
@@ -348,7 +350,7 @@ def test_nonlinear_centered_backward_matches_torch_first_order(kind):
     sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), frozenset({"n"}),
                             {"n": deviation}, ONE, {"n": deviation}, {}, frozenset())
     from tensor_engine.primitives import of
-    _, centered = of(op).copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), sym)
+    _, centered = of(op).copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
     predicted = -float(centered[0]["n"].get("width"))
     assert order.item() == pytest.approx(predicted, abs=0.04)
 

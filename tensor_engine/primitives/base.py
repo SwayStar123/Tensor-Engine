@@ -260,7 +260,7 @@ class Primitive:
         """Axes whose sum is exactly input-independent in the executed output."""
         return frozenset()
 
-    def mixing_bound(self, op: Op, source: str) -> MixingBound | None:
+    def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing."""
         return None
@@ -295,7 +295,7 @@ class Primitive:
         ignored (`passes`), nothing else."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
-    def copy_backward(self, op: Op, xs: list, g, p, factor, a, sym) -> tuple[list, list]:
+    def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
         copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
         annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. The

@@ -41,7 +41,7 @@ class Mul(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}, {}]

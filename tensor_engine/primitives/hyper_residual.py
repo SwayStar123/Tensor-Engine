@@ -64,13 +64,14 @@ class HyperResidual(Primitive):
         if branch.dims != stream.dims[1:]:
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "
                              f"{stream.dims[1:]}")
+        start = graph.stream_of(stream)
+        depth = of(start.producer).stream_depth(start.producer)
         producer = mixing.producer
-        bound = None if producer is None else of(producer).mixing_bound(producer, n.name)
+        bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
         if bound is None:
             raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
                              "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
                              "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
-        start = graph.stream_of(stream)
         from .. import copies
         copy_start = n.name in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -81,7 +82,6 @@ class HyperResidual(Primitive):
                 f"hyper_residual {name}: the forward scale coefficient is undetermined because stream "
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")
-        depth = of(start.producer).stream_depth(start.producer)
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=depth, defect=bound.defect,
                          mixing_bound=bound.stated, mixing_deviation=bound.deviation,
@@ -169,12 +169,13 @@ class HyperResidual(Primitive):
         on_deviation = [t for dev in deviations
                         for t in FIXED_SUM_ANNIHILATION.exponent(change=d_mixing, deviation=dev)]
         defect = (-op.attrs["depth"] if op.attrs["defect_tracks_composition"] else op.attrs["defect"])
+        # SINKHORN_EXECUTED defect sensitivity bounds this mean forcing by eps times the mixing-logit change.
         on_mean = [] if defect is None else [t for mean in means
                                              for t in HYPER_STREAM_DEVIATION.exponent(eps=defect, change=d_mixing,
                                                                                        mean=mean)]
         return [t + sources for t in on_deviation + on_mean]
 
-    def copy_backward(self, op, xs, g, p, factor, a, sym):
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
         part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
