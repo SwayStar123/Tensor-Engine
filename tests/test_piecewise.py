@@ -223,13 +223,14 @@ def _routed_block(score_scale: Mono) -> Graph:
 
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    Its Theta(1) change is unattained, so it cannot hide the vanishing attained init scale."""
+    Its unattained Theta(1) change prevents a vanishing verdict but cannot prove nondegeneracy."""
     d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
     assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
-    assert {(read.op, read.tensor): scale for read, scale in d.degenerate().items()} == {
-        ("gate", "W_router"): N * Fraction(-1, 2)}
+    read = next(read for read in d.reads if read.op == "gate")
+    assert d.regimes()[read] == "unknown"
+    assert d.unmet()["nondegenerate"][read] == N * Fraction(-1, 2)
 
 
 # ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------

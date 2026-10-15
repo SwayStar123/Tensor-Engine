@@ -2589,7 +2589,7 @@ b_out  out              1           1         B D^-1                     1      
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -2881,7 +2881,7 @@ unembed   vocab x d_model             n^-1        1         B D^(-1/2) n  -    D
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3173,7 +3173,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3465,7 +3465,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3757,7 +3757,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (fixed-
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4049,7 +4049,7 @@ unembed   vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)    
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4341,7 +4341,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^(-1/2)          
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4633,7 +4633,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4925,7 +4925,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5217,7 +5217,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (fixed-
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=['degenerate: softmax probs0 reads its input scores0 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there', 'degenerate: softmax probs1 reads its input scores1 below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -14938,7 +14938,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -15203,7 +15203,7 @@ unembed    vocab x d_model             n^-1        1         B D^(-1/2) n    -  
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -15468,7 +15468,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -15733,7 +15733,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -15998,7 +15998,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (fixed
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=['degenerate: softmax probs reads its input scores below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there']
+  issues=[]
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18917,7 +18917,7 @@ unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)     
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: norm attn_norm reads its input merge below its own O(1) scale on the ray seq=1: the read (trained: init scale or change) seq^(-1/2) vanishes there']
+  issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -19057,7 +19057,7 @@ unembed  vocab x d_model             n^-1        1         B D^(-1/2) n  -    D^
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: norm attn_norm reads its input merge below its own O(1) scale on the ray seq=1: the read (trained: init scale or change) seq^(-1/2) vanishes there']
+  issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -19197,7 +19197,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: norm attn_norm reads its input merge below its own O(1) scale on the ray seq=1: the read (trained: init scale or change) seq^(-1/2) vanishes there']
+  issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -19337,7 +19337,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: norm attn_norm reads its input merge below its own O(1) scale on the ray seq=1: the read (trained: init scale or change) seq^(-1/2) vanishes there']
+  issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]
@@ -19477,7 +19477,7 @@ unembed  vocab x d_model             n^-1        1         undetermined (fixed-f
   grad ln: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=['degenerate: norm attn_norm reads its input merge below its own O(1) scale on the ray seq=1: the read (trained: init scale or change) seq^(-1/2) vanishes there']
+  issues=[]
   assumed=['attn_norm adds a fixed eps to a moment of init scale seq^-1, which it outgrows along seq (stated `norm eps dominance`): its rules hold at init only below a crossover set by base constants']
   factors={'scores': 1}
   coupled=[]

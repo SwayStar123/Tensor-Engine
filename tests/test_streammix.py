@@ -486,8 +486,9 @@ def _indexer_graph():
 def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
-    assert d.degenerate() == {
-        next(read for read in d.reads if read.op == "probs"): Mono.of(width=-1)}
+    read = next(read for read in d.reads if read.op == "probs")
+    assert d.regimes()[read] == "unknown"
+    assert d.unmet()["nondegenerate"][read] == Mono.of(width=-1)
     rules = parameterize(d, ADAM)
     shape = Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {})
     model = GraphModel(g, d, rules, shape)

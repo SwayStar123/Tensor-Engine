@@ -83,8 +83,8 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit of a hand-written parameterization: pre-activations that vanish with width in training (at init and in
-    their change per step) are reported. An unattained update bound cannot hide the attained init scale."""
+    """The audit distinguishes reads whose every trained-scale bound vanishes from reads whose unattained update bound
+    prevents either a vanishing or nondegenerate verdict."""
     g = mlp(depth=2, biases=False, act="tanh")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
@@ -94,7 +94,10 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
     d = evaluate(g, late)
     assert {"W_in", "W_h1"} <= set(d.vanishing())
-    assert {(read.op, read.tensor): scale for read, scale in d.degenerate().items()} == {
+    assert d.degenerate() == {}
+    assert {(read.op, read.tensor): verdict for read, verdict in d.regimes().items()} == {
+        ("h0", "W_in"): "unknown", ("h1", "W_h1"): "unknown"}
+    assert {(read.op, read.tensor): scale for read, scale in d.unmet()["nondegenerate"].items()} == {
         ("h0", "W_in"): Mono.of(width=-1), ("h1", "W_h1"): Mono.of(width=-2)}
     assert derive_for(g, ADAM).degenerate() == {}
 

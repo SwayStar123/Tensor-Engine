@@ -112,29 +112,34 @@ def test_an_l2_norm_reads_the_length(scale, ray):
     assert _rays(derive_for(_norm_on(scale, kind="l2"), ADAM)) == {("ln", "small"): ray}
 
 
-def test_an_unattained_theta_1_change_does_not_mask_an_attained_vanishing_forward():
-    """An O(1) change upper bound cannot establish a nonvanishing trained read."""
+def test_an_unattained_theta_1_change_makes_an_attained_vanishing_forward_unknown():
+    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read."""
     assert _rays(derive_for(_norm_on(None), ADAM)) == {("ln", "W_in"): None}
     late = evaluate(_norm_on(None), {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE),
                                      "W_out": ParamScales(-N, -N)})
     (read,) = late.reads
     assert late.forward["W_in"] == -N and late.trained("W_in") == ONE
     assert (read.forward_attained, read.change_attained) == (True, False)
-    assert _rays(late) == {("ln", "W_in"): {"width": 1}}
-    assert _degenerate(late) == [
-        "degenerate: norm ln reads its input W_in below its own O(1) scale on the ray width=1: the read "
-        "(trained: init scale or change) n^-1 vanishes there"]
+    assert _rays(late) == {("ln", "W_in"): "unknown"}
+    assert _degenerate(late) == []
+    assert late.degenerate() == {}
 
 
 def test_a_read_without_an_attained_alternative_is_explicitly_unknown():
-    d = evaluate(_norm_on(-N), {"W_in": ParamScales(-N, -N), "ln": ParamScales(ONE, ONE),
+    d = evaluate(_norm_on(None), {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE),
                                 "W_out": ParamScales(-N, -N)})
     d.reads = (replace(d.reads[0], forward_attained=False, change_attained=False),)
     (read,) = d.reads
     assert d.regimes()[read] == "unknown"
-    assert d.degenerate_issues() == [
-        "unknown regime: norm ln reads its input small, but no attained forward or change alternative determines "
-        "its trained scale"]
+    assert d.degenerate_issues() == []
+
+
+def test_an_attained_theta_1_alternative_is_nondegenerate():
+    d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, -N), "W_out": ParamScales(-N, -N)})
+    (read,) = d.reads
+    assert (read.forward_attained, read.change_attained) == (True, False)
+    assert d.regimes()[read] is None
+    assert d.degenerate() == {}
 
 
 def test_only_enforced_reads_are_desiderata():
@@ -266,5 +271,5 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
         slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
         expected = float(d.trained(tensor).get("depth"))
         if abs(slope - expected) >= 0.1 and tensor == "S_res":
-            pytest.xfail("open: the attained-gradient provenance of mHC's zero-init mixing bias is not derived")
+            pytest.xfail("open: mHC's measured trained Sinkhorn input falls despite its attained Theta(1) forward bound")
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)

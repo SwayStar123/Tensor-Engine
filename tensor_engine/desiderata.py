@@ -2,8 +2,9 @@
 
 Stability is "scale <= 1" (upper bounds), which leaves rescaling gauges and the residual multiplier against the blocks'
 learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (an input an op
-reads against an O(1) scale of its own, `rules._regime`, has trained scale Theta(1)) and non-lazy tensors (no computed
-tensor's own change is below its init scale). A lower bound on a max of terms is a disjunction over the terms
+reads against an O(1) scale of its own, `rules._regime`, has an attained trained alternative at Theta(1)) and non-lazy
+tensors (no computed tensor's own change is below its init scale). A lower bound on a max of terms is a disjunction
+over the terms
 (`Desideratum`), so the feasible set is a union of polyhedra; `enforce` takes the lexicographic maximum over it by case
 split, and `solve._solve` keeps the result only where the exact check (`violates`) passes. `DesiderataReport` is what
 a `solve.Derivation` reports about them (`regimes`, `degenerate`, `unmet`, `undetermined`, `gauge`, `uniqueness`)."""
@@ -39,7 +40,14 @@ class Read:
         return self.saturates and self.attained
 
     def scale(self, derivation):
-        """The read's envelope of attained forward/change alternatives, including its gain."""
+        """The read's upper-bound envelope of forward/change alternatives, including its gain."""
+        alternatives = [derivation.forward[self.tensor]]
+        if derivation.delta[self.tensor] is not None:
+            alternatives.append(derivation.delta[self.tensor])
+        return mono_max(alternatives) + self.gain
+
+    def attained_scale(self, derivation):
+        """The read's envelope of alternatives known to be attained, including its gain."""
         alternatives = []
         if self.forward_attained:
             alternatives.append(derivation.forward[self.tensor])
@@ -91,15 +99,26 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
-        """Return each declared read and a ray on which its attained trained scale vanishes; `None` means no such ray.
+        """Classify each read as vanishing on a ray, nondegenerate (``None``), or ``"unknown"``.
 
-        ``"unknown"`` means that no forward or change alternative is attained.
+        Upper bounds prove vanishing only where every forward/change alternative vanishes. A lower bound proves
+        nondegeneracy only when an attained alternative is Theta(1); all other cases are unknown.
         """
         self._structure()
-        return {r: (_vanishing_ray(scale) if (scale := self._read(r)) is not None else "unknown") for r in self.reads}
+        result = {}
+        for read in self.reads:
+            ray = _vanishing_ray(read.scale(self))
+            attained = read.attained_scale(self)
+            result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
+        return result
 
     def _read(self, r: Read):
         return r.scale(self)
+
+    def _nondegenerate_violations(self) -> dict[Read, Mono]:
+        """Enforced reads lacking an attained Theta(1) alternative."""
+        return {read: scale for read in self.reads if read.enforced
+                and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
 
     def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
@@ -109,10 +128,7 @@ class DesiderataReport:
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        unknown = [f"unknown regime: {r.kind} {r.op} reads its {r.what} {r.tensor}, but no attained forward or change "
-                   "alternative determines its trained scale" for r, verdict in self.regimes().items()
-                   if verdict == "unknown"]
-        return unknown + [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
                 f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if ray not in (None, "unknown")]
 
@@ -132,7 +148,7 @@ class DesiderataReport:
         rays (these can be unmet even when each axis alone satisfies the requirements) and axes whose case split was
         abandoned at its limit."""
         self._structure()
-        found = {"nondegenerate": self.degenerate(),
+        found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
@@ -262,7 +278,7 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
     def at(m: Mono) -> Fraction:
         return m.at(weights)
 
-    if "nondegenerate" in a.desiderata and any(at(r.scale(d)) < 0 for r in reads if r.enforced):
+    if "nondegenerate" in a.desiderata and any(at(r.attained_scale(d)) < 0 for r in reads if r.enforced):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

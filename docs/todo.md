@@ -547,7 +547,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        comparisons are now reused, but isolated full before/after/master timings are still required.
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
-       Nondegeneracy as a primitive rule: partial (direct tensor reads) 2026-10-15. Open: (a) norm reads are reported on the trained scale, not
+       Nondegeneracy as a primitive rule: partial (direct tensor reads) 2026-10-15. Upper bounds now prove vanishing
+       only when every alternative vanishes, while attained alternatives alone prove and enforce nondegeneracy. Open:
+       (a) norm reads are reported on the trained scale, not
        enforced. A norm's rules (output = gain, gradient / rms) need eps dominance from step 0, so the criterion is its
        init scale. Enforced so (prototyped), all 85 grid rules are unchanged, DeepTiedAdam's embedding scale is
        determined (the trained criterion made it an order-dependent trade-off), and DeepGqaAdam's `k_norm` reads keys

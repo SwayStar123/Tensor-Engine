@@ -3,17 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-15 — Attained read envelopes expose an open mHC conformance gap
+## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
 
-A direct read now retains separately whether its forward and change alternatives are attained. Enforcement,
-`regimes`, issues, and exact violation checks use only that same envelope; with neither alternative the result is
-explicitly unknown. This prevents an unattained Theta(1) change bound from hiding an attained vanishing forward read.
-One primitive declaration now supplies both runtime operand reads and completeness checks. Among represented direct
-reads, this exposes vanishing activation/attention/router inputs previously hidden by unattained change bounds. mHC's
-Sinkhorn input remains derived as Theta(1), while the shipped trained-read measurement falls approximately
-as L^-1/2 over the tested finite depths; enforcing its represented reads moves the synthetic hyper-residual multiplier
-and branch initializations from L^-1 to L^-3/2. This engine/execution disagreement remains open; parameter reads and the
-normalised-residual composite are also outside the represented set.
+A read vanishes only when every forward/change upper-bound alternative vanishes on one ray, and it is nondegenerate
+only when an attained alternative is Theta(1); the remaining cases are explicitly unknown and are not issues.
+Enforcement still requires the latter attained witness. The 20 attention/norm issues introduced by using only attained
+alternatives were false positives and are removed, with no derivation-rule changes relative to round 1. The synthetic
+mHC hyper-residual multiplier still moves from L^-1 to L^-3/2 and its Sinkhorn read remains nondegenerate, not unknown,
+because its attained forward alternative is Theta(1). Its shipped trained-read measurement still falls approximately
+as L^-1/2 over the tested finite depths; parameter and composite reads remain outside the represented set.
 
 ## 2026-10-15 — Input provenance makes mHC's Sinkhorn read nondegenerate
 

@@ -1,6 +1,6 @@
 # Done
-- **PARTIAL — P0.10.1 nondegeneracy for direct tensor reads (2026-10-15).** One primitive declaration drives each
-  direct operand read; attained forward/change alternatives alone determine enforcement and reporting. Parameter and
+- **PARTIAL — P0.10.1 nondegeneracy for direct tensor reads (2026-10-15).** One declaration drives each direct read;
+  all upper bounds prove vanishing, while attained alternatives prove and enforce nondegeneracy. Parameter and
   composite reads remain open.
 
 - **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
