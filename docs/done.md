@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

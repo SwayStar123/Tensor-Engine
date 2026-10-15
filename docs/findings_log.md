@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
+
+A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key
+extent—sets the score, softmax and attend coefficients. Fixed masks without a derivable visibility law reject rather
+than inheriting the full key count.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

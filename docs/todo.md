@@ -569,10 +569,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
-       masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
-       masks, and bias-key / bias-value /
-       zero-attention.
+       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights. Runtime key-padding
+       and other runtime attention masks still need a stated visible-count law, a mask-kind rule and exact
+       broadcast-gradient execution. Rectangular causal attention with independently scaling query and key lengths
+       lacks a visible-count scaling rule; irregular fixed masks lack a derivable visible-count law; general finite
+       additive biases lack a fixed-table score rule and execution. Bias-key / bias-value / zero-attention remain open.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
