@@ -8,10 +8,13 @@ from tensor_engine.parametric import (
     AtlasEmpty,
     AtlasSplit,
     ParameterRegion,
+    ParametricBranch,
     ParametricFamily,
     ParametricRow,
     RegionalCertificate,
+    certificate_primal,
     explore,
+    region_implies_nonnegative,
     verify_atlas,
 )
 from tensor_engine.exponents import Mono, mono_min
@@ -171,13 +174,13 @@ def test_disjunctive_branch_wins_only_on_narrow_cone():
         rows=(),
         pins=(),
         order=(0,),
-        branches=(
+        disjunctions=((
             ParametricBranch(rows=(
                 ParametricRow({0: Fraction(1)}, affine(0, 1, Fraction(-1499, 1000))),
                 ParametricRow({0: Fraction(1)}, affine(0, -1, Fraction(1501, 1000))),
             )),
             ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0, 0)),)),
-        ),
+        ),),
     )
     atlas = explore(family)
     assert verify_atlas(family, atlas) == []
@@ -200,11 +203,11 @@ def test_disjunctive_exploration_does_not_split_on_an_objective_map():
     shared = affine(0, 1, -1)
     family = ParametricFamily(
         names=("x",), parameters=("u", "v"), rows=(), pins=(), order=(0,),
-        branches=(
+        disjunctions=((
             ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, shared),)),
             ParametricBranch(rows=(ParametricRow(
                 {0: Fraction(1)}, affine(-1, 1, -1)),)),
-        ),
+        ),),
     )
     atlas = explore(family)
     assert verify_atlas(family, atlas) == []
@@ -251,3 +254,47 @@ def test_infeasible_and_unbounded_regions_are_certified():
     unbounded_atlas = explore(unbounded)
     assert verify_atlas(unbounded, unbounded_atlas) == []
     assert isinstance(unbounded_atlas.regions[0], UnboundedCertificate)
+
+
+def test_regional_guards_omit_constants_and_reduce_primitive_normals():
+    family = ParametricFamily(
+        names=("x",), parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, affine(0, 3)),
+              ParametricRow({0: Fraction(1)}, affine(0, 5)),
+              ParametricRow({0: Fraction(1)}, affine(1, 3))),
+        pins=(), order=(0,),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    certificate = atlas.regions[0]
+    assert isinstance(certificate, RegionalCertificate)
+    assert certificate.region.nonnegative == (affine(0, 1),)
+    assert certificate_primal(certificate) == (affine(0, 3),)
+
+
+def test_region_implication_is_exact_on_boundary_and_strict_interior():
+    region = ParameterRegion(nonnegative=(affine(0, 1, -1),))
+    assert region_implies_nonnegative(region, affine(0, 2, -2))
+    assert not region_implies_nonnegative(region, affine(0, -1, 1))
+
+
+def test_multiple_disjunctions_are_conjoined_and_certified():
+    family = ParametricFamily(
+        names=("x",), parameters=("u", "v"), rows=(), pins=(), order=(0,),
+        disjunctions=(
+            (ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 1, 0)),)),
+             ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0, 1)),))),
+            (ParametricBranch(rows=(ParametricRow(
+                {0: Fraction(1)}, affine(0, Fraction(1, 2), 0)),)),
+             ParametricBranch(rows=(ParametricRow(
+                 {0: Fraction(1)}, affine(0, 0, Fraction(1, 2))),))),
+        ),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    for point, expected in (((Fraction(1), Fraction(3)), Fraction(3, 2)),
+                            ((Fraction(3), Fraction(1)), Fraction(3, 2))):
+        maps = [certificate_primal(certificate) for certificate in atlas.regions
+                if _contains(certificate.region, point)]
+        assert maps
+        assert [evaluate(primal[0], point) for primal in maps] == [expected] * len(maps)

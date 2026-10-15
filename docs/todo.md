@@ -536,9 +536,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        supporting certificate reproduces the complete returned rule vector and its re-evaluated gradients
        (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
        (`Derivation.joint_optimality_unchecked`). The standalone parametric family and exact verifier for supplied
-       regional maps are done (`docs/done.md`). Piecewise `Envelope` right-hand sides now refine only on comparisons
-       between pieces present in the family. Branch unions omit absolute objective-map hyperplanes and retain
-       feasibility guards and pairwise lexicographic differences. Open: replacement of
+       regional maps are done (`docs/done.md`). Regional guards now omit constant slacks, use primitive integer
+       normals, and the split tree stops on exact path implication; feasibility checks use exactly verified LP
+       certificates. Independent disjunction groups are represented and checked exactly, but exploration still
+       recursively enumerates their alternatives. Open: regional relaxation branch-and-bound, replacement of
        `_couplings`, profiling, and engine integration (Stage C); and the Lean lemma that a checked atlas covers every
        nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
        equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison

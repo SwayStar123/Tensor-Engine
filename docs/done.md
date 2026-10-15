@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 parametric coverage scaling, partial (2026-10-15).** Regional guards contain only primitive
+  parameter-dependent slacks, exact LP implication stops covered or empty split paths, and independent disjunction
+  groups have exact recursive certificates. Regional branch-and-bound and engine integration remain open.
+
 - **P0.10.1 branch-comparison refinement (2026-10-15).** Branch-union atlases split on regional feasibility guards
   and lexicographic differences, not on absolute objective maps, which cannot change the winning branch alone.
 

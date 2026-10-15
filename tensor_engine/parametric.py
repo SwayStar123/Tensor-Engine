@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from math import gcd, lcm
 
 from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
                  _solve_exact)
@@ -28,6 +29,18 @@ def _affine_zero(k: int) -> Affine:
     return Fraction(0), (Fraction(0),) * k
 
 
+def _primitive(form: Affine) -> Affine:
+    """Remove the positive rational scale from an affine inequality normal."""
+    values = (form[0],) + form[1]
+    denominator = lcm(*(value.denominator for value in values))
+    integers = tuple(value.numerator * (denominator // value.denominator) for value in values)
+    divisor = gcd(*(abs(value) for value in integers))
+    if not divisor:
+        return form
+    reduced = tuple(Fraction(value // divisor) for value in integers)
+    return reduced[0], reduced[1:]
+
+
 def _mono_affine(value: Mono, parameters: Sequence[str]) -> Affine:
     return Fraction(0), tuple(value.get(name) for name in parameters)
 
@@ -46,17 +59,18 @@ def _linear_bound(value: Bound, parameters: Sequence[str], point: Sequence[Fract
 def _linear_family(family: "ParametricFamily", point: Sequence[Fraction]) -> "ParametricFamily":
     row = lambda item: ParametricRow(item.form, _linear_bound(item.bound, family.parameters, point))
     pin = lambda item: ParametricPin(item.variable, _linear_bound(item.value, family.parameters, point))
-    branches = tuple(ParametricBranch(tuple(row(item) for item in branch.rows),
-                                      tuple(pin(item) for item in branch.pins))
-                     for branch in family.branches)
+    disjunctions = tuple(tuple(ParametricBranch(tuple(row(item) for item in branch.rows),
+                                                tuple(pin(item) for item in branch.pins))
+                               for branch in group)
+                         for group in family.disjunctions)
     return ParametricFamily(family.names, family.parameters, tuple(row(item) for item in family.rows),
-                            tuple(pin(item) for item in family.pins), family.order, branches)
+                            tuple(pin(item) for item in family.pins), family.order, disjunctions)
 
 
 def _envelope_splits(family: "ParametricFamily") -> tuple[Affine, ...]:
     values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
-    values += [row.bound for branch in family.branches for row in branch.rows]
-    values += [pin.value for branch in family.branches for pin in branch.pins]
+    values += [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
+    values += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
     forms = []
     for value in values:
         if not isinstance(value, Envelope):
@@ -70,8 +84,8 @@ def _envelope_splits(family: "ParametricFamily") -> tuple[Affine, ...]:
 
 def _has_symbolic_bounds(family: "ParametricFamily") -> bool:
     values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
-    values += [row.bound for branch in family.branches for row in branch.rows]
-    values += [pin.value for branch in family.branches for pin in branch.pins]
+    values += [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
+    values += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
     return any(not isinstance(value, tuple) for value in values)
 
 
@@ -108,7 +122,7 @@ class ParametricFamily:
     rows: tuple[ParametricRow, ...]
     pins: tuple[ParametricPin, ...]
     order: tuple[int, ...]
-    branches: tuple[ParametricBranch, ...] = ()
+    disjunctions: tuple[tuple[ParametricBranch, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -153,7 +167,7 @@ class DisjunctiveCertificate:
 
     region: ParameterRegion
     winner: int
-    certificate: RegionalCertificate
+    certificate: FamilyCertificate
     losing: tuple[FamilyCertificate, ...]
 
 
@@ -201,6 +215,30 @@ class ParametricAtlas:
     tree: AtlasTree
 
 
+def region_implies_nonnegative(region: ParameterRegion, form: Affine) -> bool:
+    """Return whether a region exactly implies that an affine form is nonnegative."""
+    return not _strict_feasible(
+        _region_inequalities(region) + [(form[1], -form[0], True)]
+    )
+
+
+def certificate_primal(certificate: FamilyCertificate) -> tuple[Affine, ...] | None:
+    """Return the certified optimal map, when the region has a finite optimum."""
+    if isinstance(certificate, RegionalCertificate):
+        return certificate.primal
+    if isinstance(certificate, DisjunctiveCertificate):
+        return certificate_primal(certificate.certificate)
+    return None
+
+
+def _certificate_stage_values(certificate: FamilyCertificate) -> tuple[Affine, ...] | None:
+    if isinstance(certificate, RegionalCertificate):
+        return certificate.stage_values
+    if isinstance(certificate, DisjunctiveCertificate):
+        return _certificate_stage_values(certificate.certificate)
+    return None
+
+
 def _combination(rows, dual):
     result = {}
     for r, multiplier in dual.items():
@@ -210,24 +248,24 @@ def _combination(rows, dual):
 
 
 def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
-    selected = family.branches[branch]
+    selected = family.disjunctions[0][branch]
     return ParametricFamily(family.names, family.parameters, family.rows + selected.rows,
-                            family.pins + selected.pins, family.order)
+                            family.pins + selected.pins, family.order, family.disjunctions[1:])
 
 
 def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> list[str]:
     if isinstance(certificate, DisjunctiveCertificate):
         problems = []
-        if certificate.winner < 0 or certificate.winner >= len(family.branches):
+        if certificate.winner < 0 or certificate.winner >= len(family.disjunctions[0]):
             return ["winner refers to an absent branch"]
-        if len(certificate.losing) != len(family.branches) - 1:
+        if len(certificate.losing) != len(family.disjunctions[0]) - 1:
             problems.append("a losing branch certificate is missing")
             return problems
         winner_family = _branch_family(family, certificate.winner)
         winner = replace(certificate.certificate, region=certificate.region)
-        problems.extend("winner: " + item for item in verify_region(winner_family, winner))
+        problems.extend("winner: " + item for item in _verify_status(winner_family, winner))
         losing_index = 0
-        for branch in range(len(family.branches)):
+        for branch in range(len(family.disjunctions[0])):
             if branch == certificate.winner:
                 continue
             other = certificate.losing[losing_index]
@@ -235,9 +273,11 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
             branch_family = _branch_family(family, branch)
             narrowed = replace(other, region=certificate.region)
             problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
-            if isinstance(other, RegionalCertificate):
+            ours_values = _certificate_stage_values(certificate.certificate)
+            their_values = _certificate_stage_values(other)
+            if ours_values is not None and their_values is not None:
                 differences = []
-                for ours, theirs in zip(certificate.certificate.stage_values, other.stage_values):
+                for ours, theirs in zip(ours_values, their_values):
                     differences.append(_affine_add(ours, _affine_scale(-1, theirs)))
                     if ours != theirs:
                         break
@@ -353,26 +393,32 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
 
 
 def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
-    """Decide rational affine feasibility by strict Fourier--Motzkin elimination."""
-    system = list(inequalities)
-    dimensions = len(system[0][0]) if system else 0
-    for column in reversed(range(dimensions)):
-        positive = [item for item in system if item[0][column] > 0]
-        negative = [item for item in system if item[0][column] < 0]
-        zero = [item for item in system if item[0][column] == 0]
-        reduced = [(coefficients[:column] + coefficients[column + 1:], bound, strict)
-                   for coefficients, bound, strict in zero]
-        for upper in positive:
-            for lower in negative:
-                up_scale = -lower[0][column]
-                low_scale = upper[0][column]
-                coefficients = tuple(up_scale * a + low_scale * b
-                                     for a, b in zip(upper[0], lower[0]))
-                coefficients = coefficients[:column] + coefficients[column + 1:]
-                reduced.append((coefficients, up_scale * upper[1] + low_scale * lower[1],
-                                upper[2] or lower[2]))
-        system = reduced
-    return not any(bound < 0 or (strict and bound == 0) for _, bound, strict in system)
+    """Decide affine feasibility with an exactly certified maximum strict margin."""
+    dimensions = len(inequalities[0][0]) if inequalities else 0
+    margin = dimensions
+    rows = []
+    for coefficients, bound, strict in inequalities:
+        form = {i: value for i, value in enumerate(coefficients) if value}
+        if strict:
+            form[margin] = Fraction(1)
+        rows.append((form, bound))
+    rows.extend((({margin: Fraction(-1)}, Fraction(0)),
+                 ({margin: Fraction(1)}, Fraction(1))))
+    polyhedron = Polyhedron(rows, dimensions + 1)
+    result = polyhedron.maximize({margin: 1.0}, {})
+    if result.status == "infeasible":
+        infeasibility_witness(rows, dimensions + 1, {})
+        return False
+    if not result.optimal or result.x is None or result.dual is None:
+        raise ValueError("strict-feasibility LP did not have a finite optimum")
+    point = rational_point(rows, {}, result.x)
+    dual = exact_dual(rows, dimensions + 1, set(), margin, result.dual[:len(rows)])
+    bound = sum(value * rows[row][1] for row, value in dual.items())
+    if point[margin] > 0:
+        return True
+    if bound > 0:
+        raise ValueError("strict-feasibility primal and dual certificates disagree")
+    return False
 
 
 def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction, ...], Fraction, bool], ...]]:
@@ -610,24 +656,47 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
             used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
         slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
     stage_values = tuple(primal[target] for target in family.order)
-    return RegionalCertificate(ParameterRegion(nonnegative=tuple(slacks)), tuple(primal),
+    guards = []
+    for slack in slacks:
+        if any(slack[1]):
+            guards.append(_primitive(slack))
+        elif slack[0] < 0:
+            raise ValueError(f"reconstructed map violates a constant row at {parameter}")
+    return RegionalCertificate(ParameterRegion(nonnegative=tuple(dict.fromkeys(guards))), tuple(primal),
                                tuple(duals), stage_values)
+
+
+def _path_inside_region(path, region: ParameterRegion) -> bool:
+    for failure in _region_failures(region):
+        if any(_strict_feasible(list(path) + [choice]) for choice in failure):
+            return False
+    return True
 
 
 def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[FamilyCertificate], k: int,
                 index: int = 0, path=()) -> AtlasTree:
     if not _strict_feasible(list(path)):
         return AtlasEmpty()
-    if index == len(forms):
+    match = next((i for i, certificate in enumerate(certificates)
+                  if _path_inside_region(path, certificate.region)), None)
+    if match is not None:
+        return AtlasLeaf(match)
+    form = None
+    for candidate in forms:
+        constant, coefficients = candidate
+        negative = (coefficients, -constant, True)
+        positive = (tuple(-x for x in coefficients), constant, True)
+        at_most = (tuple(-x for x in coefficients), constant, False)
+        at_least = (coefficients, -constant, False)
+        cells = (path + (negative,), path + (at_most, at_least), path + (positive,))
+        if sum(_strict_feasible(list(cell)) for cell in cells) >= 2:
+            form = candidate
+            break
+    if form is None:
         point = _parameter_point(path, k)
         if point is None:
             return AtlasEmpty()
-        match = next((i for i, certificate in enumerate(certificates)
-                      if _point_in_region(certificate.region, point)), None)
-        if match is None:
-            raise _Uncovered(point)
-        return AtlasLeaf(match)
-    form = forms[index]
+        raise _Uncovered(point)
     constant, coefficients = form
     negative = (coefficients, -constant, True)
     positive = (tuple(-x for x in coefficients), constant, True)
@@ -635,9 +704,9 @@ def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[FamilyCertific
     at_least = (coefficients, -constant, False)
     return AtlasSplit(
         form,
-        _split_tree(forms, certificates, k, index + 1, path + (negative,)),
-        _split_tree(forms, certificates, k, index + 1, path + (at_most, at_least)),
-        _split_tree(forms, certificates, k, index + 1, path + (positive,)),
+        _split_tree(forms, certificates, k, path=path + (negative,)),
+        _split_tree(forms, certificates, k, path=path + (at_most, at_least)),
+        _split_tree(forms, certificates, k, path=path + (positive,)),
     )
 
 
@@ -652,21 +721,22 @@ def _path_region(path) -> ParameterRegion:
 
 def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
     branch_atlases = [explore(_branch_family(family, branch))
-                      for branch in range(len(family.branches))]
+                      for branch in range(len(family.disjunctions[0]))]
     forms = []
     for atlas in branch_atlases:
         for certificate in atlas.regions:
             forms.extend(certificate.region.nonnegative)
             forms.extend(certificate.region.positive)
     regional = [[certificate for certificate in atlas.regions
-                 if isinstance(certificate, RegionalCertificate)]
+                 if _certificate_stage_values(certificate) is not None]
                 for atlas in branch_atlases]
     for left in range(len(regional)):
         for right in range(left + 1, len(regional)):
             for a in regional[left]:
                 for b in regional[right]:
                     forms.extend(_affine_add(x, _affine_scale(-1, y))
-                                 for x, y in zip(a.stage_values, b.stage_values))
+                                 for x, y in zip(_certificate_stage_values(a),
+                                                 _certificate_stage_values(b)))
     forms = tuple(dict.fromkeys(form for form in forms if any(form[1])))
     certificates = []
     k = len(family.parameters)
@@ -690,7 +760,7 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
         selected = [next(c for c in atlas.regions if _point_in_region(c.region, point))
                     for atlas in branch_atlases]
         feasible = [(branch, item) for branch, item in enumerate(selected)
-                    if isinstance(item, RegionalCertificate)]
+                    if _certificate_stage_values(item) is not None]
         if not feasible:
             winner_branch = 0
             certificate = selected[0]
@@ -698,7 +768,8 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
             certificates.append(narrowed)
             return AtlasLeaf(len(certificates) - 1)
         winner_branch, winner = max(
-            feasible, key=lambda pair: tuple(_at(value, point) for value in pair[1].stage_values))
+            feasible, key=lambda pair: tuple(
+                _at(value, point) for value in _certificate_stage_values(pair[1])))
         losing = tuple(item for branch, item in enumerate(selected) if branch != winner_branch)
         region = _path_region(path)
         certificates.append(DisjunctiveCertificate(region, winner_branch, winner, losing))
@@ -723,7 +794,7 @@ def explore(family: ParametricFamily) -> ParametricAtlas:
         return _explore_piecewise(family, splits)
     if _has_symbolic_bounds(family):
         family = _linear_family(family, (Fraction(0),) * len(family.parameters))
-    if family.branches:
+    if family.disjunctions:
         return _explore_disjunction(family)
     k = len(family.parameters)
     certificates: list[FamilyCertificate] = []
