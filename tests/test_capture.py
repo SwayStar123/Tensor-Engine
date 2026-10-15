@@ -10,8 +10,8 @@ import torch
 
 from tensor_engine import Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
-from tensor_engine.capture import (DIFFUSE_LAW, KEY_CONTRAST, MEAN_GRADIENT_WITNESS, MOMENTUM_LEDGER,
-                                   ROW_SPACE_SHARE, Law, Outcome, input_laws)
+from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, GRADIENT_MEAN_SHARE,
+                                   KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.walk import momentum_filter
@@ -251,7 +251,7 @@ def test_mlp_down_law(act, glu, law):
         assert alternative["outcome"] == "undetermined"
         assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement}]
     elif law is Law.MEAN:
-        assert population.outcome is Outcome.CONDITIONAL and population.stated == (MEAN_GRADIENT_WITNESS,)
+        assert population.outcome is Outcome.CONDITIONAL and population.stated == (GRADIENT_MEAN_SHARE,)
     else:
         assert population.outcome is Outcome.UNDETERMINED
         assert population.stated == ()
@@ -274,7 +274,7 @@ def test_key_null_derived_and_executed(rope):
     assert not d.capture["W_q"].position_null and not d.capture["W_v"].position_null
     key = d.capture["W_k"].population
     assert key.outcome is (Outcome.CONDITIONAL if rope else Outcome.UNDETERMINED)
-    assert key.stated == ((MEAN_GRADIENT_WITNESS,) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
+    assert key.stated == ((GRADIENT_MEAN_SHARE,) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
     torch.manual_seed(0)
     base = {"d_in": 32, "d": 32, "heads": 4, "head_dim": 8, "d_ff": 32, "out": 5}
     model = GraphModel(g, d, parameterize(d, RANK_ONE), Shape(base, {"width": 1.0}, {})).double()
@@ -293,19 +293,19 @@ def test_key_null_derived_and_executed(rope):
 def test_persistence_and_depth_obligations():
     """Depth obligations distinguish independent and shared repeated-block parameters."""
     from tensor_engine.calculus import MUON
-    from tensor_engine.capture import DEPTH_CONE
     from tensor_engine.model_zoo.models import prenorm_mlp_stack
     from tensor_engine.roles import blocks
     capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
     assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE,)       # full rank: a fixed share of the directions
-    assert full.capture["head"].population.stated == (MEAN_GRADIENT_WITNESS,)   # a fixed fan-out on the GELU's shared mean
+    assert full.capture["head"].population.stated == (GRADIENT_MEAN_SHARE,)   # a fixed fan-out on the GELU's shared mean
     assert all(c.depth is None for c in full.capture.values())
     stack = derive_for(prenorm_mlp_stack(), MUON)
     repeated = {op.param.name for block in blocks(stack.graph).values() for op in block.ops if op.param is not None}
     assert repeated and all((c.depth is not None) == (name in repeated) for name, c in stack.capture.items())
-    assert all(c.depth.stated == (DEPTH_CONE,) for name, c in stack.capture.items() if name in repeated)
+    assert all(c.depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY)
+               for name, c in stack.capture.items() if name in repeated)
     assert ORTHOGONAL_INPUT_CAPTURE in stack.stated
     from tensor_engine.model_zoo.models import deep_transformer
     untied = derive_for(deep_transformer(), MUON, init_independent_of=("depth",))
@@ -314,8 +314,25 @@ def test_persistence_and_depth_obligations():
     assert shared
     assert all(tied.capture[name].depth.outcome is Outcome.UNDETERMINED for name in shared)
     assert all(tied.capture[name].depth.stated == () for name in shared)
+    assert all("syntactic sharing" in tied.capture[name].depth.reason for name in shared)
+    assert all("depth-varying values or Jacobian transport" in tied.capture[name].depth.reason for name in shared)
     assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
-    assert all(untied.capture[name].depth.stated == (DEPTH_CONE,) for name in shared)
+    assert all(untied.capture[name].depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY) for name in shared)
+
+
+def test_executed_shared_update_counterexample():
+    """Executed summed descent does not imply descent at every tied use."""
+    generator = torch.Generator().manual_seed(3108)
+    gradient = torch.randn(6, 4, generator=generator, dtype=torch.float64)
+    uses = torch.stack((-gradient, 2 * gradient))
+    total = uses.sum(dim=0)
+    shared_update = orthogonalise(total, steps=NEWTON_SCHULZ_STEPS, eps=1e-7)
+    first_alignment = (uses[0] * shared_update).sum()
+    second_alignment = (uses[1] * shared_update).sum()
+    summed_alignment = (total * shared_update).sum()
+    assert torch.equal(total, gradient)
+    assert summed_alignment > 0
+    assert first_alignment < 0 < second_alignment
 
 
 def test_law_lattice():
@@ -485,19 +502,93 @@ def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
     assert population.stated == (DIFFUSE_LAW,)
 
 
-def test_normalized_residual_capture_falls_back_to_unknown():
-    """Not modelled yet (todo): a normalised write's law is UNKNOWN even when its branch carries a mean."""
+def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
+    """The nGPT write is alpha * (branch - stream), before the RMS renormalisation."""
     g = Graph()
     width = g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
     stream = g.stream(x, "stream", depth=Mono.of(depth=1))
     mean = g.act(x, "gelu", name="mean")
-    stream = g.residual(stream, mean, "write", scale=Mono.of(depth=-1), normalized="step")
+    stream = g.residual(stream, mean, "write", scale=Mono(), normalized="step")
     g.loss(stream)
-    laws = input_laws(g, {name: Mono() for name in g.tensors})
+    scales = {name: Mono() for name in g.tensors}
+    scales["mean"] = Mono.of(width=-1)
+    laws = input_laws(g, scales, param_scales={"step": Mono.of(width=-1)})
     assert laws["mean"] is Law.MEAN
+    assert laws["write"] is Law.DIFFUSE
+    assert laws["stream"] is Law.DIFFUSE
+
+    # Once a leading write makes the typical stream mean-carrying, its subtraction can cancel the branch mean.
+    laws = input_laws(g, {name: Mono() for name in g.tensors}, param_scales={"step": Mono.of(width=1)})
     assert laws["write"] is Law.UNKNOWN
     assert laws["stream"] is Law.UNKNOWN
+
+    with pytest.raises(ValueError, match="derived scale of step"):
+        input_laws(g, {name: Mono() for name in g.tensors})
+
+
+def test_normalized_residual_renormalisation_can_destroy_a_mean():
+    """Sample-wise RMS normalization maps the mean-carrying scalar law {2, -1} to the centred law {1, -1}."""
+    from tensor_engine.capture import renormalized
+    from tensor_engine.torch_ops import normalized_residual
+
+    assert renormalized(Law.MEAN) is Law.UNKNOWN
+    stream = torch.tensor([[[2.0]], [[-1.0]]])
+    branch = 2 * stream
+    out = normalized_residual(stream, branch, torch.ones(1), eps=0.0)
+    assert stream.mean().item() == pytest.approx(0.5)
+    assert out.flatten().tolist() == [1.0, -1.0]
+    assert out.mean().item() == 0.0
+
+
+def test_normalized_residual_renormalisation_preserves_a_diffuse_law():
+    """Joint symmetry and bounded radial distortion preserve full-rank diffuseness."""
+    from tensor_engine.capture import renormalized
+
+    for width in (8, 32, 128):
+        # The signed coordinate basis is full-rank, invariant under x -> -x, and has constant sample energy.
+        basis = width ** 0.5 * torch.eye(width, dtype=torch.double)
+        samples = torch.cat((basis, -basis))
+        mean = samples.mean(dim=0)
+        covariance = samples.T @ samples / samples.shape[0]
+        mean_share = mean.square().sum() / samples.square().sum(dim=1).mean()
+        operator_share = torch.linalg.eigvalsh(covariance).max() / covariance.trace()
+        sample_energy = samples.square().sum(dim=1)
+        assert torch.equal(samples[:width], -samples[width:])
+        assert mean_share.item() == 0.0
+        assert torch.linalg.matrix_rank(covariance).item() == width
+        assert operator_share.item() == pytest.approx(1 / width)
+        assert sample_energy.min().item() / sample_energy.mean().item() == pytest.approx(1.0)
+
+        normalized = samples / samples.square().mean(dim=1, keepdim=True).sqrt()
+        normalized_mean_share = normalized.mean(dim=0).square().sum() / normalized.square().sum(dim=1).mean()
+        normalized_covariance = normalized.T @ normalized / normalized.shape[0]
+        normalized_operator_share = torch.linalg.eigvalsh(normalized_covariance).max() / normalized_covariance.trace()
+        assert normalized_mean_share.item() == 0.0
+        assert torch.linalg.matrix_rank(normalized_covariance).item() == width
+        assert normalized_operator_share.item() == pytest.approx(1 / width)
+    assert renormalized(Law.DIFFUSE) is Law.DIFFUSE
+
+
+def test_marginal_sign_symmetry_does_not_preserve_diffuse_capture():
+    """A full-rank marginally symmetric diffuse family gains a leading mean after RMS rescaling."""
+    for width in (8, 32, 128):
+        left = torch.tensor([1.0, -1.0, 2.0, -2.0])[:, None].repeat(1, width // 2) / width
+        right = torch.tensor([1.0, 2.0, -1.0, -2.0])[:, None].repeat(1, width // 2) / width
+        asymmetric = torch.cat((left, right), dim=1).repeat_interleave(width // 2, dim=0).double()
+        basis = torch.eye(width, dtype=torch.double)
+        samples = torch.cat((asymmetric, basis, -basis))
+        for coordinate in samples.T:
+            assert torch.equal(coordinate.sort().values, (-coordinate).sort().values)
+        covariance = samples.T @ samples / samples.shape[0]
+        operator_share = torch.linalg.eigvalsh(covariance).max() / covariance.trace()
+        assert samples.mean(dim=0).square().sum().item() == 0.0
+        assert torch.linalg.matrix_rank(covariance).item() == width
+        assert width * operator_share.item() < 3.0
+
+        normalized = samples / samples.square().mean(dim=1, keepdim=True).sqrt()
+        mean_share = normalized.mean(dim=0).square().sum() / normalized.square().sum(dim=1).mean()
+        assert mean_share.item() == pytest.approx(1 / 160)
 
 
 def test_certificates_reach_the_rules_and_the_export():

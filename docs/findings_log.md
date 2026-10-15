@@ -61,6 +61,32 @@ solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact ev
 the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
 reading that finite-ray reconstruction established coupled rules on every ray.
 
+## 2026-10-15 — Joint symmetry preserves diffuse capture under RMS renormalisation
+
+Correction to the entry below: its example was low-rank and did not satisfy the diffuse premise. Joint sign symmetry
+makes the mean after even RMS rescaling exactly zero, and a width-uniform lower sample-energy bound transfers the
+covariance operator bound. Thus RMS renormalisation preserves `DIFFUSE` under the clarified premise; `MEAN` remains
+`UNKNOWN`. A full-rank diffuse family with only marginal coordinate symmetry gains a constant mean-energy share, so
+the joint premise is necessary.
+
+## 2026-10-15 — Sample-wise RMS renormalisation does not preserve diffuse capture
+
+A sample-wise positive RMS factor can correlate with direction, so an exactly centred diffuse population can acquire
+a leading mean after renormalisation. Normalised-residual capture therefore maps both `DIFFUSE` and `MEAN` to `UNKNOWN`
+unless a quantitative premise controls the resulting population mean.
+
+## 2026-10-15 — Normalised residual capture depends on alpha and subtraction
+
+Normalised residual capture propagates `alpha * (branch - stream)` before renormalisation; dominance and cancellation
+determine the joined law.
+
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
 ## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
 
 For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
@@ -80,6 +106,14 @@ this adaptive projection: a rank-one, bounded-operator $\Delta W$ can cancel $q_
 preserve the rank of a batch gradient.  A trained-weight result therefore needs anti-concentration and nonvanishing
 weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
 $R_{ij}=\Theta(n^{-1/2})$ cases remain open.
+
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+Depth tying supplies corresponding syntactic use sites, one shared tensor, and one accumulated update; it does not
+make activation values or downstream Jacobian transport identical across depth. A formal nonzero-sum example for the
+executed Muon direction shows that summed-gradient descent can coexist with ascent at one use. Per-use capture remains
+undetermined pending a repeated-block value/Jacobian transport lemma implying a cone, bounded variation, or a Holder
+depth field at the engine-derived residual exponent.
 
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 

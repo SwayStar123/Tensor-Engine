@@ -569,16 +569,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
-       feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
-       (unfold and transposed convolution),
-       noncanonical reduction layout support,
-       growing-count scaling rules,
+       position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
+       growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
-       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       unfold moment, first-step and TP covariance statistics remain unavailable;
+       transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
+       and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
+       they merge;
+       cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
@@ -586,9 +588,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        runtime-derived position selectors (need executable selector expressions),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
-       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
+       growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
+       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
+       mutation), and MultiheadAttention averaged returned weights, runtime key-padding
        masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
        masks, and bias-key / bias-value /
        zero-attention.
@@ -620,7 +623,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        persistence and depth obligations per parameter; rule A and descent are proved for the executed
        `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); a diffuse
        obstruction is only a conditional alternative and does not change the lr or its capture contract. Open:
-       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (a) rule B still needs the centred-gradient identity, input mean-energy and cotangent-share bounds, and
+       remainder dominance; the depth cone still needs the executed residual/Jacobian pairing, projection sign,
+       depth-uniform residual share, conditioning, comparable size, transport, and momentum preservation;
        (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
        separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
@@ -630,9 +635,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
-       the executed ops; (g) depth-tied parameters are reported undetermined because descent for
-       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
-       learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
+       the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
+       transport: derive whether the executed repeated-block dynamics at the derived alpha imply a depth-uniform
+       cone, bounded variation, or Holder field for the use-site gradients; until that missing transport lemma,
+       per-use capture is undetermined; (h) derive
+       joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
+       normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
