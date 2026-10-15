@@ -662,7 +662,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
-      unverified (`adam_clock_rule.md`, 2026-10-16 section): a constant horizon is optimal only at spectral matching, and −0.527 is not a joint optimum.
+      unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 

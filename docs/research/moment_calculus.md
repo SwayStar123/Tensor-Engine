@@ -60,7 +60,7 @@ realized $Q^{1/2}=\Theta_P(n^a)$ is a different statement.
 - Conclusion: $cn^{2a}\le\mathbb EQ(X_v)\le Cn^{2a}$ for every accepted nonzero tensor (realized version for LLN-covered wide tensors).
   Basis: $Y_{i,:}\mid F\sim N(0,s^2K_X)$ iid, so $\mathbb E[Q(Y)\mid F]=s^2Q(X)$ and a fresh innovation cannot cancel.
 
-**Asserted without proof in the source.** The result is a sound certifier (proof-carrying sufficient conditions), not a universal
+**Stated by the source, no proof given.** The result is a sound certifier (proof-carrying sufficient conditions), not a universal
 finite-moment calculus. Verifying a certificate (provenance bitsets, aliases, shapes, patterns, witnesses) is polynomial in graph plus
 certificate size; discovery is not claimed. For arbitrary computable width-dependent fixed tables the question is undecidable (halting).
 Proposed contract: `CERTIFIED_EXACT` / `CERTIFIED_DIFFERENT` / `UNKNOWN`.

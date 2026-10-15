@@ -369,7 +369,7 @@ equal to horizon-aware trajectories.
 ## Is a constant decay horizon final-loss optimal? (external, gpt-pro 2026-10-16, unverified)
 External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). Bears on the todo P0.11
 "Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
-(decay exposure), $\tau=1/u$.
+(decay exposure; here $\lambda$ is the decay coefficient $\lambda_{\rm wd}$), $\tau=1/u$.
 
 **Proved (the source's theorem, fixed $B$, $D\to\infty$).** Hypotheses: SGD on a quadratic with weight decay $\rho=\lambda_{\rm wd}$, step $\eta$ and
 martingale-difference noise of variance $\sigma_i^2/B$; power-law Hessian spectrum $\lambda_i=\lambda_0i^{-p}$, initial error energy $\tfrac12\lambda e_0^2=Ai^{-q}$
@@ -377,12 +377,12 @@ with random signs (no cross term with the target), $\sigma_i^2\sim s_0^2i^{-r}$ 
 stable steps, a decay schedule with $f(1-t)\sim at^m$, $b=1/(m+1)$. Write $\alpha=(q-1)/p$, $\beta=\min((s-1)/p,2)$, $\nu=(p+r-1)/p$, $v=\max(b,2-\nu)$.
 - $\alpha<\beta$: optimal exposure $u^*\sim c\log D$; $\alpha=\beta$: $u^*=\Theta(1)$; $\alpha>\beta$: $u^*\sim D^{-(\alpha-\beta)/(\alpha+v)}$. So a constant horizon is optimal only at spectral matching. Example $p=2,q=4,r=0$: a finite-support
   target gives $\tau^*\sim1/\log D$, an $i^{-4}$ target $\Theta(1)$, an $i^{-3.5}$ target $\sim D^{1/12}$.
-- Smooth target, white noise, $p>1$: constant horizon optimal exactly at $q=2p+1$ (distributed target $p+1<s<2p+1$: at $q=s$; boundaries add logs, e.g. $s=2p+1$, $q=s$ gives $\tau^*\sim\log D$).
+- Other regimes (source statements, narrower hypotheses). Smooth target, white noise, $p>1$: constant horizon optimal exactly at $q=2p+1$ (distributed target $p+1<s<2p+1$: at $q=s$; boundaries add logs, e.g. $s=2p+1$, $q=s$ gives $\tau^*\sim\log D$).
 - A zero power exponent is not a constant horizon (the $\log$ changes the loss exponent). Zero-ending schedules do not remove decay
   bias. With a fixed parameter count (spectral gap), $\tau^*\sim D/(\log D)^{b+1}$ grows.
 
-**Refuted: the Power Lines exponent as a joint optimum.** $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
-which the large-exposure first-order conditions exclude. Holding $\eta$ fixed, $\tau^*\sim D^{-1+(1-b)/(\beta+\kappa)}$ can equal $D^{-0.527}$ (linear schedule,
+**Refuted in the source's power-law quadratic model: the Power Lines exponent as a joint optimum.** $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
+which the large-exposure first-order conditions exclude. Holding $\eta$ fixed, $\tau^*\sim D^{-1+(1-b)/(\beta+\kappa)}$ ($\kappa=v-b$) can equal $D^{-0.527}$ (linear schedule,
 $p=2$, $q=s=3.02$, $r=1.9058\ldots$), but optimising $\eta$ jointly in the same example gives $\tau^*=\Theta(1)$.
 
 **Conditional / caveats.** The source reads Power Lines as fitting $\lambda$ at a per-model lr (AdamW, linear schedule with warmup), not a joint

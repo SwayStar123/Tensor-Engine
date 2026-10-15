@@ -380,7 +380,7 @@ $O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. non
   (c) a coercive transported sum; diagonal transported energies are $O(1/L)$, so an order-one margin needs coherent cross terms.
 - **Identities (tanh, invertible Gaussian $A$, $B$).** $V_\gamma=0$ iff $(\Gamma^1-\Gamma^0)U=0$, $V_A=0$ iff $\Delta A\,\Gamma^1U=0$,
   $V_B=0$ iff $\Delta B\,W^1=0$. Adam's tangent progress is positive but has no lower bound from residual energy (source remark).
-- **Scope.** The source does not address generic (non-symmetric) data; the example also defeats step-2 SGD and transported margins.
+- **Scope.** The source gives the degenerate label set ($y_{\rm odd}=0$) but no positive result for generic data; the example also defeats step-2 SGD and transported margins.
 
 ## Open
 - Three or more feature-learning steps for fixed-data terminal losses (unrestricted losses and zero-init $B$ fail, above): the drift

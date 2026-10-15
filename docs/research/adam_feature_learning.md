@@ -79,9 +79,9 @@ $\mathrm{Cov}A=I$, $A$ independent of $Z$), RMS normalisation without additive $
   $W_k$ 0.0739, $g_q$ 0.4437, $g_k$ 0.2958, $g$ 2.0123.
 - Scalar per-head gains: coefficient $J_K=\mathbb E\|C(z)z\|^2>0$, $J_2\in[0.0542980,0.0548879]$.
 
-**Conditional on a different regime.**
+**Variants (source statements; different regime or observable).**
 - Fixed $d$ as $H\to\infty$ (q/k RMS norm, $d\ge3$): scores are non-Gaussian with density $\propto(1-z^2/d)^{(d-3)/2}$ and the coefficients
-  change (formulas in the source); the $K=2$, $d=3$ lower bounds are $W_v$ 0.25, $W_q$ $4.9\times10^{-4}$, $W_k$ $2.4\times10^{-4}$. Exceptions: $d=1$
+  change (formulas in the source); the $K=2$, $d=3$ lower bounds are $W_v$ 0.25, $W_q$ $4.9\times10^{-4}$, $W_k$ $2.4\times10^{-4}$. Edge cases: $d=1$
   (sign normalisation: $W_q$, $W_k$ coefficients 0 and gain sign $1-2^{1-K}$) and $d=2$ ($W_q$, $W_k$ SGD second moments infinite, $\mathbb ER^{-2}=\infty$).
   Without q/k norm the source gives positive raw coefficients for every $d\ge1$ (its bounds (29)).
 - Gains shared across heads: $g_q$: $(H+2)\tau_K$, $g_k$: $(H+2/K)\tau_K$ at fixed $H$.
