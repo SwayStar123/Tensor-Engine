@@ -384,6 +384,7 @@ VALUE_CHECKED = {
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
+    "unfold": "test_unfold_limit_rejects",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -433,6 +434,15 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
         rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
     assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
     assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
+
+
+def test_unfold_limit_rejects():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.unfold import conformance_graph
+
+    op = next(op for op in conformance_graph().ops if op.kind == "unfold")
+    with pytest.raises(NotImplementedError, match="sliding-window position covariance"):
+        of(op).limit(op, None, [], 0, "unfold@0")
 
 
 def test_position_mean_limit():

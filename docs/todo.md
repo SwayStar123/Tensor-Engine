@@ -565,9 +565,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
-       unfold moment, first-step and TP covariance statistics remain unavailable; transposed convolutions whose
-       incoming, outgoing, or per-stored-tap incidence is zero or nonuniform reject because one geometry cannot
-       represent them;
+       unfold moment, first-step and TP covariance statistics remain unavailable;
+       transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
+       and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
+       they merge;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,

@@ -104,10 +104,6 @@ class Reshape(Primitive):
                 if value[0] == "conv":
                     source, kernel, stride, padding, dilation = operands
                     return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
-                if value[0] == "conv_transpose":
-                    source, kernel, stride, padding, output_padding, dilation = operands
-                    return ((source - 1) * stride - 2 * padding
-                            + dilation * (kernel - 1) + output_padding + 1)
                 if value[0] == "pool":
                     source, kernel, stride, padding, dilation, ceil_mode = operands
                     numerator = source + 2 * padding - dilation * (kernel - 1) - 1
