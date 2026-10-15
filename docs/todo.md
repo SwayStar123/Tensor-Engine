@@ -79,18 +79,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
        G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff coherence assumption stated and ideally derived (P0.7.3);
        external, unverified Gaussian-regime coefficients via σ_K, τ_K in `adam_feature_learning.md` (2026-10-16 section);
-     - certify the exact-GELU Adam readout for all base lr. Its target is
-       `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0` for `a > 0`, `ρ ≥ 0`,
-       `s ∼ N(0,σ²)`, and `z ∼ N(0,1)` independent, where the certificate supplies the exact variances
-       `σ² > 0` and `τ² = E[u²] > 0` and uses `z = u/τ` (with the `0/0 = 0` convention). The SGD reflection
-       proof does not apply because the normalised shift coefficient depends on `z`. For `ρ > 0`, integration by
-       parts introduces `ρ / (|F'(s)z| + ρ)²`, whose mass differs at `s` and `-s`; at `ρ = 0` it misses the
-       sign-step jump. Missing lemma `gelu_adam_reflected_finite_difference`: the direct radial formula is positive
-       after reflecting the unequal radii `a |F'(s)| r / (|F'(s)| r + ρ)` and
-       `a |1 - F'(s)| r / (|1 - F'(s)| r + ρ)`; at ρ = 0 the coefficient is (E|u|/2) E_s[sign(F'(s)) (F(s+a) − F(s−a))],
-       whose positivity for every a, σ > 0 is the first missing step. Parked 2026-10-15 after two gpt-6-astra rounds. The external
-       unweighted 1/16 bracket does not alone imply this result. The existing certificate remains conditional on
-       `η ≤ 1/4`. External route (unverified): `adam_feature_learning.md`;
+     - certify the exact-GELU Adam readout for all base lr: `A(a,ρ) = -E[z (F(s - a F'(s)z/(|F'(s)z|+ρ)) - F(s))] > 0`
+       for `a > 0`, `ρ ≥ 0` (ρ in z-units), `s ∼ N(0,σ²)`, `z ∼ N(0,1)` independent, `σ² > 0` from the certificate.
+       The SGD reflection proof and the external 1/16 bracket do not give it (findings 2026-10-15 "A symmetric Adam
+       shift does not by itself give the readout coefficient"). Missing lemma (conjectured, GELU and SiLU): a reflected
+       comparison of s and −s (f(−s) = 1 − f(s)) with radii a|f|r/(|f|r+ρ), a|1−f|r/(|1−f|r+ρ) for ρ > 0, and with
+       signs sign(f), sign(1−f) at ρ = 0. The certificate remains conditional on `η ≤ 1/4`;
      - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
