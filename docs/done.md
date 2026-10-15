@@ -1,20 +1,17 @@
 # Done
-- **Executed Sinkhorn uniform entries (2026-10-15).** Lean instantiates and inducts the post-column invariant and proves
-  the generated claim's bounded-logit entry interval uniformly over every executed iteration count.
+- **P0.5 mHC on the executed eps-final Sinkhorn (2026-10-15, PR #22).** Copy deviations and the centered backward are
+  in the IR. Lean proves on `Ops.sinkhorn`: positive entries, column sums at most 1 - eps/(n(1+n eps)+eps) (exactly one
+  at eps = 0), and, for |Z| <= H and 4 exp(8H) eps <= 1, entries in [1/(4 exp(8H) n), 2 exp(8H)/n] for every iteration
+  count (`sinkhorn_entries_uniform`). Positive eps gets Theta(1/n) entries and geometric copy-deviation memory; eps is a
+  derived op constant scaling as the inverse composed depth (general `numeric_scales` hook: recorded, exported,
+  executed by GraphModel, reported by codegen). The DeepSeek V4 / V4.1 replicas derive.
 
-- **Executed positive-epsilon Sinkhorn (2026-10-15).** Under bounded logits and `4 exp(8 H) eps <= 1`, its entries
-  stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth. The
-  differential Lean rule model now carries that forward rule and the composed-depth column defect into hyper-residual.
+- **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
+  packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
+  values and gradients are checked at both widths.
 
-- **Numeric primitive constants (2026-10-15).** Derived op-constant scales are recorded, exported, executed by
-  `GraphModel`, and reported by code generation; Sinkhorn epsilon registers inverse composed-depth transfer, conditional
-  on the still-open positive-epsilon entry bound.
-
-- **P0.5 copy-aware mHC foundations (2026-10-14).** Copy deviations and centered backward are in the IR; the executed
-  Sinkhorn's positivity, column defect and exact zero-epsilon column sums are proved. Its source-centered backward rule
-  covers distinct and repeated matrix axes. Fixed positive epsilon's forward scale and growing-depth
-  transfer are reported undetermined; the differential Lean model now mirrors those guards and the deviation input.
-  The quantitative entry floor and positive-epsilon replica rules remain open.
+- **P0.10.3 eval BatchNorm (2026-10-15).** BatchNorm1d/2d running statistics execute from each concrete stack
+  member's registered buffers across changed widths and runtime position extents; differing fixed eps literals reject.
 
 - **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
   with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,

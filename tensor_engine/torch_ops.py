@@ -297,6 +297,7 @@ class Context:
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
     runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
     constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
+    buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

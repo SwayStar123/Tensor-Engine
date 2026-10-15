@@ -72,6 +72,12 @@ class Scale(Primitive):
         return xs[0]
 
     def run(self, op, xs, w, ctx):
+        if "buffer" in op.attrs:
+            from .offset import _constant
+            table = _constant(op, xs[0], ctx)
+            if "buffer_rsqrt_shift" in op.attrs:
+                table = (table + op.attrs["buffer_rsqrt_shift"]).rsqrt()
+            return xs[0] * table * ctx.factor(op)
         if "table_value" in op.attrs:
             from .offset import _constant
             table = _constant(op, xs[0])

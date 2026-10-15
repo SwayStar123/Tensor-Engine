@@ -347,3 +347,21 @@ integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment 
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
+
+## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details
+(normaliser constants, schedules, the 0.36 interventions) stay in the raw text; $h=B/D$.
+
+**Conditional.** Hypotheses: the optimizer is one joint transition of slow and fast states sharing the gradient innovation;
+the corrected process has converging drift and quadratic variation (Lindeberg, compact containment, unique martingale
+problem); weak force $g=D^{-1/2}F+B^{-1/2}Z$. Then, with frozen stationary fast states, drift is $-(\eta/h)\mu$ and
+diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^{p_D}$, $\Gamma\sim B^{q_B}D^{q_D}$ the
+necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
+which case no joint drift-diffusion scaling exists.
+
+**Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
+terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
+equal to horizon-aware trajectories.
+
+**Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
+`NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.
