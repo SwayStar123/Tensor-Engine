@@ -78,12 +78,15 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
     "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
+    "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
+    "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
 }
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
@@ -92,6 +95,7 @@ ASSUMPTION_DISPOSITIONS = {
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
@@ -128,12 +132,13 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
-    "joint mean-gradient witness": "conditional modelling assumption — the backward signal can cancel along the input's shared mean",
+    "gradient mean share": "conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent",
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
     "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
-    "depth cone": "conditional modelling assumption — depth-uniform residual support, conditioning and transport of the first-update tangents are not derived; momentum can cancel the cone",
+    "depth residual-support share": "conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived",
+    "depth cone geometry": "conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived",
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",

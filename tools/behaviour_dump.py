@@ -63,7 +63,8 @@ def derivation() -> str:
         if d.assumed:
             out.append(f"  assumed={d.assumed}")
         out.append(f"  factors={dict(d.factors)}")
-        out.append(f"  coupled={d.coupled}")
+        out.append(f"  coupled={list(d.coupled.values())}")
+        out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")
         return "\n".join(out)
 
     buf = []

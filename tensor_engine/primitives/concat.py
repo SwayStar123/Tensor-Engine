@@ -152,9 +152,8 @@ def _pairwise(op, x) -> bool:
 
 
 def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size. Every axis grows, so that
-    is the componentwise max; it must be one of the parts' sizes (parts growing along different axes have no
-    single leading part, and their sum is not a power law)."""
+    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size on every ray. It must be one of
+    the parts' sizes (parts growing along different axes have no single leading part: their sum is an envelope)."""
     sizes = [x.size for x in op.inputs]
     largest = mono_max(sizes)
     if largest not in sizes:

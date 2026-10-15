@@ -19,7 +19,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
    prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
    suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
+   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
+   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
+   read): decide whether that read is real or a gauge artifact of the gain.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -543,30 +545,45 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified; its 2026-10-16 section: sufficient conditions C0–C7 for the iid exponent calculus and counterexamples); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
-       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
-       Parked 2026-10-11 after eight rounds (branch `w-nondeg`, not merged). Missing: region-wise change scales through
-       negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
-       dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
-       update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit. External, unverified route: certified region-wise PL
-       scales and parametric-LP coverage (`docs/research/pl_scales_parametric_lp.md`); verify before implementation.
+       Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
+       sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
+       pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
+       (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
+       terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
+       division by them is neither stated nor checked; (b) the frozen-row fixed point is not
+       shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
+       exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
+       with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
+       Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
+       derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
+       path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
+       (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
+       n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
+       on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
+       construction). Post-change timings are not measured (the cloud profiling runs timed out).
+       (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
+       they could order parts by it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
-       reshapes, and recorded reduction-layout guards are done
-       (P0.10.3; `docs/done.md`). Open:
-       feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
-       (unfold and transposed convolution),
-       noncanonical reduction layout support,
-       growing-count scaling rules,
+       reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
+       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
+       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
+       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
+       (rejects), and a static key axis of unknown size against a position-varying query;
+       position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
+       growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
-       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       unfold moment, first-step and TP covariance statistics remain unavailable;
+       transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
+       and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
+       they merge;
+       cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
@@ -574,12 +591,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        runtime-derived position selectors (need executable selector expressions),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
-       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
+       growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
-       masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
-       masks, and bias-key / bias-value /
-       zero-attention.
+       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
+       mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
+       masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
+       Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
+       irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
+       score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
+       key/value positions needs rectangular / padded mask semantics.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
@@ -598,7 +618,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        persistence and depth obligations per parameter; rule A and descent are proved for the executed
        `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); a diffuse
        obstruction is only a conditional alternative and does not change the lr or its capture contract. Open:
-       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (a) rule B still needs the centred-gradient identity, input mean-energy and cotangent-share bounds, and
+       remainder dominance; the depth cone still needs the executed residual/Jacobian pairing, projection sign,
+       depth-uniform residual share, conditioning, comparable size, transport, and momentum preservation;
        (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
        separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
@@ -608,9 +630,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
-       the executed ops; (g) depth-tied parameters are reported undetermined because descent for
-       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
-       learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
+       the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
+       transport: derive whether the executed repeated-block dynamics at the derived alpha imply a depth-uniform
+       cone, bounded variation, or Holder field for the use-site gradients; until that missing transport lemma,
+       per-use capture is undetermined; (h) derive
+       joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
+       normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
        stated centred response law, or derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
@@ -625,7 +650,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
-       initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
+       trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
+       the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
+       do not imply the trained conditions; the $R_{ij}=\Theta(n^{-1})$ initialization is derived (findings 2026-10-15).
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
