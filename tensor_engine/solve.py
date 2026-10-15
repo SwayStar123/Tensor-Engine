@@ -449,10 +449,23 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
+def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
+    """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
+    found: set[int] = set()
+    for claim in dict.fromkeys(used):
+        if claim.unattained:
+            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    return frozenset(found)
+
+
 def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[str]]:
-    """The parameters whose gradient rests on an unattained claim, and the stream-free tensors reached only through
-    one: a gradient that is an upper bound does not attain a parameter's update (`Param.mu`) at its scale. Which claims
-    a backward rule reads does not depend on the scale values, so they are evaluated at O(1)."""
+    """The parameters whose gradient rests on an unattained claim, and the tensors whose gradient does: a gradient that
+    is an upper bound does not attain a parameter's update (`Param.mu`) at its scale. A tensor is weak if a consumer's
+    backward result for it reads an unattained claim where it fails (per input, `Primitive.unattained_inputs`) or the
+    consumer's output gradient is weak; a parameter if its op's output gradient or its `param_activation` is. Which
+    claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims a backward call
+    reads are not attributed to its results: a primitive that reads an unattained claim for one input only says so in
+    `unattained_inputs`."""
     weak_tensors: set[Tensor] = set()
     weak_params: set[str] = set()
     for op in reversed(graph.ops):
@@ -462,12 +475,14 @@ def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple
             p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
         with claims_used() as used:
             rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
-        weak = op.output in weak_tensors or any(c.unattained for c in used)
-        weak_tensors.update(op.inputs if weak else ())
+        if op.output in weak_tensors:
+            weak_tensors.update(op.inputs)
+        else:
+            weak_tensors.update(op.inputs[i] for i in _unattained_inputs(graph, op, used) if i < len(op.inputs))
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if weak or any(c.unattained for c in used):
+            if op.output in weak_tensors or _unattained_inputs(graph, op, used):
                 weak_params.add(op.param.name)
     return weak_params, weak_tensors
 
@@ -530,7 +545,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
         ctx.operands = None
         forward_frozen = ctx.used_known
-        if any(c.unattained for c in used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
+        if _unattained_inputs(graph, op, used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
             ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
         if out in imposed_ancestors:
@@ -572,10 +587,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.frozen = ctx.used_known
         claims.close()
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
-        attained = not any(c.unattained for c in used)
+        attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
-        if (any(c.unattained for c in used[delta_before:]) or any(t in change_bounded for t in op.inputs)
+        if (_unattained_inputs(graph, op, used[delta_before:]) or any(t in change_bounded for t in op.inputs)
                 or name in weak_params):
             change_bounded.add(out)
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
@@ -620,7 +635,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             change[out] = {**NO_CHANGE, Channel.PROP: S}
             change_terms_of[out] = [S]
         else:
-            change_terms_of[out] = [term for c in CHANNELS for term in at_exact[c]] if at_exact is not None else []
+            # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
+            change_terms_of[out] = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]]
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
         ctx.frozen = False

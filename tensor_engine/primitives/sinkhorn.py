@@ -63,6 +63,12 @@ class Sinkhorn(Primitive):
     def regime_reads(self, op):
         return (RegimeRead(0, "input"),)
 
+    def unattained_inputs(self, op, claim, graph):
+        """`SINKHORN_STEP_DERIVATIVE` fails for streams that are copies: where the projection mixes a stream started as
+        copies (a consumer's ``copies`` attr)."""
+        copies = any(c.attrs.get("copies") for c in graph.ops if op.output in c.inputs)
+        return super().unattained_inputs(op, claim, graph) if copies else frozenset()
+
     def forward(self, op, xs, p, ctx):
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)

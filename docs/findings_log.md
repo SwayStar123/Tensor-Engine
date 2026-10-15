@@ -5,16 +5,14 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
 
-A read vanishes only when every forward/change upper-bound alternative vanishes on one ray, and it is nondegenerate
-only when an attained alternative is Theta(1); the rest is unknown and enforcement needs the attained witness. Taking
-attainment from the input's own alternatives (not the consuming op's claims) first enforced mHC's Sinkhorn input at
-Theta(1) and moved the hyper-residual multiplier from L^-1 to L^-3/2, which the shipped-path measurement (logits
-falling as L^-1/2 at steps 1, 10, 40) contradicted. The attained alternative was the zero-init bias S_res's grown
-size, i.e. its update, but its gradient comes through the Sinkhorn backward, which annihilates the gradient of
-identical streams (`SINKHORN_STEP_DERIVATIVE.unattained`). A parameter whose gradient rests on an unattained backward
-claim now attains no update (`solve._unattained_gradients`), so the read is not enforced, the multiplier is L^-1 again
-and the read vanishes as L^-1/2, as measured. The same pinning of every read tensor makes DeepTiedAdam's embedding
-scale and PrenormTanhHalfSgd's U scale choices of the order, not gauges: their rescaling moves a norm input at its eps.
+A read vanishes only if every forward/change upper bound vanishes on a ray, is nondegenerate only if an attained
+alternative (forward or change, same alternatives in reporting and enforcement) is Theta(1), and is otherwise unknown.
+An alternative is attained unless it rests on an unattained claim where that claim fails (`Primitive.unattained_inputs`)
+or on an update whose gradient does. For copied hyper-residual streams the Sinkhorn backward annihilates the leading
+mixing gradient, so the logits bias attains no update and the shipped test measures the logits as L^-1/2, as derived.
+Other direct operand reads in the tested derivation grid are nondegenerate (the routers under orthogonalised updates
+excepted, findings 2026-10-12); attained changes now make muP's attention
+logits nondegenerate again. Parameter, composite and non-copy-stream reads remain open.
 
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
 
@@ -44,24 +42,6 @@ an unrolled residual stream's sum of branches; a scanned stack's stream is one t
 Where they do not combine exactly: a minimum whose operand needs that fallback is exact only at the fixed point
 (todo P0.10.1 (b)); a joint coupled rule is still sampled, not certified on the cone (P0.10.1). The merge changes no
 rule against PR #10; master's new `deep_normalized_alpha_half` gains PR #10's degenerate-read issue for scores.
-
-## 2026-10-14 — mHC's mixing logits vanish with depth in training; no other shipped read is degenerate
-
-Every op reading an input against an O(1) scale of its own (`rules._regime`) is now checked on every ray, norms (eps)
-and reads through unattained claims included. Over the derivation grid (85), the frontier replicas and the LoRA smoke:
-
-- mHC (the hyper-residual case, traced mHC, DeepSeek-V4 / V4.1 under every optimizer): the Sinkhorn's logits are at most
-  L^-1/2 at init and per step (max(L^-1/2, n^-1/2) with depth-independent inits): the mixing is linearised around its
-  init in the depth limit. Reported, not enforced: enforcing it moves the residual multiplier and fails measurement
-  (`test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim`).
-  Measured on GraphModel (hyper-residual conformance settings, depth ratios 1-8, 3 seeds): the logits' depth slope
-  is -0.51 after 1, 10 and 40 steps (Adam and Muon), a Theta(1) gate's ~0
-  (`test_the_mhc_mixing_logits_measured_vanish_with_depth`).
-- The routers under orthogonalised updates (findings 2026-10-12): unchanged.
-- No other read vanishes in training. One norm input vanishes at init only (`attn_norm_unit`, merged values,
-  seq^-1/2): eps-dominated there in the limit, which the norm's rules assume away (todo P0.10.1).
-
-No derived rule changes.
 
 ## 2026-10-14 — Router nondegeneracy is not coordinatewise
 

@@ -490,8 +490,7 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
     read = next(read for read in d.reads if read.op == "probs")
-    assert d.regimes()[read] == "unknown"
-    assert d.unmet()["nondegenerate"][read] == Mono.of(width=-1)
+    assert d.regimes()[read] is None and d.unmet() == {}
     rules = parameterize(d, ADAM)
     shape = Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {})
     model = GraphModel(g, d, rules, shape)

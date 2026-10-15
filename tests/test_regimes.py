@@ -112,17 +112,30 @@ def test_an_l2_norm_reads_the_length(scale, ray):
     assert _rays(derive_for(_norm_on(scale, kind="l2"), ADAM)) == {("ln", "small"): ray}
 
 
-def test_an_unattained_theta_1_change_makes_an_attained_vanishing_forward_unknown():
-    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read."""
-    assert _rays(derive_for(_norm_on(None), ADAM)) == {("ln", "W_in"): None}
+def _late_norm_read():
+    """The norm reads W_in's output: forward n^-1 at init, a Theta(1) change per step."""
     late = evaluate(_norm_on(None), {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE),
                                      "W_out": ParamScales(-N, -N)})
     (read,) = late.reads
     assert late.forward["W_in"] == -N and late.trained("W_in") == ONE
+    return late, read
+
+
+def test_an_attained_theta_1_change_makes_a_vanishing_forward_nondegenerate():
+    assert _rays(derive_for(_norm_on(None), ADAM)) == {("ln", "W_in"): None}
+    late, read = _late_norm_read()
+    assert (read.forward_attained, read.change_attained) == (True, True)
+    assert late.regimes()[read] is None and late.degenerate() == {} and _degenerate(late) == []
+
+
+def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown(monkeypatch):
+    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read."""
+    from tensor_engine import claims
+    from tests.patching import patch_claim
+    patch_claim(monkeypatch, claims, "PROPAGATION_SPLIT", replace(claims.PROPAGATION_SPLIT, unattained="test"))
+    late, read = _late_norm_read()
     assert (read.forward_attained, read.change_attained) == (True, False)
-    assert _rays(late) == {("ln", "W_in"): "unknown"}
-    assert _degenerate(late) == []
-    assert late.degenerate() == {}
+    assert late.regimes()[read] == "unknown" and _degenerate(late) == [] and late.degenerate() == {}
 
 
 def test_a_read_without_an_attained_alternative_is_explicitly_unknown():
@@ -137,7 +150,7 @@ def test_a_read_without_an_attained_alternative_is_explicitly_unknown():
 def test_an_attained_theta_1_alternative_is_nondegenerate():
     d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
-    assert (read.forward_attained, read.change_attained) == (True, False)
+    assert (read.forward_attained, read.change_attained) == (True, True)
     assert d.regimes()[read] is None
     assert d.degenerate() == {}
 
@@ -253,19 +266,48 @@ def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
         "init scale or change) n^-1 vanishes there"] if scaled else [])
 
 
-def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
-    """mHC's Sinkhorn backward annihilates the gradient of identical streams (`SINKHORN_STEP_DERIVATIVE.unattained`), so
-    the zero-init logits bias S_res and its projection W_res have no attained update: the bias's grown size is not an
-    attained alternative of the Sinkhorn read. S_pre (a sigmoid read) keeps its."""
+def _weak(graph):
     from tensor_engine.assumptions import Assumptions
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.solve import _unattained_gradients, resolve_assumptions
+    zero = {name for name, p in graph.params.items() if p.zero_init}
+    weak_params, weak_tensors = _unattained_gradients(graph, resolve_assumptions(graph, Assumptions()), zero)
+    return weak_params, {t.name for t in weak_tensors}
+
+
+def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
+    """mHC's Sinkhorn backward annihilates the gradient of streams that are copies (`SINKHORN_STEP_DERIVATIVE.unattained`,
+    applied where a consumer's stream started as copies), so everything upstream of the mixing has an unattained gradient;
+    the zero-init logits bias's grown size is then no attained alternative of the Sinkhorn read. Every other read keeps its."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
-    zero = {name for name, p in g.params.items() if p.zero_init}
-    weak, _ = _unattained_gradients(g, resolve_assumptions(g, Assumptions()), zero)
-    assert {"S_res", "W_res"} <= weak and "S_pre" not in weak
-    attained = {read.tensor: read.attained for read in derive_for(g, ADAM).reads if read.tensor.startswith("S_")}
-    assert attained == {"S_pre": True, "S_post": True, "S_res": False, "S_head_pre": True}
+    assert _weak(g) == ({"S_res", "W_res", "embed"}, {"S_res", "W_res", "copies", "embed", "stream", "tokens", "xh"})
+    attained = {(read.op, read.tensor): read.attained for read in derive_for(g, ADAM).reads}
+    assert attained == {("xh", "stream"): True, ("A", "S_pre"): True, ("C", "S_post"): True, ("B", "S_res"): False,
+                        ("ln", "read"): True, ("xf", "res"): True, ("head_pre", "S_head_pre"): True,
+                        ("ln_f", "collapse"): True}
+
+
+def test_a_sinkhorn_of_streams_that_are_not_copies_keeps_its_gradients_attained():
+    """The claim fails only for copies: the primitive's own (non-copy) conformance graph has no weak gradient."""
+    assert _weak(PRIMITIVES["sinkhorn"].conformance_case().graph()) == (set(), set())
+
+
+def test_an_unattained_backward_result_weakens_only_its_input(monkeypatch):
+    """Weakness follows the edge: a two-input op whose backward reads an unattained claim for input 1 only (as its
+    primitive declares in `unattained_inputs`) weakens input 1's branch, not input 0's, and not the op's own parameter."""
+    from tensor_engine import claims
+    from tensor_engine.primitives.mul import Mul
+    from tests.patching import patch_claim
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.input("x", fixed)
+    product = g.mul(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "prod")
+    g.loss(g.linear(product, fixed, "W_out"))
+    assert _weak(g) == (set(), set())
+    patch_claim(monkeypatch, claims, "MUL_BACKWARD", replace(claims.MUL_BACKWARD, unattained="test"))
+    monkeypatch.setattr(Mul, "unattained_inputs", lambda self, op, claim, graph: frozenset({1}))
+    params, tensors = _weak(g)
+    assert params == {"W_b"} and tensors == {g.tensors["W_b"].name, "x"}
 
 
 @pytest.mark.slow

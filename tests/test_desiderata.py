@@ -83,8 +83,8 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit distinguishes reads whose every trained-scale bound vanishes from reads whose unattained update bound
-    prevents either a vanishing or nondegenerate verdict."""
+    """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
+    attained Theta(1) update makes them nondegenerate)."""
     g = mlp(depth=2, biases=False, act="tanh")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
@@ -96,9 +96,8 @@ def test_an_evaluated_parameterization_reports_degenerate_reads():
     assert {"W_in", "W_h1"} <= set(d.vanishing())
     assert d.degenerate() == {}
     assert {(read.op, read.tensor): verdict for read, verdict in d.regimes().items()} == {
-        ("h0", "W_in"): "unknown", ("h1", "W_h1"): "unknown"}
-    assert {(read.op, read.tensor): scale for read, scale in d.unmet()["nondegenerate"].items()} == {
-        ("h0", "W_in"): Mono.of(width=-1), ("h1", "W_h1"): Mono.of(width=-2)}
+        ("h0", "W_in"): None, ("h1", "W_h1"): None}
+    assert d.unmet() == {}
     assert derive_for(g, ADAM).degenerate() == {}
 
 
@@ -152,15 +151,12 @@ def test_a_forced_laziness_is_derived_and_reported():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_an_unattained_attention_change_does_not_prove_nondegeneracy(optimizer):
-    """The aligned-change upper bound is not a lower-bound witness for muP's vanishing initial logits."""
+def test_attention_logits_are_nondegenerate_through_an_attained_aligned_change(optimizer):
+    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment (no unattained claim)."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == ()
-    assert {(read.op, read.tensor): scale for read, scale in d.unmet()["nondegenerate"].items()} == {
-        ("probs0", "scores0"): Mono.of(width=F(-1, 2)),
-        ("probs1", "scores1"): Mono.of(width=F(-1, 2)),
-    }
+    assert d.unmet() == {}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 

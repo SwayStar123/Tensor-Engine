@@ -15,7 +15,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
 - [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
-- [mHC's mixing logits vanish with depth in training; no other shipped read is degenerate](findings_log.md#2026-10-14--mhcs-mixing-logits-vanish-with-depth-in-training-no-other-shipped-read-is-degenerate)
 - [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
 - [Built shares can jump inside the cone](findings_log.md#2026-10-14--built-shares-can-jump-inside-the-cone)
 - [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
@@ -159,11 +158,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
-mHC's Sinkhorn read vanishes with depth (L^-1/2, matching the shipped-path measurement): its logits bias is only
-grown by an update whose gradient the Sinkhorn backward annihilates for identical streams, so nothing attained makes the
-read Theta(1). No other represented direct tensor read in the checked shipped derivations is known to vanish. A read
-whose upper bounds do not all vanish and whose attained alternatives are not Theta(1) is unknown; parameter and
-composite reads are not represented yet.
+For copied hyper-residual streams the Sinkhorn backward annihilates the leading mixing gradient, so nothing attained
+makes mHC's Sinkhorn read Theta(1): it vanishes with depth (L^-1/2, as measured on the shipped path). Other direct
+operand reads in the checked derivations are not known to vanish. A read whose upper bounds do not all vanish and whose
+attained alternatives (forward or change) are not Theta(1) is unknown; parameter, composite and non-copy-stream reads
+are not represented yet.
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
 

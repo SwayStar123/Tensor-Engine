@@ -27,16 +27,12 @@ F = Fraction
 
 # ----- every certified derivation --------------------------------------------------------------------
 
-# The choices the order makes in a certified derivation: a rescaling of a pivot that would be a gauge moves a tensor an op
-# reads against its own O(1) scale (a norm's eps: the stream of DeepTiedAdam, the tanh input of PrenormTanhHalfSgd).
+# Expected lexicographic choices after regime-read scales are pinned.
 CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_every_certified_solve_is_order_independent_up_to_gauge_but_for_its_choices(name):
-    """Every pivot is moved by a symmetry, determined both ways, or (`CHOICES`) a choice of the order. (Without the
-    desiderata the order decides alpha = 1 against 1/2, the nGPT readout and the gelu's gauge:
-    `test_uniqueness_anomalies.py`.)"""
     for a in analyses(name):
         axis = uq.axis_name(a.call.axis)
         assert [str(t.objective) for t in a.tradeoffs] == CHOICES.get(name, {}).get(axis, []), (name, axis)
