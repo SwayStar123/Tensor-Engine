@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Proofs.Coefficients.ShiftBracket
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon
@@ -361,5 +362,14 @@ theorem Coefficients.MlpSigmoidMuon.nonzero : ∀ θ : ℕ → ℝ, Coefficients
 theorem Coefficients.MlpGeluAdam.nonzero : ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.MlpGeluAdam.certificate.box θ →
     ∀ k ∈ Coefficients.MlpGeluAdam.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=
   (coefficient_certificate_identity_holds _ Coefficients.MlpGeluAdam.checks).2
+
+theorem smooth_readout_bracket_identity_holds : smooth_readout_bracket_identity := by
+  exact ⟨Coefficients.silu_readout_bracket_lower, Coefficients.gelu_readout_bracket_lower⟩
+
+theorem shift_bracket_groundwork_identity_holds : shift_bracket_groundwork_identity := by
+  exact ⟨⟨Coefficients.siluD_neg, fun _ => Coefficients.siluD_ge_half, Coefficients.siluD_le_five_quarters⟩,
+    ⟨Coefficients.geluD_neg, fun _ => Coefficients.geluD_ge_half, Coefficients.geluD_le_five_quarters⟩,
+    fun _ _ _ => Coefficients.gaussianPDFReal_reflect_le,
+    fun _ _ _ => Coefficients.reflected_shift_pair_lower⟩
 
 end TensorEngine

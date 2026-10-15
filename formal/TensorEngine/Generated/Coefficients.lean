@@ -129,4 +129,29 @@ def activation_derivative_sups_identity : Prop :=
     (∀ x : ℝ, |Ops.geluVjp 1 x| ≤ ((5 : ℝ) / 4)) ∧
     (∀ x y : ℝ, |Ops.geluVjp 1 x - Ops.geluVjp 1 y| ≤ ((4 : ℝ) / 5) * |x - y|))
 
+/-- For every real shift coefficient c and all centred Gaussian variances, including zero, the nested expectation of D(s) D(s-c D(s)u) is at least 1/16, for each executed derivative D = siluVjp 1 or geluVjp 1. This is the SGD smooth-readout bracket, not the normalised Adam shift.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): lower bound for the hidden-update readout under executed SiLU or exact GELU; the coefficient certificate reads the generated lower constant. -/
+def smooth_readout_bracket_identity : Prop :=
+  (∀ c : ℝ, ∀ σ τ : NNReal,
+    ((1 : ℝ) / 16) ≤ ∫ p : ℝ × ℝ, Ops.siluVjp 1 p.1 *
+      Ops.siluVjp 1 (p.1 - c * Ops.siluVjp 1 p.1 * p.2)
+      ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)) ∧
+  (∀ c : ℝ, ∀ σ τ : NNReal,
+    ((1 : ℝ) / 16) ≤ ∫ p : ℝ × ℝ, Ops.geluVjp 1 p.1 *
+      Ops.geluVjp 1 (p.1 - c * Ops.geluVjp 1 p.1 * p.2)
+      ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ))
+
+/-- For the executed SiLU and exact GELU derivatives: reflection sends F'(-x) to 1-F'(x), F'(x) is at least 1/2 for x >= 0, and F'(x) is globally at most 5/4. A Gaussian density with nonnegative mean is no smaller at a nonnegative x than at -x (at zero variance both sides vanish). Finally, conditional averages A,C in [1/2,5/4] obey the reflected-pair scalar lower bound. These are pointwise and algebraic facts only: they do not prove an expectation, positivity of the activation bracket, its 1/4 limit, or a coefficient certificate. The intended coefficient assumption is the still-unproved positive bracket E[F'(s) F'(s-cF'(s)u)] > 0 for independent centered Gaussians; it is not enabled.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): intended groundwork for a future positive all-step smooth-readout coefficient; certificate use remains disabled until an iterated-integral theorem connects these pointwise facts to the bracket. -/
+def shift_bracket_groundwork_identity : Prop :=
+  ((∀ x : ℝ, Ops.siluVjp 1 (-x) = 1 - Ops.siluVjp 1 x) ∧
+   (∀ x : ℝ, 0 ≤ x → 1 / 2 ≤ Ops.siluVjp 1 x) ∧
+   (∀ x : ℝ, Ops.siluVjp 1 x ≤ 5 / 4)) ∧
+  ((∀ x : ℝ, Ops.geluVjp 1 (-x) = 1 - Ops.geluVjp 1 x) ∧
+   (∀ x : ℝ, 0 ≤ x → 1 / 2 ≤ Ops.geluVjp 1 x) ∧
+   (∀ x : ℝ, Ops.geluVjp 1 x ≤ 5 / 4)) ∧
+  (∀ a x : ℝ, ∀ v : NNReal, 0 ≤ a → 0 ≤ x → gaussianPDFReal a v (-x) ≤ gaussianPDFReal a v x) ∧
+  (∀ d A C : ℝ, 1 / 2 ≤ d → 1 / 2 ≤ A → 1 / 2 ≤ C → C ≤ 5 / 4 →
+    1 / 8 ≤ d * A + (1 - d) * (1 - C))
+
 end TensorEngine

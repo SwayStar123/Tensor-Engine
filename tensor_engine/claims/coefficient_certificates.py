@@ -67,9 +67,9 @@ regression E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (u = W^T delta), so ms(W G
 (Jensen; equality when the incoherent part vanishes). E[u G] by the source's step and the activation F between:
 identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SGD: the orthant probability 1/4 +
 arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
-increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), and any smooth F (silu, gelu; tanh and
-sigmoid under SGD) as first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how
-small: `smooth_shift_taylor`). Derivations in the comment above
+increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), SiLU / exact GELU under SGD
+(`smooth_readout_bracket`, uniform at every step size), and the remaining smooth cases as first order minus a Taylor
+remainder, positive for a small base lr (the certificate's box says how small: `smooth_shift_taylor`). Derivations in the comment above
 `_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
 certifies their arithmetic.
 
@@ -115,7 +115,7 @@ from ..exponents import Mono
 from ..graph import Graph, Op
 from ..rules import init_coherent
 from . import act_lower
-from .coefficients import ACTIVATION_DERIVATIVE_SUPS
+from .coefficients import ACTIVATION_DERIVATIVE_SUPS, SMOOTH_READOUT_BRACKET
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -1284,7 +1284,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 #     eps / k (b_+ <= F'), E b >= E F'^2 / sup F' - L S2 / 2 (F'^2 <= sup F' F'): so
 #     -E[u G] >= L (k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps) / k, E[F'(s)^2] a Gaussian-moment atom (tanh_d,
 #     sigmoid_d).
-#   * any smooth F (silu, gelu under SGD / Adam; tanh, sigmoid under SGD), bias: G = F(s + d) - F(s), d the shift, Taylor
+#   * SiLU or exact GELU under SGD: Gaussian integration by parts in u gives
+#       -E[u G] = c E[u^2] E[F'(s) F'(s - c F'(s) u)] >= c E[u^2] / 16
+#     (`smooth_readout_bracket`), uniformly for every c and both Gaussian variances, including zero.
+#   * the other smooth cases (and SiLU / GELU under Adam), bias: G = F(s + d) - F(s), d the shift, Taylor
 #     |G - F'(s) d| <= S2 d^2 / 2, so -u G >= -u F'(s) d - |u| S2 d^2 / 2 pointwise, s independent of u:
 #       SGD: d = -c F'(s) u (c = eta k^2): -u F'(s) d = c F'(s)^2 u^2, d^2 = c^2 F'(s)^2 u^2, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2):
 #         -E[u G] >= c E[F'(s)^2] E u^2 (1 - S2 sqrt(2/pi) c sqrt(E u^2))
@@ -1296,7 +1299,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 #     the first-order term (G can have the sign of u where the shifted point crosses a stationary point of F).
 # Lean proves the Gaussian regression (`gaussian_regression`, with an independent variable), the Adam step bounds
 # (`adam_step_lower`, `adam_step_half`) and the relu tail bound (`relu_shift_tail_lower`); the remaining steps (the
-# first-step formulas, the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
+# first-step formulas and the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
 # with the lemmas' Gaussians) are assumptions of the certificate, validated numerically
 # (tests/test_claims_coefficients.py); the Lean kernel certifies the arithmetic (the atoms, the enclosures).
 
@@ -1414,15 +1417,16 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         return
     fn = chain[0] if len(chain) == 1 else None
     smooth = fn in SUP_SECOND and transform == "adam"        # increasing F, Adam: |G| monotone in the step (first order)
-    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not smooth         # any smooth F: first order + Taylor remainder
-    if chain not in ([], ["relu"]) and not (smooth or taylor):
+    bracket = fn in ("silu", "gelu") and transform == "sgd"
+    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not (smooth or bracket)  # remaining smooth F: Taylor remainder
+    if chain not in ([], ["relu"]) and not (smooth or bracket or taylor):
         t.reason = (f"readout {op.output.name} through {'+'.join(chain)}: E[u G] is a two-variable Gaussian integral of "
                     f"the shifted {chain[0]} with no bracketed closed form here: only relu (a Gaussian CDF / orthant "
                     "probability), the smooth activations tanh / sigmoid / silu / gelu (first order and a Taylor "
                     "remainder, small base lr) and the identity are covered")
         return
     if chain and (src.kind != "bias" or pre.law != "gaussian" or pre.ms.x != Mono()
-                  or ((smooth or (taylor and fn not in FLAT_DERIVATIVE)) and not pre.exact)):
+                  or ((smooth or bracket or (taylor and fn not in FLAT_DERIVATIVE)) and not pre.exact)):
         t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
                     "Gaussian input")
         return
@@ -1436,6 +1440,10 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = c * (C(1) if x is None else x.ms) * ms_u                # c ms(x) E u^2
             exact = u.exact and (x is None or x.exact)
+        elif bracket:
+            mean = c * ms_u * Q(lit(SMOOTH_READOUT_BRACKET.value("lower")))
+            exact = False
+            cites = cites + ("gaussian_stein", SMOOTH_READOUT_BRACKET.name)
         elif taylor:
             # -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)): the first-order term -u F'(s) d = c F'(s)^2 u^2
             # for d = -c F'(s) u, minus |u| S2 d^2 / 2 (Taylor), s independent of u, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2)
@@ -1733,7 +1741,7 @@ def boxes_override(overrides: dict | None):
         BOXES.update(saved)
 
 
-def certify_derivation(run, optimizer, gauge, eta_range=(Fraction(1, 10 ** 4), Fraction(1, 4))):
+def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
     """Certify a derivation callable under an optimizer and gauge.
 
     eta_range declares the covered base-lr domain; every side condition must be certified positive on it.
