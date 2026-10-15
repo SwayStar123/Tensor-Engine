@@ -415,8 +415,70 @@ lemma sum_floor_after_rows {n : ℕ} (B : Fin n → Fin n → ℝ) (x : Fin n �
     (fun l k i => hA i l k) j
   convert h using 1 <;> simp only [Finset.sum_comm]
 
-/- Remaining iteration-uniform proof: combine the potential-ratio and sum-floor lemmas with the scaling and
-mass-band lemmas into the post-column invariant, then induct over `sinkhornRounds`. -/
+/-- The state carried between column steps: an explicit positive diagonal scaling, bounds on both
+    potential ratios, and a uniform lower bound on the row masses. -/
+def PostColumnInvariant {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (qx qy m : ℝ) : Prop :=
+  (∀ i, 0 < x i) ∧ (∀ j, 0 < y j) ∧
+  (∀ i j, B i j = x i * A i j * y j) ∧
+  (∀ i k, x i ≤ qx * x k) ∧ (∀ j l, y j ≤ qy * y l) ∧
+  ∀ i, m ≤ ∑ j, B i j
+
+/-- Adding the same nonnegative floor preserves every multiplicative comparison whose factor is at least one. -/
+lemma add_floor_ratio {a b ε ρ : ℝ} (hε : 0 ≤ ε) (hρ : 1 ≤ ρ) (hab : a ≤ ρ * b) :
+    a + ε ≤ ρ * (b + ε) := by
+  nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
+
+/-- A pointwise comparison of two kernel rows survives weighting by a nonnegative right potential. -/
+lemma weighted_row_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (ρ : ℝ)
+    (hy : ∀ j, 0 ≤ y j) (hA : ∀ i k j, A k j ≤ ρ * A i j) :
+    ∀ i k, ∑ j, A k j * y j ≤ ρ * ∑ j, A i j * y j := by
+  intro i k
+  rw [Finset.mul_sum]
+  exact Finset.sum_le_sum fun j _ => by
+    simpa only [mul_assoc] using mul_le_mul_of_nonneg_right (hA i k j) (hy j)
+
+/-- Column-dual of `weighted_row_ratio`. -/
+lemma weighted_col_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (x : Fin n → ℝ) (ρ : ℝ)
+    (hx : ∀ i, 0 ≤ x i) (hA : ∀ i j l, A i l ≤ ρ * A i j) :
+    ∀ j l, ∑ i, x i * A i l ≤ ρ * ∑ i, x i * A i j := by
+  intro j l
+  rw [Finset.mul_sum]
+  exact Finset.sum_le_sum fun i _ => by
+    simpa only [mul_assoc, mul_left_comm] using mul_le_mul_of_nonneg_left (hA i j l) (hx i)
+
+/-- A row/column round preserves the positive diagonal-scaling representation.  The witnesses are
+    the actual updated potentials, rather than potentials reconstructed after the iteration. -/
+lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (ε : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hx : ∀ i, 0 < x i) (hy : ∀ j, 0 < y j)
+    (hε : 0 ≤ ε) (hB : ∀ i j, B i j = x i * A i j * y j) :
+    ∃ (x' y' : Fin n → ℝ), (∀ i, 0 < x' i) ∧ (∀ j, 0 < y' j) ∧
+      ∀ i j, sinkhornCols ε (sinkhornRows ε B) i j = x' i * A i j * y' j := by
+  let r : Fin n → ℝ := fun i => ∑ j, B i j
+  let x' : Fin n → ℝ := fun i => x i / (r i + ε)
+  let C := sinkhornRows ε B
+  let s : Fin n → ℝ := fun j => ∑ i, C i j
+  let y' : Fin n → ℝ := fun j => y j / (s j + ε)
+  have hBpos : ∀ i j, 0 < B i j := fun i j => by
+    rw [hB i j]
+    exact mul_pos (mul_pos (hx i) (hA i j)) (hy j)
+  have hr : ∀ i, 0 < r i := fun i =>
+    Finset.sum_pos (fun j _ => hBpos i j) ⟨i, Finset.mem_univ i⟩
+  have hx' : ∀ i, 0 < x' i := fun i => div_pos (hx i) (add_pos_of_pos_of_nonneg (hr i) hε)
+  have hC : ∀ i j, C i j = x' i * A i j * y j := by
+    simpa only [C, x', r] using scaling_rows ε A x y B hB
+  have hCpos : ∀ i j, 0 < C i j := fun i j => by
+    rw [hC i j]
+    exact mul_pos (mul_pos (hx' i) (hA i j)) (hy j)
+  have hs : ∀ j, 0 < s j := fun j =>
+    Finset.sum_pos (fun i _ => hCpos i j) ⟨j, Finset.mem_univ j⟩
+  have hy' : ∀ j, 0 < y' j := fun j => div_pos (hy j) (add_pos_of_pos_of_nonneg (hs j) hε)
+  refine ⟨x', y', hx', hy', ?_⟩
+  simpa only [y', s] using scaling_cols ε A x' y C hC
+
+/- Remaining iteration-uniform proof: establish the numeric fields of `PostColumnInvariant` after
+the initial column step, show that `row_col_scaling`'s witnesses satisfy the same fields using
+`row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
@@ -728,3 +790,7 @@ end TensorEngine
 #print axioms TensorEngine.col_ratio
 #print axioms TensorEngine.sum_floor_after_cols
 #print axioms TensorEngine.sum_floor_after_rows
+#print axioms TensorEngine.add_floor_ratio
+#print axioms TensorEngine.weighted_row_ratio
+#print axioms TensorEngine.weighted_col_ratio
+#print axioms TensorEngine.row_col_scaling
