@@ -1607,24 +1607,10 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None):
-    """Learning-rate, multiplier and gradient rules that are not a single power law.
+    """Return coupled envelopes, their certification notes, and product rules left unchecked.
 
-    The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
-    w), is concave and piecewise linear: V(w) = min over pieces of (piece . w). Solving each axis
-    alone gives the product of single-axis rules, which is exact only if one piece binds everywhere.
-    Axes couple if growing a pair together (inits, and multipliers restricted to some axes, held at
-    their per-axis solutions) differs from the sum. For each group of coupled axes, sample
-    directions, read each piece's slope off finite differences of V (exact inside a piece; a sample
-    whose forward and backward differences disagree sits on a kink and is skipped), keep the pieces
-    needed to reproduce every sample, and report the rule as an Envelope min(...). E.g. a quantity
-    feeding two residual stacks, or Adam's update coherence min(sqrt(P_eff)/n, n^-1/2).
-
-    Gradients are not sampled: `derive` evaluates the graph exactly at the returned rules (`_at_returned_rules`); each
-    ray solve records its gradients at the certified point, against which `_verify_sampled_rules` checks them.
-
-    Completed regional atlases are exact for their encoded fixed-support component family. If pin support changes or
-    the deterministic work budget is exhausted, sampled rays are used and labelled accordingly. Returns the envelopes,
-    their certification notes, and variables whose coupling fell back to the per-axis product."""
+    Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
+    sampling boundary that was checked before they are returned."""
     envelopes, sampled, unchecked = {}, {}, []
     candidates = [v for v in order if v.kind in ("mu", "alpha")]
 
@@ -1695,10 +1681,9 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         components.setdefault(root(ax), []).append(ax)
 
     h = PIECE_STEP
-    found_in: dict[Var, list] = {}     # per variable: (component axes, kind, pieces) where it is coupled
-    certified: dict[Var, list[tuple[list[str], Envelope | Mono]]] = {}
+    component_maps: dict[Var, list[tuple[list[str], Envelope | Mono, str]]] = {}
     for comp in (c for c in components.values() if len(c) > 1):
-        budget_reason = None
+        fallback_reason = None
         index = {variable: i for i, variable in enumerate(variables)}
 
         def parametric_row(expr):
@@ -1730,12 +1715,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         )
         atlas = None
         if not support_is_linear:
-            budget_reason = "pin support or value changes on a component face"
+            fallback_reason = "sampled after pin support or value changes on a component face"
         try:
             if support_is_linear:
                 atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
         except WorkBudgetExceeded as error:
-            budget_reason = str(error)
+            fallback_reason = f"sampled-on-budget: {error}"
         if atlas is not None:
             problems = verify_atlas(family, atlas)
             if problems:
@@ -1743,14 +1728,13 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             try:
                 rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
             except ValueError as error:
-                budget_reason = f"no continuous regional map: {error}"
+                fallback_reason = f"sampled after unrepresentable regional map: {error}"
             else:
                 for v in candidates:
                     rendered = rendered_maps[v]
                     component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
                     if not (rendered.le(component_product) and component_product.le(rendered)):
-                        rest = Mono.from_dict({axis: value for axis, value in values[v].items() if axis not in comp})
-                        certified.setdefault(v, []).append((comp, rendered + rest))
+                        component_maps.setdefault(v, []).append((comp, rendered, "certified fixed-support atlas"))
                 continue
 
         pieces = {v: set() for v in candidates}
@@ -1796,45 +1780,39 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             if env is None:
                 unchecked.append(f"{v}: {', '.join(comp)} coupled but pieces not identified; {PRODUCT_KEPT}")
                 continue
-            found_in.setdefault(v, []).append((comp, *env))
+            kind, binding = env
+            component = mono_min(Mono.from_dict(dict(zip(comp, piece))) for piece in binding)
+            if kind == "max":
+                component = mono_max(Mono.from_dict(dict(zip(comp, piece))) for piece in binding)
+            component_maps.setdefault(v, []).append(
+                (comp, component, fallback_reason or "sampled after atlas exploration fallback"))
 
     # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
     # a multiplier's rule along one group of axes and an update's width x positions rule): if the groups add
     # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
     # grow all the groups' axes together.
-    for v, found in found_in.items():
-        kinds = {kind for _, kind, _ in found}
-        comp = [ax for c, _, _ in found for ax in c]
-        combos = [()]
-        for c, _, binding in found:
-            combos = [prev + piece for prev in combos for piece in binding]
-        if len(kinds) > 1:
-            unchecked.append(f"{v}: min and max rules in different axis groups; {PRODUCT_KEPT}")
-            continue
-        (kind,) = kinds
+    for v, found in component_maps.items():
+        comp = [axis for component, _, _ in found for axis in component]
+        rest = Mono.from_dict({axis: value for axis, value in values[v].items() if axis not in comp})
+        envelope = rest
+        for _, component, _ in found:
+            envelope += component
         if len(found) > 1:
             solved = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)}) for ray in _rays(len(comp), (1, 2))}
             if None in solved.values():
                 unchecked.append(f"{v}: coupled in axis groups whose joint rays have no stable point with the inits "
                                  f"held; {PRODUCT_KEPT}")
                 continue
-            if _envelope(set(combos), {ray: x[v] for ray, x in solved.items()}) is None:
+            if any(envelope.at(dict(zip(comp, ray))) != solution[v] for ray, solution in solved.items()):
                 unchecked.append(f"{v}: coupled in axis groups that do not add up; {PRODUCT_KEPT}")
                 continue
-        rest = {ax: x for ax, x in values[v].items() if ax not in comp}
-        terms = tuple(Mono.from_dict({**rest, **dict(zip(comp, piece))}) for piece in sorted(set(combos)))
-        envelope = mono_min(terms) if kind == "min" else mono_max(terms)
         envelopes[(v.kind, v.owner)] = envelope
-        sampled[str(v)] = (f"{kind} of {len(terms)} power laws in ({', '.join(comp)}), sampled (certificate-checked "
-                           f"on the samples, sampled-on-budget): {envelope}"
-                           + (f"; {budget_reason}" if budget_reason else ""))
-    for v, entries in certified.items():
-        if len(entries) != 1:
-            unchecked.append(f"{v}: exact component maps have unverified cross-component composition; {PRODUCT_KEPT}")
-            continue
-        comp, envelope = entries[0]
-        envelopes[(v.kind, v.owner)] = envelope
-        sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}): {envelope}"
+        provenance = "; ".join(f"({', '.join(component)}): {reason}" for component, _, reason in found)
+        if len(found) == 1 and found[0][2] == "certified fixed-support atlas":
+            sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}): {envelope}"
+        else:
+            sampled[str(v)] = (f"composed rule in ({', '.join(comp)}), certificate-checked on the samples: "
+                               f"{envelope}; {provenance}")
     return envelopes, sampled, unchecked
 
 

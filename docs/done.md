@@ -1,6 +1,8 @@
 # Done
 
-- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
+  disjunctive regions with exact lexicographic comparisons. Exact and sampled components compose per variable; sampled
+  diagnostics distinguish budget, support, and representation fallbacks.
 
 - **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
   returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids

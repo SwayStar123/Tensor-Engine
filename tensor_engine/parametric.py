@@ -217,7 +217,7 @@ class AtlasLeaf:
 
 @dataclass(frozen=True)
 class AtlasEmpty:
-    """A split-tree leaf whose path is exactly infeasible."""
+    pass  # A split-tree leaf whose path is exactly infeasible.
 
 
 @dataclass(frozen=True)
@@ -298,6 +298,49 @@ def _certificate_stage_values(certificate: FamilyCertificate) -> tuple[Affine, .
     if isinstance(certificate, DisjunctiveCertificate):
         return _certificate_stage_values(certificate.certificate)
     return None
+
+
+def _certificate_outcome(certificate: FamilyCertificate):
+    """Return infeasible, finite, or unbounded with its exact finite prefix."""
+    if isinstance(certificate, DisjunctiveCertificate):
+        return _certificate_outcome(certificate.certificate)
+    if isinstance(certificate, InfeasibleCertificate):
+        return "infeasible", ()
+    if isinstance(certificate, UnboundedCertificate):
+        return "unbounded", certificate.stage_values
+    return "finite", certificate.stage_values
+
+
+def _family_structure_problems(family: ParametricFamily) -> list[str]:
+    """Validate every row and pin before a certificate can index its primal."""
+    k = len(family.parameters)
+    problems = []
+
+    def check(rows, pins, where, inherited_pins):
+        if any(variable < 0 or variable >= len(family.names)
+               for row in rows for variable in row.form):
+            problems.append(f"{where}row refers to an absent variable")
+        if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in pins):
+            problems.append(f"{where}pin refers to an absent variable")
+        forms = [row.bound for row in rows] + [pin.value for pin in pins]
+        if any(isinstance(form, tuple) and len(form[1]) != k for form in forms):
+            problems.append(f"{where}affine form has the wrong parameter dimension")
+        variables = [pin.variable for pin in pins]
+        if len(set(variables)) != len(variables) or any(v in inherited_pins for v in variables):
+            problems.append(f"{where}family pins a variable more than once")
+
+    base_pins = {pin.variable for pin in family.pins}
+    check(family.rows, family.pins, "", set())
+    prior_groups: set[int] = set()
+    for group_index, group in enumerate(family.disjunctions):
+        group_pins: set[int] = set()
+        for branch_index, branch in enumerate(group):
+            check(branch.rows, branch.pins,
+                  f"disjunction {group_index} branch {branch_index}: ",
+                  base_pins | prior_groups)
+            group_pins.update(pin.variable for pin in branch.pins)
+        prior_groups.update(group_pins)
+    return problems
 
 
 def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
@@ -433,36 +476,28 @@ def _verify_enumerated_disjunction(
     winner = replace(certificate.certificate, region=certificate.region)
     problems.extend("winner: " + item for item in _verify_status(winner_family, winner))
 
-    def outcome(item):
-        if isinstance(item, InfeasibleCertificate):
-            return None
-        if isinstance(item, UnboundedCertificate):
-            return (*item.stage_values, "unbounded")
-        values = _certificate_stage_values(item)
-        return tuple(values) if values is not None else None
-
     def can_beat(ours, theirs):
-        if theirs is None:
+        ours_status, ours_values = ours
+        theirs_status, theirs_values = theirs
+        if theirs_status == "infeasible":
             return False
-        if ours is None:
+        if ours_status == "infeasible":
             return True
         equalities = []
         assumptions = _region_inequalities(certificate.region)
-        for ours_value, theirs_value in zip(ours, theirs):
-            if ours_value == "unbounded" and theirs_value == "unbounded":
-                return False
-            if theirs_value == "unbounded":
-                return _strict_feasible(assumptions + equalities)
-            if ours_value == "unbounded":
-                return False
+        for ours_value, theirs_value in zip(ours_values, theirs_values):
             difference = _affine_add(ours_value, _affine_scale(-1, theirs_value))
             if _strict_feasible(assumptions + equalities
                                 + [(difference[1], -difference[0], True)]):
                 return True
             equalities.extend(((difference[1], -difference[0], False),
                                (tuple(-x for x in difference[1]), difference[0], False)))
-        return len(theirs) > len(ours) and theirs[len(ours)] == "unbounded" \
-            and _strict_feasible(assumptions + equalities)
+        theirs_ends_first = len(theirs_values) < len(ours_values)
+        same_stage_against_finite = (len(theirs_values) == len(ours_values)
+                                     and ours_status == "finite")
+        return (theirs_status == "unbounded"
+                and (theirs_ends_first or same_stage_against_finite)
+                and _strict_feasible(assumptions + equalities))
 
     losing_index = 0
     for branch in range(len(family.disjunctions[0])):
@@ -473,13 +508,13 @@ def _verify_enumerated_disjunction(
         branch_family = _branch_family(family, branch)
         narrowed = replace(other, region=certificate.region)
         problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
-        ours_values = outcome(certificate.certificate)
-        their_values = outcome(other)
+        ours_values = _certificate_outcome(certificate.certificate)
+        their_values = _certificate_outcome(other)
         if can_beat(ours_values, their_values):
             detail = ("unbounded branch can beat the winner"
-                      if isinstance(other, UnboundedCertificate)
+                      if their_values[0] == "unbounded"
                       else "feasible branch beats the infeasible winner"
-                      if isinstance(certificate.certificate, InfeasibleCertificate)
+                      if ours_values[0] == "infeasible"
                       else "bound can beat the winner")
             problems.append(f"branch {branch}: {detail}")
     return problems
@@ -623,7 +658,9 @@ def verify_atlas(family: ParametricFamily,
                  atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
     """Verify regional identities and exact coverage of the nonnegative orthant."""
     certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
-    problems: list[str] = []
+    problems: list[str] = _family_structure_problems(family)
+    if problems:
+        return problems
     for index, certificate in enumerate(certificates):
         checked_family = family
         if _has_symbolic_bounds(family):
@@ -1023,13 +1060,11 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
         selected = [next(c for c in atlas.regions if _point_in_region(c.region, point))
                     for atlas in branch_atlases]
         def outcome(item):
-            if isinstance(item, InfeasibleCertificate):
+            status, values = _certificate_outcome(item)
+            if status == "infeasible":
                 return (0,)
-            if isinstance(item, UnboundedCertificate):
-                prefix = tuple(_at(value, point) for value in item.stage_values)
-                return (1, *prefix, float("inf"))
-            values = _certificate_stage_values(item)
-            return (1, *(tuple(_at(value, point) for value in values) if values is not None else ()))
+            prefix = tuple(_at(value, point) for value in values)
+            return (1, *prefix, float("inf")) if status == "unbounded" else (1, *prefix)
 
         winner_branch, winner = max(enumerate(selected), key=lambda pair: outcome(pair[1]))
         losing = tuple(item for branch, item in enumerate(selected) if branch != winner_branch)

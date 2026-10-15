@@ -336,6 +336,46 @@ def test_disjunctive_winner_cannot_hide_unbounded_or_feasible_branch():
                for problem in verify_atlas(bounded_family, replace(bounded_atlas, regions=(broken,))))
 
 
+def test_nested_disjunction_preserves_an_unbounded_outcome():
+    from tensor_engine.parametric import DisjunctiveCertificate, UnboundedCertificate
+
+    family = ParametricFamily(
+        ("x",), (), (), (), (0,),
+        ((ParametricBranch(),
+          ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0)),))),
+         (ParametricBranch(),)),
+    )
+    atlas = explore(family)
+    outer = atlas.regions[0]
+    assert isinstance(outer, DisjunctiveCertificate)
+    assert isinstance(outer.certificate, DisjunctiveCertificate)
+    assert isinstance(outer.certificate.certificate, UnboundedCertificate)
+    assert verify_atlas(family, atlas) == []
+
+    bounded = outer.losing[0]
+    broken = replace(outer, winner=1, certificate=bounded,
+                     losing=(outer.certificate,))
+    problems = verify_atlas(family, replace(atlas, regions=(broken,)))
+    assert any("unbounded branch can beat the winner" in problem for problem in problems)
+
+
+@pytest.mark.parametrize(
+    ("branch", "message"),
+    ((ParametricBranch(rows=(ParametricRow({1: Fraction(1)}, affine(0)),)),
+      "row refers to an absent variable"),
+     (ParametricBranch(pins=(ParametricPin(1, affine(0)),)),
+      "pin refers to an absent variable")),
+)
+def test_malformed_disjunctive_branch_is_reported(branch, message):
+    family = ParametricFamily(
+        ("x",), (), (ParametricRow({0: Fraction(1)}, affine(0)),), (), (0,),
+        ((branch, ParametricBranch()),),
+    )
+    valid_family = replace(family, disjunctions=((ParametricBranch(), ParametricBranch()),))
+    atlas = explore(valid_family)
+    assert any(message in problem for problem in verify_atlas(family, atlas))
+
+
 def test_disjunctive_comparison_continues_after_identical_regional_stage():
     from tensor_engine.parametric import DisjunctiveCertificate
 

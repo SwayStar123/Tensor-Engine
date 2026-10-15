@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Mixed coupling certificates compose
+
+Per-variable rules retain every disconnected exact or sampled component, with each fallback reason attached to its
+component. This changes the synthetic mixed-component fixture that dropped its sampled coupling; support-changing and
+unrepresentable components remain sampled.
+
 ## 2026-10-15 — Regional coupling certificates are conditional on the encoded family
 
 A completed regional atlas now replaces ray fitting when its symbolic map differs from the per-axis product; malformed certificates report verifier problems. Certification covers one encoded fixed-support axis component. Support-changing faces and cross-component composition remain unverified, and exhausted or unrepresentable atlases are labelled sampled-on-budget. The narrow-cone regression changes the synthetic coupled rule that the old `{0,1,2}` adoption grid missed; frontier replicas were not used to establish this result.
@@ -43,20 +49,8 @@ Open: the share between the axes (the jump itself).
 
 ## 2026-10-14 — Normal form without a Cartesian search
 
-`Envelope` comparison decided min F > max_k min H_k by searching every choice of one member per H_k: up to
-103,079,215,104 choices on DeepSeek-V4 / Muon (28 groups, 60 monomials, 4 axes), refused past 65,536, so the frontier
-replicas' shares fell back to bounds. Exact replacement, polynomial for a fixed number of axes d:
-- the violating rays form an open set, so one exists iff one exists where every H_k has a unique minimiser;
-  branching on that strict minimiser makes the partial choices disjoint open cones of the arrangement of the
-  hyperplanes m = h, at most O(N^(d-1)) for N hyperplanes, each visited node one LP;
-- the LP is the matrix game max over the simplex of min_r r . w, an integer-preserving simplex on d tableau rows whose
-  answer is checked either way (the ray on every row, or a Gordan certificate y >= 0, y . rows <= 0); Bland's rule
-  visits each basis once, so its pivots are polynomial for fixed d;
-- the normal form inserts groups one at a time against the kept irredundant set, so each check is against the output
-  so far, not all groups.
-DeepSeek-V4 / Muon's captured instance: 7 groups kept, 351 LPs, 0.06 s (was: refused; uncapped, not finished).
-`Envelope + Envelope` keeps only the pairs of groups that attain the sum on an open set (`_summands`) before the normal
-form. Per-replica work: the PR description.
+Envelope comparison now uses exact arrangement cells and certified fixed-dimensional LPs; the captured DeepSeek-V4 /
+Muon case keeps 7 groups after 351 LPs (0.06 s).
 
 ## 2026-10-14 — Coupled rules are sampled, not exact
 

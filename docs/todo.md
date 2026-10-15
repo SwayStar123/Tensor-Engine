@@ -531,7 +531,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Joint rules use verified regional atlases for encoded fixed-support component families; other cases retain a certificate-checked sampled-on-budget rule. Open: support-stratified pinning, cross-component composition, DeepSeek-scale exploration, and Lean regional coverage.
+       Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
+       sampled components. Open: support-stratified pinning, DeepSeek-scale exploration, and Lean regional coverage.
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not

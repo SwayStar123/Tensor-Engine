@@ -221,6 +221,44 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
     assert set(envelope.terms) == expected
 
 
+def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
+    """An exact component must not overwrite a sampled coupling of the same variable."""
+    from types import SimpleNamespace
+
+    axes = ["a", "b", "c", "d"]
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        rate = lambda axis: weights.get(axis, F(0))
+        return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
+
+    def explore(family, max_regions=None):
+        if family.parameters == ("c", "d"):
+            raise solve.WorkBudgetExceeded("forced component budget")
+        return object()
+
+    def atlas_envelope(family, atlas, index):
+        assert family.parameters == ("a", "b")
+        return solve.mono_min((Mono.of(a=1), Mono.of(b=1)))
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", explore)
+    monkeypatch.setattr(solve, "verify_atlas", lambda family, atlas: [])
+    monkeypatch.setattr(solve, "atlas_envelope", atlas_envelope)
+    envelopes, labels, unchecked = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], axes,
+        {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
+    assert "(a, b): certified fixed-support atlas" in labels[str(variable)]
+    assert "(c, d): sampled-on-budget:" in labels[str(variable)]
+    assert "forced component budget" in labels[str(variable)]
+    assert unchecked == []
+
+
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
     from types import SimpleNamespace
 
