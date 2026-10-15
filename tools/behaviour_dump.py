@@ -209,6 +209,8 @@ def freeze_rules() -> None:
                     continue
                 frozen[key] = {
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
+                    "numeric_scales": [[op, attribute, _mono_json(scale), reason]
+                                       for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
                     "rules": {n: {"shape": r.shape, "plain_step": r.plain_step,
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
@@ -231,7 +233,9 @@ def _load_frozen():
             continue
         rules = {n: Rule(n, r["shape"], plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
                  for n, r in entry["rules"].items()}
-        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()}), rules)
+        scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
+        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
+                                    numeric_scales=scales), rules)
     return out
 
 
