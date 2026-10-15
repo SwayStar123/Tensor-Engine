@@ -1,10 +1,10 @@
 # Done
-- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 36 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 37 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
-  and position_mean / spatial_pool / spatial_transform enter the Lean model. The language's exact minimum now carries
-  the norm's symbolic relative-or-saturated change into the solver. Derivation golden unchanged; differential test passes.
-  Soundness once for the language (`LangSound.lean`), with `GenFwdHyp` for every activation and every identity rule.
+  and position_mean / spatial_pool / spatial_transform enter the Lean model. `Minimum` has one conservative monomial
+  semantics in Python and Lean; its symbolic affine LP rows and disjunction remain Python-only and outside `LangSound`.
+  `LangSound.lean` covers its monomial semantics, with `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
 
 - **Lean incremental rebuilds (2026-10-14, P0.12).** Modules import exactly what their declarations use

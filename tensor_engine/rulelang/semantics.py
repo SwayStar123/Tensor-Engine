@@ -149,6 +149,8 @@ def evaluate(node: Expr, env) -> list:
     if isinstance(node, Minimum):
         a = _one(evaluate(node.a, env), "minimum")
         b = _one(evaluate(node.b, env), "minimum")
+        if isinstance(a, Mono) and isinstance(b, Mono):
+            return [a if a.le(b) else b]
         return [env.ctx.minimum(env.op, a, b)]
     if isinstance(node, Else):
         return evaluate(node.a, env) or evaluate(node.b, env)

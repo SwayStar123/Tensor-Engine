@@ -1,13 +1,5 @@
-"""The rule language: a primitive's exponent rules written once, as data, run in Python (`semantics`) and emitted to
-Lean (`lean`, `python -m tensor_engine.rulelang --write` generates `formal/TensorEngine/Rules/Gen.lean`).
-
-A rule is an expression whose value is a list of exponents, the terms whose max is the scale (tropical arithmetic:
-`Sum` adds every combination of its operands' terms, `Cat` concatenates). An absent quantity (no change in this channel,
-no random part) is the empty list, so `rules._sum`'s and `_keep`'s None handling is the algebra itself. Effects
-(`Require`, `Emit`) run in evaluation order, as the rules' `ctx` calls did. A negative coefficient or subtraction needs
-a single term (a max does not commute with negation): the evaluator checks it. What a rule reads from its op, parameter,
-context and assumptions is a fixed vocabulary (`vocabulary`).
-"""
+"""Primitive exponent rules shared by the Python evaluator and generated Lean model; absent quantities are empty term
+lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -59,14 +51,14 @@ class Sum(Expr):
 @dataclass(frozen=True, eq=False)
 class Sub(Expr):
     a: Expr
-    b: Expr                     # one term
+    b: Expr                     # one term: negation does not commute with a max
 
 
 @dataclass(frozen=True, eq=False)
 class Scale(Expr):
     claim: str                  # e's terms times a claim's named constant (`Claim.value`)
     constant: str
-    e: Expr
+    e: Expr                     # one term when the coefficient is negative
 
 
 @dataclass(frozen=True, eq=False)
@@ -85,7 +77,7 @@ class MaxOf(Expr):
 @dataclass(frozen=True, eq=False)
 class Minimum(Expr):
     a: Expr
-    b: Expr                     # one term each; exact minimum through the rule context
+    b: Expr                     # one term each; an ordered Mono operand, or an exact symbolic minimum in Python
 
 
 @dataclass(frozen=True, eq=False)

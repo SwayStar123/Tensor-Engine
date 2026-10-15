@@ -7,6 +7,7 @@ import re
 import pytest
 
 from tensor_engine import Mono, rules
+from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Affine, Var as LPVar
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
                                     Minimum, Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
@@ -59,6 +60,12 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
     """A kind whose primitive runs its rule set for a direction has neither a Python method nor a Lean branch of its own
     for it: the generated rule is the only one."""
     from tensor_engine.primitives import PRIMITIVES, Primitive
+    if direction == "forward":
+        root = TARGET.parents[3]
+        ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
+        count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
+        for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md"):
+            assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
     # the kinds the hand-written rule names (an `nth` / `need` message and a claim input's name are not kinds)
     body = re.sub(r'\b(?:nth|need)\b[^"\n]*"[^"]*"|\("[^"]*",', "", _model_function(LEAN_RULES[direction]))
     assert set(dispatch()[direction]) == PORTED[direction]
@@ -224,13 +231,25 @@ def test_the_norm_delta_reads_the_solvers_symbolic_change_in_each_arm():
 
         def exact(self, op, x):
             return self._exact
-        def minimum(self, op, left, right):
-            self.calls.append(("minimum", left, right))
-            return right
     rs = Norm().rule_set
     assert rule_delta(rs, op, [W], [dx], None, Exact(Mono())) == [dx]          # gain 1 + dx - 1
-    ctx = Exact(W)
-    assert rule_delta(rs, op, [W], [dx], None, ctx) == [Mono()]
-    assert ctx.calls == [("minimum", dx - W, Mono())]
     assert rule_delta(rs, op, [W], [L], None, Exact(W)) == [Mono()]            # Mono: min(L - W, 1) is not ordered
     assert rule_delta(rs, op, [W], [W * -1], None, Exact(W)) == [W * -2]       # Mono: ordered, the relative change
+
+    from tensor_engine import solve
+    from tensor_engine.graph import Graph
+    graph = Graph()
+    x = graph.input("x", graph.dim("model", width=1))
+    real_op = graph.norm(x, "norm", gain=False).producer
+    ctx = solve._LPContext(Assumptions(), {}, exact={x: W})
+    ctx.channel = rules.Channel.SHARED
+    result = rule_delta(rs, real_op, [W], [dx], None, ctx)
+    assert len(result) == 1
+    minimum = result[0]
+    why = "saturated change of norm"
+    assert ctx.rows == [(minimum - (dx - W), why), (minimum - Mono(), why)]
+    assert ctx.disjunctions == [solve.Desideratum(
+        "stability", (dx - W - minimum, Mono() - minimum), why)]
+    snapshot = (list(ctx.rows), list(ctx.disjunctions))
+    assert rule_delta(rs, real_op, [W], [dx], None, ctx) == [minimum]
+    assert (ctx.rows, ctx.disjunctions) == snapshot

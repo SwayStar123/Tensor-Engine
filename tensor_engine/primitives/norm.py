@@ -48,8 +48,7 @@ class Norm(Primitive):
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
         delta=Let("exact", Var("exact"), Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING,
-               If(IsMono(DX), Let("relative", Sub(Sum(Ref("gain"), DX), Ref("exact")),
-                                  If(Le(Ref("relative"), Ref("gain")), Ref("relative"), Ref("gain"))),
+               If(IsMono(DX), Minimum(Sub(Sum(Ref("gain"), DX), Ref("exact")), Ref("gain")),
                   If(IsOne(Ref("exact")), Sum(Ref("gain"), DX),
                      Minimum(Sum(Ref("gain"), DX, Sub(ONE_, Ref("exact"))), Ref("gain"))))),
             If(HAS_GAIN, Var("mu"), NOTHING)))),

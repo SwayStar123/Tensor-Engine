@@ -209,7 +209,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ys ← eval env b
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
-  | .minimum a b => do return [(← oneTerm (← eval env a)).min (← oneTerm (← eval env b))]
+  | .minimum a b => do
+    let x ← oneTerm (← eval env a)
+    let y ← oneTerm (← eval env b)
+    return [if x.le y then x else y]
   | .orElse a b => do
     let xs ← eval env a
     if xs.isEmpty then eval env b else pure xs

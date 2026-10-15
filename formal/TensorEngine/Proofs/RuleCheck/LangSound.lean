@@ -92,10 +92,9 @@ inductive Reads (A : Finset String) (r : String → ℝ) : Env → Expr → (ℝ
       Reads A r env (.letE name value body) q
   | need {env : Env} {e : Expr} {what : String} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.need e what) q
   | maxOf {env : Env} {e : Expr} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.maxOf e) q
-  /-- A minimum needs its own real inequality: unlike a maximum, componentwise minimum does not preserve a bound. -/
+  /-- The selected operand bounds `q`; when the operands cross, evaluation conservatively selects the second. -/
   | minimum {env : Env} {a b : Expr} {q : ℝ → ℝ}
-      (h : ∀ s ts s', (eval env (.minimum a b)).run s = .ok (ts, s') → ChecksHold s' → UpperSum A r q ts) :
-      Reads A r env (.minimum a b) q
+      (ha : Reads A r env a q) (hb : Reads A r env b q) : Reads A r env (.minimum a b) q
 
 /-! ### Reading a run -/
 
@@ -416,7 +415,20 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h2)
     exact upperSum_maxList hr (ih s ts0 s1 h1 hcs)
-  | minimum h => intro s ts s' hrun hcs; exact h s ts s' hrun hcs
+  | @minimum env a b q ha hb iha ihb => by
+    intro s ts s' hrun hcs
+    simp only [eval] at hrun
+    obtain ⟨ta, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
+    obtain ⟨x, s2, h3, h4⟩ := run_bind_ok' _ _ _ _ _ h2
+    obtain ⟨tb, s3, h5, h6⟩ := run_bind_ok' _ _ _ _ _ h4
+    obtain ⟨y, s4, h7, h8⟩ := run_bind_ok' _ _ _ _ _ h6
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h8)
+    by_cases hxy : x.le y = true
+    · simp only [hxy, ite_true]
+      exact iha s ta s1 h1 (checksHold_of_kr (kr_oneTerm ta) h3
+        (checksHold_of_kr (kr_eval env b) h5 (checksHold_of_kr (kr_oneTerm tb) h7 hcs)))
+    · simp only [hxy, ite_false]
+      exact ihb s2 tb s3 h5 (checksHold_of_kr (kr_oneTerm tb) h7 hcs)
 
 /-- A forward op whose primitive's forward rule is generated, with a weight that has no pretrained grown part, and
     whose output's quantity is read by that rule from any input scales its inputs' quantities have. -/
