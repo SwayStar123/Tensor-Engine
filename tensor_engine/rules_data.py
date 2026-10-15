@@ -17,7 +17,7 @@ from .sde import CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -288,6 +288,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
+                "memory_class": rule.memory_class,
+                "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
@@ -387,7 +389,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
-        for field in ("biased_drift", "augmented_state"):
+        for field in ("biased_drift", "augmented_state", "memory_class", "response_source"):
             if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
                 raise ValueError(f"{name}.{field}: expected a string or null")
         if corrector is not None:
@@ -401,6 +403,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             corrector_status=corrector,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
+                            memory_class=diagnostics["memory_class"],
+                            response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS

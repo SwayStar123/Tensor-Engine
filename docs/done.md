@@ -716,3 +716,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
+- **P0.10.6 two-moment batch / duration rule (2026-10-15).** One claim-driven rule derives schedules from stated
+  training scales and resolved transform/manifold data; its prospective validation remains open in the todo.

@@ -311,27 +311,27 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
 
 ## Open
 
-- The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
-  above); transforms normalised after their momentum filter (Muon, Lion, sign) declare fixed or horizon memory
-  (`POST_FILTER_NORMALISATION_MEMORY`), so their batch / duration factors need each transform's own stationary
-  averaged response and integrated covariance. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
-  alternative needing only the weak force.
+- The engine derives one rule from each parameter update's resolved transform and manifold data. Adam is slow by
+  default; hybrid memory (β1 fixed, 1 − β2 ∝ B/D) is conditional on its stated joint limit in every regime.
+  Fixed-memory Muon, Lion and sign remain underived unless the transform declares a centred response or the user
+  states stationary mean-response and integrated-covariance scalings.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
 
 ## Follow-up: memory class and output scale
 
 The clock rule is per parameter group and includes a declared transform memory class. **Slow** memory scales both
-`1 - beta1` and `1 - beta2` as `B/D`. **Hybrid** memory fixes beta1 and scales only `1 - beta2`; in the weak-force
-regime Theorem 5 gives lr and coupled decay proportional to `sqrt(B/D)` and epsilon proportional to `B^-1/2` from
-the force and covariance alone. **Fixed** memory fixes both betas. Its same weak-force factors additionally assume a
-stationary update offset of `O(sqrt(B/D))`, or `o(sqrt(B/D))` for the centred limit, together with nonzero
+`1 - beta1` and `1 - beta2` as `B/D`. **Hybrid** memory fixes beta1 and scales only `1 - beta2`; its two-moment rule
+applies in every derived regime conditional on the stated joint limit. **Fixed** memory fixes both betas. Its factors
+assume a stationary update offset of `O(sqrt(B/D))`, or `o(sqrt(B/D))` for the centred limit, together with nonzero
 susceptibility and an integrated covariance; non-weak-force factors are undetermined unless that response is supplied.
 For a scalar sign or Lion response, a distribution-free sufficient condition for bias at most `eps_bias` is
 `2 rho3 tau_w sqrt(D) / B <= eps_bias`, where `rho3` is the standardised third absolute moment and
 `tau_w = S3 / S2^(3/2)` is computed from the transform's actual momentum-filter weights. Muon's filter is its
 Nesterov input, and Lion's two coefficients do not reduce to a plain EMA. Matrix-valued Muon additionally requires
-control of joint third cumulants. These are stated conditions, not quantities inferred from training data.
+control of joint third cumulants. These are stated conditions, not quantities inferred from training data. The scalar
+inequality is checked only where executed betas and both `rho3` and `eps_bias` are available; otherwise it is reported
+as unchecked.
 
 For slow memory, each transform declares its output homogeneity `u_D` in the moment scales and the rule is
 `lr = c h / u_D`, `weight_decay = l u_D`: an EMA has `u_D = a`, Adam has `u_D = a/b`, and a slow polar/sign transform

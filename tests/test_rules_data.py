@@ -110,7 +110,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),
     (Chain(Elementwise(memory_class="fixed")), TrainingScale(stationary_response="undetermined"),
-     "fixed-beta stationary response centring is undetermined"),
+     "transform Elementwise(power=1, damped=True, memory_class='fixed') fixed-beta stationary response is explicitly undetermined"),
 ])
 def test_other_undetermined_regimes_survive_public_export(optimizer, training, reason):
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -151,7 +151,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 8
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

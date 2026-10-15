@@ -1,52 +1,45 @@
-"""Batch and duration exponents from a transform's response and memory assumptions (multiplying width / depth rules)."""
+"""Batch and duration exponents derived from training scales and transform data."""
 from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass, field
-from fractions import Fraction
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, POST_FILTER_NORMALISATION_MEMORY
-from .claims import (ANYTIME_RULE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
-                     SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
+from .calculus import MemoryClass, Transform, TransformRuleData
+from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON, SDE_LEARNING_RATE, SDE_MOMENT_CANDIDATE,
+                     SDE_STEPS, SDE_TRANSFORM_RESPONSE, SDE_WEIGHT_DECAY)
 from .exponents import Mono
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
+H = B - D
 
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
     "relaxation clocks and decay are fixed in normalised time.",
 )
-
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
-    "At each scale the transform has a stationary averaged response and integrated covariance under its fixed "
-    "memory recurrence.",
+    "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
 )
-
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter relaxation clock scales with the training horizon and its state converges jointly with the parameters.",
 )
-
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
-    "The running-second-moment transform's stationary averaged response is centred at zero force and has finite, "
-    "nonzero linear susceptibility there.",
+    "The declared transform response has finite, nonzero linear susceptibility and the stated covariance bound.",
 )
-
 HYBRID_LIMIT = Stated(
-    "weak-force hybrid limit",
-    "The force is weak relative to minibatch noise, beta1 stays fixed, and the beta2 relaxation clock has a "
-    "well-defined limit when scaled with B/D.",
+    "hybrid two-moment limit",
+    "The first-moment filter has fixed memory, the running second moment has a B/D clock, and their joint limit exists.",
 )
-
-
-class Dominance(Choice):
-    NOISE = "noise"
-    SIGNAL = "signal"
+FORGETTING_CONDITION = Stated(
+    "first-moment forgetting condition",
+    "Across a regime change, kappa1 * Delta_s >= 1/2 log D + log(|m0|/sigma).",
+)
 
 
 class StationaryResponse(Choice):
@@ -75,89 +68,75 @@ class CorrectorStatus(Choice):
 
 @dataclass(frozen=True)
 class TrainingScale:
-    """Assumed moment scaling and dominance over the requested batch/duration range."""
     mean_gradient: Mono = Mono()
     token_noise: Mono = Mono()
-    first_moment: Dominance = Dominance.NOISE
-    second_moment: Dominance = Dominance.NOISE
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
     stationary_response: StationaryResponse | None = None
     stationary_mean_response: Mono | None = None
     integrated_covariance: Mono | None = None
-    fixed_dominant_mean_response: Mono | None = None
-    fixed_dominant_integrated_covariance: Mono | None = None
     skew_batch_regime: SkewBatchRegime | None = None
     epsilon_response: EpsilonResponse | None = None
     corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
+    eps_bias: float | None = None
+    rho3: float | None = None
+    mean_noise_ratio: float | None = None
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "first_moment", Dominance(self.first_moment))
-            object.__setattr__(self, "second_moment", Dominance(self.second_moment))
-        except ValueError:
-            raise ValueError("unknown moment dominance") from None
-        for field_name, choice in (("stationary_response", StationaryResponse),
-                                   ("epsilon_response", EpsilonResponse),
-                                   ("corrector_status", CorrectorStatus)):
-            if getattr(self, field_name) is None:
-                continue
-            try:
-                object.__setattr__(self, field_name, choice(getattr(self, field_name)))
-            except ValueError:
-                raise ValueError(f"unknown {field_name.replace('_', ' ')}") from None
-        if self.skew_batch_regime is not None:
-            try:
-                object.__setattr__(self, "skew_batch_regime", SkewBatchRegime(self.skew_batch_regime))
-            except ValueError:
-                raise ValueError("unknown skew batch regime") from None
+        for name, choice in (("stationary_response", StationaryResponse),
+                             ("skew_batch_regime", SkewBatchRegime),
+                             ("epsilon_response", EpsilonResponse),
+                             ("corrector_status", CorrectorStatus)):
+            value = getattr(self, name)
+            if value is not None:
+                try:
+                    object.__setattr__(self, name, choice(value))
+                except ValueError:
+                    raise ValueError(f"unknown {name.replace('_', ' ')}") from None
         seen = set()
         for axis, low, high in self.axis_ranges:
             if axis in seen or low <= 0 or high < low:
                 raise ValueError(f"invalid axis range {axis}={low}..{high}")
             seen.add(axis)
+        if self.mean_noise_ratio is not None and self.mean_noise_ratio <= 0:
+            raise ValueError("mean_noise_ratio must be positive")
 
-    def moments(self) -> tuple[Mono, Mono, Stated]:
-        noise_a = self.token_noise - D * Fraction(1, 2)
-        noise_b = self.token_noise - B * Fraction(1, 2)
-        a = self.mean_gradient if self.first_moment == Dominance.SIGNAL else noise_a
-        b = self.mean_gradient if self.second_moment == Dominance.SIGNAL else noise_b
-        ranges_dict = {name: (low, high) for name, low, high in self.axis_ranges}
-        for label, noise, selected in (("first moment a", noise_a, self.first_moment),
-                                       ("root second moment b", noise_b, self.second_moment)):
-            ratio = self.mean_gradient - noise
-            axes = sorted(ranges_dict)
-            values = [ratio.value({**{axis: 1.0 for axis, _ in ratio.powers}, **dict(zip(axes, point))})
-                      for point in itertools.product(
-                *(ranges_dict[axis] for axis in axes))] if axes else [1.0]
-            if min(values) < 1 < max(values):
-                raise ValueError(f"{label}: A and noise cross inside the requested axis range")
-            if selected == Dominance.SIGNAL and min(values) < 1:
-                raise ValueError(f"{label}: stated signal dominance is invalid over the requested axis range")
-            if selected == Dominance.NOISE and max(values) > 1:
-                raise ValueError(f"{label}: stated noise dominance is invalid over the requested axis range")
-        ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "the requested axes"
-        statement = Stated(
-            "two-moment dominance",
-            f"A scales as {self.mean_gradient}, sigma as {self.token_noise}; "
-            f"{self.first_moment} dominates a=max(A,sigma/sqrt(D)) and "
-            f"{self.second_moment} dominates b=max(A,sigma/sqrt(B)) throughout {ranges}.",
-        )
-        return a, b, statement
+    def _dominant(self, label: str, noise: Mono) -> tuple[Mono | None, str | None]:
+        if self.mean_gradient == noise:
+            if self.mean_noise_ratio is None:
+                return noise, None
+            return (self.mean_gradient if self.mean_noise_ratio >= 1 else noise), None
+        if self.mean_noise_ratio is None:
+            return None, f"{label}: A/sigma at the base point is not stated"
+        ratio = self.mean_gradient - noise
+        ranges = dict((axis, (low, high)) for axis, low, high in self.axis_ranges)
+        missing = sorted(axis for axis, power in ratio.powers if power and axis not in ranges)
+        if missing:
+            return None, f"{label}: A and noise have different exponents but no range is stated for {', '.join(missing)}"
+        axes = sorted(ranges)
+        values = [self.mean_noise_ratio * ratio.value(dict(zip(axes, point)))
+                  for point in itertools.product(*(ranges[a] for a in axes))]
+        if min(values) < 1 < max(values):
+            return None, f"{label}: A and noise cross inside the stated axis ranges"
+        return (self.mean_gradient if min(values) >= 1 else noise), None
 
-
-FORGETTING_CONDITION = Stated(
-    "first-moment forgetting condition",
-    "Across a regime change, the post-transition relaxation count must satisfy "
-    "kappa1 * Delta_s >= 1/2 log D + log(|m0|/sigma).",
-)
+    def moments(self) -> tuple[Mono | None, Mono | None, Stated, str | None]:
+        noise_a = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=D)[0]
+        noise_b = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=B)[0]
+        a, error_a = self._dominant("first moment a", noise_a)
+        b, error_b = self._dominant("root second moment b", noise_b)
+        ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
+        relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
+        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point is compared at corners "
+                            f"of {ranges}; A scales as {self.mean_gradient} and sigma as {self.token_noise}.")
+        return a, b, assumption, error_a or error_b
 
 
 @dataclass(frozen=True)
 class Undetermined:
     reason: str
 
-    def __str__(self) -> str:
+    def __str__(self):
         return f"undetermined ({self.reason})"
 
 
@@ -166,193 +145,169 @@ class ScheduleExponents:
     steps: Mono
     lr: Mono | Undetermined
     eps: Mono | Undetermined | None
-    weight_decay: Mono | Undetermined               # PyTorch-coupled
+    weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     assumes: tuple[Stated, ...] = field(repr=False)
+    response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
 
 
-def _matching_rule(mean_response: Mono | None, covariance: Mono | None, horizon: Mono,
-                   regime: str) -> tuple[Mono, Mono, str | None]:
-    if mean_response is None or covariance is None:
-        return Mono(), Mono(), f"{regime} response and integrated covariance scalings are unstated"
-    if 2 * mean_response - covariance != horizon:
-        return Mono(), Mono(), (
-            f"{regime} response scalings violate "
-            "2 * mean_response - integrated_covariance = batch/tokens"
-        )
-    lr = horizon - mean_response
-    return lr, horizon - lr, None
+def momentum_filter_tau(transform: Transform | TransformRuleData, betas=(0.9, 0.99)) -> float:
+    """S3/S2^(3/2) for the exact geometric filter returned by a transform."""
+    a, c, r = transform.momentum_filter(betas)
+    if abs(r) >= 1:
+        raise ValueError(f"transform {transform}: momentum filter is not summable")
+    s2 = a * a + c * c * r * r / (1 - r * r)
+    s3 = abs(a) ** 3 + abs(c) ** 3 * abs(r) ** 3 / (1 - abs(r) ** 3)
+    return s3 / s2 ** 1.5
 
 
-def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = TrainingScale(), *,
-             update_power=None, damping_homogeneity=(0, 1), normalises_after_filter: bool = False,
-             second_moment_normalised: bool | None = None, memory_class: MemoryClass | str | None = None,
-             output_homogeneity: tuple[int, int] | None = None) -> ScheduleExponents:
-    """Return batch/duration exponents for the stated transform response and memory regime."""
-    e = update_power if update_power is not None else (0 if normalises_gradient else 1)
-    memory = MemoryClass(memory_class or
-                         (MemoryClass.FIXED if normalises_after_filter else MemoryClass.SLOW))
-    if (memory == MemoryClass.HYBRID and
-            (scale.first_moment != Dominance.NOISE or scale.second_moment != Dominance.NOISE)):
-        regime = f"{scale.first_moment.value}/{scale.second_moment.value}"
-        raise ValueError(
-            f"hybrid memory class supports only the weak-force noise/noise regime, got {regime} regime")
-    biased_drift = None
-    undetermined_reason = ("J/sqrt(Gamma) response ratio is not fixed" if
-                           scale.epsilon_response is EpsilonResponse.UNDETERMINED else None)
-    if memory is MemoryClass.FIXED:
-        if scale.stationary_response is None or scale.stationary_response is StationaryResponse.UNDETERMINED:
-            undetermined_reason = "fixed-beta stationary response centring is undetermined"
-        if scale.stationary_response is StationaryResponse.SKEWED:
-            if scale.skew_batch_regime is None:
-                raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
-            if scale.skew_batch_regime is SkewBatchRegime.BELOW:
-                undetermined_reason = "skewed response below sqrt(duration) has no scalar transfer rule"
-                biased_drift = "diverging skew-induced stationary drift"
-            if scale.skew_batch_regime is SkewBatchRegime.CRITICAL:
-                biased_drift = "finite skew-induced stationary drift"
-    regime = "unstated" if scale.stationary_response is None else scale.stationary_response.value
-    if scale.skew_batch_regime is not None:
-        regime += f", B is {scale.skew_batch_regime.value}"
-    stationary_assumption = Stated(
-        "stationary response regime",
-        f"The fixed-memory stationary response is stated {regime}.",
-    )
-    # every step below is a claim (tensor_engine/claims/schedules.py), proved in formal/
+def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas) -> Stated:
+    base = "Centred limit requires b_B=o(sqrt(h));"
+    if not data.entrywise:
+        return Stated("fixed-memory offset condition", base + " control of joint third cumulants is required.")
+    if betas is None:
+        status = "unchecked because the executed filter is not known"
+    elif scale.rho3 is None or scale.eps_bias is None:
+        missing = ", ".join(name for name, value in (("rho3", scale.rho3), ("eps_bias", scale.eps_bias))
+                            if value is None)
+        status = f"unchecked because {missing} is not stated"
+    else:
+        ranges = dict((axis, (low, high)) for axis, low, high in scale.axis_ranges)
+        if "batch" not in ranges or "tokens" not in ranges:
+            status = "unchecked because batch and tokens ranges are not stated"
+        else:
+            batch = ranges["batch"][0]
+            tokens = ranges["tokens"][1]
+            lhs = 2 * scale.rho3 * momentum_filter_tau(data, betas) * tokens ** 0.5 / batch
+            status = f"{'passes' if lhs <= scale.eps_bias else 'fails'} over the stated ranges ({lhs:.6g} <= {scale.eps_bias:g})"
+    return Stated("fixed-memory offset condition",
+                  base + " sufficient scalar condition 2*rho3*tau_w*sqrt(D)/B <= eps_bias " + status + ".")
+
+
+def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
+    if isinstance(transform, TransformRuleData):
+        return transform
+    return TransformRuleData(transform, MemoryClass(transform.memory_class), transform.output_homogeneity,
+                             transform.damping_homogeneity, transform.second_moment_normalised,
+                             transform.stationary_response_degree, transform.entrywise)
+
+
+def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = TrainingScale(), *,
+             betas: tuple[float, float] | None = None) -> ScheduleExponents:
+    """Derive one schedule from a transform's declared response and memory data."""
+    data = _rule_data(transform)
+    memory = data.memory_class
+    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
+        raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
-    sigma = SDE_GRADIENT_NOISE.exponent(batch=B)[0]
-    two_moment = normalises_gradient if second_moment_normalised is None else second_moment_normalised
-    if normalises_after_filter:
-        h = B - D
-        if memory is MemoryClass.FIXED:
-            if scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT:
-                mean_response = scale.fixed_dominant_mean_response
-                covariance = scale.fixed_dominant_integrated_covariance
-                matching_regime = "fixed-dominant"
-            else:
-                mean_response = scale.stationary_mean_response
-                covariance = scale.integrated_covariance
-                matching_regime = "fixed-filter"
-            lr, decay, matching_error = _matching_rule(mean_response, covariance, h, matching_regime)
-            undetermined_reason = matching_error or undetermined_reason
-        else:
-            fixed_dominant = scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT
-            mean_response = scale.fixed_dominant_mean_response if fixed_dominant else Mono()
-            covariance = scale.fixed_dominant_integrated_covariance if fixed_dominant else -h
-            matching_regime = "fixed-dominant" if fixed_dominant else "co-scaled"
-            lr, decay, matching_error = _matching_rule(mean_response, covariance, h, matching_regime)
-            undetermined_reason = matching_error or undetermined_reason
-        if scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT:
-            eps = Mono()
-        else:
-            eps = None if damping_homogeneity is None else scale.token_noise - B * Fraction(1, 2)
-        if undetermined_reason:
-            undetermined = Undetermined(undetermined_reason)
-            lr = eps = decay = undetermined
-            decoupled = undetermined
-        else:
-            decoupled = h
-        response = FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else SLOW_MEMORY_RESPONSE
-        assumptions = (ISO_HORIZON, response) + ((stationary_assumption,) if
-                                                  memory is MemoryClass.FIXED else ()) + (
-                       POST_FILTER_NORMALISATION_MEMORY,
-                       Stated("optimizer memory class", f"This parameter group declares {memory.value} optimizer memory."))
-        return ScheduleExponents(
-            steps=steps, lr=lr, eps=eps, weight_decay=decay,
-            weight_decay_decoupled=decoupled, one_minus_beta1=Mono() if memory is MemoryClass.FIXED else h,
-            one_minus_beta2=Mono() if memory is MemoryClass.FIXED else h, assumes=assumptions,
-            corrector_status=scale.corrector_status,
-            biased_drift=biased_drift,
-            augmented_state="integrated Ornstein-Uhlenbeck filter state" if memory is MemoryClass.SLOW else None)
-    if two_moment or memory == MemoryClass.HYBRID:
-        a, b, dominance = scale.moments()
-        h = B - D
-        u = a * output_homogeneity[0] + b * output_homogeneity[1] if output_homogeneity else a - b
-        assumptions = (ISO_HORIZON, dominance, Stated(
-            "optimizer memory class", f"This parameter group declares {memory.value} optimizer memory."))
-        if memory == MemoryClass.FIXED:
-            assumptions += (FIXED_MEMORY_RESPONSE, stationary_assumption)
-            if scale.stationary_response is StationaryResponse.CENTRED:
-                assumptions += (CENTRED_RESPONSE_SUSCEPTIBILITY,)
-        elif memory == MemoryClass.HYBRID:
-            assumptions += (HYBRID_LIMIT,)
-        if normalises_after_filter:
-            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
-        if scale.regime_change:
-            assumptions += (FORGETTING_CONDITION,)
-        mean_response = u
-        covariance = 2 * mean_response - h
-        matching_regime = "co-scaled"
-        if scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT:
-            mean_response = scale.fixed_dominant_mean_response
-            covariance = scale.fixed_dominant_integrated_covariance
-            matching_regime = "fixed-dominant"
-        lr, decay, matching_error = _matching_rule(mean_response, covariance, h, matching_regime)
-        undetermined_reason = matching_error or undetermined_reason
-        eps = None if damping_homogeneity is None else (
-            a * damping_homogeneity[0] + b * damping_homogeneity[1])
-        if scale.epsilon_response is EpsilonResponse.FIXED_DOMINANT:
-            eps = Mono()
-        if undetermined_reason:
-            undetermined = Undetermined(undetermined_reason)
-            lr = eps = decay = undetermined
-            decoupled = undetermined
-        else:
-            decoupled = h
-        return ScheduleExponents(steps=steps, lr=lr,
-                                 eps=eps, weight_decay=decay, weight_decay_decoupled=decoupled,
-                                 one_minus_beta1=Mono() if memory != MemoryClass.SLOW else h,
-                                 one_minus_beta2=Mono() if memory == MemoryClass.FIXED else h,
-                                 assumes=assumptions, corrector_status=scale.corrector_status,
-                                 biased_drift=biased_drift,
-                                 augmented_state="integrated Ornstein-Uhlenbeck first moment" if
-                                 memory is MemoryClass.SLOW else None)
-    noise = sigma
-    s = SDE_NORMALISER.exponent(gradient=noise, update_gain=noise * e)[0]   # update ~ g / s = g^e
+    a, b, dominance, moment_error = scale.moments()
+    assumptions = [ISO_HORIZON, dominance,
+                   Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
+    if scale.regime_change:
+        assumptions.append(FORGETTING_CONDITION)
+    eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
+    if eps_response is EpsilonResponse.UNDETERMINED:
+        moment_error = "J/sqrt(Gamma) response ratio is not fixed"
+    biased_drift = None
+    if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.UNDETERMINED:
+        moment_error = f"transform {transform} fixed-beta stationary response is explicitly undetermined"
+    if memory is MemoryClass.FIXED and scale.stationary_response is StationaryResponse.SKEWED:
+        if scale.skew_batch_regime is None:
+            raise ValueError("fixed-beta skewed response requires the stated B versus sqrt(D) regime")
+        if scale.skew_batch_regime is SkewBatchRegime.BELOW:
+            moment_error = "skewed response below sqrt(duration) has no scalar transfer rule"
+            biased_drift = "diverging skew-induced stationary drift"
+        elif scale.skew_batch_regime is SkewBatchRegime.CRITICAL:
+            biased_drift = "finite skew-induced stationary drift"
+    response_source = "transform"
 
-    # K * tau = const with tau = (eta sigma / s)^2
-    lr = SDE_LEARNING_RATE.exponent(steps=steps, sigma=sigma, normaliser=s)[0]
-    tau = SDE_INJECTED_VARIANCE.exponent(lr=lr, sigma=sigma, normaliser=s)[0]
-    fixed = memory == MemoryClass.FIXED
-    assumptions = (ISO_HORIZON,)
-    if fixed:
-        assumptions += (FIXED_MEMORY_RESPONSE,)
-        if normalises_after_filter:
-            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
-    assumptions += (Stated("optimizer memory class",
-                           f"This parameter group declares {memory.value} optimizer memory."),)
-    return ScheduleExponents(
-        steps=steps,
-        lr=lr,
-        eps=None if damping_homogeneity is None or (update_power is None and not normalises_gradient)
-        else SDE_EPS.exponent(damped=noise * sum(damping_homogeneity))[0],
-        weight_decay=SDE_WEIGHT_DECAY.exponent(tau=tau, lr=lr)[0],   # lr * wd per unit SDE time fixed
-        weight_decay_decoupled=SDE_WEIGHT_DECAY_DECOUPLED.exponent(tau=tau)[0],
-        one_minus_beta1=Mono() if fixed else SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
-        one_minus_beta2=Mono() if fixed else SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
-        assumes=assumptions,
-        corrector_status=scale.corrector_status,
-    )
+    if moment_error:
+        unknown = Undetermined(moment_error)
+        beta1 = H if memory is MemoryClass.SLOW else Mono()
+        beta2 = Mono() if memory is MemoryClass.FIXED else H
+        return ScheduleExponents(steps, unknown, unknown if data.damping_homogeneity else None,
+                                 unknown, unknown, beta1, beta2, tuple(assumptions), "underived",
+                                 scale.corrector_status, biased_drift=biased_drift, augmented_state=
+                                 "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
+
+    if a is None or b is None:
+        raise RuntimeError("resolved moment scales are missing")
+    output = data.output_homogeneity
+    damping = data.damping_homogeneity
+    degree = data.stationary_response_degree
+    if eps_response is EpsilonResponse.FIXED_DOMINANT:
+        output = (output[0] + (damping[0] if damping else 0),
+                  output[1] + (damping[1] if damping else 0))
+        if degree is not None and damping is not None:
+            degree += sum(damping)
+    u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=output[0] * a,
+                                        second_contribution=output[1] * b)[0]
+    eps = None if damping is None else (Mono() if eps_response is EpsilonResponse.FIXED_DOMINANT
+                                        else SDE_TRANSFORM_RESPONSE.exponent(
+                                            first_contribution=damping[0] * a,
+                                            second_contribution=damping[1] * b)[0])
+
+    if memory is MemoryClass.FIXED:
+        if damping is not None and eps_response is EpsilonResponse.CO_SCALED:
+            eps = SDE_TRANSFORM_RESPONSE.exponent(
+                first_contribution=(damping[0] + damping[1]) * b,
+                second_contribution=Mono())[0]
+        assumptions.append(FIXED_MEMORY_RESPONSE)
+        if scale.stationary_mean_response is not None or scale.integrated_covariance is not None:
+            response_source = "stated"
+            m, gamma = scale.stationary_mean_response, scale.integrated_covariance
+            if m is None or gamma is None:
+                moment_error = "fixed-memory stationary response and integrated covariance are underived"
+        elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
+            if degree is None:
+                degree = output[0] + output[1]
+            m = SDE_FIXED_MEAN_RESPONSE.exponent(
+                mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
+            gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
+            assumptions.append(_fixed_offset_assumption(data, scale, betas))
+            if scale.stationary_response is StationaryResponse.CENTRED:
+                assumptions.append(CENTRED_RESPONSE_SUSCEPTIBILITY)
+        else:
+            m = gamma = None
+            response_source = "underived"
+            moment_error = f"transform {transform} fixed-beta stationary response and integrated covariance are underived"
+        matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
+            mean_response=m, integrated_covariance=gamma)[0]
+        if not moment_error and matching != H:
+            moment_error = "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
+        lr = SDE_LEARNING_RATE.exponent(horizon=H, response=m)[0] if not moment_error else Mono()
+        decay = SDE_WEIGHT_DECAY.exponent(response=m)[0] if not moment_error else Mono()
+        beta1 = beta2 = Mono()
+    else:
+        assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        lr = SDE_LEARNING_RATE.exponent(horizon=H, response=u)[0]
+        decay = SDE_WEIGHT_DECAY.exponent(response=u)[0]
+        beta1 = H if memory is MemoryClass.SLOW else Mono()
+        beta2 = H
+    if moment_error:
+        unknown = Undetermined(moment_error)
+        lr = decay = unknown
+        eps = unknown if damping is not None else None
+        decoupled = unknown
+    else:
+        decoupled = SDE_HORIZON.exponent(horizon=H)[0]
+    return ScheduleExponents(steps, lr, eps, decay, decoupled, beta1, beta2, tuple(assumptions),
+                             response_source, scale.corrector_status, biased_drift,
+                             "integrated Ornstein-Uhlenbeck first moment" if memory is MemoryClass.SLOW else None)
 
 
 def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float, *,
-            coefficients: tuple[str, ...] = ("lr", "eps", "weight_decay", "one_minus_beta1",
-                                             "one_minus_beta2")) -> dict[str, float]:
-    """Render the adiabatic planned-duration factors at the current token count (clamped at ``tokens_at_start``)."""
+            coefficients=("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")):
     unresolved = {name: str(getattr(exps, name)) for name in coefficients
                   if isinstance(getattr(exps, name), Undetermined)}
     if unresolved:
         raise ValueError(f"no anytime factors for an undetermined schedule: {unresolved}")
     ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
-
-    def factor(m: Mono | Undetermined | None) -> float:
-        if isinstance(m, Undetermined):
-            raise ValueError(f"cannot render {m}")
-        return 1.0 if m is None else float(ratio ** (ANYTIME_RULE.coef(0, "tokens") * m.get("tokens")))
-
-    return {name: factor(getattr(exps, name)) for name in coefficients}
+    return {name: 1.0 if getattr(exps, name) is None else
+            float(ratio ** (ANYTIME_RULE.coef(0, "tokens") * getattr(exps, name).get("tokens")))
+            for name in coefficients}
