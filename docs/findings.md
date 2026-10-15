@@ -4,6 +4,11 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
+- [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
+- [Moment dominance requires a relative base scale](findings_log.md#2026-10-15--moment-dominance-requires-a-relative-base-scale)
+- [Two-moment schedules derive their regimes](findings_log.md#2026-10-15--two-moment-schedules-derive-their-regimes)
+
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.
 2. Add one line to the index here.
@@ -133,7 +138,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-14)
+## Current beliefs (summary; updated 2026-10-15)
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -155,6 +160,10 @@ Fixed-filter transfer is conditional on user-stated stationary mean-response and
 centring alone supplies neither, and missing or incompatible matching data are undetermined.
 When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
 co-scaled response data do not determine them.
+
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
@@ -240,12 +249,10 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
-    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
-    have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
-    2026-10-12). Power Lines fits
-    $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
-    validation remains open (findings 2026-10-10).
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
+    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
+    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
+    arm-D / arm-N GPU validation.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud
