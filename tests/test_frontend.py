@@ -1138,6 +1138,31 @@ def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch, input_
         trace(ScalarGain, example, (1, 2), {"x": "BF"})
 
 
+@pytest.mark.parametrize("stored_shape", [(), (1,)])
+def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_shape):
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+            self.alpha = nn.Parameter(torch.zeros(stored_shape))
+
+        def forward(self, x):
+            return x + self.alpha * self.proj(x)
+
+    example = lambda m: (torch.randn(2, 3, m.proj.in_features),)  # noqa: E731
+    traced = trace(Block, example, (4, 8), {"x": "BTF"})
+    gain = next(op for op in traced.graph.ops if op.kind == "gain")
+    assert gain.param is traced.graph.params["alpha"]
+    assert any(op.kind == "add" and gain.output in op.inputs for op in traced.graph.ops)
+
+    model = Block(4)
+    rules = parameterize(derive(traced.graph), ADAM)
+    group = next(group for group in traced.param_groups(model, rules, 4, 1e-3, 1e-8)
+                 if group["name"] == "alpha")
+    assert group["params"][0] is model.alpha
+    assert tuple(group["params"][0].shape) == stored_shape
+
+
 def test_parameter_maps_on_unsupported_parameter_kinds_are_rejected():
     class SquaredBias(nn.Module):
         def __init__(self, width):
@@ -2784,36 +2809,61 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
               axes={"width": (4, 8), "depth": (1, 2)}, check=False)
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("max_norm", 1.0, "max_norm is not supported"),
-    ("sparse", True, "sparse gradients are not supported"),
-])
-def test_functional_embedding_rejects_unimplemented_options(option, value, message):
+def test_functional_embedding_rejects_max_norm_without_projection_rule():
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
 
         def forward(self, tokens):
-            return F.embedding(tokens, self.weight, **{option: value})
+            return F.embedding(tokens, self.weight, max_norm=1.0)
 
-    with pytest.raises(FrontendError, match=message):
+    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
         trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
 
 
-@pytest.mark.parametrize("option,value,message", [
-    ("max_norm", 1.0, "max_norm is not supported"),
-    ("sparse", True, "sparse gradients are not supported"),
-])
-def test_module_embedding_rejects_unimplemented_options(option, value, message):
-    with pytest.raises(FrontendError, match=message):
-        trace(lambda width: nn.Embedding(7, width, **{option: value}),
+def test_module_embedding_rejects_max_norm_without_projection_rule():
+    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
+        trace(lambda width: nn.Embedding(7, width, max_norm=1.0),
               lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_sparse_embedding_traces_and_checks_dense_numerical_gradient(functional):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.embedding = nn.Embedding(7, width, sparse=True)
+
+        def forward(self, tokens):
+            if functional:
+                return F.embedding(tokens, self.weight, sparse=True)
+            return self.embedding(tokens)
+
+    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 1]]),), (4, 8), {"tokens": "BT"})
+    parameter = "weight" if functional else "embedding.weight"
+    assert traced.graph.params[parameter].shape[0].size == n(1)
+
+
+def test_functional_embedding_sparse_option_must_not_vary_with_width():
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+            self.sparse = width == 8
+
+        def forward(self, tokens):
+            return F.embedding(tokens, self.weight, sparse=self.sparse)
+
+    with pytest.raises(FrontendError, match="options must not vary with a scaling axis"):
+        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
 
 
 @pytest.mark.parametrize("option", [
     lambda width: {"padding_idx": 0 if width == 4 else 1},
     lambda width: {"scale_grad_by_freq": width == 8},
+    lambda width: {"sparse": width == 8},
 ])
 @pytest.mark.parametrize("check", [True, False])
 def test_module_embedding_rejects_options_varying_with_width(option, check):

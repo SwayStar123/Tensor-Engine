@@ -29,7 +29,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    Full execution still rejects the scalar skip parameter and physical QKV slices; their diagnostics are tested below.
+    Full execution still rejects physical feature slices; its diagnostic is tested below.
     """
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph)
@@ -142,8 +142,8 @@ def test_independent_level_widths_derive_cross_level_rules():
 
 
 @pytest.mark.slow
-def test_hdit_remaining_execution_diagnostic_names_parameter():
-    with pytest.raises(FrontendError, match=r"parameter 'split\.fac' has shapes \[\(1,\)\], but the graph stores \(\)"):
+def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
+    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: getitem: sliced feature reshape"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
 

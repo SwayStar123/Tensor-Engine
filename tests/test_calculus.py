@@ -489,6 +489,20 @@ def test_engine_optimizer_group_checks():
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
 
+def test_engine_optimizer_rejects_sparse_gradient_with_parameter_name():
+    import torch
+
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    parameter = torch.nn.Parameter(torch.randn(7, 4))
+    output = torch.nn.functional.embedding(torch.tensor([1, 2, 1]), parameter, sparse=True).sum()
+    output.backward()
+    optimizer = EngineOptimizer([{"params": [parameter], "name": "embedding.weight", "lr": 0.1,
+                                  "direction": "adam"}])
+    with pytest.raises(RuntimeError, match="parameter group 'embedding.weight': sparse gradients have no .* rule"):
+        optimizer.step()
+
+
 def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""

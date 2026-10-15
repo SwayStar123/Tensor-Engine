@@ -547,6 +547,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
+                if p.grad.layout != torch.strided:
+                    name = group.get("name", "<unnamed>")
+                    raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
                 if group["weight_decay"]:
                     p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
