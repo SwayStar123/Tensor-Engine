@@ -74,6 +74,9 @@ class Concat(Primitive):
         parts = [visible_keys(x) for x in op.inputs]
         return None if any(k is None for k in parts) else mono_max(parts)
 
+    def position_count(self, op):
+        return op.attrs.get("source_extent") if op.attrs.get("along") == "positions" else None
+
     def carried(self, op):
         return op.inputs
 

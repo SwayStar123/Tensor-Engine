@@ -1,4 +1,10 @@
 # Done
+- **P0.10.3 attention position metadata cleanup (2026-10-15).** Attention ops record a finite position count only
+  when their producer defines one, leaving ordinary attention behaviour dumps unchanged.
+
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention learned and zero key/value positions
+  execute, including both together; position concatenation supplies their finite key counts to attention coefficients.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

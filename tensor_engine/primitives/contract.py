@@ -9,7 +9,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Primitive, passes
+from .base import KEYS, POSITION, Primitive, evaluate_position_count, passes, position_count
 
 
 class Contract(Primitive):
@@ -39,8 +39,10 @@ class Contract(Primitive):
         """
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
+        count = position_count(b)
+        attrs = {} if count is None else {"position_count": count}
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys)
+                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -147,11 +149,14 @@ class Contract(Primitive):
         # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
         # _QUERIES, independent keys); the position average of the row sums is that of the column sums
         a, b = xs
-        t = sc.seq_len
-        independent = Uses(equicorrelated(t, 0.0), 0.0)
+        queries = sc.seq_len
+        keys = evaluate_position_count(op.attrs.get("position_count"), queries,
+                                       getattr(sc.ctx, "position_extents", None))
+        query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
+        key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
         # the gradient of the keys sums to zero over the positions when the score gradient's rows sum to zero along the keys:
         # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
-        summed_to_zero = Uses(equicorrelated(t, -1.0 / (t - 1) if t > 1 else 0.0), 0.0)
+        summed_to_zero = Uses(equicorrelated(keys, -1.0 / (keys - 1) if keys > 1 else 0.0), 0.0)
 
         # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
         # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
@@ -160,8 +165,8 @@ class Contract(Primitive):
         def passed(g, other, uses, fan_in):
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
                            uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in))
-        return StepRule(lambda g: (passed(g, b, independent, sizes[0]),
-                                   passed(g, a, summed_to_zero if g.rows_sum_zero else independent, sizes[1])))
+        return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]),
+                                   passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])))
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

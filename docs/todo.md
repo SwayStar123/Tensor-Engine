@@ -548,7 +548,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
-       reshapes, and recorded reduction-layout guards are done
+       reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
        (P0.10.3; `docs/done.md`). Open:
        feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
        (unfold and transposed convolution),
@@ -569,10 +569,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
+       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights (missing a general
+       feature-reduction output rule), runtime key-padding
        masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
-       masks, and bias-key / bias-value /
-       zero-attention.
+       masks, including the rectangular/padded mask semantics needed with appended key/value positions.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

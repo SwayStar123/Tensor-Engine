@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Attention key coefficients require source extents
+
+For cross-attention, the query length does not determine the finite key count. Position-count expressions now retain
+their graph-input name and axis, and coefficient evaluation requires those concrete extents instead of substituting
+the query length. Appended learned and zero positions then contribute exactly one key each.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
