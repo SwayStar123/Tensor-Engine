@@ -658,8 +658,6 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
         for certificate in atlas.regions:
             forms.extend(certificate.region.nonnegative)
             forms.extend(certificate.region.positive)
-            if isinstance(certificate, RegionalCertificate):
-                forms.extend(certificate.stage_values)
     regional = [[certificate for certificate in atlas.regions
                  if isinstance(certificate, RegionalCertificate)]
                 for atlas in branch_atlases]
@@ -669,7 +667,7 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
                 for b in regional[right]:
                     forms.extend(_affine_add(x, _affine_scale(-1, y))
                                  for x, y in zip(a.stage_values, b.stage_values))
-    forms = tuple(dict.fromkeys(form for form in forms if form[0] or any(form[1])))
+    forms = tuple(dict.fromkeys(form for form in forms if any(form[1])))
     certificates = []
     k = len(family.parameters)
     orthant = tuple((tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),

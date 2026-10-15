@@ -1,4 +1,7 @@
 # Done
+- **P0.10.1 branch-comparison refinement (2026-10-15).** Branch-union atlases split on regional feasibility guards
+  and lexicographic differences, not on absolute objective maps, which cannot change the winning branch alone.
+
 - **P0.10.1 piecewise parametric bounds (2026-10-15).** Exploration refines the rate cone by the actual pieces of
   `Envelope` rows and pins before producing and checking linear regional certificates.
 

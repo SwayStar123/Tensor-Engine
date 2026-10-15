@@ -193,6 +193,29 @@ def test_disjunctive_branch_wins_only_on_narrow_cone():
                for problem in verify_atlas(family, replace(atlas, regions=regions)))
 
 
+def test_disjunctive_exploration_does_not_split_on_an_objective_map():
+    """Only differences between branch objectives can change the winning branch."""
+    from tensor_engine.parametric import AtlasLeaf, DisjunctiveCertificate, ParametricBranch
+
+    shared = affine(0, 1, -1)
+    family = ParametricFamily(
+        names=("x",), parameters=("u", "v"), rows=(), pins=(), order=(0,),
+        branches=(
+            ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, shared),)),
+            ParametricBranch(rows=(ParametricRow(
+                {0: Fraction(1)}, affine(-1, 1, -1)),)),
+        ),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    assert isinstance(atlas.tree, AtlasLeaf)
+    certificate = atlas.regions[atlas.tree.certificate]
+    assert isinstance(certificate, DisjunctiveCertificate)
+    assert certificate.winner == 0
+    for point in ((Fraction(3), Fraction(1)), (Fraction(1), Fraction(3))):
+        assert evaluate(certificate.certificate.primal[0], point) == point[0] - point[1]
+
+
 def test_piecewise_bound_refines_a_narrow_binding_cone():
     bound = mono_min((Mono.of(u=1, v=Fraction(-1499, 1000)),
                       Mono.of(u=-1, v=Fraction(1501, 1000)), Mono()))
