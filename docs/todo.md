@@ -650,8 +650,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
+    - **SDE limit for transforms that normalise after the momentum filter.** Joint lr / beta exponent matching,
+      filter-moment certificates, and the response interface are derived. Open: prove the functional diffusion for
+      kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector; then consume
+      stated response data in the engine (the implemented rules still assume fixed beta).
 
 12. **Test runtime follow-up.** Reduce the sampled-walk and uncached rulecheck corpus costs (no caching of mutable
     objects); re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch

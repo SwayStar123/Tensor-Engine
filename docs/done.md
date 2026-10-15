@@ -1,4 +1,6 @@
 # Done
+- **P0.11 post-filter joint clock, partial (2026-10-15).** Derived the per-memory lr and decay exponents and response-data interface; Lean proves executed Muon filter moments, exponent matching, sign-law dependence, and a linear-response surrogate. Functional diffusion/OU limits and engine consumption remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

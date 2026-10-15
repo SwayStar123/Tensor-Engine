@@ -347,3 +347,44 @@ integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment 
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
+
+## Joint post-filter lr / memory clock (derived, 2026-10-15)
+
+Write $h=B/D$, $\delta=1-\mu\asymp h^\kappa$, $0\leq\kappa\leq1$, and let a degree-zero normaliser
+$N$ act on a linear momentum filter (its damping is co-scaled, so $N(cY;c\epsilon)=N(Y;\epsilon)$).  Under the
+weak-force convention $A_D\asymp D^{-1/2}$, its filtered signal-to-noise ratio is
+$\sqrt{h/\delta}=h^{(1-\kappa)/2}$ and its correlation time is $\delta^{-1}$.  Thus
+
+\[
+ \eta\asymp h^{(1+\kappa)/2},\qquad
+ \lambda_{\rm coupled}\asymp h^{(1-\kappa)/2},\qquad
+ \lambda_{\rm decoupled}\asymp h.
+\]
+
+For $\kappa<1$ the paper derivation predicts a parameter diffusion after homogenising the fast filter; at
+$\kappa=1$ the filter state survives and the limit is parameter motion driven by an integrated OU state.  This requires:
+(i) a stated susceptibility $J$ at the filtered-noise law and integrated covariance $\Gamma$; (ii) stationary offset
+$b_B=o(\sqrt h)$ (for a scalar map it is sufficient that the filter-weight certificate
+$\rho_3\tau_w\sqrt D/B\to0$ holds); (iii) $h\log(1/h)/\delta\to0$ for mixing; (iv)
+$\rho_3\delta\sqrt D/B\to0$ for the triangular-array skew remainder; and (v) a state-dependent-noise corrector marked
+zero, computed, or uncertified.  The endpoint $\kappa=1$ does not satisfy the fast-mixing condition and is treated by
+retaining the OU state.  Muon's matrix map additionally needs joint third-cumulant control.
+
+More generally, if the response mean and integrated covariance have $h$-exponents $m$ and $g$, a common scalar lr
+exists exactly when $2m-g=1$; then $\eta$ has exponent $1-m=(1-g)/2$, coupled decay has exponent $m$, and decoupled
+decay exponent one.  Fixed, hybrid, and slow configurations are therefore one response-exponent interface, but not
+one universal pair $(\kappa_1,\kappa_2)$: two filters (Lion) or a denominator memory can change $(m,g)$, which must be
+stated rather than inferred from beta names.
+
+**Status.** `post_filter_moments_identity_holds` proves the executed Muon Nesterov taps and their $S_2,S_3,S_4$
+geometric sums; `post_filter_joint_clock_identity_holds` and `post_filter_two_moment_identity_holds` prove the exponent
+algebra; `post_filter_sign_response_identity_holds` proves the Gaussian-CDF linear response and the locally constant
+Rademacher surrogate; `post_filter_linear_surrogate_identity_holds` proves drift/diffusion coefficient matching only.
+The functional diffusion/OU limits and nonlinear corrector are paper-derived or heuristic as labelled above, not Lean
+proofs.
+
+**Proposed engine interface.** Transform data supplies the executed filter taps, damping covariance, output homogeneity,
+response exponents $(m,g)$, $J$, $\Gamma$, offset certificate, skew certificate, mixing regime, initial filter law, and
+corrector status.  `TrainingScale` supplies $B,D$, the weak-force statement, token third-moment bound, and whether
+coupled or decoupled decay is executed.  Missing or incompatible statements produce an explicit transform/parameter
+error; no beta-class fallback is valid.
