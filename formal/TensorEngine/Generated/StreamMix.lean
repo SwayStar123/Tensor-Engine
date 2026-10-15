@@ -131,10 +131,14 @@ def sinkhorn_executed_identity : Prop :=
     (∀ j, ε / (T + ε) ≤ 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → 0 < s t →
       HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t) ∧
-    ∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
+    (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
       (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
       (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
-      (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)
+      (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
+    ∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n → 1 ≤ iters →
+      (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+      ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
+        Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n
 
 /-- Exponent reading of `sinkhorn_executed_identity` (coefficients generated from the engine). -/
 def sinkhorn_executed_scaling : Prop :=

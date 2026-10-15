@@ -1,19 +1,6 @@
 # Done
-- **Executed Sinkhorn round invariant, partial (2026-10-15).** Lean packages scaling, positivity, potential-ratio
-  bounds, and mass floors into preservation across one row/column round; constant instantiation and iteration remain open.
-
-- **Executed Sinkhorn mass floors, partial (2026-10-15).** Lean derives the column floor after a row normalization
-  and the carried row floor after a column normalization; iteration remains open.
-
-- **Executed Sinkhorn round ratios, partial (2026-10-15).** Lean derives the updated left and right potential-ratio
-  bounds from kernel ratios and the incoming normalization-mass floor; mass-floor preservation and iteration remain open.
-
-- **Executed Sinkhorn initial state (2026-10-15).** Lean packages the first column normalization's positive diagonal
-  potentials, ratio bounds, and uniform row-mass floor into the invariant used by later rounds.
-
-- **Executed Sinkhorn potentials, partial (2026-10-15).** Lean defines the post-column invariant, proves that an
-  executed row/column round carries explicit positive diagonal potentials, and derives the bounded-logit within-row
-  and cross-row ratios for softmax plus epsilon; numeric invariant preservation remains open.
+- **Executed Sinkhorn uniform entries (2026-10-15).** Lean instantiates and inducts the post-column invariant and proves
+  the generated claim's bounded-logit entry interval uniformly over every executed iteration count.
 
 - **Executed positive-epsilon Sinkhorn (2026-10-15).** Under bounded logits and `4 exp(8 H) eps <= 1`, its entries
   stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth.
