@@ -146,7 +146,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     torch.manual_seed(123)
     traced.init_(eager, rules, target)
     torch.manual_seed(123)
-    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8).load()
+    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8, numeric_scales={}).load()
     runtime["init_"](generated)
     traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
