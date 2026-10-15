@@ -95,4 +95,4 @@ $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
   biases the statistics: $\mathbb Ev^a(g-g^a)^\top=\mathbb Ev\xi^\top-H^{-1}V$ is artificially negative.
 - Not covered: sign / Adam response (two moments do not determine it), contraction for executed Adam / Muon histories, efficient certified compression (joint replay is exponential in the number of groups), unexcited curvature, target jumps.
 
-**Constructed limiting examples.** One global scalar can be arbitrarily worse than per-group constants (two groups, ratio $\Theta(arepsilon^{-1/2})$); dropping $C$ misses exact cancellation; on-policy statistics need not identify the counterfactual response.
+**Constructed limiting examples.** One global scalar can be arbitrarily worse than per-group constants (two groups, ratio $\Theta(\varepsilon^{-1/2})$); dropping $C$ misses exact cancellation; on-policy statistics need not identify the counterfactual response.
