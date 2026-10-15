@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Transposed-convolution parameter uses count stored-tap incidence
+
+A transposed convolution can have uniform nonzero fan counts while a stored kernel tap is unused or used less often
+than another. Its single parameter-use geometry is valid only when every stored tap has equal nonzero incidence.
+
+## 2026-10-15 — Transposed-convolution fans count spatial incidence
+
+A transposed convolution's local fan-in is the input channels per group times the taps reaching each output site;
+its fan-out is the output channels per group times the taps emitted by each input site. These counts can vary at
+boundaries or between stride residue classes, so the current single-fan rule is conditional on both being uniform.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

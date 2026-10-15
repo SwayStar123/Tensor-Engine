@@ -72,6 +72,10 @@ _MULTIPLIERS: dict[str, float] = {}
 _PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
 
 
+def _spatial_tuple(value, dimensions: int) -> tuple:
+    return (value,) * dimensions if isinstance(value, int) else tuple(value)
+
+
 def original_parameter_name(name: str) -> str:
     """The model's parameter name before torch parametrization renamed its state-dict key."""
     match = _PARAMETRIZATION_NAME.match(name)
@@ -541,6 +545,13 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                     value = value.reshape(-1, value.shape[-1]).t()
                 elif layout == "conv":
                     value = value.reshape(target.shape)
+                elif layout == "conv_transpose":
+                    groups = target.shape[0] if engine_name in traced.storage_member_dims else 1
+                    if groups == 1:
+                        value = value.transpose(0, 1).reshape(target.shape)
+                    else:
+                        value = value.reshape(groups, -1, value.shape[1], *value.shape[2:]).transpose(1, 2)
+                        value = value.reshape(target.shape)
                 elif name in traced.transposed:
                     if value.dim() != 2:
                         raise FrontendError(f"graph check: transposed parameter {name!r} has shape {tuple(value.shape)}")
@@ -711,6 +722,14 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             graph_gradient = graph_gradient.t().reshape_as(parameter)
         elif graph_gradient is not None and layout == "conv":
             graph_gradient = graph_gradient.reshape_as(parameter)
+        elif graph_gradient is not None and layout == "conv_transpose":
+            groups = graph_gradient.shape[0] if engine_name in traced.storage_member_dims else 1
+            if groups == 1:
+                graph_gradient = graph_gradient.reshape(parameter.shape[1], parameter.shape[0], *parameter.shape[2:])
+                graph_gradient = graph_gradient.transpose(0, 1)
+            else:
+                graph_gradient = graph_gradient.reshape(groups, parameter.shape[1], -1, *parameter.shape[2:])
+                graph_gradient = graph_gradient.transpose(1, 2).reshape_as(parameter)
         elif graph_gradient is not None and name in traced.transposed:
             graph_gradient = graph_gradient.t()
         elif graph_gradient is not None and layout == "broadcast":
@@ -1459,10 +1478,12 @@ class _Builder:
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or _is_pad_target(n1.target) \
+        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target is F.unfold \
+            or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave"}
         handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
+        handles_layout = handles_layout or n1.target in (F.conv_transpose1d, F.conv_transpose2d)
         handles_layout = handles_layout or n1.target in (operator.mul, torch.mul, operator.truediv, torch.div,
                                                          torch.cat)
         handles_layout = handles_layout or n1.op == "call_function" and n1.target in _leaf_functions()
@@ -1498,7 +1519,8 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Flatten, nn.MultiheadAttention, _BatchNorm,
+            if not linear and not isinstance(module, (nn.Conv2d, nn.ConvTranspose1d, nn.ConvTranspose2d, nn.Unfold,
+                                                       nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         op = n1.op
@@ -1633,10 +1655,129 @@ class _Builder:
         return value
 
     # ----- modules ------------------------------------------------------------------------------
+    def conv_transpose(self, n, mod, builds=None, path=None, weight_name=None, bias_name=None) -> Value:
+        input_node = n.args[0] if n.args else n.kwargs.get("input")
+        if not isinstance(input_node, fx.Node):
+            raise FrontendError(f"{n.name}: {type(mod).__name__} input must be a tensor")
+        x = self.val(input_node)
+        path = n.target if path is None else path
+        dimensions = len(mod.kernel_size)
+        expected = ["batch", "feat"] + ["pos"] * dimensions
+        if [axis.role for axis in x.axes] != expected:
+            raise FrontendError(f"{n.name}: {type(mod).__name__} requires batch, channel, and {dimensions} spatial axes")
+        builds = [modules[path] for modules in self.modules] if builds is None else builds
+        if any((build.groups == 1) != (mod.groups == 1) for build in builds):
+            raise FrontendError(f"{path}: {type(mod).__name__} changes between grouped and ungrouped builds")
+        for option in ("kernel_size", "stride", "padding", "output_padding", "dilation"):
+            values = [getattr(build, option) for build in builds]
+            if any(value != values[0] for value in values[1:]):
+                raise FrontendError(f"{path}: {type(mod).__name__} {option} differs between builds: {values}")
+
+        name = f"{path}.weight" if weight_name is None else weight_name
+        tap_counts = []
+        output_tap_counts = []
+        stored_tap_counts = []
+        input_shapes = self.shapes(input_node)
+        for shape in input_shapes:
+            counts = [1]
+            output_counts = [1]
+            stored_counts = [1]
+            for extent, kernel, stride, padding, output_padding, dilation in zip(
+                    shape[2:], mod.kernel_size, mod.stride, mod.padding, mod.output_padding, mod.dilation):
+                output = (extent - 1) * stride - 2 * padding + dilation * (kernel - 1) + output_padding + 1
+                axis_counts = []
+                for position in range(output):
+                    axis_counts.append(sum(
+                        0 <= (position + padding - tap * dilation) // stride < extent
+                        and (position + padding - tap * dilation) % stride == 0
+                        for tap in range(kernel)))
+                if len(set(axis_counts)) != 1:
+                    raise FrontendError(f"{path}: {type(mod).__name__} has non-uniform per-position kernel tap count; "
+                                        "its fan-in rule requires every output position to receive the same taps")
+                if axis_counts[0] == 0:
+                    raise FrontendError(f"{path}: {type(mod).__name__} has zero per-position kernel tap count")
+                counts.append(axis_counts[0])
+                emitted = [sum(0 <= position * stride - padding + tap * dilation < output
+                               for tap in range(kernel)) for position in range(extent)]
+                if len(set(emitted)) != 1:
+                    raise FrontendError(f"{path}: {type(mod).__name__} has non-uniform per-input-position output tap "
+                                        "count; its fan-out rule requires every input position to emit the same taps")
+                if emitted[0] == 0:
+                    raise FrontendError(f"{path}: {type(mod).__name__} has zero per-input-position output tap count")
+                output_counts.append(emitted[0])
+                incidence = [sum(0 <= position * stride - padding + tap * dilation < output
+                                 for position in range(extent)) for tap in range(kernel)]
+                if 0 in incidence:
+                    raise FrontendError(
+                        f"{name}: {type(mod).__name__} has a zero-incidence stored kernel tap")
+                if len(set(incidence)) != 1:
+                    raise FrontendError(
+                        f"{name}: {type(mod).__name__} has non-uniform stored kernel tap incidence; "
+                        "one parameter-use geometry cannot represent it")
+                stored_counts.append(incidence[0])
+            tap_counts.append(math.prod(counts))
+            output_tap_counts.append(math.prod(output_counts))
+            stored_tap_counts.append(shape[0] * math.prod(stored_counts))
+        if any(count != tap_counts[0] for count in tap_counts[1:]):
+            raise FrontendError(f"{path}: {type(mod).__name__} effective kernel tap count differs between builds: "
+                                f"{tap_counts}")
+        if any(count != output_tap_counts[0] for count in output_tap_counts[1:]):
+            raise FrontendError(f"{path}: {type(mod).__name__} output tap count differs between builds: "
+                                f"{output_tap_counts}")
+
+        out = self.dim(*self.sizes(n, 1))
+        kernel = self.dim(*([math.prod(mod.kernel_size)] * len(self.records)))
+        effective_kernel = self.dim(*tap_counts)
+        effective_output_kernel = self.dim(*output_tap_counts)
+        self.record_param(name, mod.weight)
+        self.traced.parameter_layouts[name] = "conv_transpose"
+        uses = self.factor(*stored_tap_counts)
+        if mod.groups == 1:
+            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
+                            uses=uses)
+            convolution = y.producer
+        else:
+            groups = self.dim(*(build.groups for build in builds))
+            inp = self.dim(*(build.in_channels // build.groups for build in builds))
+            out_per_group = self.dim(*(build.out_channels // build.groups for build in builds))
+            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
+                                          zero_init=self.is_zero(name),
+                                          uses=uses)
+            self.traced.storage_member_dims[name] = (groups, out_per_group)
+            self.traced.tensor_nodes[grouped.name] = n.name
+            y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
+            y.producer.attrs["physical_identity"] = True
+            convolution = grouped.producer
+        spatial = {"kernel_size": tuple(mod.kernel_size), "transposed": True}
+        for option, default in (("stride", (1,) * dimensions), ("padding", (0,) * dimensions),
+                                ("output_padding", (0,) * dimensions), ("dilation", (1,) * dimensions)):
+            value = tuple(getattr(mod, option))
+            if value != default:
+                spatial[option] = value
+        if mod.groups != 1:
+            spatial["groups"] = groups
+        convolution.attrs["spatial"] = spatial
+        convolution.attrs["effective_input_kernel"] = effective_kernel
+        convolution.attrs["effective_output_kernel"] = effective_output_kernel
+        if mod.bias is not None:
+            y = self.param_bias(y, f"{path}.bias" if bias_name is None else bias_name, mod.bias)
+            y.producer.attrs["channel_axis"] = 1
+        position_axes = []
+        for index, axis in enumerate(x.axes[2:]):
+            source = axis.runtime_position
+            if source is not None:
+                source = ("conv_transpose", source, mod.kernel_size[index], mod.stride[index], mod.padding[index],
+                          mod.output_padding[index], mod.dilation[index])
+            position_axes.append(Axis("pos", runtime_position=source))
+        axes = [x.axes[0], Axis("feat", out), *position_axes]
+        return Value(y, axes, physical_axes=[axis.role for axis in axes])
+
     def call_module(self, n) -> Value:
         mod = self.modules[0][n.target]
-        x = self.val(n.args[0])
         path = n.target
+        if isinstance(mod, (nn.ConvTranspose1d, nn.ConvTranspose2d)):
+            return self.conv_transpose(n, mod)
+        x = self.val(n.args[0])
         if isinstance(mod, nn.MultiheadAttention):
             return self.multihead_attention(n, mod)
         s1 = self.shapes(n)[0]
@@ -1672,6 +1813,15 @@ class _Builder:
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+        if isinstance(mod, nn.Unfold):
+            builds = [modules[path] for modules in self.modules]
+            configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
+                        "dilation": _spatial_tuple(module.dilation, 2),
+                        "padding": _spatial_tuple(module.padding, 2),
+                        "stride": _spatial_tuple(module.stride, 2)} for module in builds]
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
+            return self.spatial_unfold(n, x, configs[0], path)
         if isinstance(mod, nn.Conv2d):
             if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
                 raise FrontendError(f"{n.name}: Conv2d requires batch, channel, and two spatial axes")
@@ -1981,6 +2131,52 @@ class _Builder:
     def call_function(self, n1) -> Value:
         t = n1.target
         args = [self.val(a) for a in n1.args]
+        if t in (F.conv_transpose1d, F.conv_transpose2d):
+            dimensions = 1 if t is F.conv_transpose1d else 2
+            input_node = n1.args[0] if n1.args else n1.kwargs.get("input")
+            weight_node = n1.args[1] if len(n1.args) > 1 else n1.kwargs.get("weight")
+            if not isinstance(input_node, fx.Node):
+                raise FrontendError(f"{n1.name}: {t.__name__} input must be a tensor")
+            weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
+            if not (isinstance(weight, Value) and weight.kind == "param"):
+                raise FrontendError(f"{n1.name}: {t.__name__} weight must be a parameter")
+
+            def option(index, key, default):
+                values = self.literal(n1, index, key, default)
+                normalized = tuple(_spatial_tuple(value, dimensions) for value in values)
+                if any(value != normalized[0] for value in normalized[1:]):
+                    raise FrontendError(f"{n1.name}: {t.__name__} {key} differs between builds: {normalized}")
+                return normalized
+
+            strides = option(3, "stride", 1)
+            paddings = option(4, "padding", 0)
+            output_paddings = option(5, "output_padding", 0)
+            groups_values = self.literal(n1, 6, "groups", 1)
+            if any((value == 1) != (groups_values[0] == 1) for value in groups_values[1:]):
+                raise FrontendError(f"{n1.name}: {t.__name__} changes between grouped and ungrouped builds")
+            dilations = option(7, "dilation", 1)
+            bias_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("bias")
+            bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
+            if bias is not None and not (isinstance(bias, Value) and bias.kind == "param"):
+                raise FrontendError(f"{n1.name}: {t.__name__} bias must be a parameter or None")
+            weight_shapes = self.shapes(weight_node)
+            kind = type("ConvTranspose1d" if dimensions == 1 else "ConvTranspose2d", (), {})
+            builds = []
+            for index, shape in enumerate(weight_shapes):
+                config = kind()
+                config.kernel_size = tuple(shape[2:])
+                config.stride = strides[index]
+                config.padding = paddings[index]
+                config.output_padding = output_paddings[index]
+                config.groups = groups_values[index]
+                config.dilation = dilations[index]
+                config.in_channels = shape[0]
+                config.out_channels = shape[1] * config.groups
+                config.weight = self.params[index][weight.param]
+                config.bias = None if bias is None else self.params[index][bias.param]
+                builds.append(config)
+            return self.conv_transpose(n1, builds[0], builds=builds, path=n1.name, weight_name=weight.param,
+                                       bias_name=None if bias is None else bias.param)
         if t is multiplier:
             x, name = args[0], n1.args[1]
             self.traced.multiplier_names.append(name)
@@ -1996,6 +2192,22 @@ class _Builder:
             return args[0]
         if t in POOL_FUNCTIONS:
             return self.pooling(n1, args[0], n1.name)
+        if t is F.unfold:
+            names = ("kernel_size", "dilation", "padding", "stride")
+            defaults = (None, 1, 0, 1)
+            values = [self.literal(n1, k + 1, name, default) for k, (name, default)
+                      in enumerate(zip(names, defaults))]
+            configs = []
+            for build in range(len(self.records)):
+                config = {}
+                for name, entries in zip(names, values):
+                    value = entries[build]
+                    pair = tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+                    config[name] = pair
+                configs.append(config)
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{n1.name}: F.unfold configuration differs between builds")
+            return self.spatial_unfold(n1, args[0], configs[0], n1.name)
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return replace(args[0], tensor=self.g.stop_gradient(args[0].tensor, n1.name))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
@@ -2163,6 +2375,8 @@ class _Builder:
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
             start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
             return self.flatten(n1, args[0], start, end)
+        if n1.op == "call_method" and t == "unfold":
+            return self.tensor_unfold(n1, args[0])
         if n1.op == "call_method" and t == "mean" or t is torch.mean:
             return self.mean(n1, args)
         if t is operator.getitem:
@@ -2984,6 +3198,77 @@ class _Builder:
         if len(sizes) > 1:
             raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
                                 "a pooled count that grows with a scaling axis is not modelled")
+
+    def spatial_unfold(self, node, x: Value, config: dict, what: str) -> Value:
+        """Represent PyTorch's two-dimensional im2col gather without freezing spatial extents."""
+        if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
+            raise FrontendError(f"{what}: unfold requires (batch, channel, height, width) axis roles")
+        if any(value <= 0 for name in ("kernel_size", "dilation", "stride") for value in config[name]):
+            raise FrontendError(f"{what}: unfold kernel size, dilation, and stride must be positive")
+        if any(value < 0 for value in config["padding"]):
+            raise FrontendError(f"{what}: unfold padding must be nonnegative")
+        for shape in self.shapes(node.args[0]):
+            for axis in range(2):
+                output = ((shape[axis + 2] + 2 * config["padding"][axis]
+                           - config["dilation"][axis] * (config["kernel_size"][axis] - 1) - 1)
+                          // config["stride"][axis] + 1)
+                if output <= 0:
+                    raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        kernel = config["kernel_size"]
+        taps = self.dim(*([math.prod(kernel)] * len(self.records)))
+        output_feature = self.dim(*self.sizes(node, 1))
+        sources = [x.axes[k].runtime_position for k in (2, 3)]
+        extents = []
+        for axis, source in enumerate(sources):
+            extent = None if source is None else (
+                "conv", source, kernel[axis], config["stride"][axis],
+                config["padding"][axis], config["dilation"][axis])
+            extents.append(extent)
+        def fixed_output(axis):
+            source = self.sizes(node.args[0], axis + 2)[0]
+            return ((source + 2 * config["padding"][axis]
+                     - config["dilation"][axis] * (kernel[axis] - 1) - 1)
+                    // config["stride"][axis] + 1)
+
+        position = None if not any(extents) else ("mul", *[
+            extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
+        gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
+                               {"kind": "spatial", **config})
+        output = self.g.reshape(gathered, (output_feature,), node.name)
+        output.producer.attrs["physical_identity"] = True
+        self.traced.tensor_nodes[gathered.name] = node.name
+        return Value(output, [Axis("batch"), Axis("feat", output_feature),
+                              Axis("pos", runtime_position=position)],
+                     physical_axes=["batch", "feat", "pos"])
+
+    def tensor_unfold(self, node, x: Value) -> Value:
+        """Represent a sliding-window view along one physical position dimension."""
+        dimensions = self.literal(node, 1, "dimension")
+        sizes = self.literal(node, 2, "size")
+        steps = self.literal(node, 3, "step")
+        ranks = [len(record[node.args[0].name].shape) for record in self.records]
+        normalized = tuple(dimension % rank for dimension, rank in zip(dimensions, ranks))
+        if len(set(zip(normalized, sizes, steps))) != 1:
+            raise FrontendError(f"{node.name}: Tensor.unfold configuration differs between builds")
+        dimension, size, step = normalized[0], sizes[0], steps[0]
+        if x.axes[dimension].role != "pos":
+            raise FrontendError(
+                f"{node.name}: Tensor.unfold has no scaling rule for a {x.axes[dimension].role} axis")
+        if size <= 0 or step <= 0:
+            raise FrontendError(f"{node.name}: Tensor.unfold size and step must be positive")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        axes = list(x.axes)
+        source = axes[dimension].runtime_position
+        extent = None if source is None else ("add", ("floordiv", ("add", source, -size), step), 1)
+        axes[dimension] = Axis("pos", runtime_position=extent)
+        taps = self.dim(*([size] * len(self.records)))
+        axes.append(Axis("feat", taps))
+        output = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name,
+                               {"kind": "tensor", "dimension": dimension, "size": size, "step": step})
+        return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def pooling(self, node, x: Value, what: str) -> Value:
         """Validate and represent a module or functional spatial pool."""
