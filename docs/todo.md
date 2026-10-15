@@ -258,9 +258,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Done 2026-10-03 (T1, findings, `docs/done.md`): depth for α ∈ [½, 1) in the pre-norm relu-MLP stack. α = 1 holds for
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
         gradient-based training HDEPTH remains a hypothesis. The external, unverified width-first calculation in
-        `docs/research/hdepth_one_step.md` proves depth-uniform κ for the full untied propagated channel at one step,
-        with a learning-rate-dependent constant; its grown-weight piece is O(c²), so its possible Theta(L) coherence
-        changes the constant, not the exponent. Multistep training and the joint width-depth ray remain open.
+        `docs/research/depth_ordinary_training.md` records an external counterexample: with zero-init output maps the
+        whole propagated channel has κ = Θ(L), so that target is refuted. Open are the init-map robust-propagation
+        certificate for gradient histories, the response-energy lower bound (45) needed for non-laziness, Lean proofs
+        of Theorems 2--5 (on a separate branch), multistep training and the joint width-depth ray.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,

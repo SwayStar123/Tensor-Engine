@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Zero-init residual branches: the propagated channel is coherent, and alpha = 1/2 was rejected](findings_log.md#2026-10-15--zero-init-residual-branches-the-propagated-channel-is-coherent-and-alpha--12-was-rejected)
+
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -262,9 +264,9 @@ before they are relied on.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
-  - The untied whole-PROP independent reading is a stated policy. An external, unverified width-first proof supports
-    the full propagated channel at one step with a learning-rate-dependent constant: the grown piece can be
-    Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
+  - Propagation is split by its acting map: grown-map terms are coherently derived; only the independent mean-zero
+    init-map recurrence uses a stated depth-uniform robust-propagation certificate. A zero-init output map has no such
+    init-map channel, while its full propagated channel can have kappa = Theta(L). Multistep and joint width-depth limits remain open;
     coherence is explicitly assumed for momentum, decoupled decay, and stale state.
 
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified

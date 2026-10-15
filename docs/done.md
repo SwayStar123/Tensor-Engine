@@ -1,4 +1,6 @@
 # Done
+- **P0.7.4 zero-init propagated channel (2026-10-15).** Structurally zero init paths no longer constrain imposed residual scales; propagation is split into init-map and coherently grown-map channels, with the robust-propagation assumption emitted only for a growing init-map sum.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

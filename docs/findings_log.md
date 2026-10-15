@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Zero-init residual branches: the propagated channel is coherent, and alpha = 1/2 was rejected
+
+The engine incorrectly applied an imposed residual multiplier to an initialization path that is structurally zero,
+rejecting the valid zero-output initialization at alpha = 1/2. It now omits that nonexistent init constraint and derives
+`W_b` SGD lr L^(2 alpha - 1) and Adam lr L^(alpha - 1) n^-1. Propagation is split by the acting map: grown maps add
+coherently by construction; only independent mean-zero init maps use the stated robust-propagation certificate. Thus a
+zero-init last map states no independence of the whole propagated channel. The motivating theorems and constants are
+from an unverified external result; the lead's float64 check reproduced the one-step collinearity, bounded stream and
+kappa/L about 0.76--0.79.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

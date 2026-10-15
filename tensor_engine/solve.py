@@ -16,9 +16,9 @@ The constraints are linear in the exponents, so this is a linear program, solved
 separately per scaling axis. Each tensor gets auxiliary upper-bound variables for
 its forward and delta scales, which keeps constraint count linear in graph size.
 
-A tensor's change per step is tracked in three channels (see `rules.delta`): "shared"
+A tensor's change per step is tracked in four channels (see `rules.delta`): "shared"
 (set directly by a parameter update), "local" (update-driven change rotated by a random
-init matrix) and "prop" (inherited from a residual stream). They differ only in how
+init matrix), and inherited stream changes propagated through init or grown maps. They differ only in how
 they add up over depth. A residual stream's accumulated change is a single
 variable per stream that appears on both sides of its constraints (the stream feeds
 its own blocks); the LP handles that directly, and evaluation iterates to the fixed
@@ -65,7 +65,8 @@ from . import primitives, rules
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, complete as _complete,
                          enforce as _enforce, split as _split, violates as _violates)
 from .claims.core import claims_used
-from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
+from .assumptions import (DEPTH_COHERENCE, DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation,
+                          Stated, Structure)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -76,7 +77,7 @@ from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
-CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "prop"
+CHANNELS = rules.CHANGE_CHANNELS
 NO_CHANGE = {c: None for c in CHANNELS}
 
 
@@ -366,6 +367,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     forward_terms_of: dict[Tensor, list] = {}
     forward_alternatives: dict[Tensor, list] = {}
     imposed_ancestors = _imposed_ancestors(graph)
+    init_zero: dict[Tensor, bool] = {}
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     live = {}
     for name, p in graph.params.items():
@@ -383,6 +385,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
+            init_zero[t] = False
             if t in imposed_ancestors:
                 forward_alternatives[t] = [Affine(ONE)]
             noise[t], trained[t] = {c: None for c in noisy}, ONE
@@ -395,11 +398,15 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         claims = ExitStack()
         used = claims.enter_context(claims_used())          # the claims this op's rules read
         forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        init_zero[out] = primitives.of(op).forward_zero(
+            op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
         forward_terms_of[out] = forward_terms
         if out in imposed_ancestors:
             path_inputs = [forward_alternatives[t] for t in op.inputs]
             forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
         for index in op.attrs.get("imposed_scale_inputs", ()):
+            if init_zero[op.inputs[index]]:
+                continue
             terms = forward_alternatives[op.inputs[index]]
             if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)
                     and live[name].sigma is not None):
@@ -468,7 +475,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             for term in (t for c in CHANNELS for t in terms[c]):
                 ctx.le(term - S, ONE, f"change of stream {stream}")
             ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
-            change[out] = {**NO_CHANGE, Channel.PROP: S}
+            change[out] = {**NO_CHANGE, Channel.PROP: S, Channel.PROP_GROWN: S}
             change_terms_of[out] = [S]
         else:
             change_terms_of[out] = [term for c in CHANNELS for term in at_exact[c]] if at_exact is not None else []
@@ -1712,9 +1719,10 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
     noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
-    for name, value in streams.items():
-        if value is not None:                    # None: nothing changes the stream (e.g. all of it frozen)
-            ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
+    for name, by_channel in streams.items():
+        for value in by_channel.values():
+            if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
+                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
     acts = _activations(assumptions, fwd, change)
@@ -1737,7 +1745,9 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
+                      stated=_stated(graph, assumptions, change) + _tied_stated(graph, assumptions)
+                      + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
@@ -1817,11 +1827,20 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
-    return tuple(dict.fromkeys([*graph.stated,
-                                *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
+    stated = [*graph.stated, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]
+    needs_init_map_bound = any(
+        primitives.of(op).stream_role == "update"
+        and rules.sum_grows(primitives.of(graph.stream_of(op.output).producer).stream_depth(
+            graph.stream_of(op.output).producer))
+        and change[op.output][Channel.PROP] is not None
+        for op in graph.ops
+    )
+    if needs_init_map_bound:
+        stated.append(DEPTH_COHERENCE)
+    return tuple(dict.fromkeys(stated))
 
 
 def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
@@ -1903,10 +1922,19 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
             stream = graph.stream_of(out).name
-            candidates = [t for c in CHANNELS for t in terms[c]]
-            candidates += [v for v in (streams.get(stream), updated.get(stream)) if v is not None]
-            updated[stream] = mono_max(candidates)
-            change[out] = {**NO_CHANGE, Channel.PROP: streams.get(stream, updated[stream])}
+            previous = streams.get(stream, {})
+            current = updated.get(stream, {})
+            init_candidates = terms[Channel.PROP] + [v for v in (previous.get(Channel.PROP), current.get(Channel.PROP))
+                                                     if v is not None]
+            grown_candidates = terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]
+            grown_candidates += [v for v in (previous.get(Channel.PROP_GROWN), current.get(Channel.PROP_GROWN))
+                                  if v is not None]
+            updated[stream] = {
+                Channel.PROP: mono_max(init_candidates),
+                Channel.PROP_GROWN: mono_max(grown_candidates),
+            }
+            selected = streams.get(stream, updated[stream])
+            change[out] = {**NO_CHANGE, **selected}
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
     return fwd, change, updated

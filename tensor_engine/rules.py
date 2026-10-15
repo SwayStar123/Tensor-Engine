@@ -42,7 +42,8 @@ class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
-    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
+    PROP = "prop"       # inherited stream change acted on by an independent init map
+    PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -50,7 +51,7 @@ class Channel(Choice):
     EXAMPLE_NOISE = "example_noise"     # a mask per example, shared over its positions and features (drop-path)
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -156,7 +157,7 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
     propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
     blocks share their weights (``tied``); a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN) or (tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
