@@ -20,7 +20,7 @@ from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
-from .linear import Linear, sparse_grown
+from .linear import Linear, read_fans, sparse_grown
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -73,7 +73,7 @@ class Grouped(Linear):
     def backward(self, op, xs, g, p, factor, a):
         if op.attrs["batched"]:
             return super().backward(op, xs, g, p, factor, a)   # dx[g] = W_g^T dy[g]: no sum over the members
-        fi, fo = op.param.fan_in, op.param.fan_out
+        fi, fo = read_fans(op)
         members = op.param.group
         over = op.attrs.get("support_over")
         active = members if over is None else op.attrs["support"]

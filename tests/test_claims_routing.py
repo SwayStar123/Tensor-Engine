@@ -18,6 +18,7 @@ from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
                                           CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
                                           ROUTE_WEIGHT_CHANGE, SPARSE_ALIGNED_SUM, SPARSE_RMS)
+from tensor_engine.primitives import of
 from tests.patching import patch_claim
 
 F = Fraction
@@ -135,6 +136,36 @@ def test_grouped_backward_reads_the_sparse_sum(monkeypatch):
     patch_claim(monkeypatch, rules, "SPARSE_ALIGNED_SUM", _with_terms(SPARSE_ALIGNED_SUM, (
         (("active", F(1)), ("total", F(0)), ("x", F(1))),)))
     assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [grown + k + G]
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_convolution_rules_read_effective_fans(grouped):
+    g = Graph()
+    inp = g.dim("inp", width=1)
+    out = g.dim("out", depth=1)
+    kernel = g.dim("kernel", stored_taps=1)
+    x = g.input("x", inp, encoding="dense")
+    if grouped:
+        members = g.dim("members", groups=1)
+        op = g.grouped_conv(x, members, out, inp, kernel, "W").producer
+        assert op.attrs["batched"] is True
+    else:
+        op = g.conv(x, out, kernel, "W").producer
+    op.attrs["effective_input_kernel"] = g.dim("incoming", incoming=1)
+    op.attrs["effective_output_kernel"] = g.dim("outgoing", outgoing=1)
+    sigma = Mono.of(sigma=1)
+    p = rules.ParamScales(sigma, None, None)
+    effective_fan_in = inp.size + op.attrs["effective_input_kernel"].size
+    effective_fan_out = out.size + op.attrs["effective_output_kernel"].size
+    assert rules.forward(op, [W], p, _Ctx()) == [sigma + effective_fan_in / 2 + W + S]
+
+    class Sizes:
+        @staticmethod
+        def base_size(dim):
+            return {inp: 9, kernel: 25, op.attrs["effective_input_kernel"]: 4}[dim]
+
+    assert of(op).base_gain(op, Sizes()) == pytest.approx(1 / 6)
+    assert rules.backward(op, [W], G, p, Mono(), Assumptions()) == [sigma + effective_fan_out / 2 + G]
 
 
 def test_a_routed_linear_reads_the_sparse_sum():
