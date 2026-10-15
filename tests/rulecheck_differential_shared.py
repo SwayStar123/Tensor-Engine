@@ -1422,6 +1422,31 @@ def _hyper_residual_queries() -> dict:
         # a deviation along another copy axis takes the depth-summed path
         queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
                                      deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
+    queries.update(_hyper_residual_defect_queries(xs, dxs))
+    return queries
+
+
+def _hyper_residual_defect_queries(xs, dxs) -> dict:
+    """The mixing's defect as the op carries it: its forward step, a defect that leaks the stream over the blocks
+    (undetermined), a defect inverse in the composed depth, and a mixing without a proved entry floor (undetermined
+    deviation)."""
+    queries = {}
+
+    def op_of(**attrs):
+        graph = hyper_residual_graph(eps=1e-6)
+        next(op for op in graph.ops if op.kind == "hyper_residual").attrs.update(attrs)
+        return graph
+
+    queries.update(_direct_query(op_of(), "hyper_residual", "forward", xs))
+    queries.update(_direct_query(op_of(defect=Mono.of(depth=Fraction(1, 2))), "hyper_residual", "forward", xs,
+                                 expected_error=True))
+    tracking = op_of(defect_tracks_composition=True)
+    queries.update(_direct_query(tracking, "hyper_residual", "forward", xs))
+    queries.update(_direct_query(tracking, "hyper_residual", "delta", xs, dxs=dxs))
+    axis = next(op for op in tracking.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
+    queries.update(_direct_query(op_of(mixing_deviation=False), "hyper_residual", "delta", xs, dxs=dxs,
+                                 channel="deviation", deviation_axis=axis,
+                                 deviation=Mono.of(depth=Fraction(-3, 8)), expected_error=True))
     return queries
 
 

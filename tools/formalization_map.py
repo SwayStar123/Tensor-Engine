@@ -112,6 +112,7 @@ ASSUMPTION_DISPOSITIONS = {
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
+    "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",

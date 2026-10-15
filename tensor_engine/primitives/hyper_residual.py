@@ -169,9 +169,6 @@ class HyperResidual(Primitive):
         on_deviation = [t for dev in deviations
                         for t in FIXED_SUM_ANNIHILATION.exponent(change=d_mixing, deviation=dev)]
         defect = (-op.attrs["depth"] if op.attrs["defect_tracks_composition"] else op.attrs["defect"])
-        # A growing stream dimension has only the sound whole-change bound; fixed size absorbs the theorem's n factors.
-        if defect is not None and op.inputs[0].dims[0].size.powers:
-            defect = ONE
         on_mean = [] if defect is None else [t for mean in means
                                              for t in HYPER_STREAM_DEVIATION.exponent(eps=defect, change=d_mixing,
                                                                                        mean=mean)]
