@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
+
 - [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
 
 - [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
@@ -270,10 +272,9 @@ before they are relied on.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
-  - The untied whole-PROP independent reading is a stated policy. An external, unverified width-first proof supports
-    the full propagated channel at one step with a learning-rate-dependent constant: the grown piece can be
-    Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
-    coherence is explicitly assumed for momentum, decoupled decay, and stale state.
+  - Propagation routing is split by acting map (P0.7.4); the external Theorem 1 stays unverified. Evidence and
+    limitations: findings log 2026-10-15 'Zero-init propagation exposed two engine errors'. Coherence for momentum,
+    decoupled decay, and stale state remains assumed.
 
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
   derivations are order independent up to a certified gauge. The full quotient claim remains open.

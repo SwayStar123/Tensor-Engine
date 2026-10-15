@@ -412,18 +412,22 @@ def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim
     """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
     are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
     the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
-    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
-    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
+    anyway (the claim marked attained here) makes the corresponding lower bounds explicit and infeasible rather than
+    silently changing the stable order solution."""
     from dataclasses import replace
     from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    assert d.lazy() == {"B": Mono.of(depth="-1/2"), "W_res": Mono.of(depth=-1)}
+    assert d.unmet() == {"non_lazy": {"W_res": Mono.of(depth=-1)}}
+    assert d.degenerate() == {} and d.exempt == ("B",)
     attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
     with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
-    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
+    assert forced.factors["res"] == Mono.of(depth=-1)
+    assert forced.unmet()["nondegenerate"] == {"S_res": Mono.of(depth="-1/2")}
+    assert forced.unmet()["non_lazy"] == {"W_res": Mono.of(depth=-1), "B": Mono.of(depth="-1/2")}
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
@@ -443,7 +447,7 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
     read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
     (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
-    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment)
+    patch_depth_coherence(monkeypatch, shared=alignment, local=alignment, prop_grown=alignment)
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []

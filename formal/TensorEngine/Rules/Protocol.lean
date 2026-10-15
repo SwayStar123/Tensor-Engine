@@ -10,7 +10,7 @@
    Functions and the keys they read (besides the op, parameter, context and assumption keys below):
      forward            xs                     -> rules.forward(op, xs, p, ctx)
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
-     delta_terms        xs dxs_s dxs_l dxs_p   -> solve._delta_terms (the three channels' terms, `_`-separated;
+     delta_terms        xs dxs_s dxs_l dxs_p dxs_g -> solve._delta_terms (the four channels' terms, `_`-separated;
                                                   req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
@@ -27,7 +27,7 @@
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
                                                   `Rules.MAX_STREAM_ITERATIONS` = 20).
-                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
                                                   streams=<name>opt|...|->` or `error <message>`.
      sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
                                                   name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
@@ -46,7 +46,7 @@
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -238,10 +238,10 @@ def parseGOp (enc : String) : Except String GOp := do
            stream := if stream == "_" then none else some stream }
 
 def showVal (v : ChangeVal) : String :=
-  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2}"
+  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2.1}~{showOpt v.2.2.2.2}"
 
 def showStreams (S : Streams) : String :=
-  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v}")
+  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v.1}~{showOpt v.2}")
 
 def answerSweep (f : Fields) : Except String String := do
   let name := str f "name" "-"
@@ -281,12 +281,12 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "delta" then
     return runRule (some' (delta (← opInfo f) (← list f "xs") (← optList f "dxs") (← params f) ctx))
   if fn == "delta_terms" then
-    -- the three channels' terms, separated by `_`
+    -- the four channels' terms, separated by `_`
     let m := deltaChannels (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
-      (← optList f "dxs_p") (← params f) ctx
+      (← optList f "dxs_p") (← optList f "dxs_g") (← params f) ctx
     return match m.run {} with
-      | .ok ((tS, tL, tP), _) =>
-        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=-"
+      | .ok ((tS, tL, tP, tG), _) =>
+        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some ++ [none] ++ tG.map some)} req=- emit=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)

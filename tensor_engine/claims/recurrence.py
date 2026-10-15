@@ -549,6 +549,10 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _OWN_TAPS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'dx0+grown'):
         'upper_only: ' + _GROWN_TAPS,
+    ('shortconv', 'delta', 'shortconv_window', 0, 'emit prop_grown: dx0+grown'):
+        'upper_only: ' + _GROWN_TAPS,
+    ('shortconv', 'delta', 'shortconv_window', 1, 'emit prop_grown: dx0+grown'):
+        'upper_only: ' + _GROWN_TAPS,
     ('shortconv', 'delta', 'shortconv_window', 1, 'dx0+sigma'):
         'exact',
     ('shortconv', 'delta', 'shortconv_window', 1, 'mu+x0'):

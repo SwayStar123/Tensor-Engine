@@ -121,13 +121,16 @@ def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
 
 
 def test_without_the_multiplier_free_on_width_gqa_still_trades_on_depth_plus_width():
-    """The slack is spent by any variable free on width: restricting alpha[res_attn] to depth leaves the trade-off,
-    on mu[W_o] (its width exponent is as free)."""
+    """Restricting alpha[res_attn] to depth leaves the joint-axis trade-off on the other residual multiplier.
+
+    Splitting inherited changes by whether an init or grown map propagates them removes the former W_o alternative:
+    its grown-map bound is independent of the init-map width slack.
+    """
     g = deep_transformer(kv_groups=True)
     for op in g.free_scales:
         if op.output.name == "res_attn":
             op.attrs["free_axes"] = ("depth",)
-    assert {partner for _, partner in _choices(g)["depth+width"]} == {"mu[W_o]", "alpha[res_mlp]"}
+    assert {partner for _, partner in _choices(g)["depth+width"]} == {"alpha[res_mlp]"}
 
 
 # ----- 2. nGPT -----------------------------------------------------------------------------------------
@@ -152,7 +155,8 @@ def test_ngpts_binding_rows():
     assert _alone(space, "sigma[unembed]") == F(-1, 2)
     assert _binding(space, "sigma[unembed]") == ["term of F[res_mlp]", "term of F[unembed]", "unembed is O(1) at init"]
     (step,) = [dual for t, dual in cert.steps if cert.names[t] == "sigma[unembed]"]
-    assert [cert.whys[r] for r in step] == ["term of F[embed_norm]", "term of F[stream]", "change of stream stream",
+    assert [cert.whys[r] for r in step] == ["term of F[embed_norm]", "term of F[stream]",
+                                           "grown-map change of stream stream",
                                            "term of Dprop[unembed]", "unembed changes by O(1) per step"]
 
 

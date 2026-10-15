@@ -606,9 +606,11 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(ctx.exact(op, xs[0])),
                   "xs": _l(xs)}
-        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
+        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p"),
+                       ("prop_grown", "dxs_g")):
             fields[key] = _l([change[t][c] for t in op.inputs])
-        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"])
+        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"], None,
+                 *expected["prop_grown"])
         q = _query("delta_terms", fields)
         assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
         return out
@@ -665,7 +667,7 @@ def _sweep_query(args) -> tuple[str, tuple]:
     converged = updated == streams_in
     final = streams_in if converged else updated
     vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
-    streams = "|".join(f"{_name(k)}>{_o(v)}" for k, v in final.items()) or "-"
+    streams = "|".join(f"{_name(k)}>{_o(v['prop'])}~{_o(v['prop_grown'])}" for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
 
