@@ -269,17 +269,17 @@ def test_linear_effective_positions_averages_squared_conditional_coherence():
     assert mean_of_reciprocals == pytest.approx(6.25)
     assert expected != pytest.approx(unconditional_coherence)
     assert expected != pytest.approx(mean_of_reciprocals)
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(expected)
 
 
 def test_linear_effective_positions_has_an_explicit_conditional_state_axis():
 
     state_1 = (torch.eye(2), torch.tensor([[1.0], [0.0]]))
     state_2 = (torch.ones(2, 2), torch.ones(2, 1))
-    result = linear_effective_positions([state_1, state_2])
-    per_state = [linear_effective_positions([state]) for state in (state_1, state_2)]
-    pooled = linear_effective_positions([(torch.cat([state_1[0], state_2[0]]),
-                                          torch.cat([state_1[1], state_2[1]]))])
+    result = linear_effective_positions([[state_1], [state_2]]).forward
+    per_state = [linear_effective_positions([[state]]).forward for state in (state_1, state_2)]
+    pooled = linear_effective_positions([[(torch.cat([state_1[0], state_2[0]]),
+                                           torch.cat([state_1[1], state_2[1]]))]]).forward
     assert result == pytest.approx(4 / 3)
     assert result != pytest.approx(sum(per_state) / 2)
     assert result != pytest.approx(pooled)
@@ -288,7 +288,7 @@ def test_linear_effective_positions_has_an_explicit_conditional_state_axis():
 def test_linear_effective_positions_includes_zero_coherence_states():
     zero = (torch.ones(2, 2), torch.zeros(2, 1))
     coherent = (torch.ones(2, 2), torch.ones(2, 1))
-    assert linear_effective_positions([zero, coherent]) == pytest.approx(2.0)
+    assert linear_effective_positions([[zero], [coherent]]).forward == pytest.approx(2.0)
 
 
 def test_optimizer_response_aggregates_checkpoint_row_statistics():
@@ -362,8 +362,8 @@ def test_linear_effective_positions_swaps_action_roles():
 
     values = torch.ones(8, 3)
     signals = torch.eye(8)
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(1.0)
-    assert linear_effective_positions([(signals, values)]) == pytest.approx(8.0)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(1.0)
+    assert linear_effective_positions([[(signals, values)]]).forward == pytest.approx(8.0)
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -376,7 +376,7 @@ def test_linear_effective_positions_averages_zero_coherence_entries(swap, values
 
     if swap:
         values, signals = signals, values
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(expected[swap])
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(expected[swap])
 
 
 @pytest.mark.parametrize("swap", [False, True])
@@ -390,14 +390,19 @@ def test_linear_effective_positions_matches_full_covariance(swap):
     gamma = covariance @ signals
     denominator = covariance.diag()[:, None] * (signals * gamma).sum(0)[None, :]
     expected = (gamma.square() / denominator).mean().reciprocal()
-    assert linear_effective_positions([(values, signals)]) == pytest.approx(float(expected), rel=1e-12)
+    assert linear_effective_positions([[(values, signals)]]).forward == pytest.approx(float(expected), rel=1e-12)
 
 
-@pytest.mark.parametrize("signals", [torch.zeros(2, 2), torch.tensor([[1.0, 0.0], [-1.0, 0.0]])])
-def test_linear_effective_positions_rejects_zero_aggregate(signals):
-
-    with pytest.raises(ValueError, match="linear probe has zero input-gradient covariance"):
-        linear_effective_positions([(torch.ones(2, 2), signals)])
+def test_linear_effective_positions_keeps_cross_use_cancellation():
+    values = torch.eye(2)
+    signals = torch.eye(2)
+    result = linear_effective_positions([[(values, signals), (values, -signals)]])
+    assert math.isinf(float(result.forward))
+    assert math.isinf(float(result.backward))
+    assert tuple(float(pair[0]) for pair in result.uses) == pytest.approx((2.0, 2.0))
+    assert float(result.gradient_energy) == pytest.approx(0.0)
+    assert tuple(float(value) for value in result.use_energies) == pytest.approx((2.0, 2.0))
+    assert float(result.cross_use) == pytest.approx(-4.0)
 
 
 def test_uniform_attention_has_all_keys_effective_per_head():

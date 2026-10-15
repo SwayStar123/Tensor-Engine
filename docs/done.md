@@ -1,4 +1,8 @@
 # Done
+- **P0.7.3 shared-weight diagnostic (2026-10-15).** The finite-example probe now sums dense and one-hot lookup uses
+  in parameter orientation, checks the sum against autograd, and reports joint, per-use and cross-use diagnostics;
+  population coherence laws remain stated.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
