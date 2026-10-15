@@ -12,6 +12,10 @@
   forms exactly, including keyword arguments and scaling group counts. Zero or nonuniform position and stored-tap
   incidence rejects; covariance statistics and nonuniform-tap rules remain open.
 
+- **P0.10.3 sparse embeddings and scalar parameter storage (2026-10-15).** Sparse embedding gradients compare
+  numerically through tracing and reject at EngineOptimizer pending an update rule; scalar gain and lerp parameters
+  retain zero-dimensional or singleton PyTorch storage through execution and parameter groups.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
