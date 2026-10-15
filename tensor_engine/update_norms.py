@@ -202,6 +202,7 @@ class Balanced(Transform):
     side: str = "in"
     executable = True
     normalises_after_filter = True
+    output_homogeneity = (0, 0)
 
     def below_damping_degree(self):
         return None

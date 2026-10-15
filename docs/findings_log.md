@@ -3,6 +3,38 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Moment-candidate boundaries and transform-declared laws remain undetermined
+
+Moment dominance is now compared in log space with an explicit `1e-12` boundary tolerance, so a candidate meeting
+at a range corner remains undetermined. A centred response law declared by a transform is reported as
+`transform_declared`, not as a derived transform result; user-stated laws are `stated` and absent laws are `underived`.
+
+## 2026-10-15 — Constant decay horizon is conditionally final-loss optimal only at spectral matching
+
+An external, unverified noisy power-law quadratic result states that constant $\eta\lambda D/B$ is final-loss
+optimal only when $\alpha=\min(\beta_0,2)$, with $\alpha=(q-1)/p$ and $\beta_0=(s-1)/p$. Away from that condition,
+its optimal exposure grows logarithmically or decays polynomially; it says joint $\eta,\lambda$ optimisation cannot
+produce a polynomial horizon, although fixed-$\eta$ fits can. This narrows, but does not settle, the Power Lines
+conflict: the result itself and arm-D / arm-N validation remain open.
+
+## 2026-10-15 — Fixed-filter response remains a stated law
+
+The engine computes exponent algebra conditional on the stated laws m = A + (q - 1)b, Gamma = 2qb and
+2m - Gamma = h. The formal identities check only that algebra; they do not prove the stationary response law.
+
+## 2026-10-15 — Moment dominance requires a relative base scale
+
+Exponents and axis ranges alone do not order the mean-gradient and noise monomials: their unknown prefactors can
+reverse the ordering or move a crossover. The two-moment rule now requires the positive ratio `A/sigma` at the base
+point whenever the candidate exponents differ, and otherwise reports the schedule as undetermined. This corrects the
+implicit unit-prefactor reading of the entry immediately below.
+
+## 2026-10-15 — Two-moment schedules derive their regimes
+
+Batch/duration predictions now derive first- and second-moment dominance from A, sigma and stated axis ranges.
+Slow post-filter normalisers therefore use lr proportional to B/D, hybrid memory applies in every derived regime,
+and fixed-memory transforms without a declared or stated response remain explicitly underived.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
