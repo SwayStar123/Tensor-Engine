@@ -67,7 +67,7 @@ class Offset(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return xs[0] + _constant(op, xs[0])
+        return xs[0] + _constant(op, xs[0], ctx)
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
@@ -100,11 +100,17 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def _constant(op, like=None):
+def _constant(op, like=None, ctx=None):
     """Return the scalar or recorded table offset."""
     if "value" in op.attrs:
         return float(op.attrs["value"])
     if "table_value" in op.attrs and like is not None:
         import torch
         return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+    if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
+        value = ctx.buffer(op.attrs["buffer"])
+        shape = [1] * op.attrs["physical_rank"]
+        shape[op.attrs["buffer_axis"]] = value.numel()
+        value = value.reshape(shape).to(dtype=like.dtype, device=like.device)
+        return -value if op.attrs.get("buffer_negate") else value
     raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")

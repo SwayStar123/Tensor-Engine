@@ -1,5 +1,7 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -120,6 +122,37 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
                 assert torch.count_nonzero(p) == 0
             else:
                 assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
+
+
+def test_sliced_bias_rejects_incomplete_or_symbolically_inconsistent_storage():
+    g = Graph()
+    feature = g.dim("feature", width=1)
+    packed = g.dim("packed", width=1)
+    other = g.dim("other", width=2)
+    x = g.input("x", feature, encoding="dense")
+    with pytest.raises(ValueError, match="bias missing_slice: param_dims and param_slice"):
+        g.bias(x, "missing_slice", param_dims=(packed,))
+    with pytest.raises(ValueError, match="bias missing_dims: param_dims and param_slice"):
+        g.bias(x, "missing_dims", param_slice=(Fraction(0), Fraction(1, 3)))
+    with pytest.raises(ValueError, match="bias wrong_growth: invalid parameter slice"):
+        g.bias(x, "wrong_growth", param_dims=(other,), param_slice=(Fraction(0), Fraction(1, 3)))
+
+
+@pytest.mark.parametrize("stored, expected, message", [
+    (10, 4, "non-integral endpoints"),
+    (12, 5, "has size 4, expected 5"),
+])
+def test_sliced_bias_rejects_invalid_concrete_shape_before_execution(stored, expected, message):
+    g = Graph()
+    feature = g.dim("feature", width=1)
+    packed = g.dim("packed", width=1)
+    x = g.input("x", feature, encoding="dense")
+    y = g.bias(x, "selected", param_name="packed_bias", param_dims=(packed,),
+               param_slice=(Fraction(0), Fraction(1, 3)))
+    g.loss(y)
+    shape = Shape({"feature": expected, "packed": stored}, {"width": 1.0}, {})
+    with pytest.raises(ValueError, match=rf"bias selected: parameter 'packed_bias'.*{message}"):
+        _model(g, shape)
 
 
 @pytest.mark.parametrize("features", [1, 2, 3])
