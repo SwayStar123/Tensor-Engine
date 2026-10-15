@@ -6,9 +6,10 @@
    point (`Measure.dirac`), the event E is everything. The network: embedding the all-ones column (init scale 1, the
    engine's scale of a one-hot lookup, ms(embed) = 1), RMS norms with gain 1, score multiplier κ = 1/D (the engine's
    width^-1), the attention / output / unembedding matrices ZERO. The training history is NONZERO for the embedding and
-   the two norm gains: two Adam steps (β₁ = 0, β₂ = 3/4, ε = 1, learning rate 1) of the constant gradient 1, so the step
-   and the grown part are -1/2 on every entry (entry bounds η_max · adamBound = 2 and t η_max adamBound = 4); the other
-   matrices have learning rate 0.
+   the two norm gains: two Adam steps (β₁ = β₂ = 3/4, ε = 1, learning rate 1) of the constant gradient 1, so
+   the step and the grown part are -1/2 on every entry. The schedule uses the loose learning-rate bound ηm = 2;
+   since `adamCSMax` is 1, this preserves the model's preselected entry bounds 2 and 4. The other matrices have
+   learning rate 0.
 
    What this shows: the sizes (`SizeTheta` with exponent width^1 and positive values), the scale hypotheses (`Scales`), the
    event hypotheses (`Cond`: operator-norm bounds, entry bounds, gains, lower bounds ms(embed), ms(res) ≥ 1/2, the query row),
@@ -390,47 +391,58 @@ theorem randBase : RandBase A r p V H D T net E 1 1 1 1 where
 
 theorem hH : ∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ 1 := fun N _ => by simp [H]
 
-/-- Adam with β₁ = 0, β₂ = 3/4, ε = 1 on the constant gradient 1: every step entry is 1/2 (at counts 1 and 2). -/
-theorem adamDir_one (t : ℕ) (ht : t = 1 ∨ t = 2) : Actions.adamDir 0 (3 / 4) 1 (fun _ => (1 : ℝ)) t = 1 / 2 := by
+/-- Adam with β₁ = β₂ = 3/4, ε = 1 on the constant gradient 1: every step entry is 1/2 (at counts 1 and 2). -/
+theorem adamDir_one (t : ℕ) (ht : t = 1 ∨ t = 2) : Actions.adamDir (3 / 4) (3 / 4) 1 (fun _ => (1 : ℝ)) t = 1 / 2 := by
   rcases ht with rfl | rfl
   · norm_num [Actions.adamDir, Actions.mom1, Actions.mom2]
   · norm_num [Actions.adamDir, Actions.mom1, Actions.mom2]
 
-theorem adamBound_val : Actions.adamBound 0 (3 / 4) = 2 := by
-  have h : Real.sqrt (1 - 3 / 4 : ℝ) = 1 / 2 := by
-    rw [show (1 - 3 / 4 : ℝ) = (1 / 2) ^ 2 by norm_num]
-    exact Real.sqrt_sq (by norm_num)
-  norm_num [Actions.adamBound, h]
+theorem adamCSMax_val : Actions.adamCSMax (3 / 4) (3 / 4) 2 = 1 := by
+  apply le_antisymm
+  · rw [Actions.adamCSMax, Finset.max'_le_iff]
+    rintro x hx
+    obtain ⟨s, hs, rfl⟩ := Finset.mem_image.1 hx
+    have hs' : s = 0 ∨ s = 1 ∨ s = 2 := by
+      simp at hs
+      omega
+    rcases hs' with rfl | rfl | rfl
+    · simp [Actions.adamCS]
+    · rw [Actions.adamCS_self (by norm_num) (by norm_num) (by norm_num)]
+    · rw [Actions.adamCS_self (by norm_num) (by norm_num) (by norm_num)]
+  · rw [← Actions.adamCS_self (b := 3 / 4) (by norm_num) (by norm_num) (t := 1) (by norm_num)]
+    exact Actions.adamCS_le_adamCSMax (by norm_num)
 
-/-- The learning-rate schedule η ≡ 1 of the embedding: ηm = 1, entry bounds a = 2 = ηm adamBound, g = 4 = 2 ηm adamBound. -/
-def embSched (a g : ℝ → ℝ) (ha : ∀ N, a N = 2) (hg : ∀ N, g N = 4) : Sched 0 (3 / 4) 2 a g :=
-  ⟨fun _ _ => 1, fun _ => 1, fun s _ _ N => by simp, fun N => by simp [ha N, adamBound_val],
-    fun N => by simp [hg N, adamBound_val]; norm_num⟩
+/-- The learning-rate schedule η ≡ 1 of the embedding, bounded by ηm = 2. -/
+def embSched (a g : ℝ → ℝ) (ha : ∀ N, a N = 2) (hg : ∀ N, g N = 4) : Sched (3 / 4) (3 / 4) 2 a g :=
+  ⟨fun _ _ => 1, fun _ => 2, fun s _ _ N => by simp, fun N => by simp [ha N, adamCSMax_val],
+    fun N => by
+      rw [hg N, adamCSMax_val]
+      norm_num⟩
 
 /-- The schedule 0 (entry bounds a = g = 0). -/
-def zeroSched (a g : ℝ → ℝ) (ha : ∀ N, a N = 0) (hg : ∀ N, g N = 0) : Sched 0 (3 / 4) 2 a g :=
+def zeroSched (a g : ℝ → ℝ) (ha : ∀ N, a N = 0) (hg : ∀ N, g N = 0) : Sched (3 / 4) (3 / 4) 2 a g :=
   ⟨fun _ _ => 0, fun _ => 0, fun s _ _ N => by simp, fun N => by simp [ha N], fun N => by simp [hg N]⟩
 
-/-- **The training history is nontrivial for the embedding and the two gains**: two Adam steps (β₁ = 0, β₂ = 3/4,
+/-- **The training history is nontrivial for the embedding and the two gains**: two Adam steps (β₁ = β₂ = 3/4,
     ε = 1) of the constant gradient 1, learning rate 1: the step is -1/2 and the grown part -1/2 on every entry; every
     other matrix has learning rate 0 (the zero matrices stay zero). -/
 theorem adamNet : AdamNet net p := by
   have mat0 : ∀ {m nn : ℕ} (dW G : Fin m → Fin nn → ℝ), (∀ i j, dW i j = 0) → (∀ i j, G i j = 0) →
-      AdamMat dW G 0 (3 / 4) 1 2 (fun _ => 0) := by
+      AdamMat dW G (3 / 4) (3 / 4) 1 2 (fun _ => 0) := by
     intro m nn dW G hΔ hG
     exact ⟨fun _ _ _ => 0, fun i j => by simp [hΔ], fun i j => by simp [hG]⟩
   have matE : ∀ {m nn : ℕ} (dW G : Fin m → Fin nn → ℝ), (∀ i j, dW i j = -1 / 2) → (∀ i j, G i j = -1 / 2) →
-      AdamMat dW G 0 (3 / 4) 1 2 (fun _ => 1) := by
+      AdamMat dW G (3 / 4) (3 / 4) 1 2 (fun _ => 1) := by
     intro m nn dW G hΔ hG
     refine ⟨fun _ _ _ => 1, fun i j => ?_, fun i j => ?_⟩
     · rw [hΔ, adamDir_one 2 (Or.inr rfl)]; norm_num
     · rw [hG]
       simp [Finset.sum_Ico_succ_top, adamDir_one 1 (Or.inl rfl)]
       norm_num
-  have vec : ∀ {n : ℕ} (dΓ : Fin n → ℝ), (∀ i, dΓ i = -1 / 2) → AdamVec dΓ 0 (3 / 4) 1 2 (fun _ => 1) := by
+  have vec : ∀ {n : ℕ} (dΓ : Fin n → ℝ), (∀ i, dΓ i = -1 / 2) → AdamVec dΓ (3 / 4) (3 / 4) 1 2 (fun _ => 1) := by
     intro n dΓ h
     exact ⟨fun _ _ => 1, fun i => by rw [h, adamDir_one 2 (Or.inr rfl)]; norm_num⟩
-  exact ⟨0, 3 / 4, 1, 2, le_rfl, by norm_num, by norm_num, zero_le_one, by norm_num,
+  exact ⟨3 / 4, 3 / 4, 1, 2, by norm_num, by norm_num, by norm_num, by norm_num, zero_le_one, by norm_num,
     ⟨embSched _ _ (fun _ => rfl) (fun _ => rfl), fun N ω => matE _ _ (fun _ _ => rfl) (fun _ _ => rfl)⟩,
     ⟨zeroSched _ _ (fun _ => rfl) (fun _ => rfl), fun N ω => mat0 _ _ (fun _ _ => rfl) (fun _ _ => rfl)⟩,
     ⟨zeroSched _ _ (fun _ => rfl) (fun _ => rfl), fun N ω => mat0 _ _ (fun _ _ => rfl) (fun _ _ => rfl)⟩,
