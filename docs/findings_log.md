@@ -3,6 +3,23 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Decoupled post-filter decay needs a product limit
+
+The conditional response equations determine the learning-rate and coupled-decay exponents, not decoupled decay.
+Selecting its exponent requires a limit theorem for the product of the per-step retention factors over $D=B/h$
+updates, with explicit coefficient and schedule-mass hypotheses; that theorem is open.
+
+## 2026-10-15 — Post-filter joint clock remains conditional on response exponents
+
+The previously stated $h^{(1-\kappa)/2}$ response and $h^{-\kappa}$ integrated-covariance scalings are not established for executed nonlinear post-filter normalisers. The clock exponents are algebraic consequences conditional on those response exponents; nonlinear response scaling and functional limits remain open.
+
+## 2026-10-15 — Post-filter joint clock is conditional algebra
+
+If a degree-zero normaliser after one linear filter with $1-\mu\asymp h^\kappa$ has weak-force response and
+integrated-covariance exponents $(1-\kappa)/2$ and $-\kappa$, matching gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$. This conditional algebra does not determine decoupled decay; the response laws, required limit
+certificates, and decoupled-decay product limit remain open.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
