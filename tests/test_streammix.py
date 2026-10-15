@@ -548,6 +548,14 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
         assert value["scale"] == "L^-1"
 
 
+def test_codegen_rejects_incomplete_sinkhorn_constants():
+    traced = traced_mhc()
+    derivation = derive_for(traced.graph, ADAM)
+    with pytest.raises(ValueError, match="complete derived numeric constants"):
+        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), 64, 1e-3, 1e-8,
+                 depths={"depth": 4}, numeric_scales={})
+
+
 class MLAKey(nn.Module):
     """MLA's decoupled rope key: one rope key per position, shared by every head (broadcast), concatenated with the
     per-head no-rope keys."""

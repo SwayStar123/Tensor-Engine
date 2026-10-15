@@ -22,49 +22,100 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
-# the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
-# the value maps what changed (a parameter's init scale) to the explanation.
-STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
-                 "transpose: none of the input's change is built through it, W acts on it with the CLT gain fan_in/2 "
-                 "(not the coherent fan_in) and the largest stable init is n^-1/2, not n^-1")
-INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
-V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
-V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
-COPY_MIXING = ("the Sinkhorn mixing acts on the streams' deviation from copies, one block's write contracted by the "
-               "mixing, not a sum over blocks (`copies`, claims.HYPER_STREAM_DEVIATION; findings 2026-10-11): its gate "
-               "and static bias lose their depth factor")
-V4_MIXING = [f"blocks.0.{s}.hc.{p}" for s in ("csa", "hca", "moe1", "moe2") for p in ("alpha_res", "base_res")]
-V41_MIXING = [f"{stage}.0.{s}.hc.{p}" for stage in ("dec", "enc") for s in ("attn", "moe") for p in ("alpha_res", "base_res")]
-EXPERT_INPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
-                "narrows along that axis, so its input matrix gains the granularity^-1/2 init factor")
-EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
-                 "narrows along that axis, so its output matrix gains the granularity^1/2 factor")
-V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
-V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
-K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
-def expert_changes(names: list[str]) -> dict[str, str]:
-    return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
+# Every leaf changed by the derived reading, grouped by the rule that explains it.
+STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
+                 "the use and parameter sigma from n^-1 to n^-1/2")
+INDEXER = "the indexer's detached input invokes the stop-gradient contraction rule"
+EXPERT = ("expert granularity changes routed-linear fan-out, gradient exposure, and the corresponding per-use and "
+          "parameter coefficients")
+COPY_MIXING = ("mixing contracts each block write rather than summing over blocks, so alpha_res and base_res lose "
+               "their old depth factor")
+MIXING_LOGIT = ("the mixing-logit cotangent is source-centered; its L^-1 Sinkhorn defect per block accumulates over "
+                "L blocks, so the mixing weight gradient changes from a depth factor to 1")
+COLLAPSE = ("the collapse gate reads the source-centered stream deviation, which is L^-1, rather than the unchanged "
+            "copy component")
+USE_FIELDS = ("fan_in", "fan_out", "grad", "input", "input_delta", "mu", "output_delta", "param", "sigma")
+
+
+def _leaf_paths(old, new, path=()):
+    """Return paths to unequal leaves, descending through a mapping present on only one side."""
+    if isinstance(old, dict) or isinstance(new, dict):
+        old = old if isinstance(old, dict) else {}
+        new = new if isinstance(new, dict) else {}
+        return {leaf for key in old.keys() | new.keys()
+                for leaf in _leaf_paths(old.get(key), new.get(key), path + (key,))}
+    return {path} if old != new else set()
+
+
+def _record(changes, prefix, names, reason):
+    for name in names:
+        changes[prefix + (name,)] = reason
+
+
+def _use_leaves(changes, names, reason):
+    for name in names:
+        for field in USE_FIELDS:
+            changes[("uses", name, field)] = reason
+
+
+def _deepseek_changes(version):
+    changes = {}
+    if version == "deepseek_v4":
+        indexers = [f"blocks.0.csa.body.indexer.{name}.weight" for name in ("weights", "wgate", "wk", "wq")]
+        hcs = [f"blocks.0.{layer}.hc" for layer in ("csa", "hca", "moe1", "moe2")]
+        experts = [f"blocks.0.moe{i}.body" for i in (1, 2)]
+        collapses = ["collapse.fn.weight"]
+    else:
+        indexers = [f"{stage}.0.attn.body.indexer.{name}.weight"
+                    for stage in ("dec", "enc") for name in ("weights", "wq")]
+        hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
+        experts = [f"{stage}.0.moe.body" for stage in ("dec", "enc")]
+        collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
+    _record(changes, ("params",), indexers, INDEXER)
+    for name in indexers:
+        changes[("uses", name, "sigma")] = INDEXER
+    for hc in hcs:
+        _record(changes, ("params",), (f"{hc}.alpha_res", f"{hc}.base_res"), COPY_MIXING)
+        changes[("uses", f"{hc}.fn.weight", "grad")] = MIXING_LOGIT
+    for body in experts:
+        params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
+        _record(changes, ("params",), params, EXPERT)
+        router = f"{body}.router.weight"
+        changes[("uses", router, "fan_out")] = EXPERT
+        changes[("uses", router, "grad")] = EXPERT
+        _use_leaves(changes, [f"{body}.w_gate", f"{body}.w_up"], EXPERT)
+    for name in collapses:
+        changes[("uses", name, "grad")] = COLLAPSE
+    return changes
+
+
+def _kimi_changes():
+    changes = {}
+    for i in range(4):
+        body = f"blocks.0.layers.{i}.moe"
+        _record(changes, ("params",), [f"{body}.w_{part}" for part in ("gate", "in", "out")], EXPERT)
+        changes[("uses", f"{body}.router.weight", "fan_out")] = EXPERT
+        changes[("uses", f"{body}.router.weight", "grad")] = EXPERT
+        _use_leaves(changes, [f"{body}.w_gate", f"{body}.w_in"], EXPERT)
+    return changes
 
 
 CHANGED = {
-    "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
-    "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
-    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **expert_changes(V4_EXPERTS),
-                              **{name: COPY_MIXING for name in V4_MIXING}}
-       for opt in ("adam", "muon")},
-    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER}, **expert_changes(V41_EXPERTS),
-                               **{name: COPY_MIXING for name in V41_MIXING}}
-       for opt in ("adam", "muon")},
-    **{f"{model}/{opt}": expert_changes(K3_EXPERTS)
+    "two_heads_detached/sgd": {("params", "W_side"): STOP_GRADIENT,
+                                ("uses", "W_side", "sigma"): STOP_GRADIENT},
+    "two_heads_detached/adam": {("params", "W_side"): STOP_GRADIENT,
+                                 ("uses", "W_side", "sigma"): STOP_GRADIENT},
+    **{f"{model}/{opt}": _deepseek_changes(model)
+       for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
+    **{f"{model}/{opt}": _kimi_changes()
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
 }
 
 
-def changed_params(key: str) -> dict:
-    """Parameters whose (sigma, mu) differ between the old default reading and the derived one."""
-    old = OLD[key]["readings"]["spectral"]["engine"]["params"]
-    new = DERIVED[key]["engine"]["params"]
-    return {name: (old[name], new[name]) for name in new if old[name] != new[name]}
+def changed_paths(key: str) -> set[tuple[str, ...]]:
+    old = OLD[key]["readings"]["spectral"]["engine"]
+    new = DERIVED[key]["engine"]
+    return _leaf_paths(old, new)
 
 
 @pytest.mark.slow
@@ -84,7 +135,7 @@ def test_derived_predictions_are_frozen(key):
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
 def test_every_change_from_the_preregistered_default_is_explained(key):
-    assert set(changed_params(key)) == set(CHANGED.get(key, {})), key
+    assert changed_paths(key) == set(CHANGED.get(key, {})), key
 
 
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
@@ -92,7 +143,7 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
 def test_readouts_keep_the_spectral_reading(key):
     """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
     so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not."""
-    assert changed_params(key) == {}
+    assert changed_paths(key) == set()
     assert DERIVED[key]["engine"]["uses"] == OLD[key]["readings"]["spectral"]["engine"]["uses"]
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 

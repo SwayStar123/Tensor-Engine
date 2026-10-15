@@ -102,19 +102,15 @@ class Sinkhorn(Primitive):
             return None
         iters, eps = op.attrs["iters"], op.attrs["eps"]
         scale = None if eps == 0 else Mono()
-        text = ("The executed projection is positive, column-substochastic, and has entries at least "
-                "1 / (4 exp(8 H) n) under the stated bound. It transports the stream without expanding it, "
-                "geometrically contracts copy deviations, and its transpose transports the gradient "
-                f"at every layer (iters={iters}, eps={eps:g}; claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)")
+        text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
+                "geometrically, and the column-defect variation is O(eps) times the pre-final-sum variation "
+                f"(iters={iters}, eps={eps:g}; SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE)")
         if scale is None:
             return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
                                       "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"), None)
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
-            text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps), bounded above and below by constant "
-            "multiples of eps under BOUNDED_LOGITS. Their change is eps times the change of the pre-final column "
-            "sums (claims.SINKHORN_EXECUTED); that sums-change is bounded by the fixed-iteration "
-            f"claims.SINKHORN_STEP_DERIVATIVE, read at the numeric eps's scale {scale}"),
+            text + f"; the numeric eps has scale {scale}"),
             mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True, defect_tracks_composition=True)
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):

@@ -9,8 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Positive-epsilon Sinkhorn defect sensitivity is epsilon-scaled](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-defect-sensitivity-is-epsilon-scaled)
-- [Positive-epsilon Sinkhorn has uniform entries under a small-epsilon condition](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-has-uniform-entries-under-a-small-epsilon-condition)
+- [Positive-epsilon Sinkhorn defect sensitivity is
+  epsilon-scaled](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-defect-sensitivity-is-epsilon-scaled)
+- [Positive-epsilon Sinkhorn has uniform entries under a small-epsilon
+  condition](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-has-uniform-entries-under-a-small-epsilon-condition)
 - [Positive-epsilon Sinkhorn bounds remain unverified](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-bounds-remain-unverified)
 - [Zero-epsilon Sinkhorn annihilates source-constant cotangents](findings_log.md#2026-10-14--zero-epsilon-sinkhorn-annihilates-source-constant-cotangents)
 - [Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined](findings_log.md#2026-10-14--fixed-sinkhorn-epsilon-leaves-growing-depth-mhc-undetermined)
@@ -363,7 +365,10 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
-- **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves iteration-uniform entries, a Theta(epsilon) column-defect band, and an epsilon-scaled Lipschitz bound from pre-final column sums. The full logit-Jacobian and the Lean rule model for `mix` / `copy_backward` remain open.
+- **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix
+  axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
+  iteration-uniform entries, a Theta(epsilon) column-defect band, and an epsilon-scaled Lipschitz bound from pre-final
+  column sums. The full logit-Jacobian and the Lean rule model for `mix` / `copy_backward` remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
 - mHC's positive-epsilon mixing-gate derivative remains conditional on the fixed-iteration `SINKHORN_STEP_DERIVATIVE` bound.
