@@ -1,12 +1,13 @@
 """Fixed padding and nearest-neighbour resizing of physical spatial axes."""
 from __future__ import annotations
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..exponents import ONE
+from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import Primitive, passes
 
 
-def _inserts_constant(transform) -> bool:
+def inserts_constant(transform) -> bool:
     """Padding writes a nonzero constant only where some amount is positive (negative amounts crop)."""
     return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
 
@@ -20,17 +21,11 @@ class SpatialTransform(Primitive):
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
-    def forward(self, op, xs, p, ctx):
-        return [xs[0], ONE] if _inserts_constant(op.attrs["transform"]) else [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.RuleSet("spatialTransform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
+                               delta=DX, backward=(G,))
 
     def homogeneous(self, op):
-        return () if _inserts_constant(op.attrs["transform"]) else (0,)
+        return () if inserts_constant(op.attrs["transform"]) else (0,)
 
     def coordinate_scale_input(self, op, dims):
         return 0 if self.homogeneous(op) else None
@@ -42,7 +37,7 @@ class SpatialTransform(Primitive):
         return ins[0]
 
     def forward_zero(self, op, z, pz):
-        return z[0] and not _inserts_constant(op.attrs["transform"])
+        return z[0] and not inserts_constant(op.attrs["transform"])
 
     def backward_zero(self, op, z, pz):
         return [False], None
@@ -54,7 +49,7 @@ class SpatialTransform(Primitive):
         return [passes(out)]
 
     def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
+        return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F

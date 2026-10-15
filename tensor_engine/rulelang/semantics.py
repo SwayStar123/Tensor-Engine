@@ -10,8 +10,8 @@ from .. import claims as claims_package
 from .. import rules
 from ..exponents import ONE, Mono, mono_max
 from . import (Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
-               IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Require, RuleSet, Scale, Str, StrIn, Sub, Sum,
-               SumGains, Term, Unit, UpdateGains, Var)
+               IsOne, Le, Let, MaxOf, Minimum, Need, Not, Or, PropagationGain, Ref, Require, RuleSet, Scale, Str, StrIn,
+               Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []
@@ -146,6 +146,10 @@ def evaluate(node: Expr, env) -> list:
         return [t for part in node.parts for t in evaluate(part, env)]
     if isinstance(node, MaxOf):
         return _terms(mono_max(evaluate(node.e, env)))
+    if isinstance(node, Minimum):
+        a = _one(evaluate(node.a, env), "minimum")
+        b = _one(evaluate(node.b, env), "minimum")
+        return [env.ctx.minimum(env.op, a, b)]
     if isinstance(node, Else):
         return evaluate(node.a, env) or evaluate(node.b, env)
     if isinstance(node, Claim):
@@ -232,4 +236,3 @@ def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
         raise NotImplementedError(f"{op.kind} has no parameter")
     env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
     return _one(evaluate(rs.param_activation, env), "param_activation")
-

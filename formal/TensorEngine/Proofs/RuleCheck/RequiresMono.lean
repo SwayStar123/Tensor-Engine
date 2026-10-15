@@ -233,6 +233,12 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .maxOf e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .minimum a b => by
+    simp only [eval]
+    refine kr_bind (kr_eval env a) fun as => ?_
+    refine kr_bind (kr_oneTerm as) fun _ => ?_
+    refine kr_bind (kr_eval env b) fun bs => ?_
+    refine kr_bind (kr_oneTerm bs) fun _ => kr_pure _
   | .orElse a b => by
     have := kr_eval env a
     have := kr_eval env b

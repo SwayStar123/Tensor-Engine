@@ -8,8 +8,8 @@ from .. import rulelang
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..graph import Dim, Graph, Tensor, total_size
-from ..rulelang import (DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, IsMono, IsOne, Le, Let, Need, Ref, Str, Sub,
-                        Sum, Term, Var, claim, pick, str_eq)
+from ..rulelang import (DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, IsMono, IsOne, Le, Let, Minimum, Need, Ref,
+                        Str, Sub, Sum, Term, Var, claim, pick, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -45,12 +45,13 @@ class Norm(Primitive):
         # output bounds any change of it): the relative change where it is below that on every axis, else the
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
-        # the relative change for an input at unit scale, else the saturated bound.
+        # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
         delta=Let("exact", Var("exact"), Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING,
                If(IsMono(DX), Let("relative", Sub(Sum(Ref("gain"), DX), Ref("exact")),
                                   If(Le(Ref("relative"), Ref("gain")), Ref("relative"), Ref("gain"))),
-                  If(IsOne(Ref("exact")), Sum(Ref("gain"), DX), Ref("gain")))),
+                  If(IsOne(Ref("exact")), Sum(Ref("gain"), DX),
+                     Minimum(Sum(Ref("gain"), DX, Sub(ONE_, Ref("exact"))), Ref("gain"))))),
             If(HAS_GAIN, Var("mu"), NOTHING)))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)

@@ -1,8 +1,9 @@
 # Done
-- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 21 of 36 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 36 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
-  and position_mean / spatial_pool enter the Lean model. Derivation golden unchanged; differential test passes.
+  and position_mean / spatial_pool / spatial_transform enter the Lean model. The language's exact minimum now carries
+  the norm's symbolic relative-or-saturated change into the solver. Derivation golden unchanged; differential test passes.
   Soundness once for the language (`LangSound.lean`), with `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
 

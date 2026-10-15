@@ -1598,6 +1598,9 @@ class _EvalContext(_Channels):
     def exact(self, op: Op, x: Mono) -> Mono:
         return x
 
+    def minimum(self, op: Op, left: Mono, right: Mono) -> Mono:
+        return left.min(right)
+
     def factor(self, op: Op) -> Mono:
         fixed = op.factor
         return fixed if fixed is not None else self.factors[op.output.name]

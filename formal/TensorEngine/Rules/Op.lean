@@ -76,6 +76,7 @@ structure OpInfo where
   copies : Bool := false             -- hyper_residual: streams started as copies
   streamSize : Option Exp := none    -- hyper_residual: number of streams
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
+  insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context

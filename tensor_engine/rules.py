@@ -92,6 +92,8 @@ class Context(Protocol):
 
     def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
 
+    def minimum(self, op: Op, left: Any, right: Any) -> Any: ...
+
     def factor(self, op: Op) -> Any: ...
 
 

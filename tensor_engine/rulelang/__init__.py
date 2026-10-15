@@ -83,6 +83,12 @@ class MaxOf(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Minimum(Expr):
+    a: Expr
+    b: Expr                     # one term each; exact minimum through the rule context
+
+
+@dataclass(frozen=True, eq=False)
 class Else(Expr):
     a: Expr
     b: Expr                     # a's terms, or b's if a has none (a default)
@@ -306,4 +312,3 @@ def walk(node):
                 child = child[1]
             if isinstance(child, (Expr, Cond, Str)):
                 yield from walk(child)
-

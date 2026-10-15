@@ -69,6 +69,7 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.primitives.position_mean import conformance_graph as position_mean_graph
+from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.rulelang import semantics, vocabulary
 from tests.lean_runner import build_exe, requires_lean, run_exe
@@ -317,6 +318,7 @@ GRAPHS = {
     "frontier_hyper_residual": hyper_residual_graph,
     "frontier_position_mean": position_mean_graph,
     "frontier_spatial_pool": spatial_pool_graph,
+    "frontier_spatial_transform": spatial_transform_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -437,6 +439,7 @@ def _op_fields(op) -> dict:
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
          "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
+         "inserts_constant": "1" if op.kind == "spatial_transform" and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
@@ -513,6 +516,9 @@ class _Context:
 
     def exact(self, op, x):
         return self._exact
+
+    def minimum(self, op, left, right):
+        return left.min(right)
 
     def factor(self, op):
         if self._factor is None:

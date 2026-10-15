@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.exponents import Affine, Var as LPVar
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
-                                    Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+                                    Minimum, Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -48,7 +48,8 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
 _PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset",
-           "position_mean", "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "stop_gradient", "stream"}
+           "position_mean", "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
+           "stop_gradient", "stream"}
 _PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
@@ -88,6 +89,9 @@ class _Ctx:
     def factor(self, op):
         return Mono()
 
+    def minimum(self, op, left, right):
+        return left.min(right)
+
 
 def _forward(e, xs=(), ctx=None):
     return run_forward(RuleSet("t", e, NOTHING, ()), _Op(), list(xs), None, ctx or _Ctx())
@@ -103,6 +107,13 @@ def test_an_absent_quantity_is_the_empty_list():
         return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [L]) == [L + W, W]
+
+
+def test_spatial_transform_forward_includes_an_inserted_constant():
+    from tensor_engine.primitives.spatial_transform import SpatialTransform
+    op = _Op()
+    op.attrs = {"transform": ("pad", (0, 1), 0.25)}
+    assert run_forward(SpatialTransform.rule_set, op, [W], None, _Ctx()) == [W, Mono()]
 
 
 def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not():
@@ -213,8 +224,13 @@ def test_the_norm_delta_reads_the_solvers_symbolic_change_in_each_arm():
 
         def exact(self, op, x):
             return self._exact
+        def minimum(self, op, left, right):
+            self.calls.append(("minimum", left, right))
+            return right
     rs = Norm().rule_set
     assert rule_delta(rs, op, [W], [dx], None, Exact(Mono())) == [dx]          # gain 1 + dx - 1
-    assert rule_delta(rs, op, [W], [dx], None, Exact(W)) == [Mono()]           # the saturated bound
+    ctx = Exact(W)
+    assert rule_delta(rs, op, [W], [dx], None, ctx) == [Mono()]
+    assert ctx.calls == [("minimum", dx - W, Mono())]
     assert rule_delta(rs, op, [W], [L], None, Exact(W)) == [Mono()]            # Mono: min(L - W, 1) is not ordered
     assert rule_delta(rs, op, [W], [W * -1], None, Exact(W)) == [W * -2]       # Mono: ordered, the relative change

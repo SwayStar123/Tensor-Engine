@@ -44,6 +44,11 @@ def _required(value, what):
     return value
 
 
+def _inserts_constant(env):
+    from ..primitives.spatial_transform import inserts_constant
+    return inserts_constant(env.op.attrs["transform"])
+
+
 # name -> resolver(env) giving a monomial or None (absent)
 VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
@@ -79,5 +84,5 @@ FLAGS: dict[str, Callable] = {
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
+    "inserts_constant": _inserts_constant,
 }
-

@@ -92,6 +92,10 @@ inductive Reads (A : Finset String) (r : String → ℝ) : Env → Expr → (ℝ
       Reads A r env (.letE name value body) q
   | need {env : Env} {e : Expr} {what : String} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.need e what) q
   | maxOf {env : Env} {e : Expr} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.maxOf e) q
+  /-- A minimum needs its own real inequality: unlike a maximum, componentwise minimum does not preserve a bound. -/
+  | minimum {env : Env} {a b : Expr} {q : ℝ → ℝ}
+      (h : ∀ s ts s', (eval env (.minimum a b)).run s = .ok (ts, s') → ChecksHold s' → UpperSum A r q ts) :
+      Reads A r env (.minimum a b) q
 
 /-! ### Reading a run -/
 
@@ -412,6 +416,7 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h2)
     exact upperSum_maxList hr (ih s ts0 s1 h1 hcs)
+  | minimum h => intro s ts s' hrun hcs; exact h s ts s' hrun hcs
 
 /-- A forward op whose primitive's forward rule is generated, with a weight that has no pretrained grown part, and
     whose output's quantity is read by that rule from any input scales its inputs' quantities have. -/

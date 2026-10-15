@@ -27,7 +27,7 @@ inductive StrVar
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon
+  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
 
 inductive Str
   | var (v : StrVar)
@@ -48,6 +48,7 @@ inductive Expr
   | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
   | cat (a b : Expr)
   | maxOf (e : Expr)
+  | minimum (a b : Expr)
   | orElse (a b : Expr)
   | claim (c : Claim) (args : Args) (present : Bool)
   | term (e : Expr) (i : Nat) (count : Option Nat)
@@ -160,6 +161,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .normalized => env.op.normalized
   | .batched => env.op.batched
   | .copyCommon => copyCommonAt env.ctx.assumptions env.op.outputName
+  | .insertsConstant => env.op.insertsConstant
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
@@ -207,6 +209,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ys ← eval env b
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
+  | .minimum a b => do return [(← oneTerm (← eval env a)).min (← oneTerm (← eval env b))]
   | .orElse a b => do
     let xs ← eval env a
     if xs.isEmpty then eval env b else pure xs
