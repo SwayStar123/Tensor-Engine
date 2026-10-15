@@ -222,6 +222,22 @@ def test_a_parameter_read_is_reported_where_it_vanishes_and_not_where_it_is_thet
     assert regimes(ONE)[0] is None
 
 
+@pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])
+def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
+    """A zero-init parameter trained, then frozen as pretrained, has no init and no update but a grown part: that is its
+    read, attained (its pretraining updates rest on no unattained claim) and enforced (a constant here, so the
+    desideratum holds and is pruned)."""
+    g = PRIMITIVES[kind].conformance_case().graph()
+    name = next(r.tensor for r in derive_for(g, ADAM).reads if r.what == what)
+    g.freeze(name, pretrained=True)
+    d = derive_for(g, ADAM)
+    (read,) = [r for r in d.reads if r.what == what and r.tensor == name]
+    assert d.scales[name].sigma is None and d.scales[name].mu is None and d.scales[name].grown is not None
+    assert (read.forward_attained, read.change_attained, read.enforced) == (True, False, True)
+    assert d.regimes()[read] is None
+    assert d.unmet() == {}
+
+
 def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
     from tensor_engine.errors import DerivationError
     from tensor_engine.primitives.act import Act

@@ -621,8 +621,12 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             partial.add(out)
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
-                sigma, mu = live[t].sigma, live[t].mu
-                forward_scale = [] if sigma is None else [sigma]
+                sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
+                # a pretrained frozen zero-init parameter's init is the grown size its pretraining updates gave it,
+                # attained iff those updates were (the same backward structure: `weak_params`)
+                init = [sigma] if sigma is not None else ([grown] if mu is None and grown is not None
+                                                          and t not in weak_params else [])
+                forward_scale = init
                 change_scale = [] if mu is None or t in weak_params else [mu]
                 read = Read(out.name, op.kind, t, what, saturates, gain, bool(forward_scale), bool(change_scale), True)
                 reads.append(read)

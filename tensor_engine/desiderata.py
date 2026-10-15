@@ -47,7 +47,8 @@ class Read:
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
-            alternatives += [v for v, attained in ((s.sigma, self.forward_attained), (s.mu, self.change_attained))
+            init = s.sigma if s.sigma is not None else (s.grown if s.mu is None else None)
+            alternatives += [v for v, attained in ((init, self.forward_attained), (s.mu, self.change_attained))
                              if attained and v is not None]
             return mono_max(alternatives) + self.gain if alternatives else None
         if self.forward_attained:
