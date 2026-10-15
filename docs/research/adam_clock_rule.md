@@ -60,10 +60,9 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
   diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
   threshold does not give whole-trajectory matching.
-- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ;
-  the formulas m = A + (q - 1)b, Gamma = 2qb and 2m - Gamma = h are stated, unproved response and matching laws;
-  the engine checks their exponent algebra only.
-  at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
+- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ
+  (the engine's m = A + (q − 1)b, Γ = 2qb and 2m − Γ = h are stated, unproved laws; it checks only their exponent
+  algebra); at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
   (proved bounds [−0.0285, −0.0039]) while a symmetric law with equal moments gives 0. So fixed-β weak-force scaling
   needs a centred stationary response with nonzero susceptibility J as a stated assumption (for fixed-β Adam;
   the sign of a Rademacher gradient has J = 0, so sign-like updates need a different limit). **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
@@ -361,3 +360,44 @@ integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment 
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
+
+## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details
+(normaliser constants, schedules, the 0.36 interventions) stay in the raw text; $h=B/D$.
+
+**Conditional.** Hypotheses: the optimizer is one joint transition of slow and fast states sharing the gradient innovation;
+the corrected process has converging drift and quadratic variation (Lindeberg, compact containment, unique martingale
+problem); weak force $g=D^{-1/2}F+B^{-1/2}Z$. Then, with frozen stationary fast states, drift is $-(\eta/h)\mu$ and
+diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^{p_D}$, $\Gamma\sim B^{q_B}D^{q_D}$ the
+necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
+which case no joint drift-diffusion scaling exists.
+
+**Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
+terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
+equal to horizon-aware trajectories.
+
+**Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
+`NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.
+
+## Is a constant decay horizon final-loss optimal? (external, gpt-pro 2026-10-16, unverified)
+External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). Bears on the todo P0.11
+"Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
+(decay exposure; here $\lambda$ is the decay coefficient $\lambda_{\rm wd}$), $\tau=1/u$.
+
+**Proved (the source's theorem, fixed $B$, $D\to\infty$).** Hypotheses: SGD on a quadratic with weight decay $\rho=\lambda_{\rm wd}$, step $\eta$ and
+martingale-difference noise of variance $\sigma_i^2/B$; power-law Hessian spectrum $\lambda_i=\lambda_0i^{-p}$, initial error energy $\tfrac12\lambda e_0^2=Ai^{-q}$
+with random signs (no cross term with the target), $\sigma_i^2\sim s_0^2i^{-r}$ with $r>1-p$, target energy $\tfrac12\lambda(x^*)^2\sim Ci^{-s}$ with $s>p+1$,
+stable steps, a decay schedule with $f(1-t)\sim at^m$, $b=1/(m+1)$. Write $\alpha=(q-1)/p$, $\beta=\min((s-1)/p,2)$, $\nu=(p+r-1)/p$, $v=\max(b,2-\nu)$.
+- $\alpha<\beta$: optimal exposure $u^*\sim c\log D$; $\alpha=\beta$: $u^*=\Theta(1)$; $\alpha>\beta$: $u^*\sim D^{-(\alpha-\beta)/(\alpha+v)}$. So a constant horizon is optimal only at spectral matching. Example $p=2,q=4,r=0$: a finite-support
+  target gives $\tau^*\sim1/\log D$, an $i^{-4}$ target $\Theta(1)$, an $i^{-3.5}$ target $\sim D^{1/12}$.
+- Other regimes (source statements, narrower hypotheses). Smooth target, white noise, $p>1$: constant horizon optimal exactly at $q=2p+1$ (distributed target $p+1<s<2p+1$: at $q=s$; boundaries add logs, e.g. $s=2p+1$, $q=s$ gives $\tau^*\sim\log D$).
+- A zero power exponent is not a constant horizon (the $\log$ changes the loss exponent). Zero-ending schedules do not remove decay
+  bias. With a fixed parameter count (spectral gap), $\tau^*\sim D/(\log D)^{b+1}$ grows.
+
+**Refuted in the source's power-law quadratic model: the Power Lines exponent as a joint optimum.** $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
+which the large-exposure first-order conditions exclude. Holding $\eta$ fixed, $\tau^*\sim D^{-1+(1-b)/(\beta+\kappa)}$ ($\kappa=v-b$) can equal $D^{-0.527}$ (linear schedule,
+$p=2$, $q=s=3.02$, $r=1.9058\ldots$), but optimising $\eta$ jointly in the same example gives $\tau^*=\Theta(1)$.
+
+**Conditional / caveats.** The source reads Power Lines as fitting $\lambda$ at a per-model lr (AdamW, linear schedule with warmup), not a joint
+optimum. In the literal model $\|x^*\|$ does not fix the target spectrum or alignment, and the joint infimum can be zero without a minimizer
+(finite-time bias cancellation). A quadratic-model result, not an LLM measurement.

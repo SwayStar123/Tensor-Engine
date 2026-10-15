@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import sys
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -79,10 +80,11 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(stationary_response="centred", mean_noise_ratio=1,
-                                                   axis_ranges=(("batch", 1, 2), ("tokens", 1, 2))),
+                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
+                    for ts in (None, TrainingScale.weak_force(),
+                               replace(TrainingScale.weak_force(), stationary_response="centred"),
                                TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
-                                             mean_noise_ratio=1)):
+                                             mean_noise_ratio=4)):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
