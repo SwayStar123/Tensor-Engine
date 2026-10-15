@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Generated.CoefficientReadoutBrackets
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon

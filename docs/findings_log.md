@@ -3,6 +3,20 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — The smooth SGD theorem is uniform; the certificate has an eta box
+
+The reflected SiLU/GELU theorem holds for every real shift coefficient, but the shipped SiLU/SGD coefficient
+certificate covers only its declared configuration box, eta in [1e-4, 10]. The earlier entry's "every positive base
+learning rate" wording overclaimed what that certificate establishes.
+
+## 2026-10-15 — The smooth SGD readout stays nonzero at every base learning rate
+
+For executed SiLU and exact GELU, the reflected Gaussian bracket
+`E[F'(s) F'(s - c F'(s)u)]` is at least 1/16 for every real `c` and all centred Gaussian variances, including Dirac
+cases. Gaussian integration by parts therefore gives a positive SGD hidden-update readout coefficient at every
+positive base learning rate; the SiLU/SGD certificate now covers the default range through 10 instead of stopping at
+1/4. This does not cover Adam's normalised shift, whose coefficient depends jointly on the gradient variable.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
