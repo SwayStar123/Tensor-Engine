@@ -1869,7 +1869,7 @@ class _Builder:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
                                     "query extent has no visible-count rule")
             # The scores keep the stored key count (all K columns are computed). Causal rows passed
-            # `require_square_causal_rows` (t + 1 visible keys) and window rows are the keymask's count, so softmax
+            # `require_supported_causal_rows` (t + 1 visible keys) and window rows are the keymask's count, so softmax
             # and attend need no finite count.
             count = None
         scores.producer.attrs["base_factor"] = float(scales[0])
