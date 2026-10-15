@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from itertools import product
+from itertools import combinations, product
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -77,6 +77,46 @@ class RegionalCertificate:
     stage_values: tuple[Affine, ...]
 
 
+@dataclass(frozen=True)
+class AtlasLeaf:
+    """A split-tree leaf contained in one certified region."""
+
+    certificate: int
+
+
+@dataclass(frozen=True)
+class AtlasEmpty:
+    """A split-tree leaf whose path is exactly infeasible."""
+
+    pass
+
+
+@dataclass(frozen=True)
+class AtlasSplit:
+    """A three-way split on the sign of an affine form."""
+
+    form: Affine
+    negative: "AtlasTree"
+    equal: "AtlasTree"
+    positive: "AtlasTree"
+
+
+AtlasTree = AtlasLeaf | AtlasEmpty | AtlasSplit
+
+
+class _Uncovered(ValueError):
+    def __init__(self, point: tuple[Fraction, ...]):
+        self.point = point
+
+
+@dataclass(frozen=True)
+class ParametricAtlas:
+    """Regional certificates with an exact orthant coverage proof."""
+
+    regions: tuple[RegionalCertificate, ...]
+    tree: AtlasTree
+
+
 def verify_region(family: ParametricFamily, certificate: RegionalCertificate) -> list[str]:
     """Rebuild all affine primal, pin, and lexicographic dual identities."""
     problems: list[str] = []
@@ -114,8 +154,9 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
         for variable, coefficient in row.form.items():
             used = _affine_add(used, _affine_scale(coefficient, forms[variable]))
         slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    assumptions = _region_inequalities(certificate.region)
     for row, slack in enumerate(slacks):
-        if slack not in certificate.region.nonnegative:
+        if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
             problems.append(f"row {row} feasibility is not a region guard")
     fixed = {pin.variable for pin in family.pins}
     for stage, (target, dual) in enumerate(zip(family.order, certificate.duals)):
@@ -180,13 +221,66 @@ def _region_failures(region: ParameterRegion) -> list[tuple[tuple[tuple[Fraction
     return failures
 
 
-def verify_atlas(family: ParametricFamily, certificates: Sequence[RegionalCertificate]) -> list[str]:
+def _region_inequalities(region: ParameterRegion):
+    result = [(tuple(-value for value in coefficients), constant, False)
+              for constant, coefficients in region.nonnegative]
+    result += [(tuple(-value for value in coefficients), constant, True)
+               for constant, coefficients in region.positive]
+    for constant, coefficients in region.equal:
+        result.append((coefficients, -constant, False))
+        result.append((tuple(-value for value in coefficients), constant, False))
+    return result
+
+
+def verify_atlas(family: ParametricFamily,
+                 atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
     """Verify regional identities and exact coverage of the nonnegative orthant."""
+    certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
     problems: list[str] = []
     for index, certificate in enumerate(certificates):
         problems.extend(f"region {index}: {problem}" for problem in verify_region(family, certificate))
     if not certificates:
         return problems + ["atlas does not cover the nonnegative parameter cone"]
+    if isinstance(atlas, ParametricAtlas):
+        orthant = [
+            (tuple(Fraction(-1) if i == j else Fraction(0)
+                   for i in range(len(family.parameters))), Fraction(0), False)
+            for j in range(len(family.parameters))
+        ]
+
+        def visit(node: AtlasTree, path, where: str):
+            if isinstance(node, AtlasEmpty):
+                if _strict_feasible(orthant + path):
+                    problems.append(f"{where}: split-tree empty leaf is feasible")
+                return
+            if isinstance(node, AtlasLeaf):
+                if node.certificate < 0 or node.certificate >= len(certificates):
+                    problems.append(f"{where}: split-tree leaf refers to an absent region")
+                    return
+                region = certificates[node.certificate].region
+                failures = [[(form[1], -form[0], True)] for form in region.nonnegative]
+                failures += [[(form[1], -form[0], False)] for form in region.positive]
+                failures += [[(form[1], -form[0], True),
+                              (tuple(-x for x in form[1]), form[0], True)]
+                             for form in region.equal]
+                for alternatives in failures:
+                    if any(_strict_feasible(orthant + path + [choice])
+                           for choice in alternatives):
+                        problems.append(
+                            f"{where}: split-tree leaf is not inside region {node.certificate}")
+                        return
+                return
+            constant, coefficients = node.form
+            negative = (coefficients, -constant, True)
+            positive = (tuple(-x for x in coefficients), constant, True)
+            at_most = (tuple(-x for x in coefficients), constant, False)
+            at_least = (coefficients, -constant, False)
+            visit(node.negative, path + [negative], where + "/negative")
+            visit(node.equal, path + [at_most, at_least], where + "/equal")
+            visit(node.positive, path + [positive], where + "/positive")
+
+        visit(atlas.tree, [], "root")
+        return problems
     choices = [_region_failures(certificate.region) for certificate in certificates]
     if any(not failures for failures in choices):
         return problems
@@ -201,6 +295,170 @@ def verify_atlas(family: ParametricFamily, certificates: Sequence[RegionalCertif
                 problems.append("atlas does not cover the nonnegative parameter cone")
                 return problems
     return problems
+
+
+def _rank(equations: Sequence[tuple[dict[int, Fraction], Fraction]], n: int) -> int:
+    matrix = [[form.get(i, Fraction(0)) for i in range(n)] for form, _ in equations]
+    rank = 0
+    for column in range(n):
+        pivot = next((row for row in range(rank, len(matrix)) if matrix[row][column]), None)
+        if pivot is None:
+            continue
+        matrix[rank], matrix[pivot] = matrix[pivot], matrix[rank]
+        scale = matrix[rank][column]
+        matrix[rank] = [value / scale for value in matrix[rank]]
+        for row in range(len(matrix)):
+            if row != rank and matrix[row][column]:
+                scale = matrix[row][column]
+                matrix[row] = [a - scale * b for a, b in zip(matrix[row], matrix[rank])]
+        rank += 1
+    return rank
+
+
+def _point_in_region(region: ParameterRegion, point: Sequence[Fraction]) -> bool:
+    at = lambda form: form[0] + sum(a * b for a, b in zip(form[1], point))
+    return (all(at(form) >= 0 for form in region.nonnegative)
+            and all(at(form) > 0 for form in region.positive)
+            and all(at(form) == 0 for form in region.equal))
+
+
+def _parameter_point(path, k: int) -> tuple[Fraction, ...] | None:
+    """Return a rational point in a strict affine cell, using HiGHS only as a proposer."""
+    from scipy.optimize import linprog
+
+    bounds = [(0.0, None)] * k + [(0.0, 1.0)]
+    a_ub, b_ub = [], []
+    for coefficients, bound, strict in path:
+        a_ub.append([float(value) for value in coefficients] + ([1.0] if strict else [0.0]))
+        b_ub.append(float(bound))
+    result = linprog([0.0] * k + [-1.0], A_ub=a_ub or None, b_ub=b_ub or None,
+                     bounds=bounds, method="highs")
+    if not result.success or result.x[-1] <= TOL:
+        if _strict_feasible(path):
+            # Equality-only cells need no margin; find any bounded point.
+            result = linprog([0.0] * (k + 1), A_ub=a_ub or None, b_ub=b_ub or None,
+                             bounds=bounds, method="highs")
+        if not result.success:
+            return None
+    point = tuple(Fraction(float(value)).limit_denominator(10**6) for value in result.x[:k])
+    if all(sum(a * b for a, b in zip(coefficients, point)) < bound if strict
+           else sum(a * b for a, b in zip(coefficients, point)) <= bound
+           for coefficients, bound, strict in path):
+        return point
+    return None
+
+
+def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> RegionalCertificate:
+    n = len(family.names)
+    rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
+            for row in family.rows]
+    fixed = {pin.variable: pin.value[0] + sum(a * b for a, b in zip(pin.value[1], parameter))
+             for pin in family.pins}
+    polyhedron = Polyhedron(rows, n)
+    duals = []
+    point = None
+    for target in family.order:
+        result = polyhedron.maximize({target: 1.0}, fixed)
+        if not result.optimal or result.x is None or result.dual is None:
+            raise ValueError(f"stage {family.names[target]} is {result.status} at {parameter}")
+        point = rational_point(rows, fixed, result.x)
+        duals.append(exact_dual(rows, n, set(fixed), target, result.dual[:len(rows)]))
+        fixed[target] = point[target]
+    if point is None:
+        result = polyhedron.maximize({}, fixed)
+        if not result.optimal or result.x is None:
+            raise ValueError(f"family is {result.status} at {parameter}")
+        point = rational_point(rows, fixed, result.x)
+
+    equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
+    tight = [index for index, (form, bound) in enumerate(rows)
+             if sum(value * point[i] for i, value in form.items()) == bound]
+    needed = n - _rank([(form, value[0]) for form, value in equations], n)
+    chosen = next((choice for choice in combinations(tight, needed)
+                   if _rank([(form, value[0]) for form, value in equations]
+                            + [rows[index] for index in choice], n) == n), None)
+    if chosen is None:
+        raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
+    symbolic = equations + [(family.rows[index].form, family.rows[index].bound) for index in chosen]
+    primal = []
+    for variable in range(n):
+        values = []
+        for coordinate in range(len(family.parameters) + 1):
+            numeric = [(form, bound[0] if coordinate == 0 else bound[1][coordinate - 1])
+                       for form, bound in symbolic]
+            solution = _solve_exact(numeric, list(range(n)))
+            if solution is None:
+                raise ValueError("singular optimal basis")
+            values.append(solution[variable])
+        primal.append((values[0], tuple(values[1:])))
+    slacks = []
+    for row in family.rows:
+        used = _affine_zero(len(parameter))
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
+        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    stage_values = tuple(primal[target] for target in family.order)
+    return RegionalCertificate(ParameterRegion(nonnegative=tuple(slacks)), tuple(primal),
+                               tuple(duals), stage_values)
+
+
+def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[RegionalCertificate], k: int,
+                index: int = 0, path=()) -> AtlasTree:
+    if not _strict_feasible(list(path)):
+        return AtlasEmpty()
+    if index == len(forms):
+        point = _parameter_point(path, k)
+        if point is None:
+            return AtlasEmpty()
+        match = next((i for i, certificate in enumerate(certificates)
+                      if _point_in_region(certificate.region, point)), None)
+        if match is None:
+            raise _Uncovered(point)
+        return AtlasLeaf(match)
+    form = forms[index]
+    constant, coefficients = form
+    negative = (coefficients, -constant, True)
+    positive = (tuple(-x for x in coefficients), constant, True)
+    at_most = (tuple(-x for x in coefficients), constant, False)
+    at_least = (coefficients, -constant, False)
+    return AtlasSplit(
+        form,
+        _split_tree(forms, certificates, k, index + 1, path + (negative,)),
+        _split_tree(forms, certificates, k, index + 1, path + (at_most, at_least)),
+        _split_tree(forms, certificates, k, index + 1, path + (positive,)),
+    )
+
+
+def explore(family: ParametricFamily) -> ParametricAtlas:
+    """Discover exact regional bases until their guards cover the parameter orthant."""
+    k = len(family.parameters)
+    certificates: list[RegionalCertificate] = []
+    pending = [tuple(Fraction(0) for _ in range(k)), tuple(Fraction(1) for _ in range(k))]
+    while pending:
+        point = pending.pop()
+        if any(_point_in_region(certificate.region, point) for certificate in certificates):
+            continue
+        certificates.append(_solve_region(family, point))
+        forms = tuple(dict.fromkeys(
+            form for certificate in certificates for form in certificate.region.nonnegative
+            if form[0] or any(form[1])
+        ))
+        orthant = tuple(
+            (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+             Fraction(0), False)
+            for j in range(k)
+        )
+        try:
+            tree = _split_tree(forms, certificates, k, path=orthant)
+        except _Uncovered as error:
+            pending.append(error.point)
+            continue
+        atlas = ParametricAtlas(tuple(certificates), tree)
+        problems = verify_atlas(family, atlas)
+        if problems:
+            raise ValueError("invalid explored atlas: " + "; ".join(problems))
+        return atlas
+    raise ValueError("could not cover the parameter cone")
 
 
 @dataclass

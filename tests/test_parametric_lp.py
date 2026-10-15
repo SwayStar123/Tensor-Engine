@@ -1,13 +1,17 @@
+import random
 from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine.lp import (
+    AtlasEmpty,
+    AtlasSplit,
     ParameterRegion,
     ParametricFamily,
     ParametricRow,
     RegionalCertificate,
+    explore,
     verify_atlas,
 )
 
@@ -60,8 +64,10 @@ def evaluate(form, point):
 
 
 def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
-    family, pieces = b6_atlas()
-    assert verify_atlas(family, pieces) == []
+    family, _ = b6_atlas()
+    atlas = explore(family)
+    pieces = atlas.regions
+    assert verify_atlas(family, atlas) == []
     expected = {
         (Fraction(1499), Fraction(1000)): Fraction(0),
         (Fraction(3), Fraction(2)): Fraction(0),
@@ -82,12 +88,59 @@ def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
     assert wrong(Fraction(3), Fraction(2)) == Fraction(1, 500)
 
 
+def test_split_tree_mutations_are_rejected():
+    family, _ = b6_atlas()
+    atlas = explore(family)
+    assert isinstance(atlas.tree, AtlasSplit)
+    missing = replace(atlas, tree=AtlasEmpty())
+    assert any("empty leaf is feasible" in problem for problem in verify_atlas(family, missing))
+    wrong_side = replace(
+        atlas,
+        tree=replace(atlas.tree, negative=atlas.tree.positive, positive=atlas.tree.negative),
+    )
+    assert verify_atlas(family, wrong_side)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_explore_maps_match_small_random_families(seed):
+    randomizer = random.Random(seed)
+    parameters = ("u", "v") if seed < 2 else ("u", "v", "q")
+    rows = []
+    bounds = []
+    for variable in range(3):
+        alternatives = []
+        for _ in range(2):
+            coefficients = tuple(Fraction(randomizer.randint(0, 4)) for _ in parameters)
+            alternatives.append(affine(0, *coefficients))
+            rows.append(ParametricRow({variable: Fraction(1)}, alternatives[-1]))
+        bounds.append(alternatives)
+    family = ParametricFamily(tuple(f"x{i}" for i in range(3)), parameters,
+                              tuple(rows), (), (0, 1, 2))
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    for _ in range(8):
+        point = tuple(Fraction(randomizer.randint(0, 8), 8) for _ in parameters)
+        expected = tuple(min(evaluate(bound, point) for bound in alternatives)
+                         for alternatives in bounds)
+        maps = [tuple(evaluate(form, point) for form in certificate.primal)
+                for certificate in atlas.regions
+                if _contains(certificate.region, point)]
+        assert maps
+        assert maps == [expected] * len(maps)
+
+
+def _contains(region, point):
+    return (all(evaluate(form, point) >= 0 for form in region.nonnegative)
+            and all(evaluate(form, point) > 0 for form in region.positive)
+            and all(evaluate(form, point) == 0 for form in region.equal))
+
+
 @pytest.mark.parametrize(
     ("mutation", "message"),
     (
         ("remove", "atlas does not cover"),
         ("piece", "row 0 feasibility"),
-        ("guard", "row 0 feasibility"),
+        ("guard", "row 1 feasibility"),
         ("dual", "dual leaves free coefficients"),
     ),
 )
@@ -100,8 +153,9 @@ def test_b6_certificate_mutations_are_rejected(mutation, message):
         pieces[0] = replace(pieces[0], primal=(affine(0, 2, Fraction(-1499, 1000)),))
     elif mutation == "guard":
         guards = list(pieces[0].region.nonnegative)
-        guards[0] = affine(0, 1, 0)
-        pieces[0] = replace(pieces[0], region=ParameterRegion(nonnegative=tuple(guards)))
+        pieces[0] = replace(
+            pieces[0], region=ParameterRegion(nonnegative=(guards[0], affine(0, 1, 0)))
+        )
     else:
         pieces[0] = replace(pieces[0], duals=({0: Fraction(2)},))
     assert any(message in problem for problem in verify_atlas(family, pieces))
