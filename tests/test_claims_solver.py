@@ -42,13 +42,13 @@ def test_every_certified_derivation_is_proved_in_lean():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
     expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED for theorem in ("lex_max", "unique"))
-    expected += tuple(f"Solver.{name}.envelopes_exact" for name in with_envelopes)
+    expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
     expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
-        assert (re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,",
+        assert (re.search(rf"theorem Solver\.{name}\.sampled_envelopes_match : ∀ e ∈ Solver\.{name}\.envelopes,",
                           proofs) is not None) == (name in with_envelopes)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
 

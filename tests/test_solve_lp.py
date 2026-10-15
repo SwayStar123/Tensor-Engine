@@ -221,6 +221,54 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
     assert set(envelope.terms) == expected
 
 
+def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        rate = lambda axis: weights.get(axis, F(0))
+        return {variable: min(rate("a") / 65, rate("b") / 65)}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.kind == "min"
+    assert set(envelope.terms) == {Mono.of(a=F(1, 65)), Mono.of(b=F(1, 65))}
+
+
+def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+    interior = solve._rays(2, (1, 2, 4))
+    failed_ray = interior[len(interior) // 2]
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        ray = tuple(int(weights.get(axis, 0)) for axis in ("a", "b"))
+        divisor = np.gcd.reduce(ray) if any(ray) else 1
+        if tuple(x // divisor for x in ray) == failed_ray:
+            raise solve.Infeasible("probe failure")
+        return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    envelopes, sampled, unchecked = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    assert envelopes == {}
+    assert sampled == {}
+    assert unchecked == [f"every mu / alpha over (a, b): no stable point with the inits held along "
+                         f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
+
+
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}

@@ -532,8 +532,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Joint rules (sampled, provisional): `_couplings` reads coupled mu / alpha pieces off sampled rays;
-       each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), the gradients
-       are evaluated exactly at the returned rules and checked against each ray solve's recorded evaluation
+       each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), every
+       supporting certificate reproduces the complete returned rule vector and its re-evaluated gradients
        (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
        (`Derivation.joint_optimality_unchecked`). Open: exact cone coverage (a parametric-LP / polyhedral certificate
        that no cone between the samples binds another piece); then exercise shipped `derive_for` in the Lean comparison

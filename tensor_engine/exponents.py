@@ -341,13 +341,7 @@ def _same(f, g) -> bool:
 
 @lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
 def _violation(f, g) -> dict[str, Fraction] | None:
-    """A ray on which max-of-mins ``f`` exceeds max-of-mins ``g`` (both as groups), or None.
-
-    min F > max_k min H_k holds at w iff every H_k has a member below min F at w. That set of rays is open, so if it is
-    nonempty it holds at a ray where every H_k has a unique minimiser (distinct monomials tie only on hyperplanes):
-    the search chooses each H_k's strict minimiser, depth first, and a partial choice whose rays are empty ends its
-    branch. Partial choices are disjoint open cones of the arrangement of the hyperplanes m = h (m, h among the
-    monomials), so for a fixed number of axes the search visits polynomially many."""
+    """Return a nonnegative ray where f > g, or None."""
     for group in f:
         # an h that some m of F lies below on every ray is never below min F
         options = [(group, [h for h in hs if not any(m.le(h) for m in group)]) for hs in g]
@@ -359,10 +353,7 @@ def _violation(f, g) -> dict[str, Fraction] | None:
 
 @lru_cache(maxsize=1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
-    """The pairs (F, G) of groups of f and g whose sum attains f + g on an open set of rays; the other pairs never
-    exceed them. Where f + g is attained by (F, G) both attain their maxima; those sets are closed and cover the cone, so
-    the ones with interior cover a dense set and, by continuity, attain f + g on every ray. (F, G) has interior iff on an
-    open set every other group of f has a member below or equal to every member of F, and likewise for g."""
+    """Return group pairs that attain f + g on an open set of rays."""
     def options(groups):
         return {group: [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)])
                         for hs in groups if hs != group] for group in groups}
@@ -391,11 +382,7 @@ def _choose(options, rows: list[Mono], ray) -> dict[str, Fraction] | None:
 
 
 def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
-    """A ray w >= 0 with r . w > 0 for every row, or None. Exact: the matrix game max over w in the simplex of min_r
-    r . w, with integer rows A = scale * rows + shift > 0, solved as max sum(y) over A^T y <= 1, y >= 0 (one tableau row
-    per axis; integer-preserving pivots over the last pivot; Bland's rule); w is read off the slack columns' reduced
-    costs. Both answers are checked: the returned w on every row, None by a nonzero y >= 0 with y . rows <= 0 on every
-    axis (Gordan's alternative)."""
+    """Return a nonnegative ray positive on every row, or None."""
     if any(not r.powers for r in rows):
         return None
     if not rows:

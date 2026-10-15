@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -117,6 +117,19 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
         derive_for(mlp_with_positions(), ADAM)
 
 
+def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
+    original = solver._evaluated
+
+    def too_complex(graph, scales, assumptions, factors):
+        if any(getattr(scale.mu, "kind", None) for scale in scales.values() if scale.mu is not None):
+            raise ScaleTooComplex("probe limit")
+        return original(graph, scales, assumptions, factors)
+
+    monkeypatch.setattr(solver, "_evaluated", too_complex)
+    with pytest.raises(ScaleTooComplex, match=r"sampled rules mu\[W_h\].*probe limit"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
     original = solver._verify_gradients
 
@@ -185,5 +198,32 @@ def test_search_gradient_samples_use_the_certified_result(corruption):
         else:
             with pytest.raises(DerivationError, match="gradient evaluation"):
                 solver._verify_gradients(derivation, (certificate,))
+    finally:
+        solver._gradient_evaluators.reset(token)
+
+
+def test_each_sampled_rule_certificate_must_reproduce_all_returned_rules():
+    """Separate rays supporting two sampled variables cannot be combined into nonexistent joint coverage."""
+    from types import SimpleNamespace
+
+    rule_a = SimpleNamespace(mu=Mono.of(width=1), grad=Mono())
+    rule_b = SimpleNamespace(mu=Mono.of(depth=1), grad=Mono())
+    derivation = SimpleNamespace(params={"a": rule_a, "b": rule_b}, factors={},
+                                 sampled={"mu[a]": "sampled", "mu[b]": "sampled"})
+
+    def certificate(label, weights, point, order):
+        return SimpleNamespace(label=label, names=["mu[a]", "mu[b]"], weights=weights, point=point,
+                               order=order, samples={"grad[a]": Fraction(0)},
+                               sample_inputs={"grad[a]": {0: point[0], 1: point[1]}})
+
+    first = certificate("first", {"width": Fraction(1)}, [Fraction(1), Fraction(1)], [0])
+    second = certificate("second", {"depth": Fraction(1)}, [Fraction(1), Fraction(1)], [1])
+    unrelated = certificate("unrelated", {"width": Fraction(0)}, [Fraction(0), Fraction(0)], [])
+    token = solver._gradient_evaluators.set({id(c): lambda label, point: Fraction(0)
+                                             for c in (first, second, unrelated)})
+    try:
+        solver._verify_sampled_rules(derivation, (first, second, unrelated))
+        with pytest.raises(DerivationError, match="does not reproduce the full returned rule vector"):
+            solver._verify_gradients(derivation, (first, second, unrelated))
     finally:
         solver._gradient_evaluators.reset(token)

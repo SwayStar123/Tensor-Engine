@@ -1084,30 +1084,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
-    """Derive the maximal stable parameterization of a structural graph.
-
-    Args:
-        graph: Graph whose primitive constraints are solved.
-        assumptions: Explicit alignment, coherence, propagation, and desiderata choices.
-        init_independent_of: Axes along which effective initialization cannot vary,
-            e.g. ("depth",) to keep init variance independent of depth.
-        init: Optional effective initialization overrides, or ``"zero"`` by parameter.
-
-    Returns:
-        A :class:`Derivation` with exact exponents, evaluated scales, and the
-        complete set of stated assumptions on which they rest.
-
-    Assumptions:
-        Primitive rules plus ``assumptions`` define the result. The solver reports
-        undetermined or infeasible quantities rather than fitting or silently skipping them.
-
-    An axis-dependent multiplier marked by its primitive as imposed is an effective scale. Initialization
-    cannot absorb that exponent; an incompatible explicit initialization is rejected.
-
-    Initialization overrides let you ask which learning rates follow from an existing init.
-    Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
-    parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
-    """
+    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
@@ -1154,10 +1131,17 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each returned gradient at every certified ray solve whose point the returned rules reproduce,
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
     evaluators = _gradient_evaluators.get() or {}
-    checked = False
-    for c in certificates:
-        if not c.samples or not _reproduces(derivation, c):
-            continue
+    required = {id(c): c for label in derivation.sampled for c in certificates
+                if c.samples and label in c.names and c.names.index(label) in _maximised(c)}
+    for label in derivation.sampled:
+        if not any(label in c.names and c.names.index(label) in _maximised(c) for c in required.values()):
+            raise CertificateValidationError(f"sampled rule {label}: no certified gradient sample covers it")
+    for c in required.values():
+        if not _reproduces(derivation, c):
+            labels = ", ".join(label for label in derivation.sampled if label in c.names
+                               and c.names.index(label) in _maximised(c))
+            raise CertificateValidationError(f"[{c.label}] sampled rule {labels}: certified ray does not reproduce "
+                                             "the full returned rule vector")
         for label, certified in c.samples.items():
             evaluator = evaluators.get(id(c))
             if c.sample_inputs.get(label) != dict(enumerate(c.point)):
@@ -1169,9 +1153,6 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
             value = _at(_returned(derivation, label), c.weights)
             if value != certified:
                 raise CertificateValidationError(f"[{c.label}] returned gradient {label}: {value}, certified {certified}")
-            checked = True
-    if derivation.sampled and not checked:
-        raise CertificateValidationError("no certified gradient sample covers the returned rules")
 
 
 def _maximised(c) -> list[int]:
@@ -1182,9 +1163,9 @@ def _maximised(c) -> list[int]:
 
 
 def _reproduces(derivation: Derivation, c) -> bool:
-    """Whether the returned rules take the certified point's values along its ray (its maximised mu and alpha)."""
+    """Whether every returned rule variable takes the certified point's value along its ray."""
     return bool(c.point) and all(_at(_returned(derivation, c.names[i]), c.weights) == c.point[i]
-                                 for i in _maximised(c) if c.names[i].startswith(("mu[", "alpha[")))
+                                 for i in range(len(c.names)) if c.names[i].startswith(("mu[", "alpha[")))
 
 
 def _at(rule, weights) -> Fraction:
@@ -1303,7 +1284,8 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
         failed = ([] if returned.settled else ["its residual streams did not settle"]) + [
             i for i in returned.issues if i not in d.issues]
     except ScaleTooComplex as error:
-        failed = [str(error)]
+        labels = ", ".join(d.sampled)
+        raise ScaleTooComplex(f"sampled rules {labels}: {error}") from error
     if failed:
         for name, r in d.params.items():
             r.mu = d.scales[name].mu
@@ -1684,22 +1666,29 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
         # mix pieces from both sides of a kink. V is homogeneous of degree 1 (the LP's bounds are
         # linear in the rates), so pieces are linear and a true one satisfies piece . w = V(w).
+        component_failed = False
         for ray in _rays(len(comp), (1, 2, 4)):
             w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
             base = samples[ray] = solve(w)
             steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
             if base is None or None in itertools.chain(*steps):
+                component_failed = True
                 break
             for v in candidates:
                 slope = []
                 for fwd, bwd in steps:
-                    forward = ((fwd[v] - base[v]) / h).limit_denominator(64)
-                    if ((base[v] - bwd[v]) / h).limit_denominator(64) != forward:
+                    forward = (fwd[v] - base[v]) / h
+                    if (base[v] - bwd[v]) / h != forward:
                         break                             # on a kink
                     slope.append(forward)
                 else:
                     if sum(p * x for p, x in zip(slope, ray)) == base[v]:
                         pieces[v].add(tuple(slope))
+        if component_failed:
+            unsolved = [why for along, why in failed.items() if along <= set(comp)]
+            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+                             f"{unsolved[0]}; {PRODUCT_KEPT}")
+            continue
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples and None not in samples.values():
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
