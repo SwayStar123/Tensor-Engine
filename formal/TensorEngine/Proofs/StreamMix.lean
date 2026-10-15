@@ -429,6 +429,98 @@ lemma add_floor_ratio {a b ε ρ : ℝ} (hε : 0 ≤ ε) (hρ : 1 ≤ ρ) (hab :
     a + ε ≤ ρ * (b + ε) := by
   nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
 
+/-- Symmetric multiplicative comparison of two positive matrices. -/
+def EntryRatio {n : ℕ} (q : ℝ) (A B : Fin n → Fin n → ℝ) : Prop :=
+  ∀ i j, A i j ≤ q * B i j ∧ B i j ≤ q * A i j
+
+/-- One row normalization squares a symmetric multiplicative comparison. -/
+lemma ratio_rows {n : ℕ} (q ε : ℝ) (A B : Fin n → Fin n → ℝ)
+    (hq : 1 ≤ q) (hε : 0 ≤ ε) (hA : ∀ i j, 0 < A i j) (hB : ∀ i j, 0 < B i j)
+    (h : EntryRatio q A B) : EntryRatio (q ^ 2) (sinkhornRows ε A) (sinkhornRows ε B) := by
+  intro i j
+  have hsumAB : ∑ k, A i k ≤ q * ∑ k, B i k := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun k _ => (h i k).1
+  have hsumBA : ∑ k, B i k ≤ q * ∑ k, A i k := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun k _ => (h i k).2
+  have hdenAB : ∑ k, A i k + ε ≤ q * (∑ k, B i k + ε) :=
+    add_floor_ratio hε hq hsumAB
+  have hdenBA : ∑ k, B i k + ε ≤ q * (∑ k, A i k + ε) :=
+    add_floor_ratio hε hq hsumBA
+  have hdenA : 0 < ∑ k, A i k + ε := by
+    exact add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun k _ => hA i k) ⟨j, Finset.mem_univ j⟩) hε
+  have hdenB : 0 < ∑ k, B i k + ε := by
+    exact add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun k _ => hB i k) ⟨j, Finset.mem_univ j⟩) hε
+  simp only [sinkhornRows_apply]
+  constructor
+  · rw [show q ^ 2 * (B i j / (∑ k, B i k + ε)) =
+        (q ^ 2 * B i j) / (∑ k, B i k + ε) by ring,
+      div_le_div_iff₀ hdenA hdenB]
+    have hmul := mul_le_mul (h i j).1 hdenBA hdenB.le
+      (mul_nonneg (zero_le_one.trans hq) (hB i j).le)
+    nlinarith
+  · rw [show q ^ 2 * (A i j / (∑ k, A i k + ε)) =
+        (q ^ 2 * A i j) / (∑ k, A i k + ε) by ring,
+      div_le_div_iff₀ hdenB hdenA]
+    have hmul := mul_le_mul (h i j).2 hdenAB hdenA.le
+      (mul_nonneg (zero_le_one.trans hq) (hA i j).le)
+    nlinarith
+
+/-- One column normalization squares a symmetric multiplicative comparison. -/
+lemma ratio_cols {n : ℕ} (q ε : ℝ) (A B : Fin n → Fin n → ℝ)
+    (hq : 1 ≤ q) (hε : 0 ≤ ε) (hA : ∀ i j, 0 < A i j) (hB : ∀ i j, 0 < B i j)
+    (h : EntryRatio q A B) : EntryRatio (q ^ 2) (sinkhornCols ε A) (sinkhornCols ε B) := by
+  have hr := ratio_rows q ε (fun j i => A i j) (fun j i => B i j) hq hε
+    (fun j i => hA i j) (fun j i => hB i j) (fun j i => h i j)
+  intro i j
+  simpa only [sinkhornRows_apply, sinkhornCols_apply] using hr j i
+
+/-- A row or column step doubles a log-ratio bound. -/
+lemma ratio_step {n : ℕ} (d ε : ℝ) (A B : Fin n → Fin n → ℝ)
+    (hd : 0 ≤ d) (hε : 0 ≤ ε) (hA : ∀ i j, 0 < A i j) (hB : ∀ i j, 0 < B i j)
+    (h : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) :
+    (∀ i j, Real.exp (-2 * d) * sinkhornRows ε A i j ≤ sinkhornRows ε B i j ∧
+      sinkhornRows ε B i j ≤ Real.exp (2 * d) * sinkhornRows ε A i j) ∧
+    (∀ i j, Real.exp (-2 * d) * sinkhornCols ε A i j ≤ sinkhornCols ε B i j ∧
+      sinkhornCols ε B i j ≤ Real.exp (2 * d) * sinkhornCols ε A i j) := by
+  have hq : 1 ≤ Real.exp d := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr hd
+  have hsymmetric : EntryRatio (Real.exp d) A B := by
+    intro i j
+    constructor
+    · calc
+        A i j = Real.exp d * (Real.exp (-d) * A i j) := by
+          rw [← mul_assoc, ← Real.exp_add]
+          simp
+        _ ≤ Real.exp d * B i j := mul_le_mul_of_nonneg_left (h i j).1 (Real.exp_pos _).le
+    · exact (h i j).2
+  have hr := ratio_rows (Real.exp d) ε A B hq hε hA hB hsymmetric
+  have hc := ratio_cols (Real.exp d) ε A B hq hε hA hB hsymmetric
+  have hexp : (Real.exp d) ^ 2 = Real.exp (2 * d) := by
+    rw [pow_two, ← Real.exp_add]
+    congr 1
+    ring
+  have hneg : Real.exp (-2 * d) * Real.exp (2 * d) = 1 := by
+    rw [← Real.exp_add]
+    simp
+  constructor
+  · intro i j
+    constructor
+    · have := mul_le_mul_of_nonneg_left (hr i j).1 (Real.exp_pos (-2 * d)).le
+      rw [hexp, ← mul_assoc, hneg, one_mul] at this
+      exact this
+    · simpa only [hexp] using (hr i j).2
+  · intro i j
+    constructor
+    · have := mul_le_mul_of_nonneg_left (hc i j).1 (Real.exp_pos (-2 * d)).le
+      rw [hexp, ← mul_assoc, hneg, one_mul] at this
+      exact this
+    · simpa only [hexp] using (hc i j).2
+
 /-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
 lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
@@ -1212,7 +1304,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   have hypos : ∀ i j, 0 < y i j := fun i j => mul_pos (mul_pos (ha i) (hK i j)) (hb j)
   have hs : ∀ j, 0 < ∑ k, y k j := fun j => Finset.sum_pos (fun k _ => hypos k j) ⟨j, Finset.mem_univ j⟩
   refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
-    fun s s' hslo hslo' => ?_, fun iters Z => ?_, fun iters H Z hn hiters hZ hsmall => ?_⟩
+    fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun iters Z => ?_,
+    fun iters H Z hn hiters hZ hsmall => ?_⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
     have hκ0 : 0 < κ := by
@@ -1294,6 +1387,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     simp only [abs_mul, abs_of_nonneg hε, abs_of_pos hspos, abs_of_pos hspos']
     rw [div_mul_eq_mul_div]
     exact div_le_div_of_nonneg_left (mul_nonneg hε (abs_nonneg _)) (sq_pos_of_pos hm) hden
+  · exact ratio_step d ε A B hd hε hA hB hratio
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
 
