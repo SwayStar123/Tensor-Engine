@@ -1,4 +1,11 @@
 # Done
+- **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
+  `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
+  only immutable pickled bytes, copied per consumer.
+
+- **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
+  statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
+
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
