@@ -2,6 +2,7 @@
 import copy
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -666,21 +667,64 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
               (8, 16), {"x": "BTF"})
 
 
-def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
+@pytest.mark.parametrize("batch_first", [True, False])
+def test_multihead_attention_separate_projections_execute_with_packed_bias(batch_first):
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, kdim=width // 2, vdim=width // 2, batch_first=True)
+            self.attn = nn.MultiheadAttention(
+                width, 2, kdim=width // 2, vdim=width // 4, batch_first=batch_first)
+            with torch.no_grad():
+                self.attn.in_proj_bias.copy_(torch.linspace(-0.7, 0.9, 3 * width))
 
-        def forward(self, query, source):
-            return self.attn(query, source, source, need_weights=False)[0]
+        def forward(self, query, key, value):
+            return self.attn(query, key, value, need_weights=False)[0]
+
+    def example(model, query_length=3, source_length=5):
+        shapes = ((2, query_length), (2, source_length), (2, source_length))
+        if not batch_first:
+            shapes = tuple(reversed(shape) for shape in shapes)
+        return (torch.randn(*shapes[0], model.attn.embed_dim),
+                torch.randn(*shapes[1], model.attn.kdim),
+                torch.randn(*shapes[2], model.attn.vdim))
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {name: layout for name in ("query", "key", "value")})
+    projection_inputs = {
+        op.param.name: op.param.in_dims[0]
+        for op in traced.graph.ops if op.param is not None and op.param.name.endswith("_proj_weight")
+    }
+    assert projection_inputs["attn.q_proj_weight"] != projection_inputs["attn.k_proj_weight"]
+    assert projection_inputs["attn.k_proj_weight"] != projection_inputs["attn.v_proj_weight"]
+    slices = [op.attrs["param_slice"] for op in traced.graph.ops
+              if op.kind == "bias" and op.param.name == "attn.in_proj_bias"]
+    assert slices == [(Fraction(0), Fraction(1, 3)),
+                      (Fraction(1, 3), Fraction(2, 3)),
+                      (Fraction(2, 3), Fraction(1))]
+
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, query_length=4, source_length=7)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+
+
+def test_multihead_attention_rejects_key_padding_mask_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, x, mask):
+            return self.attn(x, x, x, key_padding_mask=mask, need_weights=False)[0]
 
     def example(model):
-        return (torch.randn(2, 3, model.attn.embed_dim),
-                torch.randn(2, 5, model.attn.kdim))
+        return torch.randn(2, 5, model.attn.embed_dim), torch.zeros(2, 5, dtype=torch.bool)
 
-    with pytest.raises(FrontendError, match="separate kdim/vdim projections are unsupported"):
-        trace(Attention, example, (8, 16), {"query": "BTF", "source": "BTF"}, check=False)
+    with pytest.raises(FrontendError, match="key_padding_mask is data-dependent; its visible-key scaling law is not represented"):
+        trace(Attention, example, (8, 16), {"x": "BTF", "mask": "BT"}, check=False)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():

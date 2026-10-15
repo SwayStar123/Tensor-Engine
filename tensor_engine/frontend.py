@@ -1818,8 +1818,6 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.in_proj_weight is None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate kdim/vdim projections are unsupported")
         if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
         inputs = [self.val(node) for node in n.args[:3]]
@@ -1834,22 +1832,32 @@ class _Builder:
                       for value, label in zip(inputs, "qkv")]
         x, key, value = inputs
         model_dim = x.axes[-1].dim
-        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
-            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
+        separate = mod.in_proj_weight is None
+        if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
+            raise FrontendError(f"{n.target}: packed MultiheadAttention requires equal query/key/value feature sizes")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, (source, label) in enumerate(zip(inputs, "qkv")):
-            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+        projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
+                              (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
+        for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
+            output_dim = packed if not separate else model_dim
+            weight_name = (f"{n.target}.in_proj_weight" if not separate else
+                           f"{n.target}.{label}_proj_weight")
+            y = self.param_linear(source.tensor, output_dim, weight_name, weight,
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
             if mod.in_proj_bias is not None:
                 bias_name = f"{n.target}.in_proj_bias"
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
-                                    param_name=bias_name)
-            part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+                                    param_name=bias_name,
+                                    param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
+                                    param_dims=(packed,) if separate else None)
+            part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
+                                 {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+                    if not separate else y)
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)

@@ -89,6 +89,49 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
         torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
 
 
+@pytest.mark.parametrize("width", [2, 4])
+def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.torch_model import Shape
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    g = Graph()
+    feature, packed = g.dim("feature"), g.dim("packed")
+    source = g.input("x", feature, encoding="dense")
+    outputs = [g.bias(source, f"bias_{i}", param_name="packed_bias", param_dims=(packed,),
+                      param_slice=(Fraction(i, 3), Fraction(i + 1, 3)))
+               for i in range(3)]
+    ops = [output.producer for output in outputs]
+    stored = torch.arange(1, 3 * width + 1, dtype=torch.float64, requires_grad=True)
+    x = torch.zeros(1, 1, width, dtype=torch.float64, requires_grad=True)
+    finite = [of(op).run(op, [x], stored, None) for op in ops]
+    for i, output in enumerate(finite):
+        torch.testing.assert_close(output, stored[i * width:(i + 1) * width].expand_as(output))
+    sum(((i + 1) * output).sum() for i, output in enumerate(finite)).backward()
+    torch.testing.assert_close(x.grad, torch.full_like(x, 6))
+    torch.testing.assert_close(stored.grad, torch.cat([torch.full((width,), i + 1, dtype=torch.float64)
+                                                       for i in range(3)]))
+
+    tape = Tape(Layout(g, {"feature": width, "packed": 3 * width}, 1), torch.float64)
+    x_node = Node(Series.of(x.detach()), ("B", "P", feature), x.shape, "x")
+    parameter = Node(Series.of(stored.detach()), (packed,), stored.shape, "packed_bias")
+    shape = Shape({"feature": width, "packed": 3 * width}, {"width": 1.0}, {})
+    model = SimpleNamespace(param=lambda op, layer: parameter, shape=shape, graph=g, tape=tape)
+    limit = [of(op).limit(op, model, [x_node], 0, f"limit_{i}") for i, op in enumerate(ops)]
+    for i, output in enumerate(limit):
+        torch.testing.assert_close(output.value.coef(0),
+                                   stored.detach()[i * width:(i + 1) * width].expand_as(x))
+    tape.backward([(output, Series.of(torch.full_like(x, i + 1))) for i, output in enumerate(limit)])
+    torch.testing.assert_close(x_node.grad.coef(0), torch.full_like(x, 6))
+    torch.testing.assert_close(parameter.grad.coef(0),
+                               torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
+
+
 @pytest.mark.parametrize("operation", ["mean", "pool_layout"])
 def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
     from tensor_engine import Graph
