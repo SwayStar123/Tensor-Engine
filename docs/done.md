@@ -3,14 +3,20 @@
   of their own (`rules._regime`), norms included; `Derivation.regimes` reports each with a ray where it vanishes, as
   an issue naming the op. Saturating reads through attained claims stay enforced. Findings 2026-10-14.
 
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
+
+- **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
+  returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
+  are discarded, and an over-complex returned scale raises instead of substituting the per-axis product.
+
 - **Exact norm minimum with piecewise scales (2026-10-15).** The exact min(relative, saturated) norm encoding runs on
   envelope scales, which closes todo P0.10.1 (c). Negative reads of a forward scale take its exact affine form where
   it has one, which narrows (b) (findings 2026-10-15).
 
-- **Exact normal form in polynomial time (2026-10-14).** `Envelope` comparison branches on each group's strict
-  minimiser (disjoint open cones of a hyperplane arrangement: polynomially many for a fixed number of axes), its LP
-  is an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and the normal
-  form inserts groups against the kept irredundant set. The frontier replicas' reductions (up to 103,079,215,104
+- **Exact irredundant form (2026-10-14).** `Envelope` comparison branches on each group's strict minimiser, its LP is
+  an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and reduction
+  inserts groups against the kept irredundant set. A polynomial bound for a fixed number of axes is argued, not proved.
+  The frontier replicas' reductions (up to 103,079,215,104
   Cartesian choices, refused past 65,536) now finish (findings 2026-10-14 'Normal form without a Cartesian search').
 
 - **Piecewise integration repairs (2026-10-14).** Positivity witnesses track the current returned terms, Muon's

@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
 - [mHC's mixing logits vanish with depth in training; no other shipped read is degenerate](findings_log.md#2026-10-14--mhcs-mixing-logits-vanish-with-depth-in-training-no-other-shipped-read-is-degenerate)
 - [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
@@ -181,10 +182,11 @@ covariance but incoherent sign action. A checked conditional claim tied to the p
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
 
-Envelope algebra and comparisons are exact over nonnegative scaling rays, in polynomial time for a fixed number of
-axes. Coupled rules are sampled: certificate-checked on the sampled rays, not on the cone; one whose exact evaluation
-adds an issue falls back to the per-axis product, named in `joint_optimality_unchecked`. A residual stream's fixed point can jump
-inside the cone (a block gain crossing 1 at n = L); such built shares are read per axis.
+Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
+axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
+exploration completes; symbolic comparison decides adoption, while other cases are labelled sampled-on-budget.
+Support-changing faces and cross-component composition remain unverified. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
+per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

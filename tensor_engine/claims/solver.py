@@ -114,7 +114,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
-# `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
+# `Solver.<Name>.sampled_envelopes_match` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
@@ -124,7 +124,7 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
     for theorem in ("lex_max", "unique")) + tuple(
-        f"Solver.{name}.envelopes_exact" for name in _WITH_ENVELOPES) + (
+        f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
         "Solver.PrenormTanhHalfSgd.search_checks",
         "Solver.AttentionUnitScoresAdam.search_checks",
     )

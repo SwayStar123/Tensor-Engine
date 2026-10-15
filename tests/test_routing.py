@@ -296,7 +296,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     experts grow together; `derive` returns the sampled joint rule, at which the exact evaluation is clean."""
     d = derive_for(moe_block("sqrt_softplus"), opt)
     sampled = d.params["W_router"].mu
-    assert d.issues == [] and "mu[W_router]" in d.sampled
+    assert d.issues == [] and "mu[W_router]" in d.coupled
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     assert evaluate(d.graph, scales, d.assumptions, d.factors).issues == [

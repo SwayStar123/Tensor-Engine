@@ -69,12 +69,14 @@ from .claims.core import claims_used
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import ONE, Affine, Mono, Var, mono_max, mono_min, ray_label
+from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
+from .parametric import (ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
+                         WorkBudgetExceeded, atlas_envelope, explore, verify_atlas)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -145,8 +147,8 @@ class Derivation(DesiderataReport):
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
-    # coupled rules found on sampled rays, by variable (`_couplings`): certificate-checked on the samples, not exact
-    sampled: dict[str, str] = field(default_factory=dict)
+    # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
+    coupled: dict[str, str] = field(default_factory=dict)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
     # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
     # transforms the trained parameters run (`calculus.Transform.assumes`).
@@ -1091,30 +1093,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
-    """Derive the maximal stable parameterization of a structural graph.
-
-    Args:
-        graph: Graph whose primitive constraints are solved.
-        assumptions: Explicit alignment, coherence, propagation, and desiderata choices.
-        init_independent_of: Axes along which effective initialization cannot vary,
-            e.g. ("depth",) to keep init variance independent of depth.
-        init: Optional effective initialization overrides, or ``"zero"`` by parameter.
-
-    Returns:
-        A :class:`Derivation` with exact exponents, evaluated scales, and the
-        complete set of stated assumptions on which they rest.
-
-    Assumptions:
-        Primitive rules plus ``assumptions`` define the result. The solver reports
-        undetermined or infeasible quantities rather than fitting or silently skipping them.
-
-    An axis-dependent multiplier marked by its primitive as imposed is an effective scale. Initialization
-    cannot absorb that exponent; an incompatible explicit initialization is rejected.
-
-    Initialization overrides let you ask which learning rates follow from an existing init.
-    Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
-    parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
-    """
+    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
     token = _solve_memo.set({})
     certificate_token = _solve_certificates.set([])
     branch_token = _branch_requests.set([])
@@ -1144,9 +1123,9 @@ def _sampled_value(derivation: Derivation, label: str):
 
 
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
-    """Authenticate each sampled rule (`Derivation.sampled`) at every certified solve (or search over the stability
+    """Authenticate each sampled rule (`Derivation.coupled`) at every certified solve (or search over the stability
     case splits) that maximised its variable: on the samples, not on every ray."""
-    for label in derivation.sampled:
+    for label in derivation.coupled:
         rule = _returned(derivation, label)
         covering = [c for c in certificates if label in c.names and c.names.index(label) in _maximised(c)]
         if not covering:
@@ -1161,24 +1140,33 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each returned gradient at every certified ray solve whose point the returned rules reproduce,
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
     evaluators = _gradient_evaluators.get() or {}
-    checked = False
-    for c in certificates:
-        if not c.samples or not _reproduces(derivation, c):
-            continue
-        for label, certified in c.samples.items():
-            evaluator = evaluators.get(id(c))
+    labels_to_check = list(derivation.coupled)
+    required = {id(c): c for label in labels_to_check for c in certificates
+                if label in c.names and c.names.index(label) in _maximised(c)}
+    for label in labels_to_check:
+        if not any(label in c.names and c.names.index(label) in _maximised(c) for c in required.values()):
+            raise CertificateValidationError(f"sampled rule {label}: no certified gradient sample covers it")
+    for c in required.values():
+        if not _reproduces(derivation, c):
+            labels = ", ".join(label for label in labels_to_check if label in c.names
+                               and c.names.index(label) in _maximised(c))
+            raise CertificateValidationError(f"[{c.label}] sampled rule {labels}: certified ray does not reproduce "
+                                             "the full returned rule vector")
+        evaluator = evaluators.get(id(c))
+        for label in (f"grad[{name}]" for name in derivation.params):
+            if evaluator is None or label not in c.samples or label not in c.sample_inputs:
+                raise CertificateValidationError(
+                    f"[{c.label}] gradient evaluation {label}: sample or evaluator is missing")
+            certified = c.samples[label]
             if c.sample_inputs.get(label) != dict(enumerate(c.point)):
                 raise CertificateValidationError(f"[{c.label}] gradient evaluation {label}: inputs differ from the "
                                                  "certified primal")
-            if evaluator is None or evaluator(label, c.point) != certified:
+            if evaluator(label, c.point) != certified:
                 raise CertificateValidationError(f"[{c.label}] gradient evaluation {label}: sample is not certified "
                                                  "by its inputs")
             value = _at(_returned(derivation, label), c.weights)
             if value != certified:
                 raise CertificateValidationError(f"[{c.label}] returned gradient {label}: {value}, certified {certified}")
-            checked = True
-    if derivation.sampled and not checked:
-        raise CertificateValidationError("no certified gradient sample covers the returned rules")
 
 
 def _maximised(c) -> list[int]:
@@ -1189,9 +1177,9 @@ def _maximised(c) -> list[int]:
 
 
 def _reproduces(derivation: Derivation, c) -> bool:
-    """Whether the returned rules take the certified point's values along its ray (its maximised mu and alpha)."""
+    """Whether every returned rule variable takes the certified point's value along its ray."""
     return bool(c.point) and all(_at(_returned(derivation, c.names[i]), c.weights) == c.point[i]
-                                 for i in _maximised(c) if c.names[i].startswith(("mu[", "alpha[")))
+                                 for i in range(len(c.names)) if c.names[i].startswith(("mu[", "alpha[")))
 
 
 def _at(rule, weights) -> Fraction:
@@ -1301,7 +1289,7 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
     """``d`` with every evaluated quantity (scales, gradients, issues) taken exactly at the rules it returns. Its solves
     evaluated the product of the per-axis solutions; the sampled rules (`_couplings`) are returned only if the exact
     evaluation at them has no issue the product's lacks, else the product is kept (`joint_optimality_unchecked`)."""
-    if not d.sampled:
+    if not d.coupled:
         return d
     scales = {name: s if s.mu is None else replace(s, mu=d.params[name].mu, grown=d.params[name].mu)
               for name, s in d.scales.items()}
@@ -1310,14 +1298,23 @@ def _at_returned_rules(graph: Graph, d: Derivation) -> Derivation:
         failed = ([] if returned.settled else ["its residual streams did not settle"]) + [
             i for i in returned.issues if i not in d.issues]
     except ScaleTooComplex as error:
-        failed = [str(error)]
+        labels = ", ".join(d.coupled)
+        raise ScaleTooComplex(f"coupled rules {labels}: {error}") from error
     if failed:
+        for label in d.coupled:
+            kind, name = label[:-1].split("[", 1)
+            product = d.evaluated_factors[name] if kind == "alpha" else d.scales[name].mu
+            returned_rule = _returned(d, label)
+            if product is None or returned_rule is None or not product.le(returned_rule):
+                raise DerivationError(
+                    f"{label}: cannot keep the per-axis product after coupled-rule evaluation failed")
         for name, r in d.params.items():
             r.mu = d.scales[name].mu
         d.factors = dict(d.evaluated_factors)
-        d.joint_optimality_unchecked += [f"{label}: the sampled rule is not returned (evaluated at the sampled rules: "
-                                         f"{failed[0]}); {PRODUCT_KEPT}" for label in d.sampled]
-        d.sampled = {}
+        d.joint_optimality_unchecked += [
+            f"{label}: coupled-rule evaluation failed ({failed[0]}); the per-axis product is provably no larger "
+            f"than the returned rule on the whole cone; {PRODUCT_KEPT}" for label in d.coupled]
+        d.coupled = {}
         return d
     for name in ("params", "forward", "delta", "own", "grad", "noise", "issues", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
@@ -1569,6 +1566,22 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation
+    evaluators = _gradient_evaluators.get()
+    for certificate in _solve_certificates.get() or ():
+        if id(certificate) in evaluators or not certificate.point:
+            continue
+        solution = {variable: certificate.point[i] for i, variable in enumerate(variables)}
+        evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()},
+                                certificate.weights)
+        _record_gradient_samples(certificate, *_gradient_sampler(
+            graph, variables, evaluate_at, certificate.weights, solution, evaluated))
+    for request in _branch_requests.get() or ():
+        if len(request) != 7 or request[6] is None:
+            continue
+        weights = ({request[3]: Fraction(1)} if isinstance(request[3], str) else request[3])
+        solution = request[6]
+        evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
+        request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
                                                evaluate_at, desiderata if assumptions.desiderata else None, violated,
                                                unmet=derivation.coupled_unmet)
@@ -1577,12 +1590,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             derivation.factors[name] = envelope
         elif name in derivation.params:
             setattr(derivation.params[name], kind, envelope)
-    derivation.sampled, derivation.joint_optimality_unchecked = sampled, unchecked
+    derivation.coupled, derivation.joint_optimality_unchecked = sampled, unchecked
     return derivation
 
 
 
 PIECE_STEP = Fraction(1, 8)
+PARAMETRIC_REGION_BUDGET = 256
 
 
 def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
@@ -1615,9 +1629,9 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
     Gradients are not sampled: `derive` evaluates the graph exactly at the returned rules (`_at_returned_rules`); each
     ray solve records its gradients at the certified point, against which `_verify_sampled_rules` checks them.
 
-    Such a rule is sampled, not exact: it reproduces the certified solves on the sampled rays (`_verify_sampled_rules`),
-    and a narrow cone between them where another piece binds would be missed. Returns the envelopes, a note per sampled
-    rule and the variables whose coupling was found but whose rule fell back to the per-axis product."""
+    Completed regional atlases are exact for their encoded fixed-support component family. If pin support changes or
+    the deterministic work budget is exhausted, sampled rays are used and labelled accordingly. Returns the envelopes,
+    their certification notes, and variables whose coupling fell back to the per-axis product."""
     envelopes, sampled, unchecked = {}, {}, []
     candidates = [v for v in order if v.kind in ("mu", "alpha")]
 
@@ -1652,9 +1666,13 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
-        for certificate in (certificate_list or [])[before:]:
-            if not certificate.infeasible and all(certificate.point[i] == solution[v] for i, v in enumerate(variables)
-                                                  if v.kind in RULE_KINDS):
+        if certificate_list is not None:
+            accepted = [certificate for certificate in certificate_list[before:]
+                        if not certificate.infeasible
+                        and all(certificate.point[i] == solution[v] for i, v in enumerate(variables)
+                                if v.kind in RULE_KINDS)]
+            certificate_list[before:] = accepted
+            for certificate in accepted:
                 _record_gradient_samples(certificate, labels, sample)
         for request in (requests or [])[request_start:]:     # the searches over its stability case splits
             result = request[6]
@@ -1685,28 +1703,91 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
 
     h = PIECE_STEP
     found_in: dict[Var, list] = {}     # per variable: (component axes, kind, pieces) where it is coupled
+    certified: dict[Var, list[tuple[list[str], Envelope | Mono]]] = {}
     for comp in (c for c in components.values() if len(c) > 1):
+        budget_reason = None
+        index = {variable: i for i, variable in enumerate(variables)}
+
+        def parametric_row(expr):
+            bound = -expr.const
+            if isinstance(bound, Mono):
+                bound = Fraction(0), tuple(bound.get(axis) for axis in comp)
+            if not isinstance(bound, (Mono, Envelope, tuple)):
+                raise DerivationError(f"parametric row has non-symbolic bound {bound!r}")
+            return ParametricRow({index[v]: Fraction(c) for v, c in expr.coeffs}, bound)
+
+        bases = [{axis: Fraction(axis == chosen) for axis in comp} for chosen in comp]
+        base_pins = [pins(base) for base in bases]
+        interior_pins = pins({axis: Fraction(1) for axis in comp})
+        pin_support = set(interior_pins)
+        support_is_fixed = all(set(item) == pin_support for item in base_pins)
+        support_is_linear = support_is_fixed and all(
+            interior_pins[variable] == sum(item[variable] for item in base_pins)
+            for variable in pin_support
+        )
+        pin_values = {variable: (Fraction(0), tuple(item[variable] for item in base_pins))
+                      for variable in sorted(pin_support, key=lambda item: (item.kind, item.owner))}
+        family = ParametricFamily(
+            tuple(map(str, variables)), tuple(comp),
+            tuple(parametric_row(expr) for expr, _ in rows),
+            tuple(ParametricPin(index[variable], value) for variable, value in pin_values.items()),
+            tuple(index[variable] for variable in order if variable not in pin_values),
+            tuple(tuple(ParametricBranch(rows=(parametric_row(alternative),))
+                        for alternative in item.alternatives) for item in stability),
+        )
+        atlas = None
+        if not support_is_linear:
+            budget_reason = "pin support or value changes on a component face"
+        try:
+            if support_is_linear:
+                atlas = explore(family, max_regions=PARAMETRIC_REGION_BUDGET)
+        except WorkBudgetExceeded as error:
+            budget_reason = str(error)
+        if atlas is not None:
+            problems = verify_atlas(family, atlas)
+            if problems:
+                raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
+            try:
+                rendered_maps = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
+            except ValueError as error:
+                budget_reason = f"no continuous regional map: {error}"
+            else:
+                for v in candidates:
+                    rendered = rendered_maps[v]
+                    component_product = Mono.from_dict({axis: values[v].get(axis, Fraction(0)) for axis in comp})
+                    if not (rendered.le(component_product) and component_product.le(rendered)):
+                        rest = Mono.from_dict({axis: value for axis, value in values[v].items() if axis not in comp})
+                        certified.setdefault(v, []).append((comp, rendered + rest))
+                continue
+
         pieces = {v: set() for v in candidates}
         samples = {}
         # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
         # mix pieces from both sides of a kink. V is homogeneous of degree 1 (the LP's bounds are
         # linear in the rates), so pieces are linear and a true one satisfies piece . w = V(w).
+        component_failed = False
         for ray in _rays(len(comp), (1, 2, 4)):
             w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
             base = samples[ray] = solve(w)
             steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
             if base is None or None in itertools.chain(*steps):
+                component_failed = True
                 break
             for v in candidates:
                 slope = []
                 for fwd, bwd in steps:
-                    forward = ((fwd[v] - base[v]) / h).limit_denominator(64)
-                    if ((base[v] - bwd[v]) / h).limit_denominator(64) != forward:
+                    forward = (fwd[v] - base[v]) / h
+                    if (base[v] - bwd[v]) / h != forward:
                         break                             # on a kink
                     slope.append(forward)
                 else:
                     if sum(p * x for p, x in zip(slope, ray)) == base[v]:
                         pieces[v].add(tuple(slope))
+        if component_failed:
+            unsolved = [why for along, why in failed.items() if along <= set(comp)]
+            unchecked.append(f"every mu / alpha over ({', '.join(comp)}): no stable point with the inits held along "
+                             f"{unsolved[0]}; {PRODUCT_KEPT}")
+            continue
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples and None not in samples.values():
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
@@ -1752,7 +1833,15 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         envelope = mono_min(terms) if kind == "min" else mono_max(terms)
         envelopes[(v.kind, v.owner)] = envelope
         sampled[str(v)] = (f"{kind} of {len(terms)} power laws in ({', '.join(comp)}), sampled (certificate-checked "
-                           f"on the samples): {envelope}")
+                           f"on the samples, sampled-on-budget): {envelope}"
+                           + (f"; {budget_reason}" if budget_reason else ""))
+    for v, entries in certified.items():
+        if len(entries) != 1:
+            unchecked.append(f"{v}: exact component maps have unverified cross-component composition; {PRODUCT_KEPT}")
+            continue
+        comp, envelope = entries[0]
+        envelopes[(v.kind, v.owner)] = envelope
+        sampled[str(v)] = f"certified for fixed-support component ({', '.join(comp)}): {envelope}"
     return envelopes, sampled, unchecked
 
 
@@ -1893,9 +1982,17 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
+        evaluations = {}
+
+        def evaluate(current):
+            if current not in evaluations:
+                result = step(replace(assumptions, propagation=current))
+                evaluations[current] = (result, derive_propagation(result) if result.settled else None)
+            return evaluations[current]
+
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
-                derivation = step(replace(assumptions, propagation=shares))
+                derivation, derived = evaluate(shares)
             except ScaleTooComplex as error:
                 if shares == Propagation():
                     raise
@@ -1906,7 +2003,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
             try:
-                derived = derive_propagation(derivation)
                 if derived == shares:
                     return derivation, None
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
@@ -1917,8 +2013,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, check it
                     limit = extrapolate_propagation(trail)
                     if limit is not None:
-                        derivation = step(replace(assumptions, propagation=limit))
-                        if derive_propagation(derivation) == limit:
+                        derivation, at_limit = evaluate(limit)
+                        if at_limit == limit:
                             return derivation, None
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"
