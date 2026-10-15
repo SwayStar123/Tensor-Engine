@@ -290,13 +290,16 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
 
 ## Multi-step (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.
-- **Unrestricted losses: κ = Θ(L) after three steps.** Three actual SGD or bias-corrected Adam steps (any fixed betas,
-  positive ε, depth-scaled matrix lrs, iid Gaussian init, tanh, fixed gains) give $\kappa^{0\to3},\kappa^{2\to3}=\Theta(L)$
-  width-first and on $L\asymp n$. The alignment is already in the initial-map channel. The loss depends on
-  initialisation and acts on parameters: it prescribes $h_l+aJ_l^\top v$, so every block's response $caJ_lJ_l^\top v$
-  projects positively on $v$. The construction uses $a=e^{-L^2}/L$, and $q_L=0$ returns the output to its initial
-  value. Constant gradients make Adam reproduce the same checkpoints. Fixed-data terminal-loss training is excluded by
-  this construction but not proved.
+- **An adversarial loss family gives κ = Θ(L) after three steps.** $\kappa^{s\to t}=\|\sum_lP_l^{s\to t}\|_n^2/
+  \sum_l\|P_l^{s\to t}\|_n^2$ with $P_l^{s\to t}=c[F_l^t(h_l^t)-F_l^t(h_l^s)]$, $c=L^{-1/2}$. Setting: $F=B\tanh(AN(x))$,
+  iid $N(0,1/n)$ $A,B$, fixed gains, $h_0=\mathbf1$; SGD at any stored lr, or bias-corrected Adam with matrix lr
+  $\eta_0c/n$, any fixed betas and any positive ε. For each $L$ the loss is a different, initialisation-dependent
+  parameter objective, locally affine in the $B_l$ (smooth, bounded below): it prescribes $h_l+a_LJ_l^\top v$ with
+  $a_L=e^{-L^2}/L$ and $q_L=0$ (the output returns to its initial value). Constant gradients make Adam reproduce the
+  same checkpoints. Then $P(\kappa^{0\to3},\kappa^{2\to3}\ge b_0L)\ge1-CLe^{-\gamma n}-CL^2e^{C\sqrt L-2L^2}$: width-first
+  ($n\to\infty$, then $L\to\infty$) and on $L\asymp n$; the alignment ($caJ_lJ_l^\top v$ projects positively on $v$) is
+  already in the initial-map channel. This is a coherence statement about tiny, stable updates, not instability; a
+  fixed-data terminal loss excludes the construction but is not proved to give κ = O(1).
 - **Stability does not need κ = O(1).** Per-block energy $L^{-2}$ with coherence $L$ sums to $L^{-1}$.
 - **Criterion.** $\|S_m\|^2=V_m+2\sum_{l<m}\langle S_l,P_l\rangle$. If $P_{l,t}=\xi+b$, with a martingale-difference
   innovation $\xi$ and predictable drift $b$ satisfying $\sum\mathbb E\|b\|^2\le(B_T/L)\sum\mathbb E\|\xi\|^2$, then

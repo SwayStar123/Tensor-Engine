@@ -18,10 +18,12 @@ Bears on P0.10.1's region-wise change scales and on PR #10's missing cone covera
 - **Regional certificate.** A candidate affine $X(w)$ is lexicographically optimal on a region if it is feasible in one
   branch and every other branch is either infeasible (Farkas) or no better (constant stagewise dual multipliers, up to
   the priority where it loses). All conditions are linear in $w$.
-- **Finite coverage.** For explicit rational branches with affine right-hand sides, finitely many such certificates
-  cover the finite-optimum domain (basic primal, stagewise dual and Farkas solutions are finite). No nondegeneracy is
-  needed. Algorithm: take an exact uncovered point (sign strata of all guard hyperplanes, including faces and the
-  origin), solve every branch exactly there, record the winner's validity region, repeat. A split tree certifies
+- **Finite coverage.** For a finite, explicit set of rational branches with fixed matrices and affine right-hand
+  sides, finitely many such certificates cover the finite-optimum domain (basic primal, stagewise dual and Farkas
+  solutions are finite); that is existence. No nondegeneracy is needed. Construction, with exact rational LPs: take an
+  exact uncovered point (sign strata of all guard hyperplanes, including faces and the origin; strict inequalities by
+  a margin LP; lower-dimensional strata kept explicitly), solve every branch exactly there, record the winner's
+  validity region, repeat. A split tree certifies
   coverage, and infeasible / unbounded regions are certified separately. The cost is polynomial in the explicit output
   for fixed $k$, not in the input size; compact disjunctions on optimisation variables are SAT-hard even for $k=1$.
 - **Sampling misses cones.** $\max x$ s.t. $x\le u-1.499v$, $x\le1.501v-u$, $x\le0$: every $\{1,2,4\}^2$ sample misses

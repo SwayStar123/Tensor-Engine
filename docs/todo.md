@@ -541,10 +541,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        negative dependencies and saturation (division, normalisation, normalised routing): retain each term's
        dominance region and project piecewise, e.g. `(width^-1 + depth^-1)` normalised under a `width^-1 depth^-1`
        update changes by `min(width^-1, depth^-1)`, not Θ(1). Also needed: general pruning of dominated alternatives
-       so LoRA's desiderata case split stays within the certified limit. Route (external, unverified,
-       `docs/research/pl_scales_parametric_lp.md`): separate scale and policy types, refine instead of distributing,
-       compare per cell with Farkas certificates, and cover the parameter cone by certificate-driven exploration, not
-       grid samples.
+       so LoRA's desiderata case split stays within the certified limit. External, unverified route: certified region-wise PL
+       scales and parametric-LP coverage (`docs/research/pl_scales_parametric_lp.md`); verify before implementation.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -665,8 +663,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Candidate explanations (external, `docs/research/adam_clock_rule.md`): residual-weighted spectrum exponent q
      with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), or a decaying signal-to-noise
      profile. Measure q and check whether β was held fixed in the tuned runs. External, unverified
-     (`adam_clock_rule.md`, 0.36 section): the cooldown model predicts 0.551 / 0.422 / 0.36 for floor / linear-to-zero /
-     cosine-to-zero at one q, and a horizon-long β2 alone gives γ = 1 − ν/2; test the schedule shapes and β clocks.
+     (`docs/research/adam_clock_rule.md`, third follow-up): a horizon-long β2 with a fast β1 is a second candidate
+     (γ = 1 − ν/2); test the schedule endpoint and the per-beta clocks.
    - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k). gamma, the horizon
      exponent of the tuned peak lr, is ≈ 0.36 (2 seeds) vs the engine's 1/2, and the finite-T prediction "decay exponent
      = gamma" fails at that value (α = 1/3 loses to α = ½ at 8000 steps; `docs/done.md`).

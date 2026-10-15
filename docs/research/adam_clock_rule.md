@@ -340,23 +340,16 @@ stationary averaged response and integrated covariance; Adam's centred response 
 have zero susceptibility in the Rademacher example. Lion's direct-gradient weight, rotating frames and sphere
 retraction terms remain undetermined where that response is not stated.
 
-## The 0.36 duration exponent (external, gpt-pro 2026-10-15, unverified)
-Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt`. Trajectory transfer (preserve a process,
-what the SDE rules give) and optimal tuning (best held-out loss at a stopping time) are different problems.
-- **SDE matching** needs $\mu\propto D^{-d}$ and an integrated executed-update covariance $\Gamma\propto D^q$, with
-  $\gamma=1-d=(1+q)/2$. So 0.36 needs $d=0.64$ and $q=-0.28$; under slow memory it needs a finite-history
-  $V_N\propto N^{0.72}$. Mixing $D^{-1}$ with $D^{-1/2}$ gives a local exponent in $[\tfrac12,1]$. A growing raw noise scale
-  under well-tracked Adam gives $\gamma\ge\tfrac12$.
-- **Spectrum × cooldown** (terminal optimum): $\gamma=((r+1)p-r)/((r+1)p+1)$, where $p$ is the bias exponent and $r$ the
-  schedule tail (0 floor, 1 linear to zero, 2 cosine to zero). $p=59/48$ gives a floor 0.551, linear 0.422 and cosine
-  0.36; cosine to 10% of peak is asymptotically the floor row. Prediction: the balanced excess-loss exponent is
-  $a=(\gamma+r)/(r+1)=0.787$.
-- **Second-moment lag.** With a fast $\beta_1$, a horizon-long $\beta_2$ and $\mathbb Eg^2\sim s^{-\nu}$, $1<\nu<2$:
-  $\gamma=1-\nu/2$ ($\nu=1.28$). If both moments are horizon-long, the exponent returns to ½.
-- **Others.** Fixed λ with an optimal decay timescale $\propto D^z$ gives $\gamma=z$, and a fixed relative timescale at
-  0.36 needs $\lambda\propto D^{-0.64}$. A moving effective optimum gives $\gamma=(2r+q-\kappa)/3$.
-- **Anytime.** In the homogeneous model the optimal base constant is horizon-free. The anytime decay exponent is
-  $p/(p+1)$ (0.551 here), not the cosine peak exponent. Optimal finite-horizon trajectories need not be prefixes of one
-  another (an explicit 2-D quadratic shows it).
-- **Decisive tests.** One measured $p$ should predict $\gamma$ across schedule shapes. $\hat v/R\propto D^{0.28}$ should
-  move with the beta clocks. Controlling the decay timescale should remove the shift.
+## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
+Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and measurements there). Trajectory
+transfer (preserve a process; the SDE rules) and optimal tuning (best held-out loss at a stopping time) differ. It
+independently re-derives the cooldown formula above (q = 59/48, predicted excess-loss exponent 0.787) and adds:
+- **SDE matching.** Fast-mixing updates at frozen parameters, executed-update mean $\propto D^{-d_\mu}$ and integrated
+  covariance $\propto D^{c_\Gamma}$ (same direction and shape) give drift and diffusion exponents $1-d_\mu$ and
+  $(1+c_\Gamma)/2$, so 0.36 needs $d_\mu=0.64$, $c_\Gamma=-0.28$. Mixing the $D^{-1}$ and $D^{-1/2}$ rules gives a local
+  exponent in $[\tfrac12,1]$; under well-tracked, fast-$\beta_1$ Adam a growing raw noise scale gives $\ge\tfrac12$.
+- **Second-moment lag.** Fast $\beta_1$, a $\beta_2$ memory proportional to the horizon, $\epsilon\ll\sqrt{\hat v}$ and
+  $\mathbb Eg^2\propto s^{-\nu}$ with $1<\nu<2$ give a noise-matching exponent $1-\nu/2$ (0.36 at $\nu=1.28$); a
+  horizon-long $\beta_1$ as well restores ½. It is an optimal-lr exponent only if the tracked reference optimum is ½.
+- **Anytime.** In the cooldown model the optimal base constant is horizon-free; a non-cooldown $\eta_k\propto k^{-g}$
+  has $g=q/(q+1)$, not the cosine exponent. Optimal finite-horizon trajectories need not be prefixes of one another.
