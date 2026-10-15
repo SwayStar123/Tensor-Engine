@@ -2131,7 +2131,7 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
             allowed = {"full": torch.ones(query, key, dtype=torch.bool),
                        "causal": k <= q,
                        "sliding": (k <= q) & (q - k < window)}[visibility]
-            self.register_buffer("mask", mask_value(allowed, True)[None, None])
+            self.register_buffer("mask", mask_value(allowed, True)[None])
 
         def forward(self, query, memory):
             q = self.q_proj(query)
