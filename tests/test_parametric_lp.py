@@ -14,12 +14,9 @@ from tensor_engine.parametric import (
     ParametricPin,
     ParametricRow,
     RegionalCertificate,
-    certificate_primal,
-    explore,
-    region_implies_nonnegative,
-    verify_atlas,
-    WorkBudgetExceeded,
 )
+from tensor_engine.parametric_explore import WorkBudgetExceeded, explore
+from tensor_engine.parametric_verify import certificate_primal, region_implies_nonnegative, verify_atlas
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
 
@@ -113,6 +110,12 @@ def test_split_tree_mutations_are_rejected():
         tree=replace(atlas.tree, negative=atlas.tree.positive, positive=atlas.tree.negative),
     )
     assert verify_atlas(family, wrong_side)
+    bad_index = replace(atlas, tree=AtlasLeaf("0"))
+    assert any("leaf certificate is not an integer" in problem
+               for problem in verify_atlas(family, bad_index))
+    bad_node = replace(atlas, tree=object())
+    assert any("node has invalid type" in problem
+               for problem in verify_atlas(family, bad_node))
 
 
 def test_split_tree_form_with_wrong_parameter_dimension_is_reported():
@@ -284,7 +287,7 @@ def test_piecewise_bound_refines_a_narrow_binding_cone():
 
 def test_piecewise_bound_only_refines_active_pieces(monkeypatch):
     """Dominated envelope pieces do not create their global hyperplane arrangement."""
-    import tensor_engine.parametric as parametric
+    import tensor_engine.parametric_explore as parametric
 
     bound = Envelope(((Mono(), *(Mono.of(u=power) for power in range(1, 25))),))
     family = ParametricFamily(
@@ -497,7 +500,7 @@ def test_multiple_disjunctions_are_conjoined_and_certified():
 
 
 def test_many_independent_disjunctions_use_one_relaxation_atlas(monkeypatch):
-    import tensor_engine.parametric as parametric
+    import tensor_engine.parametric_explore as parametric
 
     count = 12
     upper_u = []
@@ -589,7 +592,7 @@ def test_redundant_tight_rows_reconstruct_the_full_affine_basis():
 
 def test_sparse_factorization_shares_rank_selection_and_affine_solve():
     """A sparse dependency chain reconstructs every affine right-hand side exactly."""
-    from tensor_engine.parametric import _SparseFactorization
+    from tensor_engine.parametric_explore import _SparseFactorization
 
     factorization = _SparseFactorization(3, 2, {0: 1, 1: 2, 2: 2})
     assert factorization.add({0: Fraction(1), 1: Fraction(1)}, affine(1, 1, 0))
@@ -607,7 +610,7 @@ def test_sparse_factorization_shares_rank_selection_and_affine_solve():
 
 def test_explore_caches_identical_feasibility_queries(monkeypatch):
     """Split containment and final verification share exact feasibility answers."""
-    import tensor_engine.parametric as parametric
+    import tensor_engine._parametric_affine as parametric
 
     family = ParametricFamily(
         ("x",), ("u", "v"),

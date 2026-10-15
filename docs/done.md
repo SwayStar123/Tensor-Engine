@@ -1,8 +1,9 @@
 # Done
 - **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
   disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
-  diagnostics, not solver inputs. Exact and sampled components compose per variable; sampled diagnostics distinguish
-  budget, support, and representation fallbacks.
+  diagnostics, not solver inputs, including invalid tree-node types and non-integer leaf references. The immutable
+  model, shared affine operations, verification, and exploration are separate modules. Exact and sampled components
+  compose per variable; sampled diagnostics distinguish budget, support, and representation fallbacks.
 
 - **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
   returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
