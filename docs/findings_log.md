@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Width-constant positive epsilon retains Sinkhorn's source-constant cotangent
+
+A positive Sinkhorn epsilon with no growing composed depth has exponent one, not the exact-column-sum semantics
+reserved for literal zero epsilon. At fixed matrix size its source-constant cotangent therefore remains at exponent
+one when no transferred numeric-scale record is needed. No derivation golden or snapshot changes: the corrected regime
+has no numeric-scale record, and the affected copy-backward result is covered directly.
+
 ## 2026-10-15 — Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect sensitivity
 
 For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, Lean bounds every executed entry between constant multiples of

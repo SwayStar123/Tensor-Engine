@@ -128,6 +128,24 @@ def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent
     assert centered[0][streams.name] == eps_scale
 
 
+def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangent():
+    graph = Graph()
+    streams = graph.dim("streams")
+    projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
+                               streams, streams, "projected", eps=1e-6)
+    op = projected.producer
+    axes = frozenset({streams.name})
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+                            {streams.name: None}, ONE,
+                            {streams.name: None}, {}, frozenset())
+
+    grads, centered = Sinkhorn().copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
+
+    assert grads[0] == ONE
+    assert centered[0][streams.name] == ONE
+
+
 def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
     graph = Graph()
     streams = graph.dim("streams", width=1)

@@ -492,8 +492,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
-      - a width-constant eps (the default reading) moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD lr
-        shift) through a 1e-6 term that crosses over near n ~ 1e12: report where an eps term sets an exponent;
+      - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
+        lr shift) sets an exponent despite its 1e-6 coefficient crossing over only near n ~ 1e12;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

@@ -11,6 +11,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
   sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
+- [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)
 - [Executed Sinkhorn copy semantics distinguish exact and regularised
   columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
 

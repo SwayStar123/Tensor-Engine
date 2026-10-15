@@ -84,7 +84,7 @@ class Sinkhorn(Primitive):
     @staticmethod
     def _eps_scale(composition_depth):
         if composition_depth is None:
-            raise ValueError("positive-epsilon Sinkhorn needs a resolved composition depth")
+            return ONE
         return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -136,7 +136,8 @@ class Sinkhorn(Primitive):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
-        scale = numeric_scales.get((op.output.name, "eps"))
+        scale = (None if op.attrs["eps"] == 0 else
+                 numeric_scales.get((op.output.name, "eps"), ONE))
         centered = dict.fromkeys(sym.axes[0], grads[0])
         if axis in sym.out_axes:
             part = sym.centered[axis]
