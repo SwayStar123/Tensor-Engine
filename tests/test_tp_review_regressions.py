@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series
+from tensor_engine.tp.series import Series, Term, smooth
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
@@ -107,6 +107,20 @@ def test_width_varying_dropout_is_explicitly_unsupported(per, exponent):
     with pytest.raises(NotImplementedError, match="noise ratio"):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+
+
+def test_dense_full_order_expansion_is_rejected_before_derivative_work():
+    value = torch.ones(1, dtype=torch.float64)
+    dense = Series({Fraction(0): Term(value, {}), Fraction(-1, 50): Term(value, {})})
+
+    def expansion_started(_):
+        raise AssertionError("the expansion started before its resource bound was checked")
+
+    with pytest.raises(
+        NotImplementedError,
+        match=r"requires degree 50 for minimum relative order gap 1/50; maximum supported degree is 8",
+    ):
+        smooth(expansion_started, [dense], [None], all_orders=True)
 
 
 def test_fading_dropout_in_eval_mode_is_identity():

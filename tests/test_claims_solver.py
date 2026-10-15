@@ -7,8 +7,10 @@ certified derivations, every lexicographic solve of `derive`'s final `_solve` ge
 the certified optima are the engine's (per solve, and `derive`'s returned rules, envelopes included, along each
 solved axis or ray), perturbed certificates are rejected, and the certifier catches rounding errors. The uniqueness
 data (order independence, trade-offs, face bounds) is checked in tests/test_uniqueness.py."""
+import dataclasses
 import re
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +19,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var, mono_min
-from tools.solver_certificates import CERTIFIED, certificates, lean_file
+from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
 
 F = Fraction
 CERTS = {name: certificates(name) for name in CERTIFIED}
@@ -73,7 +75,11 @@ def test_retained_runtime_searches_are_kernel_checked():
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
-    assert len(searches) == 2
+    assert len(searches) == 4                                   # each search once, though memoised solves recur
+    for _, corpus, _, _ in CERTS.values():
+        retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
+        assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
+        assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
     assert all(sc.verify(certificate) == [] for certificate in searches)
     assert all(sc.search_check(certificate) for certificate in all_searches)
     assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
@@ -85,8 +91,8 @@ def test_retained_runtime_searches_are_kernel_checked():
 def test_certificates_verify_exactly(name):
     _, _, calls, certs = CERTS[name]
     assert calls and len(calls) == len(certs)
-    for cert in certs:
-        assert sc.verify(cert) == [], cert.label
+    for cert, union in zip(certs, uniqueness(name)):
+        assert sc.verify(cert, union) == [], cert.label
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -135,7 +141,7 @@ def test_perturbed_certificates_are_rejected(name):
     `Controls` namespace of `Proofs/Solver/Check.lean`)."""
     for cert in CERTS[name][3]:
         for delta in (sc.NEGATIVE_DELTA, -sc.NEGATIVE_DELTA):
-            assert sc.verify(sc.perturbed(cert, delta)), (cert.label, delta)
+            assert sc.verify_certificate(sc.perturbed(cert, delta), piece=True), (cert.label, delta)
 
 
 def _one_variable_lp(coef: int, const: int):
@@ -163,3 +169,38 @@ def test_dual_multipliers_are_repaired_exactly():
     cert = sc.certify(call, "lp0")
     assert cert.steps == [(0, {0: F(1, 1001)})]
     assert sc.verify(cert) == []
+
+
+def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
+    """Certification must not silently weaken a union when one alternative is outside the recorded LP space."""
+    x, absent = Var("mu", "x"), Var("mu", "absent")
+    item = solve.Desideratum("stability", (Affine.var(x), Affine.var(absent)), "complete union")
+
+    monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, axis, pinned, desiderata=(): {x: F(0)})
+
+    def fake_solve(*args, couplings=False, **kwargs):
+        solve._solve_axis([], [x], [x], "width", {})
+        return SimpleNamespace(desiderata=(item,), graph=SimpleNamespace(loss_inputs=()))
+
+    monkeypatch.setattr(solve, "_solve", fake_solve)
+    with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):
+        sc.capture(lambda: solve._solve(couplings=True))
+
+
+def test_selected_piece_is_not_a_union_optimum():
+    """x=0 maximises the x<=0 piece, but the union permits x=2."""
+    call, x = _one_variable_lp(1, 2)
+    call.solution[x] = F(0)
+    call.desiderata = (solve.Desideratum("stability",
+        (Affine.var(x), -Affine.var(x) + Mono.of(width=1)), "split"),)
+    cert = sc.certify(call, "piece")
+    assert cert.base_row_count == 1 and cert.rows[1] == ({0: F(1)}, F(0))
+    assert any("piece certificate" in problem for problem in sc.verify(cert))
+    assert any("piece certificate" in problem for problem in sc.verify_certificate(cert))
+    assert sc.verify_certificate(cert, piece=True) == []
+    bogus = sc.UniquenessCertificate("union", cert,
+        [sc.Bnd({0: F(1)}, [], ("leaf", {0: F(1)}))], [],
+        [sc.Bnd({0: F(1)}, [], ("leaf", {0: F(1)}))], [], [], [])
+    assert any("maximality" in problem for problem in sc.verify(cert, bogus))
+    assert sc.verify(dataclasses.replace(cert, label="other"), bogus) == [
+        "union proof is not about the given certificate"]

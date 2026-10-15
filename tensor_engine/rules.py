@@ -89,7 +89,7 @@ class Context(Protocol):
 
     def issue(self, message: str) -> None: ...
 
-    def saturate(self, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
+    def saturate(self, op: Any, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
 
     def factor(self, op: Op) -> Any: ...
 

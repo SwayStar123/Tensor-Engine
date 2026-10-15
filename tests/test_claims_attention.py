@@ -43,7 +43,7 @@ class _Ctx:
     def factor(self, op):
         return FACTOR
 
-    def saturate(self, x, cap):
+    def saturate(self, op, x, cap):
         return x.min(cap)
 
     def require_le(self, *args):

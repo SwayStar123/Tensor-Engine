@@ -5,12 +5,9 @@ remove or add the responsible structure and show the trade-off appear or disappe
 Run without the desiderata (`Assumptions(desiderata=())`: the pure upstream-first order that analysis studied). A
 *choice* is a pivot that no symmetry moves: lowering it raises a later objective (`uniqueness.Tradeoff`).
 
-1. Grouped K / V (GQA) removes the attention branch's depth trade-off on the depth axis. K has a width exponent (a
-   fixed number of kv heads makes its projection readout-like, sigma
-   n^-1), so the norm after it reads an input whose exact scale is not 1; the LP's norm rule (`Norm.delta`) uses the
-   relative change `gain + dx - x` only if that scale is exactly 1 on every axis (its row coefficients cannot differ
-   per axis) and the saturated bound `gain` otherwise, which has no mu in it: the branch's change through the scores
-   is then init-only and bounds alpha[res_attn] <= -1 whatever the block's mu are.
+1. GQA retains both depth trade-offs: min(relative, saturated) lets a smaller K change pass through the norm.
+   Both branch multipliers can rise from L^-1 to the init CLT bound L^-1/2 by lowering the block updates.
+   Depth + width additionally has V's n^-1/2 slack, spent on W_o instead of the attention multiplier.
 2. nGPT's bounded sigma[unembed]: logits at init need sigma[unembed] <= -1/2 (the normalised stream is exactly unit
    scale), and the readout reads the stream's change coherently (its derived built share is 0,
    `Assumptions.propagation`): Dprop[unembed] = S + sigma[unembed] + 1 <= 0 with S the stream's change, which the embedding and the steps' updates set. The order
@@ -67,14 +64,15 @@ ATTN_CHOICE = ("mu[ln_attn]", "alpha[res_attn]")
 
 def test_the_branch_multiplier_is_a_choice_without_the_desiderata_and_determined_with_them():
     base = _choices(deep_transformer())
-    assert base["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+    assert base["depth"] == {ATTN_CHOICE, MLP_CHOICE} == base["depth+width"]
     both = _choices(deep_transformer(), Assumptions())
     assert all(not found for found in both.values())          # non-laziness decides alpha = 1: no choice left
 
 
-def test_gqa_depth_only_the_mlp_branch_is_a_choice():
+def test_gqa_depth_both_branches_are_choices():
     gqa = _choices(deep_transformer(kv_groups=True))
-    assert gqa["depth"] == {MLP_CHOICE}
+    assert gqa["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+    assert gqa["depth+width"] == {("mu[ln_attn]", "mu[W_o]"), MLP_CHOICE}
 
 
 def test_k_is_readout_like_so_the_norm_after_it_reads_a_scale_other_than_one():
@@ -85,42 +83,62 @@ def test_k_is_readout_like_so_the_norm_after_it_reads_a_scale_other_than_one():
 
 
 def test_the_binding_rows_on_depth():
-    """Alone, alpha[res_attn] is limited by the init sum over blocks (L^-1/2) in the plain model: a trade-off with the
-    block's mu. In GQA it is limited by the change chain through the saturated norm, whose rows hold no mu of the
-    block (`Frozen` rows: built from the previous solve's scales), at L^-1: determined."""
-    _, _, cert, space = _space(deep_transformer(), "depth")
-    assert _binding(space, "alpha[res_attn]") == ["branches of res_attn summed over depth stay within the stream's "
-                                                 "scale at init"]
-    assert _alone(space, "alpha[res_attn]") == F(-1, 2) > cert.point[cert.names.index("alpha[res_attn]")]
-    _, _, cert, space = _space(deep_transformer(kv_groups=True), "depth")
-    chain = _binding(space, "alpha[res_attn]")
-    assert "term of Dlocal[k_norm]" in chain and "change of stream stream" in chain
-    assert not any("branches of res_attn" in why for why in chain)
-    assert _alone(space, "alpha[res_attn]") == F(-1) == cert.point[cert.names.index("alpha[res_attn]")]
-    saturated = [r for r, why in enumerate(cert.whys) if why == "term of Dlocal[k_norm]"]
-    assert saturated and all(r in cert.frozen for r in saturated)
-    assert all(cert.names[i].startswith(("sigma", "Dlocal", "F", "alpha", "S")) for r in saturated
-               for i in cert.rows[r][0])                     # no mu in the saturated norm row
+    """Both models can lower relative norm changes until the init CLT sum binds alpha at L^-1/2."""
+    for grouped in (False, True):
+        _, _, cert, space = _space(deep_transformer(kv_groups=grouped), "depth")
+        assert _binding(space, "alpha[res_attn]") == [
+            "branches of res_attn summed over depth stay within the stream's scale at init"]
+        assert _alone(space, "alpha[res_attn]") == F(-1, 2)
+        assert cert.point[cert.names.index("alpha[res_attn]")] == F(-1)
+        selected = [r for r, why in enumerate(cert.whys)
+                    if why == "selected alternative: saturated change of k_norm"]
+        assert selected and all(r not in cert.frozen for r in selected)
+        change = "Dlocal[k_rep]" if grouped else "Dlocal[W_k]"
+        assert any(cert.names[i] == change for r in selected for i in cert.rows[r][0])
+        assert all(any(cert.names[i].startswith("M[") and c == -1 for i, c in cert.rows[r][0].items())
+                   for r in selected)                    # relative arm: M >= gain + dx - x
 
 
-def test_the_norms_saturated_rule_decides_the_depth_trade_off():
-    """Intervene on the rule: reading every input a rule divides by (a norm's) as exactly unit scale brings GQA's
-    attention trade-off back on depth; reading it as n^-1/2 removes the plain model's."""
+def test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs():
+    """A width-only input exponent cannot disable a norm's relative-change arm on depth (the exact minimum): reading
+    every norm input as exactly unit scale or as n^-1/2 keeps both depth trade-offs."""
     def reading(graph, scale):
         normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
 
         def known_reads(self, expr):
+            self.divisors = {name: x for name, x in self.divisors.items() if name not in normed}
             self.known = {**self.known, **dict.fromkeys(normed, scale)}
             return real(self, expr)
         return known_reads
 
     real = solve._LPContext._known_reads
+    for g, scale in ((deep_transformer(kv_groups=True), ONE), (deep_transformer(), Mono.of(width="-1/2"))):
+        with mock.patch.object(solve._LPContext, "_known_reads", reading(g, scale)):
+            assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+
+
+
+def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
+    """Per axis, GQA's alpha[res_attn] alone is -1 on depth and -1/2 on depth + width: the difference is the width slack
+    of the change chain, V's scale n^-1/2 (the attention output is read through `v_rep`). The plain model's depth +
+    width is its depth bound with no slack."""
+    for kv_groups, slack in ((False, 0), (True, F(1, 2))):
+        g = lambda: deep_transformer(kv_groups=kv_groups)
+        d, _, _, space = _space(g(), "depth")
+        _, _, _, joint = _space(g(), "depth+width")
+        assert _alone(joint, "alpha[res_attn]") - _alone(space, "alpha[res_attn]") == slack
+        if kv_groups:
+            assert slack == -d.forward["v_rep"].get("width")
+
+
+def test_without_the_multiplier_free_on_width_gqa_still_trades_on_depth_plus_width():
+    """The slack is spent by any variable free on width: restricting alpha[res_attn] to depth leaves the trade-off,
+    on mu[W_o] (its width exponent is as free)."""
     g = deep_transformer(kv_groups=True)
-    with mock.patch.object(solve._LPContext, "_known_reads", reading(g, ONE)):
-        assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
-    g = deep_transformer()
-    with mock.patch.object(solve._LPContext, "_known_reads", reading(g, Mono.of(width="-1/2"))):
-        assert _choices(g)["depth"] == {MLP_CHOICE}
+    for op in g.free_scales:
+        if op.output.name == "res_attn":
+            op.attrs["free_axes"] = ("depth",)
+    assert {partner for _, partner in _choices(g)["depth+width"]} == {"mu[W_o]", "alpha[res_mlp]"}
 
 
 # ----- 2. nGPT -----------------------------------------------------------------------------------------

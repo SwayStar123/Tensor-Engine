@@ -17,6 +17,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
+from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -44,6 +45,9 @@ class ShortConv(Primitive):
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

@@ -16,11 +16,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Finish imposed-scale semantics** (findings 2026-10-13). Resolve the saturated-norm change bound that makes a
-   normalised residual's learned step infeasible at depth-independent initialization, while retaining unrelated
-   depth-dependent initializations. Add the optimizer-map storage-covariance tests from `hdepth_one_step.md`'s sixth
-   follow-up, and verify the external normalised-stream candidate rates, effective branch scale and MLP-block transport
-   hypothesis from its ninth follow-up.
+1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
+   prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
+   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
+   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
+   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
+   read): decide whether that read is real or a gauge artifact of the gain.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -143,25 +144,28 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
-     - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the
-       activation it is a function of, a gradient orthogonal to a normalised input) as exact facts in the series, so the
-       resolution floor and `tp/nulltest.py` go away (a true mean below ~0.5 of the term's sd at V = 100 particles is read as
-       zero today). A 2026-10-08 attempt (branch `p0-5a-r3`, not merged) failed review three times; an exact zero must
-       be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
-       evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
-       slices) and unsupported statistics (`batch_positions`) on the executed path;
+     - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
+       identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
+       its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
+       are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
+       graph-input gradients (`tokens`, dense `x`;
+       124000 of 316520 tested entries in the TP tests, read only by grad rows); Stein-type zeros (a gradient against
+       the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
+       other broadcast sums (B / C gates, `q_norm` / `k_norm` gains over growing heads, expand sums); full-series VJPs
+       of the other smooth maps; the first-block Sinkhorn gates' zero still rests on `Series.flush`;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
-       break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
-       hold at every step. Parked 2026-10-14 after two rounds (branch `parked-tpfull-2026-10-14`): name-based suppression of
-       `first_block_null` gradients is wrong because a positive norm eps makes the first-block gradient genuinely nonzero;
-       needs the eps term carried through an exact primitive VJP (or suppression only at eps = 0), never a flush threshold;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
+     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
+       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
+       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
+       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+
      - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
        'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
        crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
@@ -276,11 +280,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - the transformer stack: done at α = 1 for fixed heads under Adam (`prenorm_transformer_trained_alpha_one`, an
           upper bound on the executed stream's displacement). Open: a growing head count at fixed head size (the value
           routes cost a factor H; external: Λ ≳ log n at Gaussian init, QK-norm insufficient, per-head value
-          normalisation fixes it); α = ½ (external, tenth follow-up: the changing Q/K/V/O and gains contribute an
-          O(1/L) input-normalised Gram pathwise; what remains is the initial map on the actual moved inputs,
-          ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², unproved for Gaussian init); a positive executed stream-displacement
-          witness for both plain and QK-normalised attention (the present witness proves only hypothesis satisfiability
-          and nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
+          normalisation fixes it); α = ½ (`prenorm_transformer_alpha_half_trained`: the AdamW-trained transformer from the
+          prop channel's prefix bound and O(1) own-change depth sums, both still hypotheses): prove them for gradient
+          histories. Lean proves the conditional displacement reduction, two sufficient prefix reductions, the
+          sign-symmetric init-map case, and the fixed-rank obstruction. Existing measurements are finite-range evidence
+          only (findings 2026-10-14); add a preregistered slope test with uncertainty and held-out depths. Cross-type
+          conditions appear width-first; the sign-symmetric
+          case is proved only for the init maps in expectation; the own sums need O(L^-½) steps, and under the
+          engine's decay an init-forward bound; a positive executed stream-displacement
+          witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
+          nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
         - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
@@ -522,7 +531,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Joint rules (sampled, provisional): `_couplings` (master's) reads coupled mu / alpha pieces off sampled rays;
+       Joint rules (sampled, provisional): `_couplings` reads coupled mu / alpha pieces off sampled rays;
        each returned rule is certificate-checked on those samples only (`solve._verify_sampled_rules`), the gradients
        are evaluated exactly at the returned rules and checked against each ray solve's recorded evaluation
        (`_verify_gradients`), and a rule whose exact evaluation adds an issue falls back to the per-axis product
@@ -533,14 +542,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not
-       shown to be the lexicographic maximum or start-independent; (c) `saturate` picks the cap for every axis when
-       x <= cap fails on any ray (sound, possibly not maximal on the other axes); (d) desiderata pruning is argued in
+       shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
+       exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
+       with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
        Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
        derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
        path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
        n = L) instead. (g) Runtime: `tests/test_frontier_replicas.py` takes longer than master's (the PR has the
        numbers); most of it is the sampled `_couplings` and the share iteration's evaluations, not the normal form.
+       (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
+       they could order parts by it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -548,12 +560,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
        feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
-       (unfold, padding, interpolation and transposed convolution),
+       (unfold and transposed convolution),
        noncanonical reduction layout support,
        growing-count scaling rules,
-       concatenation over physical axes,
-       exact tied-leading max-pool TP expansions, position-mean and spatial-pool covariance-aware TP fluctuation
-       transforms/moment/first-step statistics;
+       exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
+       TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
@@ -595,7 +606,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint
        evaluated-input capture are stated; MP and weighted-covariance behavior is tested around the bulk crossover.
-       Open: derive and expose structural capture, persistence across updates and transported depth-coherence obligations.
+       `Derivation.capture` (`capture.py`, exported in `Rule.capture`) derives or states own-input, population,
+       persistence and depth obligations per parameter; rule A and descent are proved for the executed
+       `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); a diffuse
+       obstruction is only a conditional alternative and does not change the lr or its capture contract. Open:
+       (a) rule B's mean-gradient witness and the depth cone's support and conditioning are stated, not derived;
+       (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
+       findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
+       separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
+       unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
+       rank-capped (fresh slope -0.89); `delta_rule`, `sinkhorn` and `keymask` have no law rule, while routing,
+       learned pooling and products remain unknown without an explicit joint-independence premise;
+       (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
+       credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
+       (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
+       the executed ops; (g) depth-tied parameters are reported undetermined because descent for
+       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
+       learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28

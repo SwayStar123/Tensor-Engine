@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import random
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 from scipy.optimize import linprog
@@ -166,13 +167,36 @@ def test_a_forward_scale_read_negatively_takes_the_previous_solve():
         ctx.sound(score - change)
 
 
-def test_a_saturation_in_the_lp_takes_x_only_where_it_is_the_min():
+def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
+    """min(x, cap) in the LP: x where every feasible point has x <= cap; else an auxiliary M below both with the case
+    split that M attains one (the stability disjunction), exact on every solved ray, Envelope constants included."""
+    op = SimpleNamespace(output=SimpleNamespace(name="y"))
     gain, change = Affine.var(Var("sigma", "g")), Affine.var(Var("Dshared", "x"))
     x = Affine.var(Var("F", "x"))
     at_unit = _LPContext(Assumptions(), {"x": ONE})
-    assert at_unit.saturate(gain + change - x, gain) == gain + change - x
-    vanishing = _LPContext(Assumptions(), {"x": -N})
-    assert vanishing.saturate(gain + change - x, gain) == gain
+    assert at_unit.saturate(op, gain + change - x, gain) == gain + change and not at_unit.disjunctions
+    vanishing = _LPContext(Assumptions(), {"x": mono_max([-N, -L])})       # x read at the previous solve's scale
+    m = vanishing.saturate(op, gain + change - x, gain)
+    assert m == Affine.var(Var("M", "y:shared")) and vanishing.used_known
+    (split,) = vanishing.disjunctions
+    relative = gain + change + mono_min([N, L])
+    assert set(split.alternatives) == {relative - m, gain - m}
+    assert {expr for expr, _ in vanishing.rows} == {m - relative, m - gain}
+    assert all(isinstance(why, solve.Frozen) for _, why in vanishing.rows)
+    assert (relative - m).const.at({"width": Fraction(1), "depth": Fraction(2)}) == 1
+
+
+def test_a_divisor_with_an_exact_scale_is_read_exactly():
+    """A forward scale read negatively takes its exact affine form where every rule on its path is single-term."""
+    ctx = _LPContext(Assumptions(), {"x": -N})
+    ctx.divisors["x"] = Affine.var(Var("sigma", "W")) + N * Fraction(1, 2)
+    change, x = Affine.var(Var("Dshared", "x")), Affine.var(Var("F", "x"))
+    assert ctx.sound(change - x) == change - ctx.divisors["x"] and not ctx.used_known
+    op, gain = SimpleNamespace(output=SimpleNamespace(name="y")), Affine.var(Var("sigma", "g"))
+    m = ctx.saturate(op, gain + change - x, gain)             # x <= cap is not provable: the exact minimum
+    relative = gain + change - ctx.divisors["x"]
+    assert {expr for expr, _ in ctx.rows} == {m - relative, m - gain} and not ctx.used_known
+    assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
 
 def _routed_block(score_scale: Mono) -> Graph:
@@ -433,3 +457,30 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
                      replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
     (stated,) = [s for s in derive_for(_norm(gain=True), ADAM).stated if s.name == "attained divisors"]
     assert "the forward scales of b," in stated.statement
+
+
+def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
+    """A divisor read at its exact affine form (one forward term) is stated as attained just like one read at the
+    previous solve's value: the gain's output divides the second norm."""
+    from dataclasses import replace
+    from tensor_engine import claims
+    from tests.patching import patch_everywhere
+
+    def graph():
+        g = Graph()
+        x = g.input("x", g.dim("fixed"))
+        g.loss(g.norm(g.norm(g.scale(x, -N, "small"), "n1", gain=True), "n2"))
+        return g
+    assert not any(s.name == "attained divisors" for s in derive_for(graph(), ADAM).stated)
+    patch_everywhere(monkeypatch, "GAIN_FORWARD", claims.GAIN_FORWARD,
+                     replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
+    real, exact_reads = _LPContext._known_reads, []
+
+    def spy(self, expr):
+        exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
+        return real(self, expr)
+    monkeypatch.setattr(_LPContext, "_known_reads", spy)
+    divided = solve._build(graph(), Assumptions(), {}, set(), {})[5]
+    assert exact_reads and all(exact_reads) and "n1" in divided
+    (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
+    assert "n1" in stated.statement

@@ -270,10 +270,10 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:       # the floor of the sums that built a tensor's gradient
             r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
                 if r.quantity == "grad" else None
-    if trace.damping is not None:
-        out.append(Row("limit", "damping", 0, None, None, 0.0, "agree",
-                       f"an optimizer damping exceeds its gradient only beyond r ~ {trace.damping:.0e}: those steps are the "
-                       f"undamped ones (`updates.adam_direction`)"))
+    if trace.crossover is not None:
+        out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
+                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; norm radial terms "
+                       "remain retained (`updates.take_unreached`)"))
     if trace.fill:
         out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
                        f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "

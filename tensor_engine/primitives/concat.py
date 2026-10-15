@@ -1,14 +1,13 @@
-"""concat: concatenate tensors along features, or along the implicit positions (``along="positions"``). Executed
-along positions only: an activation's positions, or a pairwise (query, key) tensor's keys (e.g. attention scores over
-two key sets, softmax-normalised jointly)."""
+"""Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
+from ..capture import join_scaled
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, visible_keys
+from .base import SHIFTS, Primitive, passes, visible_keys
 
 
 class Concat(Primitive):
@@ -23,18 +22,30 @@ class Concat(Primitive):
     builders = ("concat",)
 
     @staticmethod
-    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features") -> Tensor:
-        """Concatenate tensors along features (e.g. the two halves in rotary embeddings), or with
-        ``along="positions"`` along the implicit positions (e.g. a CLS token before the patches): every part
-        then has the output's dims, and a fixed fraction of the positions comes from each. Either way the
-        output's scale is the max of the parts' and each part's gradient is its slice of the output's."""
+    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
+               physical_axis: int | None = None, source_extent=None) -> Tensor:
+        """Concatenate features or a recorded physical axis; the output scale is the maximum part scale."""
         if along not in ("features", "positions"):
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
             if any(x.dims != dims for x in xs):
                 raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
-            return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
+            attrs = {"along": along}
+            if physical_axis is not None:
+                attrs["physical_axis"] = physical_axis
+            if source_extent is not None:
+                attrs["source_extent"] = source_extent
+            return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
         return graph._op(Concat.kind, tuple(xs), dims, name)
+
+    def invariance(self, op, out, copies):
+        # along features a shift of one part, the same at every position, is one of the output; along positions not
+        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
+
+    def capture_law(self, op, laws, scales):
+        # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
+        return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
+                                  for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -88,6 +99,8 @@ class Concat(Primitive):
     def run(self, op, xs, w, ctx):
         import torch
         if op.attrs.get("along") == "positions":
+            if "physical_axis" in op.attrs:
+                return torch.cat(xs, dim=op.attrs["physical_axis"])
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
             return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
         lead = xs[0].dim() - len(op.inputs[0].dims)

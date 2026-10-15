@@ -8,6 +8,7 @@ import math
 import typing
 
 from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
+from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
@@ -59,6 +60,12 @@ def _rational(value, field: str) -> Fraction:
 def _decode_mono(value, field: str) -> Mono:
     exponents = value["exponents"]
     return Mono.from_dict({axis: _rational(power, f"{field}.{axis}") for axis, power in exponents.items()})
+
+
+def _decode_monomial_expression(value, field: str) -> Mono:
+    if not isinstance(value, Mapping) or value.get("kind") != "mono":
+        raise ValueError(f"{field}: expected monomial")
+    return _decode_mono(value, field)
 
 
 def _decode_expression(value, field: str) -> Mono | Envelope:
@@ -280,6 +287,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
             },
+            "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
@@ -290,6 +298,57 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on, "parameters": parameters}
+
+
+def _capture(c: Capture) -> dict:
+    def obligation(o: Obligation | None):
+        return None if o is None else {
+            "outcome": o.outcome.value, "reason": o.reason,
+            "rests_on": [{"name": item.name, "statement": item.statement} for item in o.stated],
+            "correction": None if o.correction is None else _expression(o.correction)}
+    return {"law": c.law.value, "position_null": c.position_null, "first_update": c.first_update,
+            **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
+
+
+def _load_capture(data, name: str) -> Capture | None:
+    if data is None:
+        return None
+    where = f"{name}.capture"
+    try:
+        def obligation(o, part, optional=False):
+            if o is None and optional:
+                return None
+            part_where = f"{where}.{part}"
+            if not isinstance(o, Mapping):
+                raise ValueError(f"{part_where}: obligation must be an object")
+            if not isinstance(o["reason"], str):
+                raise ValueError(f"{part_where}: reason must be a string")
+            if not isinstance(o["rests_on"], list):
+                raise ValueError(f"{part_where}: rests_on must be a list")
+            stated = []
+            for item in o["rests_on"]:
+                if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
+                        or not isinstance(item.get("statement"), str)):
+                    raise ValueError(f"{part_where}: each stated premise must contain string name and statement")
+                stated.append(Stated(item["name"], item["statement"]))
+            outcome = Outcome(o["outcome"])
+            correction = o["correction"]
+            if outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) and correction is not None:
+                raise ValueError(f"{part_where}: {outcome.value} obligation forbids a correction")
+            return Obligation(outcome, o["reason"], tuple(stated),
+                              None if correction is None else
+                              _decode_monomial_expression(correction, f"{part_where}.correction"))
+        if not isinstance(data["position_null"], bool):
+            raise ValueError(f"{where}: position_null must be a bool")
+        if isinstance(data["first_update"], bool) or not isinstance(data["first_update"], int):
+            raise ValueError(f"{where}: first_update must be a non-boolean int")
+        if data["first_update"] < 1:
+            raise ValueError(f"{where}: first_update must be positive")
+        return Capture(Law(data["law"]), data["position_null"], data["first_update"],
+                       *(obligation(data[part], part) for part in ("own", "population", "persistence")),
+                       obligation(data["depth"], "depth", optional=True))
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
 
 def load_rules(data: Mapping) -> LoadedRules:
@@ -340,6 +399,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             corrector_status=corrector,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
+                            capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}

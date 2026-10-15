@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.MlpPositionsAdam
 
 open TensorEngine.Solver
 
-/-- Axis positions: 37 rows, 19 variables, 6 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 40 rows, 19 variables, 6 steps. -/
 def lp0 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -47,21 +47,24 @@ def lp0 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], 0⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := []
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
-    ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨17, [(2, 1), (3, 1), (35, 1)]⟩,  -- max sigma[W_in] = 0
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨16, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
-    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩,  -- max sigma[W_out] = 0
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
+    ⟨16, [(2, 1), (6, 1), (13, 1), (14, 1), (37, 1)]⟩,  -- max sigma[W_h] = 0
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
+    ⟨18, [(19, 1), (33, 1), (34, 1), (38, 1)]⟩,  -- max sigma[W_out] = 0
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = 0
   ]
 
-/-- Axis width: 37 rows, 19 variables, 6 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis width: 40 rows, 19 variables, 6 steps. -/
 def lp1 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -101,21 +104,24 @@ def lp1 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (1/2)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (1/2)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := []
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
-    ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨17, [(2, 1), (3, 1), (35, 1)]⟩,  -- max sigma[W_in] = 0
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨16, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩,  -- max sigma[W_h] = -1/2
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
-    ⟨18, [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩,  -- max sigma[W_out] = -1
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
+    ⟨16, [(2, 1), (6, 1), (12, 1), (14, 1), (37, 1)]⟩,  -- max sigma[W_h] = -1/2
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
+    ⟨18, [(19, 1), (33, 1), (34, 1), (38, 1)]⟩,  -- max sigma[W_out] = -1
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1
   ]
 
-/-- Axis positions: 1, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp2 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -155,18 +161,21 @@ def lp2 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 9/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 9/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp3 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -206,18 +215,21 @@ def lp3 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (-1/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 7/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 7/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp4 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -257,18 +269,21 @@ def lp4 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (1/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (1/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-9/16), 0, (-9/16), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 1, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 9/8: 40 rows, 19 variables, 3 steps. -/
 def lp5 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -308,18 +323,21 @@ def lp5 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-5/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (1/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (1/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-5/8), 0, (-5/8), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -5/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -5/8
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -5/8
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -5/8
   ]
 
-/-- Axis positions: 1, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 7/8: 40 rows, 19 variables, 3 steps. -/
 def lp6 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -359,18 +377,21 @@ def lp6 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (-1/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 1, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 2: 40 rows, 19 variables, 3 steps. -/
 def lp7 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -410,18 +431,21 @@ def lp7 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-3/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (1/2)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (1/2)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-3/2), 0, (-3/2), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -3/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -3/2
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -3/2
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -3/2
   ]
 
-/-- Axis positions: 9/8, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 9/8, width: 2: 40 rows, 19 variables, 3 steps. -/
 def lp8 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -461,18 +485,21 @@ def lp8 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-23/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (7/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (7/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-23/16), 0, (-23/16), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -23/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -23/16
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -23/16
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -23/16
   ]
 
-/-- Axis positions: 7/8, width: 2: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 7/8, width: 2: 40 rows, 19 variables, 3 steps. -/
 def lp9 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -512,18 +539,21 @@ def lp9 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-25/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (9/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (9/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-25/16), 0, (-25/16), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -25/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -25/16
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -25/16
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -25/16
   ]
 
-/-- Axis positions: 1, width: 17/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 17/8: 40 rows, 19 variables, 3 steps. -/
 def lp10 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -563,18 +593,21 @@ def lp10 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-13/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (9/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-17/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (9/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-17/16), 0, 0, (-13/8), 0, (-13/8), (-17/16), 0, (-17/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -13/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -13/8
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -13/8
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -13/8
   ]
 
-/-- Axis positions: 1, width: 15/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 15/8: 40 rows, 19 variables, 3 steps. -/
 def lp11 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -614,18 +647,21 @@ def lp11 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-11/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (7/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-15/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (7/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-15/16), 0, 0, (-11/8), 0, (-11/8), (-15/16), 0, (-15/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -11/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -11/8
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -11/8
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -11/8
   ]
 
-/-- Axis positions: 1, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 4: 40 rows, 19 variables, 3 steps. -/
 def lp12 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -665,18 +701,21 @@ def lp12 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (3/2)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (3/2)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-7/2), 0, (-7/2), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -7/2
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/2
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -7/2
   ]
 
-/-- Axis positions: 9/8, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 9/8, width: 4: 40 rows, 19 variables, 3 steps. -/
 def lp13 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -716,18 +755,21 @@ def lp13 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-55/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (23/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (23/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-55/16), 0, (-55/16), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -55/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -55/16
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -55/16
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -55/16
   ]
 
-/-- Axis positions: 7/8, width: 4: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 7/8, width: 4: 40 rows, 19 variables, 3 steps. -/
 def lp14 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -767,18 +809,21 @@ def lp14 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-57/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (25/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (25/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-57/16), 0, (-57/16), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -57/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -57/16
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -57/16
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -57/16
   ]
 
-/-- Axis positions: 1, width: 33/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 33/8: 40 rows, 19 variables, 3 steps. -/
 def lp15 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -818,18 +863,21 @@ def lp15 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-29/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (25/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-33/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (25/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-33/16), 0, 0, (-29/8), 0, (-29/8), (-33/16), 0, (-33/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -29/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -29/8
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -29/8
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -29/8
   ]
 
-/-- Axis positions: 1, width: 31/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 31/8: 40 rows, 19 variables, 3 steps. -/
 def lp16 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -869,18 +917,21 @@ def lp16 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-27/8)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (23/16)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-31/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (23/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-31/16), 0, 0, (-27/8), 0, (-27/8), (-31/16), 0, (-31/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -27/8
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -27/8
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -27/8
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -27/8
   ]
 
-/-- Axis positions: 2, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 2, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp17 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -920,18 +971,21 @@ def lp17 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (-1/2)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 17/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 17/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp18 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -971,18 +1025,21 @@ def lp18 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 15/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 15/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp19 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1022,18 +1079,21 @@ def lp19 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (-7/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 2, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 2, width: 9/8: 40 rows, 19 variables, 3 steps. -/
 def lp20 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1073,18 +1133,21 @@ def lp20 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (-7/16)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 2, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 2, width: 7/8: 40 rows, 19 variables, 3 steps. -/
 def lp21 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1124,18 +1187,21 @@ def lp21 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 4, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 4, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp22 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1175,18 +1241,21 @@ def lp22 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 33/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 33/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp23 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1226,18 +1295,21 @@ def lp23 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 31/8, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 31/8, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp24 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1277,18 +1349,21 @@ def lp24 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -1/2
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -1/2
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
-/-- Axis positions: 4, width: 9/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 4, width: 9/8: 40 rows, 19 variables, 3 steps. -/
 def lp25 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1328,18 +1403,21 @@ def lp25 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-9/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -9/16
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -9/16
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -9/16
   ]
 
-/-- Axis positions: 4, width: 7/8: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 4, width: 7/8: 40 rows, 19 variables, 3 steps. -/
 def lp26 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1379,18 +1457,21 @@ def lp26 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-7/16)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = -7/16
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = -7/16
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -7/16
   ]
 
-/-- Axis positions: 0, width: 1: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 0, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp27 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1430,18 +1511,21 @@ def lp27 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], (1/2)⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], (-1/2)⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], (1/2)⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (12, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩  -- max mu[W_out] = -1
+    ⟨13, [(0, 1), (4, 1), (10, 1), (14, 1)]⟩,  -- max mu[W_h] = -1
+    ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1
   ]
 
-/-- Axis positions: 1, width: 0: 37 rows, 19 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 0: 40 rows, 19 variables, 3 steps. -/
 def lp28 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -1481,15 +1565,18 @@ def lp28 : Certificate where
     ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩,  -- 33: term of Dlocal[W_out]
     ⟨[(1, 1)], 0⟩,  -- 34: W_out changes by O(1) per step
     ⟨[(14, (-1)), (17, 1)], 0⟩,  -- 35: W_in's own change is not below its init scale
-    ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(4, (-1)), (17, 1)], 0⟩,  -- 36: relu(W_in)'s own change is not below its init scale
+    ⟨[(13, (-1)), (16, 1)], 0⟩,  -- 37: selected alternative: W_h's own change is not below its init scale
+    ⟨[(3, (-1)), (16, 1), (17, 1)], 0⟩,  -- 38: selected alternative: relu(W_h)'s own change is not below its init scale
+    ⟨[(15, (-1)), (18, 1)], 0⟩  -- 39: selected alternative: W_out's own change is not below its init scale
   ]
   pins := [17, 16, 18]
   loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨13, [(2, 1), (6, 1), (13, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
-    ⟨15, [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩  -- max mu[W_out] = 0
+    ⟨13, [(0, 1), (4, 1), (11, 1), (14, 1)]⟩,  -- max mu[W_h] = 0
+    ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = 0
   ]
 
 def certificates : List Certificate := [lp0, lp1, lp2, lp3, lp4, lp5, lp6, lp7, lp8, lp9, lp10, lp11, lp12, lp13, lp14, lp15, lp16, lp17, lp18, lp19, lp20, lp21, lp22, lp23, lp24, lp25, lp26, lp27, lp28]
@@ -1511,6 +1598,8 @@ def envelopes : List EnvelopeRule := [env0, env1]
 /-- Every envelope rule reproduces its certified solves. -/
 theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
 
+def u0_lp : Certificate := {lp0 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (1/2)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (1/2)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1518,22 +1607,22 @@ def u0_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max sigma[W_h] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max sigma[W_h] given the earlier objectives: at most 0 (leaf). -/
 def u0_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
 def u0_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max sigma[W_out] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max sigma[W_out] given the earlier objectives: at most 0 (leaf). -/
 def u0_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
 def u0_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
@@ -1562,7 +1651,7 @@ def u0_g1 : Gauge := ⟨16, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1
 
 /-- Uniqueness data of `lp0`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u0 : Uniqueness where
-  lp := lp0
+  lp := u0_lp
   disjunctions := u0_disj
   pivots := [17, 16]
   lex := [
@@ -1601,6 +1690,8 @@ def u0 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
   ]
 
+def u1_lp : Certificate := {lp1 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1608,22 +1699,22 @@ def u1_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u1_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u1_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max sigma[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max sigma[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u1_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
 def u1_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
 def u1_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
 def u1_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
@@ -1652,7 +1743,7 @@ def u1_g1 : Gauge := ⟨16, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1
 
 /-- Uniqueness data of `lp1`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u1 : Uniqueness where
-  lp := lp1
+  lp := u1_lp
   disjunctions := u1_disj
   pivots := [17, 16]
   lex := [
@@ -1691,6 +1782,8 @@ def u1 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u2_lp : Certificate := {lp2 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u2_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1698,13 +1791,13 @@ def u2_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u2_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u2_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u2_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -1718,7 +1811,7 @@ def u2_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 
 
 /-- Uniqueness data of `lp2`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u2 : Uniqueness where
-  lp := lp2
+  lp := u2_lp
   disjunctions := u2_disj
   pivots := []
   lex := [
@@ -1748,6 +1841,8 @@ def u2 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u3_lp : Certificate := {lp3 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u3_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1755,13 +1850,13 @@ def u3_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u3_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u3_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u3_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -1775,7 +1870,7 @@ def u3_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 
 
 /-- Uniqueness data of `lp3`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u3 : Uniqueness where
-  lp := lp3
+  lp := u3_lp
   disjunctions := u3_disj
   pivots := []
   lex := [
@@ -1805,6 +1900,8 @@ def u3 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u4_lp : Certificate := {lp4 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u4_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1812,13 +1909,13 @@ def u4_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u4_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
 def u4_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
 def u4_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -1832,7 +1929,7 @@ def u4_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 
 
 /-- Uniqueness data of `lp4`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u4 : Uniqueness where
-  lp := lp4
+  lp := u4_lp
   disjunctions := u4_disj
   pivots := []
   lex := [
@@ -1862,6 +1959,8 @@ def u4 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u5_lp : Certificate := {lp5 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-5/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-5/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-5/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-5/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-5/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-5/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-5/8)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u5_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1869,13 +1968,13 @@ def u5_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u5_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -5/8 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -5/8 (leaf). -/
 def u5_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -5/8 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -5/8 (leaf). -/
 def u5_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -1889,7 +1988,7 @@ def u5_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 
 
 /-- Uniqueness data of `lp5`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u5 : Uniqueness where
-  lp := lp5
+  lp := u5_lp
   disjunctions := u5_disj
   pivots := []
   lex := [
@@ -1919,6 +2018,8 @@ def u5 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
+def u6_lp : Certificate := {lp6 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-3/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-3/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-3/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-3/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-3/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u6_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-1/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1926,13 +2027,13 @@ def u6_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u6_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
 def u6_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
 def u6_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -1946,7 +2047,7 @@ def u6_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32, 
 
 /-- Uniqueness data of `lp6`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u6 : Uniqueness where
-  lp := lp6
+  lp := u6_lp
   disjunctions := u6_disj
   pivots := []
   lex := [
@@ -1976,6 +2077,8 @@ def u6 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
+def u7_lp : Certificate := {lp7 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-3/2)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-3/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-3/2)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-3/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-3/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-3/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-3/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u7_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -1983,13 +2086,13 @@ def u7_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u7_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -3/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -3/2 (leaf). -/
 def u7_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -3/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -3/2 (leaf). -/
 def u7_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2003,7 +2106,7 @@ def u7_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 
 
 /-- Uniqueness data of `lp7`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u7 : Uniqueness where
-  lp := lp7
+  lp := u7_lp
   disjunctions := u7_disj
   pivots := []
   lex := [
@@ -2033,6 +2136,8 @@ def u7 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
+def u8_lp : Certificate := {lp8 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-23/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-23/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-23/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-23/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-23/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-23/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-23/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u8_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2040,13 +2145,13 @@ def u8_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-9/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u8_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -23/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -23/16 (leaf). -/
 def u8_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -23/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -23/16 (leaf). -/
 def u8_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2060,7 +2165,7 @@ def u8_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 
 
 /-- Uniqueness data of `lp8`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u8 : Uniqueness where
-  lp := lp8
+  lp := u8_lp
   disjunctions := u8_disj
   pivots := []
   lex := [
@@ -2090,6 +2195,8 @@ def u8 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
+def u9_lp : Certificate := {lp9 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-25/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-25/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-25/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-25/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-25/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-25/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-25/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u9_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2097,13 +2204,13 @@ def u9_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u9_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -25/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -25/16 (leaf). -/
 def u9_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -25/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -25/16 (leaf). -/
 def u9_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2117,7 +2224,7 @@ def u9_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31, 
 
 /-- Uniqueness data of `lp9`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u9 : Uniqueness where
-  lp := lp9
+  lp := u9_lp
   disjunctions := u9_disj
   pivots := []
   lex := [
@@ -2147,6 +2254,8 @@ def u9 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
+def u10_lp : Certificate := {lp10 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-17/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-13/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-17/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-13/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-17/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-17/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-17/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-13/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-17/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-13/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-17/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-13/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-13/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-17/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-13/8)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u10_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2154,13 +2263,13 @@ def u10_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u10_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -13/8 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -13/8 (leaf). -/
 def u10_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -13/8 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -13/8 (leaf). -/
 def u10_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2174,7 +2283,7 @@ def u10_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp10`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u10 : Uniqueness where
-  lp := lp10
+  lp := u10_lp
   disjunctions := u10_disj
   pivots := []
   lex := [
@@ -2204,6 +2313,8 @@ def u10 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 17/8
   ]
 
+def u11_lp : Certificate := {lp11 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-15/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-11/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-15/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-11/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-15/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-15/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-15/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-11/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-15/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-11/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-15/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-11/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-11/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-15/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-11/8)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u11_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2211,13 +2322,13 @@ def u11_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u11_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -11/8 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -11/8 (leaf). -/
 def u11_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -11/8 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -11/8 (leaf). -/
 def u11_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2231,7 +2342,7 @@ def u11_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp11`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u11 : Uniqueness where
-  lp := lp11
+  lp := u11_lp
   disjunctions := u11_disj
   pivots := []
   lex := [
@@ -2261,6 +2372,8 @@ def u11 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 15/8
   ]
 
+def u12_lp : Certificate := {lp12 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/2)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/2)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u12_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (3/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (3/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2268,13 +2381,13 @@ def u12_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u12_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -7/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -7/2 (leaf). -/
 def u12_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -7/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -7/2 (leaf). -/
 def u12_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2288,7 +2401,7 @@ def u12_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp12`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u12 : Uniqueness where
-  lp := lp12
+  lp := u12_lp
   disjunctions := u12_disj
   pivots := []
   lex := [
@@ -2318,6 +2431,8 @@ def u12 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
+def u13_lp : Certificate := {lp13 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-55/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-55/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-55/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-55/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-55/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-55/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-55/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u13_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2325,13 +2440,13 @@ def u13_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-9/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u13_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -55/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -55/16 (leaf). -/
 def u13_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -55/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -55/16 (leaf). -/
 def u13_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2345,7 +2460,7 @@ def u13_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp13`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u13 : Uniqueness where
-  lp := lp13
+  lp := u13_lp
   disjunctions := u13_disj
   pivots := []
   lex := [
@@ -2375,6 +2490,8 @@ def u13 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
+def u14_lp : Certificate := {lp14 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-57/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-57/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-57/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-57/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-57/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-57/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-57/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u14_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2382,13 +2499,13 @@ def u14_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u14_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -57/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -57/16 (leaf). -/
 def u14_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -57/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -57/16 (leaf). -/
 def u14_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2402,7 +2519,7 @@ def u14_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp14`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u14 : Uniqueness where
-  lp := lp14
+  lp := u14_lp
   disjunctions := u14_disj
   pivots := []
   lex := [
@@ -2432,6 +2549,8 @@ def u14 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
+def u15_lp : Certificate := {lp15 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-33/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-29/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-33/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-29/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-33/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-33/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-33/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-29/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-33/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-29/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-33/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-29/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-29/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-33/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-29/8)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u15_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2439,13 +2558,13 @@ def u15_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u15_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -29/8 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -29/8 (leaf). -/
 def u15_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -29/8 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -29/8 (leaf). -/
 def u15_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2459,7 +2578,7 @@ def u15_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp15`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u15 : Uniqueness where
-  lp := lp15
+  lp := u15_lp
   disjunctions := u15_disj
   pivots := []
   lex := [
@@ -2489,6 +2608,8 @@ def u15 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 33/8
   ]
 
+def u16_lp : Certificate := {lp16 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-31/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-27/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-31/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-27/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-31/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-31/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-31/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-27/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-31/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-27/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-31/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-27/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-27/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-31/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-27/8)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u16_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2496,13 +2617,13 @@ def u16_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u16_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -27/8 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -27/8 (leaf). -/
 def u16_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -27/8 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -27/8 (leaf). -/
 def u16_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2516,7 +2637,7 @@ def u16_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp16`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u16 : Uniqueness where
-  lp := lp16
+  lp := u16_lp
   disjunctions := u16_disj
   pivots := []
   lex := [
@@ -2546,6 +2667,8 @@ def u16 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 31/8
   ]
 
+def u17_lp : Certificate := {lp17 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u17_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2553,13 +2676,13 @@ def u17_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u17_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u17_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u17_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2573,7 +2696,7 @@ def u17_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp17`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u17 : Uniqueness where
-  lp := lp17
+  lp := u17_lp
   disjunctions := u17_disj
   pivots := []
   lex := [
@@ -2603,6 +2726,8 @@ def u17 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u18_lp : Certificate := {lp18 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (1/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (1/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (1/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (1/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (1/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u18_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2610,13 +2735,13 @@ def u18_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u18_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u18_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u18_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2630,7 +2755,7 @@ def u18_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp18`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u18 : Uniqueness where
-  lp := lp18
+  lp := u18_lp
   disjunctions := u18_disj
   pivots := []
   lex := [
@@ -2660,6 +2785,8 @@ def u18 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u19_lp : Certificate := {lp19 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u19_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2667,13 +2794,13 @@ def u19_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u19_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u19_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u19_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2687,7 +2814,7 @@ def u19_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp19`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u19 : Uniqueness where
-  lp := lp19
+  lp := u19_lp
   disjunctions := u19_disj
   pivots := []
   lex := [
@@ -2717,6 +2844,8 @@ def u19 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u20_lp : Certificate := {lp20 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u20_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-7/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2724,13 +2853,13 @@ def u20_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-9/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u20_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
 def u20_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
 def u20_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2744,7 +2873,7 @@ def u20_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp20`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u20 : Uniqueness where
-  lp := lp20
+  lp := u20_lp
   disjunctions := u20_disj
   pivots := []
   lex := [
@@ -2774,6 +2903,8 @@ def u20 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
+def u21_lp : Certificate := {lp21 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (1/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (1/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (1/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (1/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (1/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u21_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-9/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2781,13 +2912,13 @@ def u21_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u21_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
 def u21_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
 def u21_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2801,7 +2932,7 @@ def u21_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp21`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u21 : Uniqueness where
-  lp := lp21
+  lp := u21_lp
   disjunctions := u21_disj
   pivots := []
   lex := [
@@ -2831,6 +2962,8 @@ def u21 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
+def u22_lp : Certificate := {lp22 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], 1⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], 1⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], 1⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], 1⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], 1⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u22_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-3/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-3/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2838,13 +2971,13 @@ def u22_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u22_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u22_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u22_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2858,7 +2991,7 @@ def u22_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp22`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u22 : Uniqueness where
-  lp := lp22
+  lp := u22_lp
   disjunctions := u22_disj
   pivots := []
   lex := [
@@ -2888,6 +3021,8 @@ def u22 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u23_lp : Certificate := {lp23 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (17/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (17/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (17/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (17/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (17/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u23_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2895,13 +3030,13 @@ def u23_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u23_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u23_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u23_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2915,7 +3050,7 @@ def u23_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp23`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u23 : Uniqueness where
-  lp := lp23
+  lp := u23_lp
   disjunctions := u23_disj
   pivots := []
   lex := [
@@ -2945,6 +3080,8 @@ def u23 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u24_lp : Certificate := {lp24 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (15/16)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (15/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (15/16)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (15/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (15/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1/2)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u24_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -2952,13 +3089,13 @@ def u24_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-1/2)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u24_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
 def u24_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
 def u24_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -2972,7 +3109,7 @@ def u24_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp24`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u24 : Uniqueness where
-  lp := lp24
+  lp := u24_lp
   disjunctions := u24_disj
   pivots := []
   lex := [
@@ -3002,6 +3139,8 @@ def u24 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u25_lp : Certificate := {lp25 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-9/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (7/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-9/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (7/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-9/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-9/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-9/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (7/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-9/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (7/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-9/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-9/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (7/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-9/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-9/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u25_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-23/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-23/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -3009,13 +3148,13 @@ def u25_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-9/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u25_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
 def u25_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
 def u25_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -3029,7 +3168,7 @@ def u25_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp25`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u25 : Uniqueness where
-  lp := lp25
+  lp := u25_lp
   disjunctions := u25_disj
   pivots := []
   lex := [
@@ -3059,6 +3198,8 @@ def u25 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
+def u26_lp : Certificate := {lp26 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-7/16)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (9/8)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-7/16)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (9/8)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-7/16)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-7/16)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-7/16)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (9/8)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-7/16)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (9/8)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-7/16)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-7/16)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (9/8)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-7/16)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-7/16)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u26_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-25/16)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-25/16)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -3066,13 +3207,13 @@ def u26_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], (-7/16)⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u26_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
 def u26_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
 def u26_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -3086,7 +3227,7 @@ def u26_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp26`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u26 : Uniqueness where
-  lp := lp26
+  lp := u26_lp
   disjunctions := u26_disj
   pivots := []
   lex := [
@@ -3116,6 +3257,8 @@ def u26 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
+def u27_lp : Certificate := {lp27 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], (-1/2)⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (-1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (-1/2)⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], (-1/2)⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (-1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], (-1)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (-1/2)⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u27_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -3123,13 +3266,13 @@ def u27_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u27_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
 def u27_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
 def u27_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -3143,7 +3286,7 @@ def u27_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (31,
 
 /-- Uniqueness data of `lp27`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u27 : Uniqueness where
-  lp := lp27
+  lp := u27_lp
   disjunctions := u27_disj
   pivots := []
   lex := [
@@ -3173,6 +3316,8 @@ def u27 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
+def u28_lp : Certificate := {lp28 with rows := [⟨[(9, (-1)), (17, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(4, (-1)), (14, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(9, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (7, (-1))], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(8, (-1)), (12, 1), (16, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], (1/2)⟩, ⟨[(3, (-1)), (12, 1), (13, 1)], 0⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], (1/2)⟩, ⟨[(3, (-1)), (7, 1), (13, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(0, (-1)), (7, 1), (16, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(3, 1), (6, (-1))], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, (-1)), (11, 1), (18, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], (1/2)⟩, ⟨[(5, (-1)), (11, 1), (15, 1)], 0⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], (1/2)⟩, ⟨[(5, (-1)), (6, 1), (15, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (18, 1)], 0⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], (1/2)⟩, ⟨[(1, (-1)), (2, 1), (15, 1)], 0⟩, ⟨[(1, (-1)), (6, 1), (18, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(14, (-1)), (17, 1)], 0⟩, ⟨[(4, (-1)), (17, 1)], 0⟩]}
+
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u28_disj : List (List Row) := [
   [⟨[(13, (-1)), (16, 1)], (-1/2)⟩, ⟨[(13, (-1)), (16, 1)], 0⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], (-1/2)⟩, ⟨[(7, (-1)), (13, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(7, (-1)), (17, 1)], 0⟩],  -- 0: W_h's own change is not below its init scale
@@ -3180,13 +3325,13 @@ def u28_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u28_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
 def u28_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
 def u28_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
 
 /-- mu[W_in] given []: at most 0 (leaf). -/
@@ -3200,7 +3345,7 @@ def u28_b2 : Bnd := ⟨[(15, 1)], [], Proof.leaf [(6, 1), (15, 1), (21, 1), (32,
 
 /-- Uniqueness data of `lp28`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u28 : Uniqueness where
-  lp := lp28
+  lp := u28_lp
   disjunctions := u28_disj
   pivots := []
   lex := [
@@ -3235,7 +3380,11 @@ def uniqueness : List Uniqueness := [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-/-- `uniqueness` holds exactly the certificates. -/
-theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl
+def uniquenessCertificates : List Certificate := [u0_lp, u1_lp, u2_lp, u3_lp, u4_lp, u5_lp, u6_lp, u7_lp, u8_lp, u9_lp, u10_lp, u11_lp, u12_lp, u13_lp, u14_lp, u15_lp, u16_lp, u17_lp, u18_lp, u19_lp, u20_lp, u21_lp, u22_lp, u23_lp, u24_lp, u25_lp, u26_lp, u27_lp, u28_lp]
+
+theorem uniqueness_envelopes_check : envelopes.all (envelopeOk uniquenessCertificates) = true := by decide +kernel
+
+/-- `uniqueness` holds exactly the union-feasible certificates. -/
+theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl
 
 end TensorEngine.Solver.MlpPositionsAdam

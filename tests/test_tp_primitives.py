@@ -150,32 +150,36 @@ def test_hyper_residual_limit():
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
 
 
-def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
+def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     """The first block of an mHC reads n identical copies of the embedding: whatever the gates, A X is (sum A) x, the
-    read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation (g orthogonal to its
-    input), (sum A) <g, x> = 0: exactly zero. The limit has no first-layer gradient, the finite float32 network has
-    rounding (1e-3 of the next block's gradient, whose streams the first write made generic)."""
+    read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation, (sum A) <g, x> is the
+    norm's radial moment share(x) f . g, share = eps / (ms + eps): the limit reads it in closed form (`Tape._weighted`),
+    so the first-layer read gates get only the eps term, at every step (eps = 0 gives exactly none,
+    `tests/test_tp_exact_zeros.py`). The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
+    the executed path's (`Series.flush`). The finite float32 network has rounding (1e-3 of the next block's gradient,
+    whose streams the first write made generic)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.tp.program import LimitModel
+    from .tp_checks import series_at
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
     graph = conformance_graph(random_biases=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
-                       seed=0, base_eps=None).train(tokens, targets, 1)
+                       seed=0, base_eps=None).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
     from tensor_engine.onset import first_block_null
     null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}
-    assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
+    for grads in trace.grads:
+        assert all((name, 0) not in grads for name in ("S_res", "W_res"))
+        first, second = (float(series_at(grads[("S_pre", layer)], 16).pow(2).mean().sqrt()) for layer in (0, 1))
+        assert 0 < first < 1e-9 * second
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
-    # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
-    # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
-    # lower orders; `docs/findings_log.md`)
 
 
 def test_expand_over_growing_heads_limit():
@@ -336,6 +340,7 @@ def test_grouped_heads_limit(optimizer):
 VALUE_CHECKED = {
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
+    "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -455,6 +460,65 @@ def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
         physical = term.coef.reshape(batch, height, width, features_size).permute(0, 3, 1, 2)
         expected = functions[kind](physical, **config).permute(0, 2, 3, 1).reshape(batch, -1, features_size)
         torch.testing.assert_close(actual.value.coef(exponent), expected)
+
+
+@pytest.mark.parametrize("transform", [
+    ("interpolate", (2, 3)),
+    ("pad", (-1, 2, 1, -1), 0),
+    ("pad", (-1, 2, 1, -1), 0.25),
+])
+def test_spatial_transform_tp_physical_layout_matches_torch(transform):
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    height, width = 3, 4
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    output = graph.spatial_transform(x, "transform", transform,
+                                     input_shape=("batch", feature, height, width),
+                                     input_sizes=(1, 2, height, width))
+    leading = torch.arange(24, dtype=torch.float64).reshape(1, height * width, 2)
+    lower = torch.arange(24, 48, dtype=torch.float64).reshape_as(leading)
+    value = Series.of(leading)
+    value.add_term(Fraction(-1), lower, {})
+    node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
+    tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
+    model = SimpleNamespace(
+        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        ctx=None,
+        smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
+    )
+
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "transform@0")
+    physical_leading = leading.transpose(1, 2).reshape(1, 2, height, width)
+    physical_lower = lower.transpose(1, 2).reshape(1, 2, height, width)
+    if transform[0] == "interpolate":
+        expected_leading = torch.nn.functional.interpolate(
+            physical_leading, scale_factor=transform[1], mode="nearest")
+        expected_lower = torch.nn.functional.interpolate(
+            physical_lower, scale_factor=transform[1], mode="nearest")
+    else:
+        expected_leading = torch.nn.functional.pad(physical_leading, transform[1], value=transform[2])
+        expected_lower = torch.nn.functional.pad(physical_lower, transform[1], value=0)
+    expected_leading = expected_leading.flatten(2).transpose(1, 2)
+    expected_lower = expected_lower.flatten(2).transpose(1, 2)
+    torch.testing.assert_close(actual.value.coef(0), expected_leading)
+    torch.testing.assert_close(actual.value.coef(-1), expected_lower)
+
+    tape.backward([(actual, Series.of(torch.ones_like(expected_leading)))])
+    physical = physical_leading.clone().requires_grad_()
+    if transform[0] == "interpolate":
+        expected = torch.nn.functional.interpolate(physical, scale_factor=transform[1], mode="nearest")
+    else:
+        expected = torch.nn.functional.pad(physical, transform[1], value=transform[2])
+    expected.sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), physical.grad.flatten(2).transpose(1, 2))
 
 
 @pytest.mark.parametrize("kind", ["max", "adaptive_max"])

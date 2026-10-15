@@ -472,3 +472,74 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []
+
+
+def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
+    original = solve._lexicographic_max
+
+    def relaxed(*args, **kwargs):
+        result = original(*args, **kwargs)
+        certificate = solve._solve_certificates.get()[-1]
+        certificate.point[1] = F(-1)           # feasible relaxation, outside the union
+        assert verify_certificate(certificate) == []
+        if len(args) > 5:
+            args[5][:] = [1.0, -1.0]
+        return result
+
+    monkeypatch.setattr(solve, "_lexicographic_max", relaxed)
+    rows = [_row({A: 1}, 1), _row({B: 1, A: -1}, 0), _row({B: 1}, 0)]
+    either = solve.Desideratum("stability", (_alt({A: 1, B: -1}), _alt({B: -1})), "b = min(a, 0)")
+    order = [A]
+    token = solve._solve_certificates.set([])
+    request_token = solve._branch_requests.set([])
+    try:
+        result = solve._solve_axis(rows, [A, B], order, "width", {}, (either,))
+        order.clear()                         # later frozen-stream passes change their objective order
+        certificate = solve._certify_branches(*solve._branch_requests.get()[0])
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+    assert result == {A: F(1)} and certificate.result == [F(1), F(0)]
+    assert certificate.objectives == [0] and certificate.tree.leaf is not None
+    assert certificate.tree.leaf.rows == certificate.rows and certificate.tree.leaf.steps
+    assert verify_certificate(certificate) == []
+    certificate.tree.leaf.point[1] = F(-1)
+    assert any("remaining disjunction" in problem for problem in verify_certificate(certificate))
+
+
+def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
+    graph = Graph()
+    op = graph.norm(graph.input("x", graph.dim("model", width=1)), "norm").producer
+    ctx = solve._LPContext(Assumptions(), {})
+    ctx.channel = solve.Channel.SHARED
+    exact_ctx = solve._LPContext(Assumptions(), {})
+    exact_ctx.channel = ctx.channel
+    exact_ctx.minimums = ctx.minimums
+    left, right = Affine.var(Var("mu", "gain")), Affine.var(Var("sigma", "gain"))
+    minimum = ctx.minimum(op, left, right)
+    assert exact_ctx.minimum(op, right, left) == minimum
+    assert ctx.rows == [(minimum - left, "saturated change of norm"),
+                        (minimum - right, "saturated change of norm")]
+    assert ctx.disjunctions == [solve.Desideratum(
+        "stability", (left - minimum, right - minimum), "saturated change of norm")]
+    assert exact_ctx.rows == [] and exact_ctx.disjunctions == []
+    distinct_left = left + Mono.of(width=1)
+    distinct = exact_ctx.minimum(op, distinct_left, right)
+    assert distinct != minimum
+    assert exact_ctx.rows == [(distinct - distinct_left, "saturated change of norm"),
+                              (distinct - right, "saturated change of norm")]
+    assert exact_ctx.disjunctions == [solve.Desideratum(
+        "stability", (distinct_left - distinct, right - distinct), "saturated change of norm")]
+
+
+def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
+    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
+    assert all(len(o) == 1 for o in owners)
+    minimums = [next(iter(o)) for o in owners]
+    assert len(set(minimums)) == len(minimums)
+    for m in minimums:
+        assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
+                   and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2

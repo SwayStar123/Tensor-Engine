@@ -493,7 +493,7 @@ class _Context:
     def emit(self, channel, term):
         self.emits.append((channel, term))
 
-    def saturate(self, x, cap):
+    def saturate(self, op, x, cap):
         return x.min(cap)
 
     def factor(self, op):

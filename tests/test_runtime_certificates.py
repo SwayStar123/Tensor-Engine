@@ -152,3 +152,38 @@ def test_standalone_certificate_cannot_invent_a_pin_to_bypass_optimality():
 def test_rational_point_reconstructs_fixed_and_free_coordinates():
     rows = [({1: Fraction(1)}, Fraction(1, 1001))]
     assert rational_point(rows, {0: Fraction(7)}, [7.0, 0.001]) == [Fraction(7), Fraction(0)]
+
+
+@pytest.mark.parametrize("corruption", [None, "sample", "inputs", "evaluation"])
+def test_search_gradient_samples_use_the_certified_result(corruption):
+    """A search over stability case splits certifies a returned sampled rule and the gradient at it as a solve does."""
+    from types import SimpleNamespace
+    from tensor_engine.exponents import Affine, Var
+    from tensor_engine.desiderata import Desideratum
+
+    variable = Var("mu", "weight")
+    rows = [(Affine(Mono.of(width=-1), ((variable, Fraction(1)),)), "upper")]
+    either = Desideratum("stability", (Affine.var(variable) - Mono.of(width=1),
+                                       Affine.var(variable) - Mono.of(width=2)), "bounded")
+    evaluator = lambda label, point: point[0]
+    token = solver._gradient_evaluators.set({})
+    try:
+        certificate = solver._certify_branches(rows, [variable], [variable], "width", {},
+                                               (either,), {variable: Fraction(1)}, (("grad[weight]",), evaluator))
+        rule = SimpleNamespace(mu=Mono.of(width=1), grad=Mono.of(width=1))
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, sampled={"mu[weight]": "sampled"})
+        assert verify(certificate) == [] and certificate.samples == {"grad[weight]": Fraction(1)}
+        if corruption == "sample":
+            certificate.samples["grad[weight]"] += 1
+        elif corruption == "inputs":
+            certificate.sample_inputs["grad[weight]"][0] += 1
+        elif corruption == "evaluation":
+            solver._gradient_evaluators.get()[id(certificate)] = lambda label, point: point[0] + 1
+        solver._verify_sampled_rules(derivation, (certificate,))
+        if corruption is None:
+            solver._verify_gradients(derivation, (certificate,))
+        else:
+            with pytest.raises(DerivationError, match="gradient evaluation"):
+                solver._verify_gradients(derivation, (certificate,))
+    finally:
+        solver._gradient_evaluators.reset(token)

@@ -39,6 +39,9 @@ class Gain(Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
@@ -114,7 +117,7 @@ class Gain(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
-                                   name=name)
+                                   name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         w = model.param(op, layer).value

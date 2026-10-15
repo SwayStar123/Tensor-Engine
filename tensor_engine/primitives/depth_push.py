@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, Stated
+from ..capture import join_scaled
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -45,6 +46,12 @@ class DepthPush(Primitive):
     def stated(self, op, assumptions=None) -> tuple[Stated, ...]:
         depth = stack_start(op.inputs[0]).attrs["depth"]
         return (DEPTH_COHERENCE,) if rules.sum_grows(depth) else ()
+
+    def capture_law(self, op, laws, scales):
+        return join_scaled(laws, [scales[t.name] for t in op.inputs])
+
+    def capture_write_scale(self, op, scales):
+        return scales[op.inputs[1].name]
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

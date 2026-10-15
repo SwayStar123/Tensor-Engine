@@ -165,7 +165,9 @@ SIMPLE_GIA_CHECK = Stated(
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
-    "and coherently for tied blocks. These whole-channel readings are assumed, not derived.",
+    "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
+    "independent reading requires a depth-uniform prefix bound on propagated changes; this is assumed, not derived "
+    "for gradient histories.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -218,6 +220,11 @@ NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+
+NORMALIZED_STREAM_TRANSPORT = Stated(
+    "normalised-stream transport",
+    "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "
+    "suffix tangent transport is O(1) uniformly in depth")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",

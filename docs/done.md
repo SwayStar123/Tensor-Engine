@@ -1,4 +1,8 @@
 # Done
+- **Exact norm minimum with piecewise scales (2026-10-15).** The exact min(relative, saturated) norm encoding runs on
+  envelope scales, which closes todo P0.10.1 (c). Negative reads of a forward scale take its exact affine form where
+  it has one, which narrows (b) (findings 2026-10-15).
+
 - **Exact normal form in polynomial time (2026-10-14).** `Envelope` comparison branches on each group's strict
   minimiser (disjoint open cones of a hyperplane arrangement: polynomially many for a fixed number of axes), its LP
   is an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and the normal
@@ -15,6 +19,24 @@
 - **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
   algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
   discovery remains open in `todo.md` P0.10.1.
+
+- **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
+  with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,
+  normalised residual writes are unknown, and executed rule-A/descent bounds are formalized.
+
+- **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
+  interpolation with exact execution and extent tracking; covariance-based statistics remain open.
+
+- **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
+  stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
+  `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
+  `experiments/normalized_stream_depth.py`.
+
+- **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation validates its exact
+  axis across builds, carries sliced source extents, and executes changed extents with value and gradient checks.
+
+- **P0.5 TP limit: fixed-output norm radial reads (2026-10-14).** The radial VJP retains epsilon terms and expands
+  through Taylor degree eight; denser orders fail before derivative work. Growing L2 remains open.
 
 - **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
   moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').

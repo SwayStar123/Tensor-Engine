@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — The exact norm minimum works with piecewise scales
+
+The exact norm minimum encodes a norm's change as min(relative, saturated) with an auxiliary M (M <= each side) and a stability
+disjunction (one side - M <= 0). Envelope constants enter these rows unchanged: every LP solve is along one ray
+(an axis or a sampled joint ray), where `const.at` is exact, so M is the exact minimum on that ray. Two pieces were
+needed: `desiderata.complete` and `_value` evaluate constants on the solved ray (master summed per-axis parts), and a
+negative read of a forward scale takes its exact affine form wherever the op has one (one forward term), falling back
+to the previous solve's value (rows marked frozen) only downstream of a rule that returns several terms (a max, such as
+an unrolled residual stream's sum of branches; a scanned stack's stream is one term).
+Where they do not combine exactly: a minimum whose operand needs that fallback is exact only at the fixed point
+(todo P0.10.1 (b)); a joint coupled rule is still sampled, not certified on the cone (P0.10.1). The merge changes no
+rule against PR #10; master's new `deep_normalized_alpha_half` gains PR #10's degenerate-read issue for scores.
+
 ## 2026-10-14 — Router nondegeneracy is not coordinatewise
 
 For Muon and HyperP, router logits have initialization n^-1/2 and trained scale
@@ -49,6 +62,117 @@ where another piece binds would be missed. Its rules are returned as sampled: ce
 solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact evaluation adds an issue is not returned:
 the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
 reading that finite-ray reconstruction established coupled rules on every ray.
+
+## 2026-10-14 — Conditional capture alternatives do not change coefficients
+
+The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
+contract and changed the lr. A diffuse obstruction is now only a conditional alternative with that premise attached;
+the coefficient and contract remain unchanged. Normalised residual capture is unknown until its learned-step scale and
+branch-minus-stream difference are modeled exactly.
+
+## 2026-10-14 — Obstructed capture does not determine an lr
+
+A diffuse input law can show that a rank-capped update captures a vanishing population share, contradicting the
+capture contract used to size its lr. The engine now reports the parameter's lr as undetermined with the required
+correction, rather than publishing the uncorrected coefficient or treating the obstruction as a derivation premise.
+
+## 2026-10-14 — Capture-law sums require a non-cancellation premise
+
+A shared mean in one summand does not by itself survive addition: a co-leading unknown term or another mean-carrying
+term can cancel it. Capture-law propagation now reports such sums as unknown; only asymptotically dominated summands
+are ignored. Recovering a mean certificate would require a stated non-cancellation premise.
+
+## 2026-10-14 — Shared depth parameters do not inherit per-layer Muon descent
+
+A Muon update for a parameter shared across depth is formed from the sum of the layers' gradients. Descent for that
+sum does not imply descent for each layer contribution, which may cancel. The depth capture obligation is therefore
+undetermined for structurally depth-tied parameters; the existing conditional common-cone certificate applies only
+to independent block parameters.
+
+## 2026-10-14 — Muon capture is proved for rule A; rule B is input dependent
+
+Executed Muon satisfies the proved rule-A and descent bounds. Shipped-path measurements support row-space capture but
+show rule B is architecture/input dependent; correlated routing/products and several KDA operations remain unknown.
+See `experiments/muon_capture.py` for measurements.
+
+## 2026-10-14 — α = ½ depth-coherence measurements are finite-range evidence
+
+Three-seed measurements through depth 128 do not establish a depth-uniform prefix or
+own-channel bound, nor that cross conditions are width-first. They are finite-range empirical evidence only: no slope,
+uncertainty, calibrated acceptance criterion, or held-out depths were preregistered. The Lean displacement theorem
+remains conditional on both bounds, and `TfWitness.netHalf` does not witness either antecedent or positive stream
+displacement. P0.7.4 therefore remains open.
+
+The tenth follow-up of `docs/research/hdepth_one_step.md` asks for ‖Σ_j Q_j‖² ≤ (K0/L) Σ_j D_j², Q_j the init block on
+the Adam-moved stream. Not proved for gradient histories, no counterexample. Shipped `deep_transformer` path
+(`experiments/attention_coherence.py`; float64, imposed α = ½, Adam, one batch of 8 × 32 tokens, lr 0.003, 1 and 3
+steps, three seeds; L ≤ 128 at width 64, ≤ 64 at 128; the engine's decay at lr·wd = 0.1, 3 steps, width 64, L ≤ 64).
+L_all counts all attention and MLP writes, L_attn the attention writes:
+
+- **Consistent with the bounds over the measured depths:** the hypotheses of Lean's
+  `prenorm_transformer_alpha_half_trained`, the prefix ratio of the
+  executed prop channel P in Lean's norm (1.2–2.9 without decay, 0.14–0.34 with it) and the own-change depth sums in
+  Lean's shared + local channels (0.11–1.4 without decay, 1.2–1.6 with it); also Q's prefix ratio (1.1–2.9) and, over
+  attention writes, L_attn ‖Σ Q_j‖²/Σ D_j² at full depth (0.8–1.6 against 0.7–1.4 with random block signs: cross terms
+  O(1), not growing). Replacing every block's map by block 0's grows like L (1.6 → 46–67).
+- **Growing at fixed width:** L_attn λ_max(B) (1.8–2.4 → 5.3–5.8 from L = 4 to 128 at width 64), the per-block cross
+  coefficient (0.5–1.2 → 5.4–6.3) and the cumulative one of Lean's `prefix_of_cross` (1.4–2.1 → 6.1–6.8, its maximum at
+  J = 2–6 in all but one run; 3.1–4.0 at width 128 against 4.4–6.1 at width 64, L = 64). These are finite-width
+  fluctuations (≈ √(aL)/J), which are consistent with a width-first interpretation but do not establish it;
+  λ_max(B) ≤ K/L also fails by rank at fixed T n (Lean `alpha_half_certificate_depth`).
+- **Decay:** the per-block remainder after Q grows like L (L_all² R 8–11 → 208–248; 1.0–1.7 → 30–33 after subtracting
+  the exact W_o / W_v decay multiple P²Q) while P's prefix ratio stays flat: the external O(1/L) remainder bound fails
+  under the engine's decay, and the remainder adds incoherently.
+
+Lean: under AdamW the displacement follows from P's prefix bound and the own sums (network hypotheses witnessed at
+α = ½); both are unproved for gradient histories. The init maps' cross terms vanish in expectation when the history
+ignores each block's last init matrix (`prenorm_transformer_alpha_half_sym_prefix`).
+
+## 2026-10-14 — Fixed spatial maps have exact TP execution
+
+Padding, cropping and nearest interpolation act on every coefficient of a Tensor Programs series through the same
+fixed coordinate map; nonzero padding is affine and contributes its constant only to the leading coefficient. Exact
+TP execution is therefore available, while covariance-aware fluctuation statistics remain open.
+
+## 2026-10-14 — Spatial extent changes are not reshapes
+
+Constant padding inserts values and shifts coordinates; nearest interpolation duplicates coordinates and sums their
+gradients. Encoding either as a reshape therefore gave false value-preservation, moment and identity-backward
+first-step claims. A dedicated spatial-transform primitive now owns exact execution and extent provenance, while
+moment, first-step and Tensor Programs rules reject explicitly pending covariance-aware laws.
+
+## 2026-10-14 — A normalised residual's α = ½ step was infeasible through a stale norm scale
+
+The infeasibility was not the saturating norm bound itself: the LP read a norm input's scale from the previous solve,
+so the first solve set W_o / W_down init to L^−½ under a unit-scale belief, and the next solve saturated the norm and
+summed Θ(1) per block over depth. A norm's change is min(relative, saturated), now solved exactly as a disjunction; the
+nGPT stream with imposed α = ½ derives step init 1, lr L^−½, ε L^−½/n and block lr L^−½/n, ε L^−½/n (the external
+ninth follow-up's α = ½ column), with block internals non-lazy-unmet at L^−½ and the transport hypothesis stated. On the
+shipped path (three seeds) the own normalised-branch change scales as L^−0.49; lr-linearity failed its preregistered
+band at base lr 0.5 in every arm and passed post hoc at 0.05 (1.94–1.98), where depth-independent rates saturate.
+
+## 2026-10-14 — Full-order radial VJPs retain epsilon past diagnostic crossovers
+
+The former radial path used a second-order Taylor expansion, so dense input orders 0, -1/6, -1/3 and -1/2 broke the
+radial identity at retained orders. It now expands every contributing combination within `WINDOW`; the identity is
+checked at every represented order. A norm-epsilon radial term is always retained in the limit; a crossover beyond
+`updates.REACH` is reported only as a practical diagnostic. Growing-dimension L2 remains on the executed path because
+its fixed epsilon requires a width-dependent true-sum representation.
+
+## 2026-10-14 — A normaliser's radial identity makes weighted reads of its input exact
+
+**Theory.** A norm f(x) = x / sqrt(ms(x) + eps) (RMS, LayerNorm, L2 over fixed dims) has x . J^T g =
+share(x) f(x) . g, share = eps / (ms + eps), pointwise off the normalised axes D. For an input out = sum_c w_c v_c with
+weights broadcast along D and S = sum_c w_c != 0: sum_D G . v_c = sum_t (w_t / S) sum_D G . (v_c - v_t) + R / S,
+R = sum_D out . G. So mHC's first-block read gates (copies) and a gate before a norm get exactly R / S: zero at eps = 0,
+the eps term otherwise.
+
+**Limit** (`Tape._weighted`, norm gradient at the full series). On the base commit (eps = 0, SGD) the first-block read
+gate had a step-1 gradient 7e-6 at r^0, and a scalar gate before an RMS norm took a step of 8.8e-3 at r^0, giving its
+output a spurious r^-1/2 order; now both are exactly absent at every step. With eps = 1e-2 the first-block gradient
+matches finite width (ratio 32) at steps 0 and 1. In later blocks the eps term would lead only beyond r ~ 1e24: it is
+dropped beyond `updates.REACH`, like Muon's damping. mHC null tests: 7808 tested / 5800 unresolved become 4752 / 3195;
+across the TP tests they rise (271536 to 316520 tested), from the extra orders of full-series gradients.
 
 ## 2026-10-14 — K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance
 

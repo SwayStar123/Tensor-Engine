@@ -650,6 +650,19 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('expand', 'backward', 'broadcast_backward_sum', 0, 'in0: g'):
         'upper_only: coherent sum over copies rests on training alignment',
     ('expand', 'backward', 'broadcast_backward_sum', 1, 'in0: g'): 'exact',
+    # ----- spatial transform -----
+    ('spatial_transform', 'forward', 'passthrough', 0, 'x0'):
+        ('upper_only: padding/cropping can remove all input energy; attained for interpolation and when retained '
+         'input energy has the input scale'),
+    ('spatial_transform', 'forward', 'passthrough', 0, '1'):
+        ('upper_only: a nonzero padding constant occupies only the padded region, whose fraction can vanish as '
+         'spatial extent grows'),
+    ('spatial_transform', 'delta', 'passthrough', 0, 'dx0'):
+        ('upper_only: cropping can remove the input change; attained for interpolation and when retained change '
+         'energy has the input-change scale'),
+    ('spatial_transform', 'backward', 'passthrough', 0, 'in0: g'):
+        ('upper_only: padding/cropping can discard output-gradient energy, and interpolation sums repeated-copy '
+         'gradients that can cancel'),
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
