@@ -74,18 +74,32 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
-def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, int],
-                stride: tuple[int, int] = (1, 1), padding: tuple[int, int] | str = (0, 0),
-                dilation: tuple[int, int] = (1, 1), groups: int = 1,
-                padding_mode: str = "zeros", pre_padding: tuple[int, int, int, int] | None = None) -> torch.Tensor:
-    """Execute a 2-D convolution whose engine weight has a flattened kernel dimension."""
+def convolution(x: torch.Tensor, w: torch.Tensor, factor: float, kernel_size: tuple[int, ...],
+                stride: tuple[int, ...] | None = None, padding: tuple[int, ...] | str | None = None,
+                dilation: tuple[int, ...] | None = None, groups: int = 1,
+                padding_mode: str = "zeros", pre_padding: tuple[int, ...] | None = None,
+                transposed: bool = False, output_padding: tuple[int, ...] | None = None) -> torch.Tensor:
+    """Execute a convolution whose engine weight has a flattened kernel dimension."""
+    dimensions = len(kernel_size)
+    if dimensions not in (1, 2):
+        raise ValueError(f"convolution supports one or two spatial dimensions, got {dimensions}")
+    stride = (1,) * dimensions if stride is None else stride
+    padding = (0,) * dimensions if padding is None else padding
+    dilation = (1,) * dimensions if dilation is None else dilation
     weight = w.reshape(-1, w.shape[-2], *kernel_size)
+    if transposed:
+        weight = weight.reshape(groups, -1, weight.shape[1], *kernel_size).transpose(1, 2).flatten(0, 1)
+        function = F.conv_transpose1d if dimensions == 1 else F.conv_transpose2d
+        return function(x, weight, stride=stride, padding=padding,
+                        output_padding=(0,) * dimensions if output_padding is None else output_padding,
+                        groups=groups, dilation=dilation) * factor
     if padding_mode != "zeros":
         if pre_padding is None:
             raise ValueError(f"convolution padding mode {padding_mode!r} requires explicit pre-padding")
         x = F.pad(x, pre_padding, mode=padding_mode)
-        padding = (0, 0)
-    return F.conv2d(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
+        padding = (0,) * dimensions
+    function = F.conv1d if dimensions == 1 else F.conv2d
+    return function(x, weight, stride=stride, padding=padding, dilation=dilation, groups=groups) * factor
 
 
 class _Embedding(torch.autograd.Function):

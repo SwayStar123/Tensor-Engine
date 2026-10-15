@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 unfold and transposed convolution (2026-10-15).** Fixed-window unfolds carry runtime extent lineage and
+  tap features; uniform-tap 1-D/2-D transposed convolutions derive effective fans and execute module and functional
+  forms exactly. Covariance statistics and nonuniform-tap rules remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

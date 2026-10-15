@@ -92,6 +92,30 @@ def test_frontend_conv2d_padding_mode_conformance(padding_mode):
         assert off(checks[axis], 0.3) == []
 
 
+def test_frontend_conv_transpose2d_conformance():
+    """Vary both channel dimensions read by the uniform-tap transposed-convolution rules."""
+    class Convolution(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = nn.ConvTranspose2d(fan_in, fan_out, 2, stride=2, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, 4, 4),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.4) == []
+
+
 def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
     Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
