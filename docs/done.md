@@ -1,4 +1,7 @@
 # Done
+- **P0.10.6 external theory comparison (2026-10-15).** Documented the unverified two-moment correspondence and the
+  fixed-memory local-response requirement; missing memory clocks and gradient-coupled decay remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
@@ -716,3 +719,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
+- **P0.10.6 partial, two-moment batch / duration rule (2026-10-15).** The engine computes exponent algebra from
+  training scales and transform data, conditional on an explicitly stated centred response law.
