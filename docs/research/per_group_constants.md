@@ -71,3 +71,28 @@ terminal risk at fixed T; nothing here covers seedwise, duration, depth, residua
 covariance with own noise can change a group's best gain, so an lr-free method should estimate them; whether
 covariance-aware adaptation or transport closes the gap in feature-learning nets is untested (transport is proved only
 in the Gaussian-location construction).
+
+## Online constants by causal quadratic replay (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15f:staged/results/qE_lr_free_constants.txt`). Causal replay needs virtual states over a joint candidate grid.
+
+**Proved by the source (additive-noise quadratics $f=(x-m_t)^\top H(x-m_t)/2$, $x^+=x-s_tD(c)g$, moving optimum
+$m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
+- Innovation covariance $W(A)=A\Sigma A^\top+AC^\top+CA^\top+Q$ ($A=s_tD(c)$ is block-diagonal and symmetric): the cross term with $C=\mathrm{Cov}(\zeta,\xi)$ is leading. Endogenous
+  tracking is covered: the conditional optimum of group $g$ moves with the other groups' constants ($d_g,Q_g,C_g$ change when
+  they do).
+- **Regret.** Finite candidate grid of $N$ constant vectors, one virtual trajectory each, replayed with the exact gradient
+  $g+H(x^{(j)}-x)$ and an audit loss from an independent audit gradient; exponential weights over blocks of length $\tau$,
+  the sampled candidate executed on the physical run. If the common ball has radius $R$, every candidate contracts
+  $\|I-sD(c)H\|_H\le1-\gamma$ and audit scores have range $\Lambda$, then
+  $\mathbb E\sum f(x_t)-\min_j\mathbb E\sum f(x^{(j)}_t)\le\Lambda\sqrt{T\tau\log N/2}+2R^2T/(\gamma\tau)$, i.e. $O(\gamma^{-1/3}T^{2/3}(\log N)^{1/3})$.
+  No independence between motion and noise is needed. A continuous grid adds $TRL_A\delta/\gamma$.
+
+**Conditional or limiting.**
+- Scaling stability needs a joint curvature cap $s_t\lambda_{\max}(D_{\max}^{1/2}\bar HD_{\max}^{1/2})\le1$ (per-group $H_{gg}$ checks are
+  insufficient: $\mathbf1\mathbf1^\top+\varepsilon I$) and bounded constants $0<c_-\le c_g\le c_+$ on every axis; an extra needed power
+  is a failed scaling certificate. The shared schedule must be broadcast identically to all candidates.
+- Estimator hypotheses: two independent audit gradients separate from the update gradient (cross-fitting). One audit
+  biases the statistics: $\mathbb Ev^a(g-g^a)^\top=\mathbb Ev\xi^\top-H^{-1}V$ is artificially negative.
+- Not covered: sign / Adam response (two moments do not determine it), contraction for executed Adam / Muon histories, efficient certified compression (joint replay is exponential in the number of groups), unexcited curvature, target jumps.
+
+**Constructed limiting examples.** One global scalar can be arbitrarily worse than per-group constants (two groups, ratio $\Theta(\varepsilon^{-1/2})$); dropping $C$ misses exact cancellation; on-policy statistics need not identify the counterfactual response.
