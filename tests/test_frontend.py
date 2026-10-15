@@ -2089,13 +2089,122 @@ class MaskedAttention(nn.Module):
         return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
 
 
-def test_sdpa_softmax_mask_follows_is_causal():
+def test_sdpa_softmax_mask_follows_is_causal_and_fixed_mask():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
-    with pytest.raises(FrontendError, match="attn_mask"):
-        trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    masked = trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    assert masks(masked) == {"causal"}
+
+
+@pytest.mark.parametrize("mask_dtype", [torch.bool, torch.float32])
+def test_fixed_sliding_attention_masks_execute_in_sdpa_and_mha(mask_dtype):
+    def mask_value(allowed, true_means_visible):
+        if mask_dtype == torch.bool:
+            return allowed if true_means_visible else ~allowed
+        return torch.zeros_like(allowed, dtype=mask_dtype).masked_fill(~allowed, float("-inf"))
+
+    class SDPA(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+            q = torch.arange(5)[:, None]
+            k = torch.arange(5)[None, :]
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < 2), True)[None, None])
+
+        def forward(self, x):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class MHA(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            q = torch.arange(3)[:, None]
+            k = torch.arange(5)[None, :]
+            allowed = (k <= q) & (q - k < 2)
+            self.register_buffer("mask", mask_value(allowed, False))
+
+        def forward(self, query, memory):
+            return self.attn(query, memory, memory, attn_mask=self.mask, need_weights=False)[0]
+
+    sdpa = trace(SDPA, lambda m: (torch.randn(2, 5, m.proj.in_features),),
+                 (8, 16), {"x": "BTF"})
+    assert next(op for op in sdpa.graph.ops if op.kind == "keymask").attrs["count"] == 2
+    mha = trace(MHA, lambda m: (torch.randn(2, 3, m.attn.embed_dim),
+                                torch.randn(2, 5, m.attn.embed_dim)),
+                (8, 16), {"query": "BTF", "memory": "BTF"})
+    assert next(op for op in mha.graph.ops if op.kind == "keymask").attrs["count"] == 2
+
+
+def test_attention_masks_reject_missing_rules_precisely():
+    class Mask(nn.Module):
+        def __init__(self, width, kind):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+            if kind == "irregular":
+                value = torch.eye(5, dtype=torch.bool)
+                value[0, 1] = True
+            elif kind == "bias":
+                value = torch.arange(25, dtype=torch.float32).reshape(5, 5) / 25
+            else:
+                value = None
+            if value is not None:
+                self.register_buffer("mask", value)
+            self.kind = kind
+
+        def forward(self, x):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class RuntimeMask(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+
+        def forward(self, x, mask):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+
+    example = lambda m: (torch.randn(2, 5, m.proj.in_features),)  # noqa: E731
+    with pytest.raises(FrontendError, match="fixed attention mask has no derivable visible-key scaling law"):
+        trace(lambda width: Mask(width, "irregular"), example, (8, 16), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="finite additive attention bias needs a fixed-table score rule"):
+        trace(lambda width: Mask(width, "bias"), example, (8, 16), {"x": "BTF"})
+    runtime_example = lambda m: (*example(m), torch.ones(5, 5, dtype=torch.bool))  # noqa: E731
+    with pytest.raises(FrontendError, match="runtime attention mask needs a visible-count law"):
+        trace(RuntimeMask, runtime_example, (8, 16), {"x": "BTF", "mask": "TT"})
+
+
+def test_rectangular_causal_attention_executes_with_shared_scaling_law():
+    class Rectangular(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+    example = lambda m: (torch.randn(2, 3, m.width), torch.randn(2, 5, m.width),  # noqa: E731
+                         torch.randn(2, 5, m.width))
+    traced = trace(Rectangular, example, (8, 16), {name: "BTF" for name in ("q", "k", "v")})
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["mask"] == "causal"
+    assert softmax.attrs["keys"] == Mono()
+
+    class Independent(Rectangular):
+        def __init__(self, width, query, key):
+            super().__init__(width)
+            self.query = query
+            self.key = key
+
+    independent = lambda m: (torch.randn(2, m.query, m.width),  # noqa: E731
+                             torch.randn(2, m.key, m.width), torch.randn(2, m.key, m.width))
+    with pytest.raises(FrontendError, match="independently scaling query and key lengths"):
+        trace(Independent, independent, widths=None,
+              axes={"width": (8, 16), "query": (3, 6), "key": (5, 20)},
+              layouts={name: "BTF" for name in ("q", "k", "v")})
 
 
 class ManualAttention(nn.Module):
