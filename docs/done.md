@@ -1,8 +1,9 @@
 # Done
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, uses that exponent in copy propagation and rejects
-  conflicting consumers. Lean proves the bounded-logit entry floor, Theta(epsilon) defect band, and epsilon-scaled
-  final-column-sum Lipschitz bound; the full logit-Jacobian and Lean `mix` / `copy_backward` models remain open.
+  conflicting consumers. Lean proves the bounded-logit entry floor, Theta(epsilon) defect band, and an
+  epsilon-scaled column-defect sensitivity to the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent
+  constant); an iteration-uniform Jacobian and Lean `mix` / `copy_backward` models remain open.
 
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
