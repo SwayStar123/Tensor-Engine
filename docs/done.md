@@ -648,6 +648,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.3 MultiheadAttention reach (2026-10-15):** separate query/key/value projections, including the default
+  packed projection bias's three exact slices, execute with value and parameter-gradient checks at both widths, both
+  batch-first layouts, and unequal query/source lengths.
+
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;
