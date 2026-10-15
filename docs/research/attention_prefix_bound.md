@@ -14,8 +14,8 @@ input-propagated channel, $D_j$ the input movement), the prefix hypothesis of `p
   $W_{\rm down}$ make $Q_j\equiv0$.
 - **Certificate (rank-free).** Suppose $Q_j=\xi_j+\rho_j$, with $\xi_j$ a martingale difference,
   $\mathbb E\|\xi_j\|^2\le(a/L)\mathbb ED_j^2$, and $\|\rho_j\|_{L^2}\le(b/L)\|D_j\|_{L^2}$ ($\rho$ need not be adapted). Then
-  $K=(\sqrt a+b)^2$, and the maximal version has constant $(2\sqrt a+b)^2$. The normalised Gram's $\lambda_{\max}$ is
-  never bounded (impossible for $L\gg nT$).
+  $K=(\sqrt a+b)^2$, and the maximal version has constant $(2\sqrt a+b)^2$. It avoids the normalised Gram, whose
+  $\lambda_{\max}=O(1/L)$ certificate cannot hold once $L\gg nT$.
 - **Obtaining it.** If the moved feature $\psi_j(h^t)-\psi_j(h^0)$ is measurable before the terminal $B_j$
   ($W_{\rm down}$ / $W_O$) is revealed, and $B_j$ is still a fresh Gaussian, then $Q_j=cB_ja_j$ is a martingale
   difference. For an MLP, $a\le L_\phi^2G^2/\epsilon_N$ with no width factor. Freshness means no value dependence at
