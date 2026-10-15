@@ -5,6 +5,10 @@
   transfer are reported undetermined; the differential Lean model now mirrors those guards and the deviation input.
   The quantitative entry floor and positive-epsilon replica rules remain open.
 
+- **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
+  with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,
+  normalised residual writes are unknown, and executed rule-A/descent bounds are formalized.
+
 - **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
   interpolation with exact execution and extent tracking; covariance-based statistics remain open.
 

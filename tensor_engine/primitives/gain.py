@@ -41,6 +41,9 @@ class Gain(Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])

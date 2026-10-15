@@ -66,6 +66,9 @@ class Grouped(Linear):
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name))
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):
         if op.attrs["batched"]:

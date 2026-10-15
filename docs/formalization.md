@@ -220,6 +220,23 @@ Statement review (what each says; what it does not):
 - `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
+## L2 — input capture (`claims/capture.py`, `capture.py`; `Proofs/Capture.lean`)
+- [x] Rule A (`capture_frame`): for every g, eps ≥ 0 and step count, the executed `Ops.orthogonalise` has
+  (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
+  when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
+- [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
+- [x] Key null (`key_position_null`): `Ops.causalSoftmax` is invariant under row-constant score shifts (the engine's
+  KEYS invariance); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
+  position-constant input directions
+- [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
+- Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
+  The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
+  `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
+  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; that the first-update tangents J U (a
+  nonlinear map of the residual, with ⟨r, J U⟩ ≥ 0 by descent) behave like a PSD kernel with bounded condition number
+  is the stated `capture.DEPTH_CONE`. The engine prints the frame and descent constants in its certificates; no
+  coefficient depends on them. Open: rule B's mean-gradient witness, a population frame gap from the graph.
+
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
 - [x] polynomial averaging: weights (r+1)(s)_r/(T)_{r+1} exactly for natural r; sum 1, nonnegative (checked against the executed `_anytime_update`)

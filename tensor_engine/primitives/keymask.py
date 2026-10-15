@@ -187,8 +187,8 @@ class Keymask(Primitive):
                       "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
                       "(the selector passes the index scores' change exactly)")
         # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
-        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2),
-                                                          ("gradient_scale", "init")),
+        return ConformanceCase(conformance_graph, optimizers=("adam",),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("gradient_scale", "init")),
                                expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
                                                                                             "selector")))
 

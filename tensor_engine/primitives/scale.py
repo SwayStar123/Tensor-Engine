@@ -26,6 +26,9 @@ class Scale(Primitive):
         name = name or (f"{factor}*{x.name}" if factor is not None else f"scale({x.name})")
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes)
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=ctx.factor(op), x=xs[0])

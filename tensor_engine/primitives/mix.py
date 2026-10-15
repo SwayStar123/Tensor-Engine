@@ -21,6 +21,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
+from ..capture import averaged
 from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                       WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
@@ -91,6 +92,10 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: target dims and pair values together are not supported")
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys)
+
+    def capture_law(self, op, laws, scales):
+        # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
+        return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
 
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights

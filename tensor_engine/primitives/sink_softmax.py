@@ -158,7 +158,8 @@ class SinkSoftmax(Primitive):
                 "as coherent (fan_in) at a fixed P_eff, but at these sizes (fan_in 32-128, P_eff 16) the incoherent part "
                 "sqrt(fan_in) is comparable (`rules.update_gains` 'sign'), so the logits' first-step change grows "
                 "slower: not the sink's rule")
-        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 6)),
+        return ConformanceCase(conformance_graph, optimizers=("adam",),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 6)),
                                expected=((("delta", "W_out"), sign),))
 
     # ----- frontend --------------------------------------------------------------------------------------------------

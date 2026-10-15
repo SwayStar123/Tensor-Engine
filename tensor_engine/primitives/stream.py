@@ -27,6 +27,9 @@ class Stream(Primitive):
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]  # the blocks' writes join at `capture.input_laws`
+
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
     def forward(self, op, xs, p, ctx):
         return [xs[0]]

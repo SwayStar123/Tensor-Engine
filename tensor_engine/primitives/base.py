@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
+from ..capture import Law
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
@@ -93,6 +94,10 @@ class Primitive:
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""
         return False
+
+    def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
+        """Scale of this stream op's contribution to its stream fixed point."""
+        return scales[op.output.name]
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
@@ -289,6 +294,11 @@ class Primitive:
         if not self.affine:
             return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
         return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
+
+    def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
+        """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
+        input capture of the updates that read it (`capture.input_laws`). Default: not determined."""
+        return Law.UNKNOWN
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

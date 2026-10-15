@@ -10,6 +10,7 @@ from importlib import import_module
 from ._version import __version__
 
 from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
+from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, MemoryClass, Optimizer,
@@ -34,7 +35,8 @@ __all__ = [
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
-    "Derivation", "DerivationError", "ParamResult", "Rule", "LoadedRules", "Envelope", "Mono",
+    "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
+    "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
