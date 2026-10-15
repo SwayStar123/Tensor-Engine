@@ -2358,77 +2358,60 @@ def test_attention_masks_reject_missing_rules_precisely():
         trace(RuntimeMask, runtime_example, (8, 16), {"x": "BTF", "mask": "TT"})
 
 
-def test_rectangular_causal_attention_executes_with_shared_scaling_law():
-    class Rectangular(nn.Module):
-        def __init__(self, width, length):
-            super().__init__()
-            self.width = width
-            self.length = length
+CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
+CAUSAL_ROUTES = ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"]
 
-        def forward(self, q, k, v):
-            return F.scaled_dot_product_attention(q, k, v, is_causal=True)
 
-    example = lambda m: (torch.randn(2, 3 * m.length, m.width),  # noqa: E731
-                         torch.randn(2, 5 * m.length, m.width),
-                         torch.randn(2, 5 * m.length, m.width))
-    traced = trace(Rectangular, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={name: "BTF" for name in ("q", "k", "v")})
+class CausalRoute(nn.Module):
+    def __init__(self, route, width, query, key):
+        super().__init__()
+        self.route = route
+        self.width = width
+        self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+        allowed = torch.arange(key)[None, :] <= torch.arange(query)[:, None]
+        # MHA needs a mask alongside its flag; an all-visible one leaves the flag as the only causal source
+        self.register_buffer("mask", allowed if route == "sdpa_mask" else ~allowed & (route == "mha_mask"))
+
+    def forward(self, query, memory):
+        if self.route.startswith("mha"):
+            flag = self.route == "mha_flag"
+            return self.attn(query, memory, memory, attn_mask=self.mask, is_causal=flag, need_weights=False)[0]
+        if self.route == "sdpa_flag":
+            return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
+        return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
+
+
+def _causal_example(m):
+    return torch.randn(2, m.mask.shape[0], m.width), torch.randn(2, m.mask.shape[1], m.width)
+
+
+@pytest.mark.parametrize("route", CAUSAL_ROUTES)
+def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
+    build = lambda width, length: CausalRoute(route, width, 3 * length, 5 * length)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={"query": "BTF", "memory": "BTF"})
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
     assert softmax.attrs["mask"] == "causal"
     assert softmax.attrs["keys"] == Mono.of(length=1)
     for config in ({"width": 8, "length": 1}, {"width": 16, "length": 2}):
-        model = Rectangular(**config)
-        inputs = example(model)
+        model = build(**config)
+        inputs = _causal_example(model)
         gm = _symbolic_trace(model, inputs)
         recorder = _Recorder(gm)
         recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
 
-    class Independent(Rectangular):
-        def __init__(self, width, query, key):
-            super().__init__(width, 1)
-            self.query = query
-            self.key = key
 
-    independent = lambda m: (torch.randn(2, m.query, m.width),  # noqa: E731
-                             torch.randn(2, m.key, m.width), torch.randn(2, m.key, m.width))
-    with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
-        trace(Independent, independent, widths=None,
-              axes={"width": (8, 16), "query": (3, 6), "key": (5, 20)},
-              layouts={name: "BTF" for name in ("q", "k", "v")})
-
-
-CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
-
-
-@pytest.mark.parametrize("route", ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"])
+@pytest.mark.parametrize("route", CAUSAL_ROUTES)
 @pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_rejects_rectangular_visible_counts(route, case):
-    class Causal(nn.Module):
-        def __init__(self, width, query, key):
-            super().__init__()
-            self.width = width
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-            allowed = torch.arange(key)[None, :] <= torch.arange(query)[:, None]
-            # MHA needs a mask alongside its flag; an all-visible one leaves the flag as the only causal source
-            self.register_buffer("mask", allowed if route == "sdpa_mask" else ~allowed & (route == "mha_mask"))
-
-        def forward(self, query, memory):
-            if route.startswith("mha"):
-                flag = route == "mha_flag"
-                return self.attn(query, memory, memory, attn_mask=self.mask, is_causal=flag, need_weights=False)[0]
-            if route == "sdpa_flag":
-                return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
-            return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
-
-    example = lambda m: (torch.randn(2, m.mask.shape[0], m.width),  # noqa: E731
-                         torch.randn(2, m.mask.shape[1], m.width))
+def test_causal_attention_rejects_saturated_or_independently_scaled_rows(route, case):
     if case == "more_queries_shared_law":
-        build, axes = lambda width, length: Causal(width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
+        build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
     else:
-        build, axes = Causal, {"query": (3, 6), "key": (10, 20)}
+        build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
     with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
-        trace(build, example, widths=None, axes={"width": (8, 16), **axes}, layouts={"query": "BTF", "memory": "BTF"})
+        trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+              layouts={"query": "BTF", "memory": "BTF"})
 
 
 class ManualAttention(nn.Module):
