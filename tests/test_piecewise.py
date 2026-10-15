@@ -484,3 +484,17 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     assert exact_reads and all(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement
+
+
+def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
+    """Canonical envelopes recur in propagation dictionaries; equality recognizes their exact immutable form directly."""
+    x, y = Mono.of(width=1), Mono.of(depth=1)
+    left = Envelope(((x, y),))
+    right = Envelope(((x, y),))
+
+    def unexpected(*args):
+        raise AssertionError("structurally identical envelopes must not run the semantic comparison")
+
+    monkeypatch.setattr("tensor_engine.exponents._violation", unexpected)
+    assert left == right
+    assert hash(left) == hash(right)

@@ -242,6 +242,27 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
     assert set(envelope.terms) == {Mono.of(a=F(1, 65)), Mono.of(b=F(1, 65))}
 
 
+def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
+    """A verified piece is adopted even when the old small ray grid cannot see it."""
+    from types import SimpleNamespace
+
+    variable = Var("mu", "weight")
+    bounds = (Mono.of(u=1, v=F(-1499, 1000)),
+              Mono.of(u=-1, v=F(1501, 1000)), Mono())
+    rows = [(Affine(-bound, ((variable, F(1)),)), f"bound {index}")
+            for index, bound in enumerate(bounds)]
+    values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
+    envelopes, labels, unchecked = solve._couplings(
+        SimpleNamespace(params={}), rows, (), [variable], [variable], ["u", "v"], values,
+        lambda weights: {}, lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.at({"u": F(3), "v": F(2)}) == 0
+    assert labels[str(variable)].startswith("certified for fixed-support component")
+    assert unchecked == []
+
+
 def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
     from types import SimpleNamespace
 

@@ -5,16 +5,14 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import product
 from math import gcd, lcm
 
-from .lp import Polyhedron, exact_dual, infeasibility_witness, rational_point
+from .lp import DENOMINATOR, TOL, Polyhedron, combination, exact_dual, infeasibility_witness, rational_point
 from .exponents import Envelope, Mono
-from itertools import product
 
 Affine = tuple[Fraction, tuple[Fraction, ...]]
 Bound = Affine | Mono | Envelope
-DENOMINATOR = 1000
-TOL = 1e-7
 
 _feasibility_cache: ContextVar[dict | None] = ContextVar("_feasibility_cache", default=None)
 _work_budget: ContextVar[list[int] | None] = ContextVar("_work_budget", default=None)
@@ -25,7 +23,16 @@ class WorkBudgetExceeded(RuntimeError):
 
     def __init__(self, completed: int):
         self.completed = completed
-        super().__init__(f"budget exhausted after {completed} regions")
+        super().__init__(f"budget exhausted after {completed} work units")
+
+
+def _charge_work() -> None:
+    budget = _work_budget.get()
+    if budget is None:
+        return
+    if budget[0] >= budget[1]:
+        raise WorkBudgetExceeded(budget[0])
+    budget[0] += 1
 
 
 def _affine_add(left: Affine, right: Affine) -> Affine:
@@ -181,6 +188,9 @@ class UnboundedCertificate:
     region: ParameterRegion
     stage: int
     direction: tuple[Fraction, ...]
+    witness: tuple[Affine, ...] = ()
+    duals: tuple[dict[int, Fraction], ...] = ()
+    stage_values: tuple[Affine, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -208,8 +218,6 @@ class AtlasLeaf:
 @dataclass(frozen=True)
 class AtlasEmpty:
     """A split-tree leaf whose path is exactly infeasible."""
-
-    pass
 
 
 @dataclass(frozen=True)
@@ -292,14 +300,6 @@ def _certificate_stage_values(certificate: FamilyCertificate) -> tuple[Affine, .
     return None
 
 
-def _combination(rows, dual):
-    result = {}
-    for r, multiplier in dual.items():
-        for i, coefficient in rows[r][0].items():
-            result[i] = result.get(i, Fraction(0)) + multiplier * coefficient
-    return result
-
-
 def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
     selected = family.disjunctions[0][branch]
     return ParametricFamily(family.names, family.parameters, family.rows + selected.rows,
@@ -307,7 +307,20 @@ def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
 
 
 def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> list[str]:
+    if any(variable < 0 or variable >= len(family.names)
+           for row in family.rows for variable in row.form):
+        return ["row refers to an absent variable"]
+    if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in family.pins):
+        return ["pin refers to an absent variable"]
+    if any(target < 0 or target >= len(family.names) for target in family.order):
+        return ["objective order refers to an absent variable"]
+    if len({pin.variable for pin in family.pins}) != len(family.pins):
+        return ["family pins a variable more than once"]
+    if len(set(family.order)) != len(family.order):
+        return ["objective order repeats a variable"]
     if isinstance(certificate, DisjunctiveCertificate):
+        if not family.disjunctions:
+            return ["disjunctive certificate has no family disjunction to resolve"]
         if certificate.choices is None:
             return _verify_enumerated_disjunction(family, certificate)
         problems = []
@@ -341,21 +354,33 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
                         break
         return problems
     if isinstance(certificate, RegionalCertificate):
+        if family.disjunctions:
+            return ["regional certificate does not resolve the family's disjunctions"]
         return verify_region(family, certificate)
     if isinstance(certificate, InfeasibleCertificate):
         problems = []
+        if family.disjunctions:
+            return ["infeasible certificate does not resolve the family's disjunctions"]
+        if any(row < 0 or row >= len(family.rows) for row in certificate.multipliers):
+            return ["Farkas certificate refers to an absent row"]
+        if any(len(form[1]) != len(family.parameters)
+               for form in (list(certificate.region.nonnegative) + list(certificate.region.positive)
+                            + list(certificate.region.equal) + [row.bound for row in family.rows]
+                            + [pin.value for pin in family.pins])):
+            return ["affine form has the wrong parameter dimension"]
         if any(value < 0 for value in certificate.multipliers.values()):
             problems.append("Farkas certificate has a negative multiplier")
-        combined = _combination([(row.form, Fraction(0)) for row in family.rows],
-                                certificate.multipliers)
+        combined = combination([(row.form, Fraction(0)) for row in family.rows], certificate.multipliers)
         pinned = {pin.variable: pin for pin in family.pins}
-        if any(value for variable, value in combined.items() if variable not in pinned):
+        free = {variable: value for variable, value in combined.items()
+                if variable not in pinned and value}
+        if free:
             problems.append("Farkas certificate leaves free coefficients")
         contradiction = _affine_zero(len(family.parameters))
         for row, value in certificate.multipliers.items():
             contradiction = _affine_add(contradiction, _affine_scale(value, family.rows[row].bound))
         for variable, value in combined.items():
-            if value:
+            if value and variable in pinned:
                 contradiction = _affine_add(
                     contradiction, _affine_scale(-value, pinned[variable].value))
         if _strict_feasible(_region_inequalities(certificate.region)
@@ -363,10 +388,26 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
             problems.append("Farkas certificate is not contradictory throughout its region")
         return problems
     problems = []
+    if family.disjunctions:
+        return ["unbounded certificate does not resolve the family's disjunctions"]
     if certificate.stage < 0 or certificate.stage >= len(family.order):
         return ["unbounded certificate refers to an absent stage"]
     if len(certificate.direction) != len(family.names):
         return ["unbounded direction has the wrong dimension"]
+    k = len(family.parameters)
+    forms = (list(certificate.region.nonnegative) + list(certificate.region.positive)
+             + list(certificate.region.equal) + [row.bound for row in family.rows]
+             + [pin.value for pin in family.pins] + list(certificate.witness)
+             + list(certificate.stage_values))
+    if any(len(form[1]) != k for form in forms):
+        return ["affine form has the wrong parameter dimension"]
+    if len(certificate.witness) != len(family.names):
+        problems.append("unbounded certificate has no feasible regional witness")
+    else:
+        prefix = RegionalCertificate(certificate.region, certificate.witness, certificate.duals,
+                                     certificate.stage_values)
+        prefix_family = replace(family, order=family.order[:certificate.stage])
+        problems.extend("finite prefix: " + item for item in verify_region(prefix_family, prefix))
     for row, item in enumerate(family.rows):
         if sum(value * certificate.direction[i] for i, value in item.form.items()) > 0:
             problems.append(f"unbounded direction violates row {row}")
@@ -382,6 +423,8 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
 def _verify_enumerated_disjunction(
         family: ParametricFamily, certificate: DisjunctiveCertificate) -> list[str]:
     problems = []
+    if not family.disjunctions or not family.disjunctions[0]:
+        return ["winner refers to an absent branch"]
     if certificate.winner is None or not 0 <= certificate.winner < len(family.disjunctions[0]):
         return ["winner refers to an absent branch"]
     if len(certificate.losing) != len(family.disjunctions[0]) - 1:
@@ -389,6 +432,38 @@ def _verify_enumerated_disjunction(
     winner_family = _branch_family(family, certificate.winner)
     winner = replace(certificate.certificate, region=certificate.region)
     problems.extend("winner: " + item for item in _verify_status(winner_family, winner))
+
+    def outcome(item):
+        if isinstance(item, InfeasibleCertificate):
+            return None
+        if isinstance(item, UnboundedCertificate):
+            return (*item.stage_values, "unbounded")
+        values = _certificate_stage_values(item)
+        return tuple(values) if values is not None else None
+
+    def can_beat(ours, theirs):
+        if theirs is None:
+            return False
+        if ours is None:
+            return True
+        equalities = []
+        assumptions = _region_inequalities(certificate.region)
+        for ours_value, theirs_value in zip(ours, theirs):
+            if ours_value == "unbounded" and theirs_value == "unbounded":
+                return False
+            if theirs_value == "unbounded":
+                return _strict_feasible(assumptions + equalities)
+            if ours_value == "unbounded":
+                return False
+            difference = _affine_add(ours_value, _affine_scale(-1, theirs_value))
+            if _strict_feasible(assumptions + equalities
+                                + [(difference[1], -difference[0], True)]):
+                return True
+            equalities.extend(((difference[1], -difference[0], False),
+                               (tuple(-x for x in difference[1]), difference[0], False)))
+        return len(theirs) > len(ours) and theirs[len(ours)] == "unbounded" \
+            and _strict_feasible(assumptions + equalities)
+
     losing_index = 0
     for branch in range(len(family.disjunctions[0])):
         if branch == certificate.winner:
@@ -398,19 +473,15 @@ def _verify_enumerated_disjunction(
         branch_family = _branch_family(family, branch)
         narrowed = replace(other, region=certificate.region)
         problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
-        ours_values = _certificate_stage_values(certificate.certificate)
-        their_values = _certificate_stage_values(other)
-        if ours_values is None or their_values is None:
-            continue
-        differences = []
-        for ours, theirs in zip(ours_values, their_values):
-            differences.append(_affine_add(ours, _affine_scale(-1, theirs)))
-            if ours != theirs:
-                break
-        if differences and _strict_feasible(
-                _region_inequalities(certificate.region)
-                + [(differences[-1][1], -differences[-1][0], True)]):
-            problems.append(f"branch {branch}: bound can beat the winner")
+        ours_values = outcome(certificate.certificate)
+        their_values = outcome(other)
+        if can_beat(ours_values, their_values):
+            detail = ("unbounded branch can beat the winner"
+                      if isinstance(other, UnboundedCertificate)
+                      else "feasible branch beats the infeasible winner"
+                      if isinstance(certificate.certificate, InfeasibleCertificate)
+                      else "bound can beat the winner")
+            problems.append(f"branch {branch}: {detail}")
     return problems
 
 
@@ -463,7 +534,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
             continue
         if any(value < 0 for value in dual.values()):
             problems.append(f"stage {name}: negative dual multiplier")
-        combined = _combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         residual = {i: value for i, value in combined.items() if i not in fixed and value}
         if residual:
@@ -495,6 +566,7 @@ def _strict_feasible(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction
 
 def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...], Fraction, bool]]) -> bool:
     """Decide affine feasibility with an exactly certified maximum strict margin."""
+    _charge_work()
     dimensions = len(inequalities[0][0]) if inequalities else 0
     margin = dimensions
     rows = []
@@ -716,7 +788,49 @@ def _parameter_point(path, k: int) -> tuple[Fraction, ...] | None:
     return None
 
 
-def _unbounded_certificate(family: ParametricFamily, stage: int) -> UnboundedCertificate:
+def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
+                  point: Sequence[Fraction], duals: Sequence[dict[int, Fraction]]):
+    equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
+    fixed_forms = {pin.variable: pin.value for pin in family.pins}
+    stage_values = []
+    for target, dual in zip(family.order, duals):
+        combined = combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        value = _affine_zero(len(parameter))
+        for row, multiplier in dual.items():
+            value = _affine_add(value, _affine_scale(multiplier, family.rows[row].bound))
+        for variable, coefficient in combined.items():
+            if variable in fixed_forms:
+                value = _affine_add(value, _affine_scale(-coefficient, fixed_forms[variable]))
+        stage_values.append(value)
+        fixed_forms[target] = value
+        equations.append(({target: Fraction(1)}, value))
+    rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
+            for row in family.rows]
+    tight = [index for index, (form, bound) in enumerate(rows)
+             if sum(value * point[i] for i, value in form.items()) == bound]
+    candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
+    column_weight = {column: sum(column in form for form in candidate_forms)
+                     for column in range(len(family.names))}
+    factorization = _SparseFactorization(len(family.names), len(parameter), column_weight)
+    for form, bound in equations:
+        factorization.add(form, bound, required=True)
+    for index in sorted(tight, key=lambda item: len(rows[item][0])):
+        factorization.add(rows[index][0], family.rows[index].bound)
+        if len(factorization.rows) == len(family.names):
+            break
+    for variable in range(len(family.names)):
+        if len(factorization.rows) == len(family.names):
+            break
+        factorization.add({variable: Fraction(1)},
+                          (Fraction(point[variable]), (Fraction(0),) * len(parameter)))
+    if len(factorization.rows) != len(family.names):
+        raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
+    return factorization.solve(), tuple(stage_values)
+
+
+def _unbounded_certificate(family: ParametricFamily, stage: int, parameter: tuple[Fraction, ...],
+                           fixed: dict[int, Fraction], duals: Sequence[dict[int, Fraction]]) -> UnboundedCertificate:
     from scipy.optimize import linprog
 
     n = len(family.names)
@@ -733,7 +847,26 @@ def _unbounded_certificate(family: ParametricFamily, stage: int) -> UnboundedCer
     if not result.success:
         raise ValueError(f"could not reconstruct recession direction for stage {family.names[target]}")
     direction = tuple(Fraction(float(value)).limit_denominator(DENOMINATOR) for value in result.x)
-    certificate = UnboundedCertificate(ParameterRegion(), stage, direction)
+    rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
+            for row in family.rows]
+    feasible = Polyhedron(rows, n).maximize({}, fixed)
+    if not feasible.optimal or feasible.x is None:
+        raise ValueError("unbounded family has no feasible witness")
+    point = rational_point(rows, fixed, feasible.x)
+    witness, stage_values = _regional_map(family, parameter, point, duals)
+    guards = []
+    for row in family.rows:
+        used = _affine_zero(len(parameter))
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, witness[variable]))
+        slack = _affine_add(row.bound, _affine_scale(-1, used))
+        if any(slack[1]):
+            guards.append(_primitive(slack))
+        elif slack[0] < 0:
+            raise ValueError("unbounded witness violates a constant row")
+    certificate = UnboundedCertificate(ParameterRegion(nonnegative=tuple(dict.fromkeys(guards))),
+                                       stage, direction, witness,
+                                       tuple(duals), stage_values)
     problems = _verify_status(family, certificate)
     if problems:
         raise ValueError("invalid recession direction: " + "; ".join(problems))
@@ -741,11 +874,7 @@ def _unbounded_certificate(family: ParametricFamily, stage: int) -> UnboundedCer
 
 
 def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> FamilyCertificate:
-    budget = _work_budget.get()
-    if budget is not None:
-        if budget[0] >= budget[1]:
-            raise WorkBudgetExceeded(budget[0])
-        budget[0] += 1
+    _charge_work()
     n = len(family.names)
     rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
             for row in family.rows]
@@ -770,7 +899,7 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
                         witness.get(r, 0) * family.rows[r].form.get(variable, 0)
                         for r in witness), form))
                 return InfeasibleCertificate(ParameterRegion(positive=(_affine_scale(-1, contradiction),)), witness)
-            return _unbounded_certificate(family, stage)
+            return _unbounded_certificate(family, stage, parameter, fixed, duals)
         point = rational_point(rows, fixed, result.x)
         duals.append(exact_dual(rows, n, set(fixed), target, result.dual[:len(rows)]))
         fixed[target] = point[target]
@@ -780,36 +909,7 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
             raise ValueError(f"family is {result.status} at {parameter}")
         point = rational_point(rows, fixed, result.x)
 
-    equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
-    fixed_forms = {pin.variable: pin.value for pin in family.pins}
-    stage_values = []
-    for target, dual in zip(family.order, duals):
-        combined = _combination([(row.form, Fraction(0)) for row in family.rows], dual)
-        combined[target] = combined.get(target, Fraction(0)) - 1
-        value = _affine_zero(len(parameter))
-        for row, multiplier in dual.items():
-            value = _affine_add(value, _affine_scale(multiplier, family.rows[row].bound))
-        for variable, coefficient in combined.items():
-            if variable in fixed_forms:
-                value = _affine_add(value, _affine_scale(-coefficient, fixed_forms[variable]))
-        stage_values.append(value)
-        fixed_forms[target] = value
-        equations.append(({target: Fraction(1)}, value))
-    tight = [index for index, (form, bound) in enumerate(rows)
-             if sum(value * point[i] for i, value in form.items()) == bound]
-    candidate_forms = [form for form, _ in equations] + [rows[index][0] for index in tight]
-    column_weight = {column: sum(column in form for form in candidate_forms)
-                     for column in range(n)}
-    factorization = _SparseFactorization(n, len(parameter), column_weight)
-    for form, bound in equations:
-        factorization.add(form, bound, required=True)
-    for index in sorted(tight, key=lambda item: len(rows[item][0])):
-        factorization.add(rows[index][0], family.rows[index].bound)
-        if len(factorization.rows) == n:
-            break
-    if len(factorization.rows) != n:
-        raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
-    primal = factorization.solve()
+    primal, stage_values = _regional_map(family, parameter, point, duals)
     slacks = []
     for row in family.rows:
         used = _affine_zero(len(parameter))
@@ -835,6 +935,7 @@ def _path_inside_region(path, region: ParameterRegion) -> bool:
 
 def _split_tree(forms: tuple[Affine, ...], certificates: Sequence[FamilyCertificate], k: int,
                 index: int = 0, path=()) -> AtlasTree:
+    _charge_work()
     if not _strict_feasible(list(path)):
         return AtlasEmpty()
     match = next((i for i, certificate in enumerate(certificates)
@@ -905,6 +1006,7 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
                      Fraction(0), False) for j in range(k))
 
     def build(index, path):
+        _charge_work()
         if not _strict_feasible(list(path)):
             return AtlasEmpty()
         if index < len(forms):
@@ -920,17 +1022,16 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
             return AtlasEmpty()
         selected = [next(c for c in atlas.regions if _point_in_region(c.region, point))
                     for atlas in branch_atlases]
-        feasible = [(branch, item) for branch, item in enumerate(selected)
-                    if _certificate_stage_values(item) is not None]
-        if not feasible:
-            winner_branch = 0
-            certificate = selected[0]
-            narrowed = replace(certificate, region=_path_region(path))
-            certificates.append(narrowed)
-            return AtlasLeaf(len(certificates) - 1)
-        winner_branch, winner = max(
-            feasible, key=lambda pair: tuple(
-                _at(value, point) for value in _certificate_stage_values(pair[1])))
+        def outcome(item):
+            if isinstance(item, InfeasibleCertificate):
+                return (0,)
+            if isinstance(item, UnboundedCertificate):
+                prefix = tuple(_at(value, point) for value in item.stage_values)
+                return (1, *prefix, float("inf"))
+            values = _certificate_stage_values(item)
+            return (1, *(tuple(_at(value, point) for value in values) if values is not None else ()))
+
+        winner_branch, winner = max(enumerate(selected), key=lambda pair: outcome(pair[1]))
         losing = tuple(item for branch, item in enumerate(selected) if branch != winner_branch)
         region = _path_region(path)
         certificates.append(DisjunctiveCertificate(

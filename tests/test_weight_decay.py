@@ -123,8 +123,8 @@ def test_budget_exhaustion_keeps_the_sampled_rule(monkeypatch):
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
     d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
     trained = ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up", "W_down", "unembed")
-    assert all("sampled (certificate-checked on the samples)" in d.coupled[f"mu[{name}]"]
-               and "budget exhausted after 0 regions" in d.coupled[f"mu[{name}]"] for name in trained)
+    assert all("sampled-on-budget" in d.coupled[f"mu[{name}]"]
+               and "budget exhausted after 0 work units" in d.coupled[f"mu[{name}]"] for name in trained)
     init = parameterize(d, ADAM, decay_radius="init")
     assert init["W_q"].lr == mono_min([Mono.of(width=-1, positions=F(1, 2)), Mono.of(width=F(-1, 2))])
 

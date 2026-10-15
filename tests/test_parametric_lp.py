@@ -6,10 +6,12 @@ import pytest
 
 from tensor_engine.parametric import (
     AtlasEmpty,
+    AtlasLeaf,
     AtlasSplit,
     ParameterRegion,
     ParametricBranch,
     ParametricFamily,
+    ParametricPin,
     ParametricRow,
     RegionalCertificate,
     certificate_primal,
@@ -95,7 +97,7 @@ def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
 
 def test_exploration_has_a_deterministic_regional_solve_budget():
     family, _ = b6_atlas()
-    with pytest.raises(WorkBudgetExceeded, match="budget exhausted after 1 regions") as caught:
+    with pytest.raises(WorkBudgetExceeded, match="budget exhausted after 1 work units") as caught:
         explore(family, max_regions=1)
     assert caught.value.completed == 1
 
@@ -292,6 +294,87 @@ def test_infeasible_and_unbounded_regions_are_certified():
     unbounded_atlas = explore(unbounded)
     assert verify_atlas(unbounded, unbounded_atlas) == []
     assert isinstance(unbounded_atlas.regions[0], UnboundedCertificate)
+
+
+def test_all_disjunctive_branches_infeasible_are_certified_without_exception():
+    family = ParametricFamily(
+        ("x",), ("u",), (), (), (0,),
+        ((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0)),
+                                ParametricRow({0: Fraction(-1)}, affine(-1, 0)))),
+          ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(-2, 0)),
+                                ParametricRow({0: Fraction(-1)}, affine(1, 0))))),),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+
+
+def test_disjunctive_winner_cannot_hide_unbounded_or_feasible_branch():
+    from tensor_engine.parametric import DisjunctiveCertificate, InfeasibleCertificate
+
+    family = ParametricFamily(
+        ("x",), ("u",), (), (), (0,),
+        ((ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0)),)),
+          ParametricBranch()),),
+    )
+    atlas = explore(family)
+    certificate = atlas.regions[0]
+    assert isinstance(certificate, DisjunctiveCertificate)
+    broken = replace(certificate, winner=0, certificate=certificate.losing[0],
+                     losing=(certificate.certificate,))
+    assert any("unbounded branch can beat" in problem
+               for problem in verify_atlas(family, replace(atlas, regions=(broken,))))
+
+    bounded_family = replace(family, disjunctions=((
+        ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0)),)),
+        ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(1, 0)),))),))
+    bounded_atlas = explore(bounded_family)
+    bounded = bounded_atlas.regions[0]
+    infeasible = InfeasibleCertificate(bounded.region, {})
+    broken = replace(bounded, winner=0, certificate=infeasible,
+                     losing=(bounded.certificate,))
+    assert any("feasible branch beats" in problem
+               for problem in verify_atlas(bounded_family, replace(bounded_atlas, regions=(broken,))))
+
+
+def test_disjunctive_comparison_continues_after_identical_regional_stage():
+    from tensor_engine.parametric import DisjunctiveCertificate
+
+    family = ParametricFamily(
+        ("x", "y"), ("u",), (), (), (0, 1),
+        ((ParametricBranch(pins=(
+            ParametricPin(0, affine(0, 0)), ParametricPin(1, affine(0, 0)))),
+          ParametricBranch(pins=(
+            ParametricPin(0, affine(0, 1)), ParametricPin(1, affine(5, 0))))),),
+    )
+    atlas = explore(family)
+    correct = next(c for c in atlas.regions if isinstance(c, DisjunctiveCertificate)
+                   and not c.region.positive and len(c.region.nonnegative) > 1)
+    wrong = replace(correct, winner=1 - correct.winner, certificate=correct.losing[0],
+                    losing=(correct.certificate,))
+    assert any("bound can beat" in problem for problem in verify_atlas(
+        family, replace(atlas, regions=(wrong,), tree=AtlasLeaf(0))))
+
+
+def test_bare_certificate_cannot_ignore_disjunctions():
+    family = ParametricFamily(
+        ("x",), ("u",), (ParametricRow({0: Fraction(1)}, affine(0, 0)),), (), (0,),
+        ((ParametricBranch(pins=(ParametricPin(0, affine(-1, 0)),)),
+          ParametricBranch(pins=(ParametricPin(0, affine(-2, 0)),))),),
+    )
+    certificate = RegionalCertificate(ParameterRegion(), (affine(0, 0),), ({0: Fraction(1)},), (affine(0, 0),))
+    assert "does not resolve" in " ".join(verify_atlas(family, (certificate,)))
+
+
+def test_unbounded_certificate_requires_feasible_witness():
+    from tensor_engine.parametric import UnboundedCertificate
+
+    family = ParametricFamily(
+        ("x",), ("u",),
+        (ParametricRow({0: Fraction(1)}, affine(-1, 0)),
+         ParametricRow({0: Fraction(-1)}, affine(0, 0))), (), (0,),
+    )
+    certificate = UnboundedCertificate(ParameterRegion(), 0, (Fraction(1),))
+    assert "no feasible regional witness" in " ".join(verify_atlas(family, (certificate,)))
 
 
 def test_regional_guards_omit_constants_and_reduce_primitive_normals():

@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Regional coupling certificates are conditional on the encoded family
+
+A completed regional atlas now replaces ray fitting when its symbolic map differs from the per-axis product; malformed certificates report verifier problems. Certification covers one encoded fixed-support axis component. Support-changing faces and cross-component composition remain unverified, and exhausted or unrepresentable atlases are labelled sampled-on-budget. The narrow-cone regression changes the synthetic coupled rule that the old `{0,1,2}` adoption grid missed; frontier replicas were not used to establish this result.
+
 ## 2026-10-15 — The exact norm minimum works with piecewise scales
 
 The exact norm minimum encodes a norm's change as min(relative, saturated) with an auxiliary M (M <= each side) and a stability

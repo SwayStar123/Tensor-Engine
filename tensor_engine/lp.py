@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from itertools import combinations, product
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,6 +15,7 @@ import numpy as np
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
 DENOMINATOR = 1000
 TOL = 1e-7
+
 
 @dataclass
 class Certificate:
@@ -111,42 +111,7 @@ def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns
     return solution
 
 
-def _solve_exact_many(equations: list[tuple[dict[int, Fraction], tuple[Fraction, ...]]],
-                      unknowns: list[int]) -> list[dict[int, Fraction]] | None:
-    """Solve one exact coefficient matrix for several right-hand sides."""
-    width = len(equations[0][1]) if equations else 0
-    column = {unknown: i for i, unknown in enumerate(unknowns)}
-    matrix = [[Fraction(0)] * (len(unknowns) + width) for _ in equations]
-    for row, (form, right) in enumerate(equations):
-        for unknown, coefficient in form.items():
-            matrix[row][column[unknown]] += coefficient
-        matrix[row][-width:] = right
-    pivots = []
-    pivot_row = 0
-    for col in range(len(unknowns)):
-        pivot = next((row for row in range(pivot_row, len(matrix)) if matrix[row][col]), None)
-        if pivot is None:
-            continue
-        matrix[pivot_row], matrix[pivot] = matrix[pivot], matrix[pivot_row]
-        scale = matrix[pivot_row][col]
-        matrix[pivot_row] = [value / scale for value in matrix[pivot_row]]
-        for row in range(len(matrix)):
-            if row != pivot_row and matrix[row][col]:
-                scale = matrix[row][col]
-                matrix[row] = [left - scale * right
-                               for left, right in zip(matrix[row], matrix[pivot_row])]
-        pivots.append(col)
-        pivot_row += 1
-    if any(any(values[-width:]) and not any(values[:-width]) for values in matrix):
-        return None
-    solutions = [{unknown: Fraction(0) for unknown in unknowns} for _ in range(width)]
-    for row, col in enumerate(pivots):
-        for coordinate in range(width):
-            solutions[coordinate][unknowns[col]] = matrix[row][-width + coordinate]
-    return solutions
-
-
-def _combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
+def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
     result: dict[int, Fraction] = {}
     for r, multiplier in dual.items():
         for i, coefficient in rows[r][0].items():
@@ -161,7 +126,7 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
             for r, value in enumerate(multipliers) if value > TOL}
 
     def residual(candidate):
-        combined = _combination(rows, candidate)
+        combined = combination(rows, candidate)
         combined[target] = combined.get(target, Fraction(0)) - 1
         return {i: value for i, value in combined.items() if i not in fixed and value}
 
@@ -253,7 +218,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     if certificate.pin_values != expected_pins:
         problems.append("certificate pin values differ from the solve request")
     if certificate.infeasible:
-        combined = _combination(certificate.rows, certificate.infeasible)
+        combined = combination(certificate.rows, certificate.infeasible)
         if any(value < 0 for value in certificate.infeasible.values()):
             problems.append("infeasibility witness has a negative multiplier")
         if any(value for i, value in combined.items() if i not in expected_pins):
@@ -278,7 +243,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
         name = certificate.names[target]
         if any(value < 0 for value in dual.values()):
             problems.append(f"stage {name}: negative dual multiplier")
-        combined = _combination(certificate.rows, dual)
+        combined = combination(certificate.rows, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
         residual = {i: value for i, value in combined.items() if i not in fixed and value}
         if residual:

@@ -1,36 +1,6 @@
-- **P0.10.1 parametric coupling (2026-10-15).** Coupled rules now use exact regional atlases within a deterministic regional-solve budget, with sampled fallback only on budget exhaustion.
-
 # Done
 
-- **P0.10.1 sparse regional factorisation (2026-10-15).** One sparsity-ordered exact echelon factorisation now both
-  selects independent tight rows and reconstructs every affine right-hand side; full-map certificates remain in use.
-
-- **P0.10.1 parametric query reuse (2026-10-15).** One exploration caches exact-content feasibility and implication
-  queries, and reconstructs all affine right-hand sides with one rational elimination. DeepSeek integration remains
-  blocked.
-- **P0.10.1 lazy piecewise bounds (2026-10-15).** Parametric exploration linearises each `Envelope` only at an
-  uncovered point and guards that active piece, instead of constructing the global arrangement of every piece pair.
-  The verifier independently checks those guards; DeepSeek integration remains open.
-
-- **P0.10.1 regional reconstruction scaling (2026-10-15).** Exact incremental row-basis selection replaces a combinatorial tight-row search,
-  and affine right-hand sides are solved once per coordinate rather than once per variable. The Adam-with-positions
-  transformer family now reaches a verified five-region atlas; engine integration remains open.
-
-- **P0.10.1 parametric coverage scaling, partial (2026-10-15).** Regional guards contain only primitive
-  parameter-dependent slacks, exact LP implication stops covered or empty split paths, and disjunction exploration
-  certifies feasible regional relaxation maps before recursively branching. Engine integration remains open.
-
-- **P0.10.1 branch-comparison refinement (2026-10-15).** Branch-union atlases split on regional feasibility guards
-  and lexicographic differences, not on absolute objective maps, which cannot change the winning branch alone.
-
-- **P0.10.1 piecewise parametric bounds (2026-10-15).** Exploration refines the rate cone by the actual pieces of
-  `Envelope` rows and pins before producing and checking linear regional certificates.
-
-- **P0.10.1 optimal-region exploration (2026-10-15).** Exact basis maps are discovered from uncovered sign strata; a three-way split tree proves orthant coverage and row feasibility is checked semantically.
-
-- **P0.10.1 regional-certificate foundation (2026-10-15).** Parametric LP rows and pins now have an exact rational
-  regional primal/dual verifier, with exact orthant coverage checking for supplied regions. Exploration and integration
-  with coupled rules remain open.
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
 
 - **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
   returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
@@ -705,9 +675,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     `primitives/residual.py`).
 
 ## The lr-free recipe and validation
-
-- **P0.10.1 exact parametric LP, Stages A and B (partial)** (2026-10-15): certificate-driven orthant exploration now verifies optimal, infeasible, unbounded, and disjunctive branch leaves with a split-tree coverage proof; piecewise right-hand sides remain open.
-
 
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows

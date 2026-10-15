@@ -531,7 +531,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
-       Joint rules are certified by exact regional atlases within a deterministic work budget; budget exhaustion keeps the certificate-checked sampled rule. Open: DeepSeek-scale exploration and Lean regional coverage.
+       Joint rules use verified regional atlases for encoded fixed-support component families; other cases retain a certificate-checked sampled-on-budget rule. Open: support-stratified pinning, cross-component composition, DeepSeek-scale exploration, and Lean regional coverage.
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not
@@ -542,8 +542,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
        path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
-       n = L) instead. (g) Runtime: `tests/test_frontier_replicas.py` takes longer than master's (the PR has the
-       numbers); most of it is the sampled `_couplings` and the share iteration's evaluations, not the normal form.
+       n = L) instead. (g) Runtime remains open: an interrupted 118.9 s Adam sample put 65.4 s in propagation
+       (61.3 s in sweeps), before the parallel `_couplings` work; exact repeated propagation states and structurally identical envelope
+       comparisons are now reused, but isolated full before/after/master timings are still required.
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain

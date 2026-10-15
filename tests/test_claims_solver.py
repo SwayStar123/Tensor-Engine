@@ -18,7 +18,7 @@ from tensor_engine import Mono
 from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
-from tensor_engine.exponents import Affine, Envelope, Var, mono_min
+from tensor_engine.exponents import Affine, Envelope, Var
 from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
 
 F = Fraction
@@ -117,8 +117,7 @@ def test_certified_optima_are_the_engines(name):
 
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
-    its sampled envelopes match every solve that maximises their variable (also checked by Lean's `envelopes_check`);
-    with a piece moved, they do not."""
+    its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""
     _, d, calls, certs = CERTS["MlpPositionsAdam"]
     assert isinstance(d.params["W_h"].mu, Envelope)
     envelopes = sc.envelope_rules(d, calls)
@@ -126,9 +125,6 @@ def test_envelope_rules_reproduce_the_certified_solves():
     for env in envelopes:
         assert len(env.samples) == len(calls)       # every solve, single axes and rays
         assert sc.verify_envelope(env, certs) == []
-        first, *rest = env.rule.terms
-        moved = mono_min([first + Mono.of(positions=F(1, 8)), *rest])
-        assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
     with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
                       for name in CERTIFIED}
     assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()

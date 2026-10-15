@@ -64,9 +64,11 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     d = hdit_half_derivation
     r = parameterize(d, ADAM)
     assert d.issues == []
-    # min over the two stacks, not the (conservative) product of both depths; sampled, not exact
+    # min over the two stacks, not the conservative product of both depths
     lr = r["time_in"].lr
     assert isinstance(lr, Envelope) and "mu[time_in]" in d.coupled
+    assert (d.coupled["mu[time_in]"].startswith("certified for fixed-support component")
+            or "sampled-on-budget" in d.coupled["mu[time_in]"])
     for outer, mid in ((16, 4), (4, 16), (9, 9)):
         expected = max(outer, mid) ** -0.5          # the deeper stack binds
         assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12

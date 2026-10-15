@@ -19,7 +19,8 @@ def mlp_with_positions() -> Graph:
 def test_engine_derives_adam_coherence_law():
     d = derive_for(mlp_with_positions(), ADAM)
     lr = parameterize(d, ADAM)["W_h"].lr
-    assert isinstance(lr, Envelope) and d.coupled["mu[W_h]"].startswith("certified on the cone")
+    assert (isinstance(lr, Envelope)
+            and d.coupled["mu[W_h]"].startswith("certified for fixed-support component"))
     for n, p_eff in ((64, 16), (64, 4096), (1024, 16), (1024, 4096), (8192, 256)):
         expected = min(n ** -0.5, math.sqrt(p_eff) / n)
         assert abs(lr.value({"width": n, "positions": p_eff}) - expected) < 1e-12 * expected

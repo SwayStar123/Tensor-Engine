@@ -192,7 +192,7 @@ class Envelope:
         return _violation(self.groups, _groups(other)) is None
 
     def __eq__(self, other) -> bool:
-        return isinstance(other, Envelope) and self.le(other) and other.le(self)
+        return isinstance(other, Envelope) and (self.groups == other.groups or self.le(other) and other.le(self))
 
     def __hash__(self) -> int:
         # the nonzero values on the coordinate rays: a zero one's axis can be absent from an equal envelope
@@ -255,6 +255,7 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 
 def _key(m: Mono):
     return m.powers
+
 
 
 # Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
