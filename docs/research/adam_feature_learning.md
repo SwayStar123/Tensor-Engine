@@ -25,3 +25,37 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
   gradient $s$; with $K_t(s,r)=\mathbb E\langle v_{t,s},v_{t,r}\rangle$, $\mathbb E\|\Delta\Psi_t\|^2=\alpha_t^\top K_t\alpha_t$, nonzero iff
   $\alpha_t\notin\ker K_t$. For minibatches and deeper layers the coordinate sum is taken before squaring; uniform
   constants are not implied by Gaussian init.
+
+## Transformer coefficients and the every-step floor (external, gpt-pro 2026-10-15, unverified)
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qB_transformer_coefficients.txt`).
+
+**Proved (source's statements).**
+- **Smooth readout bracket.** $f=F'$ with $F$ = SiLU or exact GELU: $f(-x)=1-f(x)$, global $-\tfrac16\le f\le\tfrac76$. For any
+  conditionally symmetric $Y_s$, $H(s)=\mathbb E[f(s+Y_s)\mid s]$ lies in $[\tfrac5{12},\tfrac76]$ for $s>0$. Pairing $s$ with $-s$
+  gives $\mathbb E[f(S)f(S+Y_S)]\ge\tfrac1{16}$ for SGD ($Y=-cf(s)U$) and Adam ($Y=-cf(s)U/(|f(s)U|+\epsilon)$) at every
+  $c>0$, $\epsilon\ge0$ (SGD alone $\ge\tfrac1{12}$); both tend to $\tfrac14$ as $c\to\infty$. Hypotheses: $S$ symmetric,
+  $Y_S$ conditionally symmetric given $S$ (the todo's "all base lr" target; not checked here).
+- **Zero-action and cancellation examples (so universal certification is false).** One-key attention rows and
+  constant-contrast rows have zero attention gradient ($\ker C(p)=\mathrm{span}\,\mathbf1$). A branch-cancellation example
+  has branch derivatives $-2\mathrm{sech}^21,\mathrm{sech}^21,\mathrm{sech}^21$ summing to 0. Aggregate damped-Adam pairing can vanish; RMS-norm
+  radial Jacobian is $\epsilon_N/r^3$ (zero at $\epsilon_N=0$).
+- **Two-step zeros.** Adam, $\ell=\theta^2/2$, $\theta_0=a$, $\eta=(1+\beta_1)(a+\epsilon)$: $\theta_1=-\beta_1a$, $\hat m_2=0$.
+  SGD mean-field two-layer ReLU at $\eta=1/y$, $y=\tfrac34+\tfrac1{2\pi}$: $f_1=y$ exactly and second-step gradients vanish,
+  $E_2=0$ with $E_1>0$.
+- **No uniform temporal floor under Adam.** A Gaussian two-layer example (any $0<\beta_1,\beta_2<1$, $\eta,\epsilon>0$; a
+  hinge-type loss $(r_*-f)_+^2/(2r_*)$ that goes flat after step 1) has $E_t>0$ at every $t$ but
+  $E_t/E_1\le C\beta_1^{2(t-1)}\to0$, $E_t$ the mean-square feature movement. This refines the every-finite-$t$ positivity
+  above: the certified constant decays with $t$.
+
+**Conditional (sufficient conditions, not shown for a transformer).**
+- Restoring a floor: $K_t\succeq k_*E_1I$ gives $E_t\ge k_*\tfrac{1-\beta_1}{1+\beta_1}E_1$; persistent innovation
+  $\mathrm{dist}^2(R_{tt},\mathrm{span}\,R_{t,<t})\ge\nu_*E_1$ gives $E_t\ge(1-\beta_1)^2\nu_*E_1$.
+- **Tested-use coefficients** of attention (hypothesis: the empirical input-coordinate law converges to $N(0,S)$ given
+  limiting globals $H$, with $b$ $H$-measurable): SGD action $\chi_k=(Sb)_k$, Adam action $\chi_k/\sqrt\omega\cdot m(\epsilon/\sqrt\omega)$,
+  $\omega=b^\top Sb$, $m(r)=\mathbb EZ^2/(|Z|+r)\ge 2arphi(2)/(2+r)$. The squared coefficient is positive iff
+  $P(\omega>0,\chi_k\ne0)>0$; event bounds follow. Without that Gaussian hypothesis (fixed-head attention keeps non-Gaussian
+  globals) the conditional laws and margins are open for an arbitrary transformer.
+- Softmax contrast: $|z|\le H$ gives $\|C(p)a\|\ge e^{-2H}v_*/K$. For $S=I$, $\epsilon=0$ the value-gradient coefficient is
+  $\tfrac2\pi p_k^2P_{\rm eff}$, $P_{\rm eff}=1/\sum p^2\in[\max(1,Ke^{-2H}),K]$.
+- Depth rows: with $\kappa\sim L^\zeta$ two-sided, the binding block lr exponent is $b=\alpha-(1+\zeta)/2$; the executed
+  transformer prefix estimate and joint lower margin are unproved.
