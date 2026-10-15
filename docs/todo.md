@@ -627,7 +627,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
-       initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
+       a gain-only GPU transfer sweep.  Cross-entropy initialization is derived; trained weights are conditional on
+       explicit operator-norm and alignment bounds (findings 2026-10-15).
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.

@@ -1,4 +1,7 @@
 # Done
+- **P0.11.3 gain lr theory (2026-10-15).** Cross-entropy's initialized cotangent perturbation is lower order; bounded
+  trained weights retain the constant-lr result under explicit alignment assumptions, checked on the CPU shipped path.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
