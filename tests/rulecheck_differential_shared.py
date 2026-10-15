@@ -1784,8 +1784,9 @@ def _attribute_encoding_witnesses():
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "copies": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
+        "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
     }
-    fields = {"support_over": "routed_output", "over": "over"}
+    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
@@ -1843,6 +1844,8 @@ def _attribute_encoding_witnesses():
                         if attr == "over" and op.kind == "mix":
                             size = op.inputs[1].size - size
                         encoded.append(_o(size))
+                    elif attr == "transform":
+                        encoded.append(str(int(inserts_constant(value))))
                     elif isinstance(value, bool):
                         encoded.append(str(int(value)))
                     elif isinstance(value, Mono):
