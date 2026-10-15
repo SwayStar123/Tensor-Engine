@@ -2326,7 +2326,7 @@ class _Builder:
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
             query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n1, query_axis, key_axis, self.sizes(n1.args[0], positions[0]),
-                                   self.sizes(n1.args[0], positions[-1]))
+                                      self.sizes(n1.args[0], positions[-1]))
             return Value(self.g.softmax(x.tensor, n1.name, mask="none", key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
@@ -2880,7 +2880,8 @@ class _Builder:
                 # query head): copies of the keys, whose gradient sums over them
                 k = self.g.expand(k, q_dims, n.name + "_shared_keys")
             y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
-                                key_count=checked_key_count(n, position_axis(n, a), b.axes[-1], query_sizes, key_sizes))
+                                key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
+                                                            query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":

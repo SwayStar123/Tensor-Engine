@@ -2412,36 +2412,49 @@ def test_causal_attention_rejects_saturated_or_independently_scaled_rows(route, 
               layouts={"query": "BTF", "memory": "BTF"})
 
 
-def test_rectangular_causal_attention_first_step_is_rejected_precisely():
-    from tensor_engine.step_constants import step_constants
+class ProjectedCausal(nn.Module):
+    def __init__(self, width, length):
+        super().__init__()
+        self.width, self.length = width, length
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.head = nn.Linear(width, 5)
+
+    def forward(self, query, memory):
+        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
+        return self.head(attended)
+
+
+def _projected_causal_model(query, key):
+    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys."""
     from tensor_engine.torch_model import GraphModel, Shape
 
-    class Causal(nn.Module):
-        def __init__(self, width, length):
-            super().__init__()
-            self.width, self.length = width, length
-            self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
-            self.head = nn.Linear(width, 5)
+    example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
+                         torch.randn(2, key * m.length, m.width))
+    traced = trace(ProjectedCausal, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
+    return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
-        def forward(self, query, memory):
-            attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
-            return self.head(attended)
 
-    def model_of(query, key):
-        build = lambda width, length: Causal(width, length)  # noqa: E731
-        example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
-                             torch.randn(2, key * m.length, m.width))
-        traced = trace(build, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                       layouts={"query": "BTF", "memory": "BTF"})
-        derivation = derive_for(traced.graph, ADAM)
-        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-        shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
-        return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
+def test_rectangular_causal_attention_first_step_is_rejected_precisely():
+    from tensor_engine.step_constants import step_constants
+
+    model_of = _projected_causal_model
 
     assert step_constants(model_of(3, 3), ADAM, batch=2, seq_len=3).params
     with pytest.raises(NotImplementedError, match=r"first-step constants of rectangular causal attention "
                                                   r"\(keys beyond the queries\) are not derived"):
         step_constants(model_of(3, 5), ADAM, batch=2, seq_len=3)
+
+
+def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
+    def attend_rms(keys):
+        model = _projected_causal_model(3, keys)
+        attend = next(op for op in model.graph.ops if op.kind == "attend")
+        return model.predicted_rms(3, with_rho=True)[attend.output.name]
+    assert attend_rms(5)[0] == pytest.approx(attend_rms(3)[0])
 
 
 class WindowRoute(nn.Module):
@@ -5963,6 +5976,7 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
             for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
 
 
+# unit test only: every traced route gives attention operands an input lineage (parameters cannot be attention operands)
 def test_axes_without_lineage_need_equal_traced_extents():
     from types import SimpleNamespace
 
