@@ -29,6 +29,14 @@ preserve the rank of a batch gradient.  A trained-weight result therefore needs 
 weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
 $R_{ij}=\Theta(n^{-1/2})$ cases remain open.
 
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+Depth tying supplies corresponding syntactic use sites, one shared tensor, and one accumulated update; it does not
+make activation values or downstream Jacobian transport identical across depth. A formal nonzero-sum example for the
+executed Muon direction shows that summed-gradient descent can coexist with ascent at one use. Per-use capture remains
+undetermined pending a repeated-block value/Jacobian transport lemma implying a cone, bounded variation, or a Holder
+depth field at the engine-derived residual exponent.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

@@ -624,8 +624,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
-       the executed ops; (g) depth-tied parameters are reported undetermined because descent for
-       their summed gradient does not establish per-layer descent; derive a shared-parameter condition; (h) model the
+       the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
+       transport: derive whether the executed repeated-block dynamics at the derived alpha imply a depth-uniform
+       cone, bounded variation, or Holder field for the use-site gradients; until that missing transport lemma,
+       per-use capture is undetermined; (h) model the
        learned-step scale and branch-minus-stream difference before assigning a capture law to a normalised residual.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
