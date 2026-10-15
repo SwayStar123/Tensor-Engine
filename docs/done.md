@@ -1,5 +1,4 @@
 # Done
-
 - **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
   disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
   diagnostics, not solver inputs. Exact and sampled components compose per variable; sampled diagnostics distinguish
@@ -29,6 +28,18 @@
 - **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
   algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
   discovery remains open in `todo.md` P0.10.1.
+
+- **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
+  sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
+  hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
+  verification of the proved bound.
+
+- **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
+  packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
+  values and gradients are checked at both widths.
+
+- **P0.10.3 eval BatchNorm (2026-10-15).** BatchNorm1d/2d running statistics execute from each concrete stack
+  member's registered buffers across changed widths and runtime position extents; differing fixed eps literals reject.
 
 - **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
   with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,

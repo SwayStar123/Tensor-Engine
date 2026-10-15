@@ -35,7 +35,8 @@ uses), and every block's parameters map to the representative block's rules.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
 norm whose statistics are per channel over batch x positions (same scale rules as a feature norm; in eval mode
-with running statistics it is a fixed per-channel affine map and rejects); pools and position means require a
+with running statistics it executes a fixed per-channel affine map from the concrete buffers); pools and position
+means require a
 pooled count that does not change between builds; a parameter used directly as an activation (a position table,
 a CLS token) is an embedding of the ids indexing it. A parameter with requires_grad=False is frozen
 (`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing and is left out of the graph.
@@ -559,6 +560,23 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
     return parameters
 
 
+def _load_check_buffers(traced: Traced, model: nn.Module, engine,
+                        members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+    buffers = dict(model.named_buffers(remove_duplicate=False))
+    with torch.no_grad():
+        for (graph_name, layer), storage in engine._fixed_buffer_names.items():
+            candidates = [name for name in buffers if traced.engine_name(name) == graph_name
+                          and _stack_layer(traced, name, members) == layer]
+            if not candidates:
+                raise FrontendError(f"graph check: no module buffer maps to {graph_name!r} at layer {layer}")
+            values = [buffers[name] for name in candidates]
+            if any(value.shape != values[0].shape or not torch.equal(value, values[0]) for value in values[1:]):
+                raise FrontendError(f"graph check: aliases for buffer {graph_name!r} at layer {layer} "
+                                    "do not hold equal values")
+            value = values[0]
+            setattr(engine, storage, value.detach().clone())
+
+
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
                        gm: fx.GraphModule | None = None):
     from .parameterize import Rule
@@ -573,8 +591,8 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     ratios = ratios or {axis: 1.0 for axis in set(traced.bases) | set(traced.stacks.values())}
     engine = GraphModel(traced.graph, None, rules, Shape(base, ratios, blocks)).double()
     engine.factors = {op.output.name: 1.0 for op in traced.graph.free_scales}
-
     members = _concrete_stack_members(traced, gm) if gm is not None and traced.stacks else None
+    _load_check_buffers(traced, model, engine, members)
     return engine, _load_check_parameters(traced, model, engine, members)
 
 
@@ -1131,8 +1149,10 @@ def _block_graph(module: nn.Module) -> tuple:
                 gm.get_buffer(target))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
+            buffers = tuple((name, tuple(value.shape), str(value.dtype))
+                            for name, value in child.named_buffers())
             target = (target, type(child), encode({key: value for key, value in vars(child).items()
-                                          if not key.startswith("_")}), encode(dict(child.named_buffers())),
+                                          if not key.startswith("_")}), buffers,
                       tuple((name, bindings[f"{node.target}.{name}"], tuple(parameter.shape), parameter.stride(), str(parameter.dtype),
                              parameter.requires_grad) for name, parameter in child.named_parameters(remove_duplicate=False)))
         result.append((node.op, target, encode(node.args), encode(node.kwargs)))
@@ -1727,10 +1747,7 @@ class _Builder:
                                     for m in self.modules}
                 if len(batch_statistics) != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
-                if not batch_statistics.pop():
-                    raise FrontendError(f"{path}: {type(mod).__name__} in eval mode applies its running statistics, "
-                                        "a fixed per-channel affine map the frontend does not represent; trace the "
-                                        "model in training mode")
+                uses_batch_statistics = batch_statistics.pop()
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
@@ -1744,6 +1761,20 @@ class _Builder:
                     raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
                 over = self.feat_dims(x.axes)[-count:]
                 affine = mod.elementwise_affine
+            if batch_norm and not uses_batch_statistics:
+                epses = [m[path].eps for m in self.modules]
+                if any(value != epses[0] for value in epses[1:]):
+                    raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
+                rank = len(x.physical_axes or x.storage_axes)
+                mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
+                shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
+                shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
+                                              physical_rank=rank, buffer_negate=True)
+                scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
+                scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
+                                             physical_rank=rank, buffer_rsqrt_shift=epses[0])
+                x = replace(x, tensor=scaled)
+
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
@@ -1752,9 +1783,12 @@ class _Builder:
             default_eps = eps is None
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
-            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                            gain_dims=over if affine else None, stats=stats,
-                            kind=kind, eps=eps, default_eps=default_eps)
+            if batch_norm and not uses_batch_statistics:
+                y = self.g.gain(x.tensor, n.name + "_gain", over, param_name=name) if affine else x.tensor
+            else:
+                y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
+                                gain_dims=over if affine else None, stats=stats,
+                                kind=kind, eps=eps, default_eps=default_eps)
             if affine:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
@@ -1818,8 +1852,6 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.in_proj_weight is None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate kdim/vdim projections are unsupported")
         if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
         inputs = [self.val(node) for node in n.args[:3]]
@@ -1834,22 +1866,32 @@ class _Builder:
                       for value, label in zip(inputs, "qkv")]
         x, key, value = inputs
         model_dim = x.axes[-1].dim
-        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
-            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
+        separate = mod.in_proj_weight is None
+        if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
+            raise FrontendError(f"{n.target}: packed MultiheadAttention requires equal query/key/value feature sizes")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, (source, label) in enumerate(zip(inputs, "qkv")):
-            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+        projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
+                              (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
+        for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
+            output_dim = packed if not separate else model_dim
+            weight_name = (f"{n.target}.in_proj_weight" if not separate else
+                           f"{n.target}.{label}_proj_weight")
+            y = self.param_linear(source.tensor, output_dim, weight_name, weight,
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
             if mod.in_proj_bias is not None:
                 bias_name = f"{n.target}.in_proj_bias"
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
-                                    param_name=bias_name)
-            part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+                                    param_name=bias_name,
+                                    param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
+                                    param_dims=(packed,) if separate else None)
+            part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
+                                 {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+                    if not separate else y)
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
