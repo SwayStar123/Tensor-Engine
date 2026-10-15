@@ -1,0 +1,68 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt A (the complete depth theory for
+ordinary training). Unverified. T < inf fixed; constants depend on T, data, optimizer constants, stated regularity.
+
+MAIN. The requested package is false as stated. With a fixed squared-error terminal loss, zero-initialised residual output
+projections give kappa = Theta(L) after ONE correctly scaled SGD step at alpha = 1/2; the stream stays stable and the
+propagated terms are Theta(1/L), not Theta(L^-1/2). Width-first and on L ~ n (explicit probability bound).
+
+1. THEOREM 1. c = L^-alpha, r_L = L^(alpha-1), alpha in [1/2, 1], a, b, d > 0, nu in (0, 1]. One example (input 1, label 1),
+h_0 = e, h_{l+1} = h_l + c B_l ReLU(A_l N_nu(h_l)), f = v^T h_L / n, N_nu(x) = x/sqrt(nu + ||x||_n^2); e_i, v_i ~ N(0,1),
+A_l ~ N(0, 1/n), B_l = 0; loss (f - 1)^2/2; one SGD step, eta_B = b L^(2 alpha - 1), eta_e = a n, eta_v = d n (A's first
+gradient is zero). Then h_l^1 = e + z_l v exactly (finite width), B_l^1 = (b u r_L / n) v ReLU(A_l N(e))^T, u = 1 - f_0,
+z_0 = a u, z_{l+1} = z_l + (b u / L) K_{n,l}(z_l), P_l = (b u / L) v [K_{n,l}(z_l) - K_{n,l}(0)] (all collinear),
+K_{n,l}(z) = <ReLU(A_l N(e)), ReLU(A_l N(e + z v))>/n -> K_nu(z) = (pi + z - arctan z)/(2 pi sqrt((1+nu)(1+nu+z^2))) for z >= 0,
+strictly decreasing for 0 < nu <= 1. With delta- = K(0) - K(a), delta+ = K(0) - K(a + b K(0)): b delta-/L <= ||P_l|| <= b delta+/L,
+L (delta-/delta+)^2 <= kappa <= L; ||h_l^1||^2 -> 1 + z_l^2 bounded; branch contribution (b/L) K(z_l) v = Theta(1/L).
+Finite width: delta* = K(0) - K(a/2); with prob >= 1 - 10(L+1) exp(-n delta*^2/73728): (delta*^2/4) L <= kappa <= L,
+b delta*/(8L) <= ||P_l|| <= 4b/L, max ||h_l^1|| <= 2(1 + 2(a+b)) (Gram concentration 6 exp(-n rho^2/32), kernel Chernoff
+2 exp(-n r^2/1024), rho = delta*/48, r = delta*/8). Initial-map channel is identically zero; small a, b, d don't repair it.
+
+2. Lower-bound quantifiers. Scales: initialised branch 1, residual contribution L^-alpha, own-map change r_L, its residual
+contribution L^-1; "non-lazy" means a positive limit after dividing by r_L (or order-one aggregate change). Structural zeros:
+zero-init B kills the first updates of A and upstream gains; one-key attention makes Q, K irrelevant; bias-free network at
+x = 0 with phi(0) = 0 has zero gradients. Adam cancellation: w_0 = 0, l = (w + r)^2/2, eta = (1 + b1)(r + eps): g_0 = r,
+w_1 = -(1+b1) r, g_1 = -b1 r, m_2 = 0 although g_1 != 0. SGD L^2 stability needs loss-growth assumptions (l = e^(f^4):
+infinite second moment of the first embedding update).
+
+3. THEOREM 2 (exact forced-response norm). u_{l+1} = A_l u_l + d_l, forcing norm ||u_0||^2 + L sum ||d_l||^2,
+R_L^2 = max_m || Phi_{m,0} Phi_{m,0}^* + (1/L) sum_{j<m} Phi_{m,j+1} Phi_{m,j+1}^* ||_op is the exact smallest constant in
+max_m ||u_m|| <= R_L ||(u_0, d)||; uniform robust stability iff sup_L R_L < inf. Network: u_l = h_l^t - h_l^s,
+d_l = c[F^t(h^s) - F^s(h^s)], secant J_l, A_l = I + c J_l (frozen secant recurrence; random propagators need pathwise or joint
+moment bounds). A_l = I + C_l/L, ||C_l|| <= K gives R_L <= sqrt2 e^K: coherent small channels are allowed. Certify (17),
+not incoherence of P_l.
+
+4. Lemma 3: Adam with zero moments, 0 <= b1 < 1, 0 < b2 < 1, eps > 0: |m_hat/(sqrt v_hat + eps)| <= M_T,
+M_T = max_t (sum_j a_tj^2/b_tj)^(1/2), a_tj = (1-b1) b1^(t-j)/(1-b1^t), b_tj = (1-b2) b2^(t-j)/(1-b2^t) (Cauchy-Schwarz; no
+b1^2 < b2 needed). p x q matrix: ||dW||_{RMS} <= q eta M_T. THEOREM 4: F = B phi(A Gamma N_nu(x)), phi(0) = 0, rho-Lipschitz,
+||A^0||, ||B^0|| <= K, ||Gamma^0|| <= g0, eta_A, eta_B <= a_W r_L/n, eta_gamma <= a_g r_L; u_W = T a_W M_T, u_g = T a_g M_T,
+F_T = rho (K + u_W)^2 (g0 + u_g), U_T = rho[u_W(2K + u_W)(g0 + u_g) + K^2 u_g]: ||F^t(x)|| <= F_T,
+||F^t(x) - F^0(x)|| <= U_T r_L (residual U_T/L), every x, n, L, t <= T. alpha = 1: sup ||h_l^t|| <= ||h_0^0|| + E_T + F_T,
+pairwise movement <= E_T + 2 F_T. Learned-gain boundedness derived. Square Gaussian: P(max ||A||, ||B|| > 8) <= 4L e^{-3n}.
+SGD / Muon need their own update bounds.
+
+5. THEOREM 5: decomposition h_{l+1}^t - h_{l+1}^0 = (h_l^t - h_l^0) + Q_l^t + a_l^t, Q = c[F^0(h^t) - F^0(h^0)],
+a = c[F^t(h^t) - F^0(h^t)]. If sup E||h^0||^2 <= H^2, ||h_0^t - h_0^0|| <= E, ||a_l^t|| <= U/L, and the prefix bound
+E||sum_{l<m} Q_l^t||^2 <= (C/L) sum E||h_l^t - h_l^0||^2 (36), then sup E||h_m^t - h_m^0||^2 <= 2(E+U)^2 e^{2C}, etc. Missing
+ordinary-training lemma (sufficient for (36)): one nested filtration with proxies xi_l^{s,t}, E[xi | F_l] = 0,
+E||xi||^2 <= V_T d_l^2, E||Y - xi||^2 <= (A_T^2/L + eps_{n,L,T}) d_l^2, Y = F^0(h^t) - F^0(h^s); then constant
+(sqrt V_T + sqrt(A_T^2 + L eps))^2. Leave-one-out per layer is not enough without joint orthogonality. kappa = O(1) for the
+full channel needs a response-energy lower bound (45), which Theorem 1 violates. ReLU: small parameter movement does not
+give small Lip(F^t - F^0) (ReLU(x1 + h x2) - ReLU(x1) has Lip >= 1).
+
+6. Maximal-update certificate: telescope a block's update over physical parameter groups, v_lp exact output change of
+group p; response Gram G_pq = r_L^-2 E<v_lp, v_lq>; block lower bound 0 < m^2 <= 1^T G 1 <= M^2, per-role G_pp >= m_p^2;
+endpoint version uses transported responses Phi_{L,l+1} c v_lp with cross terms. Not implied by lr exponents.
+
+7. Attention head Lipschitz K_h = a_V + R_V |tau| d_h (R_K a_Q + R_Q a_K); K_attn <= a_O Lip(N) (sum_h (d_h/n) K_h^2)^(1/2);
+sequence length S costs sqrt S; QK-norm needs a denominator floor; growing heads conditional on the aggregate. Muon:
+certify the executed Newton-Schulz polynomial p_K, H_U = sum_i p_K(sigma_i/(||M||_F + eps))^2 r_i^T C_in r_i, capture
+0 < k- <= H_U / tr C_in <= k+. Finite width: eps <= E_T/n, L <= rho n gives C_T = (sqrt V_T + sqrt(A_T^2 + rho E_T))^2; or
+lambda_max(G_n) <= C_T + L eps. O(n^-1/2) fluctuations don't imply O(1/n) covariance error.
+
+8. Certificate table: proved / conditional / observed / refuted. Proved here: Theorem 1 (incl. joint ray), Theorem 2,
+Lemma 3 / Theorem 4 (Adam MLP own-change bounds, learned gains, alpha = 1 stability), Theorem 5 reduction. False:
+unconditional per-layer Theta contributions with zero init, unconditional positive feature-update lower bounds,
+kappa = O(1) for the full trained channel at alpha = 1/2. Open: (41)-(42) for ordinary training of nonzero-Gaussian
+multi-matrix MLP / attention with Adam / Muon, uniform O(1/n) finite-width error, universal response margins (refuted in
+the stated class). Target: graph-derived own-update bounds + certified robust propagation + separate nondegeneracy
+certificates + quantitative finite-width control.
