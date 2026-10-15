@@ -429,6 +429,8 @@ def _op_fields(op) -> dict:
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
+    f["defect_tracks_composition"] = "1" if op.kind == "hyper_residual" and \
+        at.get("defect_tracks_composition") else "0"
     f["mixing_deviation"] = "1" if op.kind == "hyper_residual" and at.get("mixing_deviation") else "0"
     f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
@@ -1284,8 +1286,7 @@ def _hyper_residual_queries() -> dict:
         for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
             for channel in ("shared", "deviation"):
                 queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
-                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8)),
-                                             expected_error=eps > 0 and channel == "deviation"))
+                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
             queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
         for scale in ("init", "training"):
             queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
@@ -1712,7 +1713,7 @@ def _attribute_encoding_witnesses():
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "eps": (0.0, 1e-6),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "mixing_deviation": (False, True),
+        "mixing_deviation": (False, True), "defect_tracks_composition": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}

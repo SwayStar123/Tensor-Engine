@@ -3,7 +3,8 @@
   the generated claim's bounded-logit entry interval uniformly over every executed iteration count.
 
 - **Executed positive-epsilon Sinkhorn (2026-10-15).** Under bounded logits and `4 exp(8 H) eps <= 1`, its entries
-  stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth.
+  stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth. The
+  differential Lean rule model now carries that forward rule and the composed-depth column defect into hyper-residual.
 
 - **Numeric primitive constants (2026-10-15).** Derived op-constant scales are recorded, exported, executed by
   `GraphModel`, and reported by code generation; Sinkhorn epsilon registers inverse composed-depth transfer, conditional

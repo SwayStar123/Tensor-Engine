@@ -94,6 +94,7 @@ structure OpInfo where
   streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
   defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
+  defectTracksComposition : Bool := false -- hyper_residual: the defect is inverse in the composed depth
   mixingDeviation : Bool := false    -- hyper_residual: a quantitative entry floor controls copy deviation
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
@@ -481,8 +482,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "sinkhorn" then
     bounded x
-    if op.positiveEps then
-      throw "ValueError positive-epsilon Sinkhorn has no proved axis-uniform entry bound"
     return ← SINKHORN_ENTRIES.exponent [("size", ← need op.rows "attrs[rows].size")]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
@@ -505,7 +504,8 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let branch ← nth xs 3 "branch"
     let factor ← ctxFactor ctx
     let depth ← need op.depth "attrs[depth]"
-    if let some defect := op.defect then
+    let defect := if op.defectTracksComposition then some depth.neg else op.defect
+    if let some defect := defect then
       if !(defect.add depth).le Exp.one then
         throw "ValueError column sums fall short; depth transfer is undetermined"
     let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
@@ -522,7 +522,8 @@ def hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp
   let mut out := []
   for dev in deviations do
     out := out ++ (← FIXED_SUM_ANNIHILATION.exponent [("change", dm), ("deviation", dev)])
-  if let some e := op.defect then
+  let defect := if op.defectTracksComposition then op.depth.map Exp.neg else op.defect
+  if let some e := defect then
     for mean in means do
       out := out ++ (← HYPER_STREAM_DEVIATION.exponent [("eps", e), ("change", dm), ("mean", mean)])
   return out.map (·.add sources)
