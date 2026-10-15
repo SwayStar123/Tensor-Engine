@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Attention key coefficients require source extents
+
+For cross-attention, the query length does not determine the finite key count. The attention ops (contract, softmax,
+attend) of a traced module, `F.scaled_dot_product_attention` or matmul-written attention record the key axis's
+input-extent expression when it differs from the query's; appended learned and zero positions add one key each. The trace
+stores its example inputs' position counts (`Graph.position_extents`), which the coefficient rules read. Only the attention
+ops are covered: the k/v projections' use counts still assume `seq_len` positions, so first-step constants of unequal-length
+cross-attention raise, and appended positions are rejected there (a position selection).
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

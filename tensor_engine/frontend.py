@@ -113,6 +113,30 @@ class Axis:
     source_extent: tuple | None = field(default=None, compare=False)
 
 
+def position_axis(value: "Value") -> Axis:
+    """The innermost position axis of a value (an extent-free one when it has none)."""
+    return next((axis for axis in reversed(value.axes) if axis.role == "pos"), Axis("pos"))
+
+
+def canonical_extent(extent):
+    """An extent expression with the operands of sums and products in a fixed order."""
+    if not isinstance(extent, tuple) or extent[0] == "input":
+        return extent
+    kind, *operands = extent
+    operands = [canonical_extent(operand) for operand in operands]
+    return (kind, *(sorted(operands, key=repr) if kind in ("add", "mul") else operands))
+
+
+def finite_key_count(query_axis: Axis, key_axis: Axis):
+    """The key positions' count expression when their extent differs from the queries' (cross-attention, appended
+    positions), else None: the keys are the queries' positions."""
+    if key_axis.runtime_position is None and query_axis.runtime_position is not None:
+        raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
+                            "is not represented")
+    key = canonical_extent(key_axis.runtime_position)
+    return None if key == canonical_extent(query_axis.runtime_position) else key
+
+
 @dataclass
 class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
@@ -1240,10 +1264,14 @@ class _Builder:
             return shaped.axes[axis % len(shaped.axes)].runtime_position
         return None
 
-    def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor) -> list[Axis]:
-        """Make extents represented by an encoded input read that Graph input's physical axes."""
+    def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
+        """Make extents represented by an encoded input (the FX node ``source``) read that Graph input's physical
+        axes."""
         replacements = {axis.runtime_position: ("input", graph_input.name, k)
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
+        for k, axis in enumerate(axes):
+            if axis.runtime_position is not None:
+                self.g.position_extents[(graph_input.name, k)] = self.sizes(source, k)[0]
 
         def rewrite(value):
             if value in replacements:
@@ -1621,6 +1649,8 @@ class _Builder:
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
+            if dynamic is not None:
+                self.g.position_extents[(n.name, k)] = self.sizes(n, k)[0]
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -1660,7 +1690,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
-            axes = self.rebase_position_lineage(x.axes, ids)
+            axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
             if x.axes[-1].role == "pos":
@@ -1813,16 +1843,19 @@ class _Builder:
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
     def attention(self, n, q, k, v, over, axes, scales, *, causal, dropout, training, prefix,
-                  output_name, attention_layout):
-        """Compose attention once for module and functional frontends."""
-        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales))
+                  output_name, attention_layout, query_axis, key_axis):
+        """Compose attention once for module and functional frontends. A key position extent that differs from
+        the query's (cross-attention) is the finite key count."""
+        count = finite_key_count(query_axis, key_axis)
+        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales),
+                                 key_count=count)
         scores.producer.attrs["base_factor"] = float(scales[0])
-        probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none")
+        probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none", key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes), probs
+        return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -1835,7 +1868,8 @@ class _Builder:
         need_weights = bool(option("need_weights", 4, True))
         average_weights = bool(option("average_attn_weights", 6, True))
         if need_weights and average_weights:
-            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
+                                "feature-reduction output rule")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
@@ -1852,8 +1886,11 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
-            raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
+            if (mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn):
+                raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask with appended key/value positions "
+                                    "requires rectangular mask semantics")
+        if (mod.bias_k is None) != (mod.bias_v is None):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
         inputs = [self.val(node) for node in n.args[:3]]
         trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
@@ -1872,7 +1909,7 @@ class _Builder:
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
-        pieces = []
+        projected = []
         projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
                               (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
         for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
@@ -1892,14 +1929,43 @@ class _Builder:
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
-            pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
-        q, k, v = pieces
+            projected.append(part)
+        q, k, v = [self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads")
+                   for part, label in zip(projected, "qkv")]
+
+        key_axis = key.axes[1]
+
+        def append_position(source, flat, axis, label, parameter=None):
+            token = self.g.slice(flat, (model_dim,), f"{n.name}_{label}_token_source",
+                                 position_index=(1, slice(0, 1)))
+            token = self.g.zero(token, f"{n.name}_{label}_zero")
+            if parameter is not None:
+                parameter_name = f"{n.target}.bias_{label}"
+                self.record_param(parameter_name, parameter)
+                self.traced.parameter_layouts[parameter_name] = "broadcast"
+                token = self.g.bias(token, parameter_name, dims=(model_dim,), zero_init=self.is_zero(parameter_name))
+                batch_counts = tuple(self.shapes(node)[0][0 if mod.batch_first else 1] for node in n.args[:1])
+                token.producer.attrs["uses"] = self.factor(*batch_counts)
+            token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
+            extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
+            extent = ("add", extent, 1)
+            output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
+                                   along="positions", source_extent=extent)
+            return output, replace(axis, runtime_position=extent, source_extent=extent)
+
+        if mod.bias_k is not None:
+            k, key_axis = append_position(k, projected[1], key_axis, "k", mod.bias_k)
+            v, _ = append_position(v, projected[2], key.axes[1], "v", mod.bias_v)
+        if mod.add_zero_attn:
+            previous = key_axis
+            k, key_axis = append_position(k, projected[1], previous, "k_zero")
+            v, _ = append_position(v, projected[2], previous, "v_zero")
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
             causal=causal, dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
-            output_name=n.name + "_attended", attention_layout=True)
+            output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
@@ -1914,7 +1980,7 @@ class _Builder:
         if need_weights:
             weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
             weights = Value(weights_tensor,
-                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key_axis],
                             physical_axes=["batch", "feat", "pos", "pos"])
         return (result, weights)
 
@@ -2091,7 +2157,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
-            axes = self.rebase_position_lineage(ids.axes, encoded)
+            axes = self.rebase_position_lineage(ids.axes, encoded, n1.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if t is F.linear:
             x, weight = args[:2]
@@ -2155,7 +2221,9 @@ class _Builder:
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none"), x.axes)
+            query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none",
+                                        key_count=finite_key_count(query_axis, key_axis)), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -2705,7 +2773,8 @@ class _Builder:
                 # keys broadcast over q's leading features (multi-query attention: one key head shared by every
                 # query head): copies of the keys, whose gradient sums over them
                 k = self.g.expand(k, q_dims, n.name + "_shared_keys")
-            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name)
+            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
+                                key_count=finite_key_count(position_axis(a), b.axes[-1]))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
@@ -2724,11 +2793,14 @@ class _Builder:
             v = self.canonical_operand(
                 n, b, "_value_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
             p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
+            query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
+            count = finite_key_count(query_axis, key_axis)
             if v_dims[:len(p_dims)] != p_dims:
                 # values broadcast over the weights' features (multi-query attention: one value head shared)
                 values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
-                return Value(self.g.attend(probs.tensor, values, n.name), probs.axes[:-1] + [v.axes[-1]])
-            return Value(self.g.attend(probs.tensor, v.tensor, n.name), v.axes)
+                return Value(self.g.attend(probs.tensor, values, n.name, key_count=count),
+                             probs.axes[:-1] + [v.axes[-1]])
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count), v.axes)
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
@@ -2750,7 +2822,8 @@ class _Builder:
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
                                      causal=bool(arg("is_causal", 5, False)), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
-                                     attention_layout=False)
+                                     attention_layout=False, query_axis=position_axis(q),
+                                     key_axis=position_axis(k))
         return attended
 
     def reshape(self, n, x: Value) -> Value:
