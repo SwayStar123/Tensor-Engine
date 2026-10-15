@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 eval BatchNorm (2026-10-15).** BatchNorm1d/2d running statistics execute from each concrete stack
+  member's registered buffers across changed widths and runtime position extents; differing fixed eps literals reject.
+
 - **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
   with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,
   normalised residual writes are unknown, and executed rule-A/descent bounds are formalized.
