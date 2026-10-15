@@ -1831,7 +1831,7 @@ class _Builder:
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
         """Classify a fixed attention mask by its executed values in every build; causal needs queries <= keys."""
         if is_causal:
-            self.require_square_causal_rows(n, query_sizes, key_sizes)
+            self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
             return "none", None
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
@@ -1882,16 +1882,16 @@ class _Builder:
         if len(set(modes)) != 1:
             raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
         if modes[0] == "causal":
-            self.require_square_causal_rows(n, query_sizes, key_sizes)
+            self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
             return modes[0], None
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
-    def require_square_causal_rows(self, n, query_sizes, key_sizes):
+    def require_supported_causal_rows(self, n, query_sizes, key_sizes):
         """Causal rows t see t + 1 keys only when no query passes the last key and both lengths share one law."""
         if self.factor(*query_sizes) != self.factor(*key_sizes) or any(q > k for q, k in zip(query_sizes, key_sizes)):
             raise FrontendError(f"{n.name}: causal attention needs queries <= keys under one shared scaling law "
-                                "(rectangular causal visible counts are not represented)")
+                                "(queries past the last key and independently scaled query/key lengths are not represented)")
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
