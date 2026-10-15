@@ -221,6 +221,7 @@ ATTEND_CLAIMS_REAL = Claim(
 """,
 )
 
+
 RESIDUAL_DEPTH_SUMS = Claim(
     name="residual_depth_sums",
     used_by=("rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated "

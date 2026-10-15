@@ -44,6 +44,7 @@ theorem attend_spread_product_identity_holds : attend_spread_product_identity :=
 theorem attend_claims_real_identity_holds : attend_claims_real_identity :=
   fun R => R.claims
 
+
 theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
   intro Ω _ _ n M y hy
   refine ⟨Rules.Bundles.ms_sum_integral y hy, fun ω => Rules.Bundles.ms_sum_le (fun m i => y m i ω),
