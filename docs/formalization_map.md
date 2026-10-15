@@ -193,7 +193,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - conditionally Gaussian update coherence — conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law: `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`, `calculus.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`
 - damping_above_roundoff — conditional modelling assumption — floating-point roundoff and damping are executor choices: `calculus.DAMPING_ABOVE_ROUNDOFF`
 - depth coherence policy — conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split: `assumptions.DEPTH_COHERENCE`, `nondegeneracy.DEPTH_COHERENCE`, `primitives.depth_push.DEPTH_COHERENCE`, `primitives.hyper_residual.DEPTH_COHERENCE`, `primitives.residual.DEPTH_COHERENCE`
-- depth cone — conditional modelling assumption — depth-uniform residual support, conditioning and transport of the first-update tangents are not derived; momentum can cancel the cone: `capture.DEPTH_CONE`
+- depth residual-support share — conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived: `capture.DEPTH_RESIDUAL_SHARE`
+- depth cone geometry — conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived: `capture.DEPTH_CONE_GEOMETRY`
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights: `capture.DICTIONARY_GAP`
 - diffuse input law — conditional modelling assumption — the population input covariance off its structural frames need not be spread: `capture.DIFFUSE_LAW`
 - distinct streams — conditional modelling assumption — stream correlations depend on the data and trained weights: `primitives.hyper_residual.DISTINCT_STREAMS`, `primitives.hyper_residual.HyperResidual.assumes`
@@ -207,7 +208,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent: `primitives.contract.Contract.assumes`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws: `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
-- joint mean-gradient witness — conditional modelling assumption — the backward signal can cancel along the input's shared mean: `capture.MEAN_GRADIENT_WITNESS`
+- gradient mean share — conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent: `capture.GRADIENT_MEAN_SHARE`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
 - linearised logarithmic onset — conditional modelling approximation — the near-saddle growth factor and linear regime are not derived: `onset.LOGARITHMIC_ONSET`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
