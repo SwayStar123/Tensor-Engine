@@ -19,6 +19,12 @@ def read_fans(op) -> tuple:
     nonzero term its sum has: a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP), so the rules
     read the layer as a sum over fan-in 1 of an O(1) input, whether or not the one-hot dim grows."""
     fi, fo = Graph.fans(op)
+    input_kernel = op.attrs.get("effective_input_kernel")
+    if input_kernel is not None:
+        fi = fi - op.attrs["kernel"].size + input_kernel.size
+    output_kernel = op.attrs.get("effective_output_kernel")
+    if output_kernel is not None:
+        fo += output_kernel.size
     return (fi * LINEAR_LOOKUP.value("fan_in") if _selects(op) else fi), fo
 
 
@@ -26,6 +32,12 @@ def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
+
+
+def effective_summed_side(op) -> tuple:
+    dims = summed_side(op)
+    input_kernel = op.attrs.get("effective_input_kernel")
+    return dims[:-1] + (input_kernel,) if input_kernel is not None else dims
 
 
 class Linear(Primitive):
@@ -242,7 +254,7 @@ class Linear(Primitive):
 
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
+        fan_in = ctx.numel(effective_summed_side(op))
         return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def base_gain(self, op, ctx):
@@ -250,7 +262,7 @@ class Linear(Primitive):
         select one column)."""
         if _selects(op):
             return 1.0
-        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
+        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in effective_summed_side(op)))
 
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------

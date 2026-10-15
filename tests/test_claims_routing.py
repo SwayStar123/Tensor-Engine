@@ -137,6 +137,21 @@ def test_grouped_backward_reads_the_sparse_sum(monkeypatch):
     assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [grown + k + G]
 
 
+def test_grouped_backward_reads_effective_convolution_fans():
+    g = Graph()
+    inp = g.dim("inp", width=1)
+    members = g.dim("members", groups=1)
+    out = g.dim("out", depth=1)
+    op = g.grouped(g.input("x", inp), members, out, "W").producer
+    op.attrs["kernel"] = g.dim("kernel", taps=1)
+    op.attrs["effective_input_kernel"] = g.dim("incoming", incoming=1)
+    op.attrs["effective_output_kernel"] = g.dim("outgoing", outgoing=1)
+    sigma = Mono.of(sigma=1)
+    p = rules.ParamScales(sigma, None, None)
+    expected_fan_out = members.size + out.size + op.attrs["effective_output_kernel"].size
+    assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [sigma + expected_fan_out / 2 + G]
+
+
 def test_a_routed_linear_reads_the_sparse_sum():
     """A linear map whose output dim is routed (the router) sums its sparse gradient over the active members only."""
     g = Graph()
