@@ -3,6 +3,48 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
+
+For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
+are $O_p(n^{-1/2})$.  Conditional on $R$, $\|R^Ta_0\|_2=\Theta_p(n^{-1/2})$ gives the required Gaussian small-ball
+bound for the weight-independent cotangent $a_0$.  Writing the coupled gain cotangent as $q=q_0+e$, the operator
+bounds give $\|e\|_2=O_p(n^{-1})$; thresholding at $n^{-4/3}$ proves an $O_p(n^{-1/3})$ sign-flip fraction, not the
+previously claimed $O_p(n^{-1/2})$.  For Gaussian normalized inputs,
+$\|\hat x\|_\infty=O_p(\sqrt{\log n})$, so bounded $W$ and scaled $R$ operators make the resulting hidden-RMS, logit,
+and loss-linearization errors $O_p(\eta n^{-1/6}\sqrt{\log n})$.  Constant gain lr therefore retains the initialized
+$\Theta(\eta)$ scales under the prior nondegeneracy premise, with actual loss descent only for sufficiently small
+$\eta$.  No non-circular trained-weight conditions are proved: that case and $R_{ij}=\Theta(n^{-1/2})$ remain open;
+three reset-moment Adam steps are finite-width evidence only.
+
+## 2026-10-15 — Cross-entropy and bounded trained weights preserve the constant gain lr conditionally
+
+Let the normalised input have norm $\Theta(\sqrt n)$, $W\in\mathbb R^{n\times n}$ have entries
+$\Theta(n^{-1/2})$, and a fixed-dimensional readout $R$ have entries $\Theta(n^{-1})$.  At initialization the logits
+$s=RWh$ are $O_p(n^{-1/2})$.  For cross-entropy, therefore,
+$a=\operatorname{softmax}(s)-e_y=a_0+\delta$, where $a_0=u-e_y$ is independent of $(W,R)$ and
+$\|\delta\|=O_p(n^{-1/2})$.  The old conditional-Gaussian argument may be applied only to
+$q_0=W^TR^Ta_0$, not to $q=W^TR^Ta$.  Gaussian operator bounds give
+$\|W^TR^T\delta\|_2=O_p(n^{-1})$, a factor $n^{-1/2}$ below $\|q_0\|_2=\Theta_p(n^{-1/2})$.
+Coordinate anti-concentration for $q_0$ then bounds the fraction of Adam signs changed by the perturbation by
+$O_p(n^{-1/2})$ (up to an immaterial logarithm).  Its contribution to the hidden change, logit change, and loss
+linearization is lower order.  Thus the gain step still has hidden RMS $\Theta(\eta)$, logit norm
+$\Theta(\eta)$, and cross-entropy linearization $-\Theta(\eta)$ under the same nondegeneracy premise.  The shipped
+CPU path verifies these width exponents and rejects a width-attenuated gain lr.
+
+If a rule instead initializes $R$ at $\Theta(n^{-1/2})$, its logits and $\delta$ are $\Theta(1)$: there is no
+independent leading cotangent.  The conclusion then needs a joint conditional nondegeneracy/anti-concentration bound
+for $W^TR^T(\operatorname{softmax}(RWh)-e_y)$ given the logit sigma-algebra; bounded operators alone do not imply it.
+
+After training, a deterministic sufficient condition is: $\|W\|_{op}=O(1)$,
+$\sqrt n\|R\|_{op}=O(1)$, the gain gradient has nonvanishing mean-absolute/RMS ratio, and its sign step has
+$\Theta(1)$ non-cancelling alignment with both the hidden cotangent and readout loss direction.  These give the same
+upper bounds and, through the two alignment lower bounds, $\Theta(\eta)$ hidden RMS, logits, and loss linearization.
+The engine's $\Theta(1)$-time update-size rules preserve entrywise scales and predict $\Theta(1)$ activations and
+changes; they do **not** by themselves prove the operator-norm or either alignment bound, which remain explicit extra
+assumptions.  Three shipped Adam steps satisfy the scaled operator and gradient-spread diagnostics over the tested
+widths and retain the predicted exponents.  This finite-width check is evidence for the conditions, not their proof.
+No engine rule changes: constant gain lr is still the conditional maximal-update rule.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

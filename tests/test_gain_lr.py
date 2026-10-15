@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -126,6 +127,94 @@ def _assert_exponent_ci(samples, prediction, tolerance=0.4):
     assert abs(samples.mean() - prediction) + 2.2 * standard_error < tolerance
 
 
+def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
+                        widths=(64, 128, 256, 512)):
+    graph, z_name = _graph()
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    generator = torch.Generator().manual_seed(seed)
+    names = (
+        "logits", "aligned", "orthogonal", "linearization", "loss",
+        "delta_norm", "perturbation_norm", "coupled_flips", "independent_flips",
+    )
+    values = {name: [] for name in names}
+    for width in widths:
+        shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
+        torch.manual_seed(seed * 1009 + width)
+        model = GraphModel(graph, derivation, rules, shape).double()
+        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
+        optimizer = EngineOptimizer(groups)
+        for step_index in range(train_steps):
+            optimizer.zero_grad()
+            x_train = torch.randn(4, 1, width, generator=generator, dtype=torch.double)
+            (logits_train,), _ = model(None, inputs={"x": x_train})
+            targets_train = torch.tensor([(seed + step_index + i) % 4 for i in range(4)])
+            F.cross_entropy(logits_train[:, 0], targets_train).backward()
+            optimizer.step()
+
+        optimizer.zero_grad()
+        x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
+        target = torch.tensor([(seed + 1) % 4])
+        (before,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
+        loss_before = F.cross_entropy(before[:, 0], target)
+        loss_before.backward(retain_graph=True)
+        z = recorded[z_name][0]
+        cotangent = z.grad.detach()
+        gain = model.params["gain__0"]
+        gradient = gain.grad.detach().clone()
+        coupled_q = recorded["gain"][0].grad.detach().clone()
+        probabilities = before.detach().softmax(dim=-1)
+        uniform = torch.full_like(probabilities, 1 / probabilities.shape[-1])
+        delta = probabilities - uniform
+        model.zero_grad()
+        for tensor in recorded["gain"]:
+            tensor.grad = None
+        a0 = uniform.clone()
+        a0[:, 0, target.item()] -= 1
+        before.backward(a0)
+        independent_q = recorded["gain"][0].grad.detach().clone()
+        perturbation = coupled_q - independent_q
+        random_perturbation = perturbation.flatten()[
+            torch.randperm(perturbation.numel(), generator=generator)
+        ].reshape_as(perturbation)
+        coupled_flips = (coupled_q.sign() != independent_q.sign()).double().mean()
+        independent_flips = (
+            (independent_q + random_perturbation).sign() != independent_q.sign()
+        ).double().mean()
+        gain.grad = gradient
+
+        diagnostic_lr = gain_lr * (width / widths[0]) ** gain_lr_power
+        diagnostic_groups = param_groups(model, diagnostic_lr, 1e-12 / widths[0], optimizer=ADAM)
+        gain_group = next(group for group in diagnostic_groups if group["name"] == "gain__0")
+        for group in diagnostic_groups:
+            if group is not gain_group:
+                group["lr"] = 0.0
+        EngineOptimizer(diagnostic_groups).step()
+        with torch.no_grad():
+            (after,), changed = model(None, record=True, inputs={"x": x})
+            loss_after = F.cross_entropy(after[:, 0], target)
+        dz = changed[z_name][0] - z.detach()
+        unit = cotangent / cotangent.norm()
+        aligned = (dz * unit).sum()
+        orthogonal = dz - aligned * unit
+        dlogit = after - before.detach()
+        output_cotangent = before.grad.detach()
+
+        values["logits"].append(dlogit.norm().item())
+        values["aligned"].append(aligned.abs().item())
+        values["orthogonal"].append(orthogonal.square().mean().sqrt().item())
+        values["linearization"].append(-(dlogit * output_cotangent).sum().item())
+        values["loss"].append((loss_before - loss_after).item())
+        values["delta_norm"].append(delta.norm().item())
+        values["perturbation_norm"].append(perturbation.norm().item())
+        values["coupled_flips"].append(coupled_flips.item())
+        values["independent_flips"].append(independent_flips.item())
+    slopes = {name: _slope(widths, samples) for name, samples in values.items()
+              if name not in ("coupled_flips", "independent_flips")}
+    flips = {name: values[name] for name in ("coupled_flips", "independent_flips")}
+    return slopes, flips
+
+
 def test_engine_coefficients_for_gain_square_linear_fixed_readout():
     graph, _ = _graph()
     derivation = derive_for(graph, ADAM)
@@ -165,3 +254,42 @@ def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
     attenuated = [_draw(seed, orthogonal_scale=1e-12)[1] for seed in range(4)]
     with pytest.raises(AssertionError):
         _assert_orthogonal_amplitude(float(np.sqrt(np.mean(np.square(attenuated)))))
+
+
+@pytest.mark.slow
+def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
+    draws = [_cross_entropy_draw(seed) for seed in range(12)]
+    slopes = {name: np.array([draw[0][name] for draw in draws]) for name in draws[0][0]}
+    # Margins were frozen on seeds 64--75 at held-out widths 80, 160, 320, and 640.
+    for name in ("logits", "orthogonal", "linearization", "loss"):
+        _assert_exponent_ci(slopes[name], 0.0, tolerance=0.4)
+    _assert_exponent_ci(slopes["aligned"], 0.5, tolerance=0.4)
+    _assert_exponent_ci(slopes["delta_norm"], -0.5, tolerance=0.25)
+    _assert_exponent_ci(slopes["perturbation_norm"], -1.0, tolerance=0.35)
+    for name in ("coupled_flips", "independent_flips"):
+        pooled = np.mean([draw[1][name] for draw in draws], axis=0)
+        assert abs(_slope((64, 128, 256, 512), pooled) + 0.5) < 0.2
+
+    # The negative control changes the actual param-group coefficient and optimizer step.
+    attenuated = [_cross_entropy_draw(seed, gain_lr_power=-0.5) for seed in range(4)]
+    attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
+    with pytest.raises(AssertionError):
+        _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
+
+
+@pytest.mark.slow
+def test_cross_entropy_gain_step_after_shipped_path_training():
+    results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(12)]
+    slopes = {name: np.array([result[0][name] for result in results]) for name in results[0][0]}
+    # Frozen on seeds 64--75 and held-out widths 80--640; this is finite-width evidence only.
+    for name in ("logits", "orthogonal"):
+        _assert_exponent_ci(slopes[name], 0.0, tolerance=0.2)
+    _assert_exponent_ci(slopes["linearization"], 0.0, tolerance=0.35)
+    _assert_exponent_ci(slopes["aligned"], 0.5, tolerance=0.2)
+
+    # Attenuating the diagnostic gain lr by sqrt(width) changes the predicted exponent.
+    attenuated = [_cross_entropy_draw(seed, train_steps=3, gain_lr_power=-0.5)
+                  for seed in range(4)]
+    attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
+    with pytest.raises(AssertionError):
+        _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
