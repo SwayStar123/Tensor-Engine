@@ -186,11 +186,13 @@ SINKHORN_STEP_DERIVATIVE = Claim(
 
 SINKHORN_EXECUTED = Claim(
     name="sinkhorn_executed",
-    used_by=("the sinkhorn primitive's column defect and substochastic transport bound"),
+    used_by=("the sinkhorn primitive's forward rule and the hyper_residual deviation and column-defect rules"),
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
                "positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 "
-               "and eps = 0 gives unit column sums. The exponent reading of the positive-epsilon defect is upper-only; "
-               "no axis-uniform entry floor for the executed iteration is established."),
+               "and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between "
+               "1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation "
+               "contraction is at most 1 - 1 / (4 exp(8 H)); the defect is Theta(eps / (1 + n eps)), and is "
+               "Theta(eps) when n eps = O(1)."),
     terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),

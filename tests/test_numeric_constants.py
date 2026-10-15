@@ -33,12 +33,11 @@ def test_sinkhorn_eps_scale_follows_composed_depth_and_executes():
 
 
 def test_numeric_scale_exports_and_graph_model_executes_it():
-    graph = conformance_graph(eps=0)
+    graph = conformance_graph(eps=1e-6)
     derivation = derive(graph)
     sinkhorn = next(op for op in graph.ops if op.kind == "sinkhorn")
-    sinkhorn.attrs["eps"] = 1e-6
-    reason = "eps * depth stays fixed"
-    derivation.numeric_scales = {(sinkhorn.output.name, "eps"): (Mono.of(depth=-1), reason)}
+    reason = derivation.numeric_scales[(sinkhorn.output.name, "eps")][1]
+    assert derivation.numeric_scales[(sinkhorn.output.name, "eps")][0] == Mono.of(depth=-1)
     rules = parameterize(derivation, ADAM)
 
     data = export_rules(derivation, rules, optimizer=ADAM,

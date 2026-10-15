@@ -406,7 +406,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -450,7 +450,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -494,7 +494,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -538,7 +538,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -977,7 +977,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1021,7 +1021,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1065,7 +1065,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1109,7 +1109,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1527,7 +1527,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1571,7 +1571,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1637,7 +1637,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1681,7 +1681,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2110,7 +2110,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2154,7 +2154,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2220,7 +2220,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2264,7 +2264,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",

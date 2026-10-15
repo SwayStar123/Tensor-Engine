@@ -484,15 +484,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
-    - the copy deviation is in the IR (`copies`) and the executed ε-final Sinkhorn is represented soundly (findings
-      2026-10-14); the external result on the executed map is summarised in
-      `docs/research/mhc_executed_sinkhorn.md` (unverified until proved here). Open:
-      - prove a quantitative entry floor for `Ops.sinkhorn` under bounded logits, uniform in declared axes, before
-        restoring positive-epsilon geometric memory;
-      - re-enable the DeepSeek expert-exposure, Muon-gradient and mixing-depth replica assertions once that entry
-        floor lets the replicas derive; their prior error-only tests did not exercise the behaviours they named;
-      - the general runtime-scaled numeric-constant path is done; enable Sinkhorn's registered inverse-depth epsilon
-        only after the positive-epsilon entry bound makes its derivation reachable;
+    - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
+      `docs/research/mhc_executed_sinkhorn.md`. Open:
+      - formalize the optional iteration-uniform logit-Jacobian bound;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
       - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the

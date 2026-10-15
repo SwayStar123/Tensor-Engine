@@ -152,16 +152,14 @@ def test_onset_of_the_copy_breaking():
     assert copies.onset(d.graph, d, ADAM).deficit == {}
 
 
-def test_positive_epsilon_leaves_init_gate_gradients_undetermined():
-    """Only exact column sums currently give a depth-asymptotic gate-gradient rule."""
+def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
     def init_grads(**graph):
         d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
         i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
                        init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
-    with pytest.raises(ValueError, match=r"sinkhorn B: forward scale is undetermined for positive eps"):
-        init_grads(eps=1e-6)
+    assert init_grads(eps=1e-6) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1, 2))
 
 
 def test_gaussian_sign_correlation_has_square_root_deficit():

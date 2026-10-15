@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Positive-epsilon Sinkhorn has uniform entries under a small-epsilon condition
+
+For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, the executed column-final iteration has entries between
+`1 / (4 exp(8 H) n)` and `2 exp(8 H) / n`, uniformly in its iteration count. This verifies the external entry claim
+under a stricter explicit epsilon condition and gives geometric copy-deviation contraction. The defect band is
+Theta(`eps / (1 + n eps)`), hence Theta(`eps`) only conditional on `n eps = O(1)`. The uniform Jacobian claim remains
+unverified.
+
 ## 2026-10-15 — Positive-epsilon Sinkhorn bounds remain unverified
 
 For one iteration and uniform logits, `Ops.sinkhorn` has entry

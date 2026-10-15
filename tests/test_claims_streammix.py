@@ -303,8 +303,7 @@ def test_sinkhorn_drives_rule(monkeypatch):
 
     positive = g.sinkhorn(g.input("z_positive", (n, n), encoding="dense"), n, n, "B_positive").producer
     patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(SINKHORN_EXECUTED, ((("eps", F(-9)),),)))
-    with pytest.raises(ValueError, match=r"sinkhorn B_positive: forward scale is undetermined for positive eps"):
-        rules.forward(positive, [Mono()], None, ctx)
+    assert rules.forward(positive, [Mono()], None, ctx) == [N * -2]
 
 
 def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):
@@ -329,8 +328,8 @@ def test_hyper_residual_drives_rule(monkeypatch):
         HYPER_DEPTH_BOUND, ((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)),
                              ("stream", F(-1))),)))
     ctx = _Ctx()
-    with pytest.raises(ValueError, match=r"column sums fall short.*undetermined"):
-        rules.forward(executed, [G, mixing, write, branch], None, ctx)
+    assert rules.forward(executed, [G, mixing, write, branch], None, ctx) == [G]
+    ctx = _Ctx()
     assert rules.forward(exact, [G, mixing, write, branch], None, ctx) == [G]
     assert ctx.required == [FACTOR + depth + branch - G]
     patch_claim(monkeypatch, rules, "COLUMN_SUBSTOCHASTIC_TRANSPORT", _with_terms(
@@ -350,8 +349,7 @@ def test_hyper_residual_drives_rule(monkeypatch):
     # the deviation along the streams: one block's write and the mixing's deviation on the deviation and the mean
     ctx.channel, ctx.deviation_axis = rules.Channel.DEVIATION, executed.inputs[0].dims[0].name
     dc = Mono.of(width=F(-1, 2))
-    with pytest.raises(ValueError, match=r"entry floor.*deviation.*undetermined"):
-        rules.delta(executed, xs, [None, None, dc, None], None, ctx)
+    assert rules.delta(executed, xs, [None, None, dc, None], None, ctx) == [dc + branch + FACTOR]
     assert rules.delta(exact, xs, [X, dm, None, None], None, ctx) == [X * 2, dm + X * 2]
 
 

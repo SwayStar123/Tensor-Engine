@@ -42,9 +42,6 @@ EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to th
 V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
 V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
 K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
-UNDETERMINED = {f"{model}/{opt}" for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")}
-
-
 def expert_changes(names: list[str]) -> dict[str, str]:
     return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
 
@@ -81,10 +78,6 @@ def test_derived_predictions_are_frozen(key):
         from tensor_engine import Assumptions
         got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
     else:
-        if key in UNDETERMINED:
-            with pytest.raises(ValueError, match=r"forward scale is undetermined for positive eps.*entry bound"):
-                P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
-            return
         got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
     assert got == DERIVED[key]["engine"]
 

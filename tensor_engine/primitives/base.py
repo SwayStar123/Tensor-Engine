@@ -62,6 +62,7 @@ class MixingBound:
     stated: Stated
     defect: Mono | None
     deviation: bool = True
+    defect_tracks_composition: bool = False
 
 
 class Primitive:
@@ -94,6 +95,10 @@ class Primitive:
         forward multipliers.  The executor applies the returned scale to the attribute's base numeric value.
         """
         return {}
+
+    def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
+        """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
+        return None
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""

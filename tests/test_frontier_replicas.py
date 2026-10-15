@@ -73,7 +73,7 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
-CASES = [(m, o) for m in sorted(REPLICAS) if not m.startswith("deepseek") for o in ("adam", "muon")] + [
+CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
     ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
 
 
@@ -82,13 +82,8 @@ def test_replica_derives_without_issues(model, optimizer):
     d, r = rules(model, optimizer)
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
+    assert d.issues == []
     assert set(r) == names
-
-
-@pytest.mark.parametrize("model", ["deepseek_v4", "deepseek_v41"])
-def test_positive_epsilon_mhc_replica_is_undetermined(model):
-    with pytest.raises(ValueError, match=r"forward scale is undetermined for positive eps.*no axis-uniform entry bound"):
-        derive_for(traced(model).graph, OPTIMIZERS["adam"])
 
 
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():

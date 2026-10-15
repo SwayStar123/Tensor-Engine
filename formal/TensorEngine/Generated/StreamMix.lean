@@ -116,8 +116,8 @@ def sinkhorn_step_derivative_scaling : Prop :=
   ∀ (N ν k : ℝ), 0 < N →
     (N ^ ν) ^ 2 / (N ^ k) ^ 2 = (N ^ ((1 : ℝ) * ν + (-1 : ℝ) * k)) ^ 2
 
-/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. The exponent reading of the positive-epsilon defect is upper-only; no axis-uniform entry floor for the executed iteration is established.
-    Used by: the sinkhorn primitive's column defect and substochastic transport bound.
+/-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)); the defect is Theta(eps / (1 + n eps)), and is Theta(eps) when n eps = O(1).
+    Used by: the sinkhorn primitive's forward rule and the hyper_residual deviation and column-defect rules.
     Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound. -/
 def sinkhorn_executed_identity : Prop :=
   ∀ (n : ℕ) (κ ε ρlo ρhi T : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),

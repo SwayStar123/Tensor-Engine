@@ -10,8 +10,9 @@ from .base import MixingBound, Primitive
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
-    "the logits' range over the matrix is O(1) (log kappa bounded independently of the scaling axes), so for zero "
-    "epsilon every entry of the projection is Theta(1/n) (claims.SINKHORN_ENTRIES) and the derivative's constant "
+    "the logits satisfy |Z_ij| <= H with H bounded independently of the scaling axes, and positive epsilon satisfies "
+    "4 exp(8 H) eps <= 1; then every executed entry is Theta(1/n) uniformly in the iteration count "
+    "(claims.SINKHORN_EXECUTED), and the derivative's constant "
     "C(kappa, iters) of "
     "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
     "and the derivative rules under-estimates")
@@ -50,8 +51,14 @@ class Sinkhorn(Primitive):
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
             return {}
-        depths = [consumer.attrs["depth"] for consumer in graph.ops
-                  if op.output in consumer.inputs and "depth" in consumer.attrs]
+        from . import of
+        depths = []
+        for consumer in graph.ops:
+            for index, input_ in enumerate(consumer.inputs):
+                if input_ == op.output:
+                    depth = of(consumer).input_composition_depth(consumer, index)
+                    if depth is not None:
+                        depths.append(depth)
         depth = mono_max(depths)
         if depth is None or not depth.powers:
             return {}
@@ -62,10 +69,7 @@ class Sinkhorn(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
-        if op.attrs["eps"] > 0 and getattr(ctx, "required_output", True):
-            raise ValueError(f"sinkhorn {op.output.name}: forward scale is undetermined for positive eps because no "
-                             "axis-uniform entry bound for the executed projection is established")
-        # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
+        # For eps > 0 this is the iteration-uniform executed bound in SINKHORN_EXECUTED; eps = 0 uses SINKHORN_ENTRIES.
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
 
     def delta(self, op, xs, dxs, p, ctx):
@@ -90,8 +94,9 @@ class Sinkhorn(Primitive):
             return None
         iters, eps = op.attrs["iters"], op.attrs["eps"]
         scale = None if eps == 0 else Mono()
-        text = ("The executed projection is positive and column-substochastic; no quantitative entry floor is "
-                "claimed. It transports the stream without expanding it and its transpose transports the gradient "
+        text = ("The executed projection is positive, column-substochastic, and has entries at least "
+                "1 / (4 exp(8 H) n) under the stated bound. It transports the stream without expanding it, "
+                "geometrically contracts copy deviations, and its transpose transports the gradient "
                 f"at every layer (iters={iters}, eps={eps:g}; claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)")
         if scale is None:
             return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
@@ -101,7 +106,7 @@ class Sinkhorn(Primitive):
             text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps) whose spread forces a deviation "
             "(eta_hi - eta_lo) |mean| per layer and through which a change of the mixing reaches the mean: both are "
             f"eps times the mixing's variation, read at the fixed numeric eps's scale {scale}"),
-            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=False)
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True, defect_tracks_composition=True)
 
     def copy_backward(self, op, xs, g, p, factor, a, sym):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""

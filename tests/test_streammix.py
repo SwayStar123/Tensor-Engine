@@ -225,8 +225,9 @@ def test_hyper_residual_reports_the_executed_mixing():
     exact = derive_for(conformance_graph(eps=0.0), ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
     positive = conformance_graph(eps=1e-6)
-    with pytest.raises(ValueError, match=r"sinkhorn B: forward scale is undetermined for positive eps"):
-        derive_for(positive, ADAM)
+    derived = derive_for(positive, ADAM)
+    assert derived.issues == []
+    assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 
 
 @pytest.mark.parametrize("iters", [1, 2, 20])
@@ -324,22 +325,20 @@ def _positive_eps_stream():
 
 
 def test_positive_epsilon_hyper_residual_reads_eps_within_the_leak_budget():
-    """A numeric positive epsilon is fixed, so its growing-depth transfer is undetermined."""
     g, stream, mixing, write, branch = _positive_eps_stream()
     assert mixing.producer.attrs["eps"] == 1e-6
     result = g.hyper_residual(stream, mixing, write, branch, "res")
     g.loss(result)
-    with pytest.raises(ValueError, match=r"sinkhorn mixing: forward scale is undetermined for positive eps"):
-        derive(g)
+    d = derive(g)
+    assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
 
 
-def test_fixed_epsilon_over_growing_depth_is_undetermined():
-    """A fixed eps leaks the stream by (1 - eta)^L: no depth-uniform reading, rejected."""
+def test_fixed_epsilon_over_growing_depth_is_scaled_by_the_engine():
     g, stream, mixing, write, branch = _positive_eps_stream()
     result = g.hyper_residual(stream, mixing, write, branch, "res")
     g.loss(result)
-    with pytest.raises(ValueError, match=r"sinkhorn mixing: forward scale is undetermined for positive eps"):
-        derive(g)
+    d = derive(g)
+    assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
 
 
 def test_growing_stream_count_is_explicitly_undetermined():
@@ -521,8 +520,7 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
     (block,) = roles.blocks(t.graph).values()
     assert block.residuals == 2
     assert t.engine_name("h.5.hc_mlp.fn.weight") == "h.0.hc_mlp.fn.weight"
-    with pytest.raises(ValueError, match=r"sinkhorn .*forward scale is undetermined for positive eps"):
-        derive_for(t.graph, ADAM)
+    assert derive_for(t.graph, ADAM).issues == []
 
 
 class MLAKey(nn.Module):
