@@ -533,6 +533,46 @@ lemma weighted_col_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (x : Fin n → 
   exact Finset.sum_le_sum fun i _ => by
     simpa only [mul_assoc, mul_left_comm] using mul_le_mul_of_nonneg_left (hA i j l) (hx i)
 
+/-- The initial column normalization inherits the kernel's within-row ratio in its
+    right scaling potential. -/
+lemma initial_cols_potential_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (ε ρ : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hε : 0 ≤ ε) (hρ : 1 ≤ ρ)
+    (hratio : ∀ i j l, A i l ≤ ρ * A i j) :
+    ∀ j l, 1 / (∑ i, A i j + ε) ≤ ρ * (1 / (∑ i, A i l + ε)) := by
+  intro j l
+  have hsj : 0 < ∑ i, A i j + ε :=
+    add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun i _ => hA i j) ⟨j, Finset.mem_univ j⟩) hε
+  have hsl : 0 < ∑ i, A i l + ε :=
+    add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun i _ => hA i l) ⟨l, Finset.mem_univ l⟩) hε
+  have hs : ∑ i, A i l ≤ ρ * ∑ i, A i j := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => hratio i j l
+  have hden : ∑ i, A i l + ε ≤ ρ * (∑ i, A i j + ε) := by
+    nlinarith [mul_nonneg hε (sub_nonneg.mpr hρ)]
+  rw [show ρ * (1 / (∑ i, A i l + ε)) = ρ / (∑ i, A i l + ε) by ring]
+  exact (div_le_div_iff₀ hsj hsl).2 (by simpa using hden)
+
+/-- The initial column step has explicit positive potentials, with the right-potential
+    ratio supplied by the kernel's within-row ratio. -/
+lemma initial_cols_scaling_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (ε ρ : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hε : 0 ≤ ε) (hρ : 1 ≤ ρ)
+    (hratio : ∀ i j l, A i l ≤ ρ * A i j) :
+    ∃ y : Fin n → ℝ, (∀ j, 0 < y j) ∧
+      (∀ i j, sinkhornCols ε A i j = 1 * A i j * y j) ∧
+      ∀ j l, y j ≤ ρ * y l := by
+  let y : Fin n → ℝ := fun j => 1 / (∑ i, A i j + ε)
+  have hy : ∀ j, 0 < y j := fun j => one_div_pos.mpr <|
+    add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun i _ => hA i j) ⟨j, Finset.mem_univ j⟩) hε
+  refine ⟨y, hy, ?_, ?_⟩
+  · intro i j
+    rw [sinkhornCols_apply]
+    simp only [y, one_mul]
+    ring
+  · exact initial_cols_potential_ratio A ε ρ hA hε hρ hratio
+
 /-- A row/column round preserves the positive diagonal-scaling representation.  The witnesses are
     the actual updated potentials, rather than potentials reconstructed after the iteration. -/
 lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (ε : ℝ)
@@ -562,8 +602,8 @@ lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n →
   refine ⟨x', y', hx', hy', ?_⟩
   simpa only [y', s] using scaling_cols ε A x' y C hC
 
-/- Remaining iteration-uniform proof: establish the numeric fields of `PostColumnInvariant` after
-the initial column step, show that `row_col_scaling`'s witnesses satisfy the same fields using
+/- Remaining iteration-uniform proof: establish the row-mass field of `PostColumnInvariant` after
+the initial column step, show that `row_col_scaling`'s witnesses satisfy the numeric fields using
 `row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
@@ -881,4 +921,6 @@ end TensorEngine
 #print axioms TensorEngine.sinkhornSoftmax_cross_row_ratio
 #print axioms TensorEngine.weighted_row_ratio
 #print axioms TensorEngine.weighted_col_ratio
+#print axioms TensorEngine.initial_cols_potential_ratio
+#print axioms TensorEngine.initial_cols_scaling_ratio
 #print axioms TensorEngine.row_col_scaling

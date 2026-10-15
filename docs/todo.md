@@ -486,8 +486,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, mHC:**
     - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
       `docs/research/mhc_executed_sinkhorn.md`. Open:
-      - establish the numeric fields of the Lean post-column invariant at initialization and across rounds using the
-        proved bounded-logit softmax ratios, then derive the iteration-uniform entry bound;
+      - establish the initial row-mass field and all numeric fields across rounds for the Lean post-column invariant,
+        then derive the iteration-uniform entry bound (initial positive scaling and potential ratios are proved);
       - formalize the optional iteration-uniform logit-Jacobian bound;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
