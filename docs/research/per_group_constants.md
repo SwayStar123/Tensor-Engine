@@ -86,10 +86,6 @@ $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
   $\|I-sD(c)H\|_H\le1-\gamma$ and audit scores have range $\Lambda$, then
   $\mathbb E\sum f(x_t)-\min_j\mathbb E\sum f(x^{(j)}_t)\le\Lambda\sqrt{T\tau\log N/2}+2R^2T/(\gamma\tau)$, i.e. $O(\gamma^{-1/3}T^{2/3}(\log N)^{1/3})$.
   No independence between motion and noise is needed. A continuous grid adds $TRL_A\delta/\gamma$.
-- **Power-law model** (commuting; $\lambda_i=\lambda_0i^{-p}$, $\lambda_ie_i^2/2=Ai^{-q}$, $\beta=(q-1)/p$): $R_T(a)=K(aT)^{-\beta}+Va$, so the
-  optimal rate is $\propto T^{-\beta/(\beta+1)}$ with constants fixed by the residual alignment and the noise; $(1\pm\epsilon)$
-  errors in $K,V$ keep the risk within $(1+\epsilon)/(1-\epsilon)$. Under a residual-energy envelope the regret is
-  dimension-free: $\tilde O(T^{(\beta+1)/(2\beta+1)})$ for $\beta<1$, $\tilde O(T^{2/3})$ for $\beta\ge1$. Not extended to noncommuting coupling.
 
 **Conditional or limiting.**
 - Scaling stability needs a joint curvature cap $s_t\lambda_{\max}(D_{\max}^{1/2}\bar HD_{\max}^{1/2})\le1$ (per-group $H_{gg}$ checks are
@@ -97,12 +93,6 @@ $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
   is a failed scaling certificate. The shared schedule must be broadcast identically to all candidates.
 - Estimator hypotheses: two independent audit gradients separate from the update gradient (cross-fitting). One audit
   biases the statistics: $\mathbb Ev^a(g-g^a)^\top=\mathbb Ev\xi^\top-H^{-1}V$ is artificially negative.
-- Errors add: score error $\varepsilon_t$ costs $2\sum\varepsilon_t$; a covariance error is amplified by $1/(\gamma(2-\gamma))$; a
-  relative-risk guarantee needs relative covariance bounds (near cancellation), otherwise additive.
-- Not covered: sign / Adam response is not determined by two moments (Rademacher against sparse three-point noise:
-  $\mathbb E\,\mathrm{sign}(\mu+\xi)$ is $0$ against $1-p$), contraction for actual Adam / Muon histories, efficient certified compression
-  (joint replay is exponential in the number of groups), unexcited curvature, target jumps, the terminal-risk ratio.
+- Not covered: sign / Adam response (two moments do not determine it), contraction for executed Adam / Muon histories, efficient certified compression (joint replay is exponential in the number of groups), unexcited curvature, target jumps.
 
-**Refuted or limiting examples (constructed).** One global scalar can be arbitrarily worse than per-group constants (two
-groups, ratio $\Theta(\varepsilon^{-1/2})$); dropping $C$ misses exact cancellation ($v=-a_0\xi$ has zero innovation risk at
-$a_0$); on-policy statistics need not identify the counterfactual response ($v(a)=(-a+F(a))\xi$).
+**Constructed limiting examples.** One global scalar can be arbitrarily worse than per-group constants (two groups, ratio $\Theta(arepsilon^{-1/2})$); dropping $C$ misses exact cancellation; on-policy statistics need not identify the counterfactual response.

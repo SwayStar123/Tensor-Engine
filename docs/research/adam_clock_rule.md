@@ -357,9 +357,7 @@ the corrected process has converging drift and quadratic variation (Lindeberg, c
 problem); weak force $g=D^{-1/2}F+B^{-1/2}Z$. Then, with frozen stationary fast states, drift is $-(\eta/h)\mu$ and
 diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^{p_D}$, $\Gamma\sim B^{q_B}D^{q_D}$ the
 necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
-which case no joint drift-diffusion scaling exists. Rate by memory class for a post-filter normaliser: fixed
-$\sqrt{B/D}$, sub-horizon $\sqrt{(B/D)\delta}$, horizon $B/D$ ($\delta=1-\beta$). Lattice noise ($\pm1$, odd $B$, force inside
-the $1/B$ gap) gives zero susceptibility despite the CLT, so a local response certificate is needed.
+which case no joint drift-diffusion scaling exists.
 
 **Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
 terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
