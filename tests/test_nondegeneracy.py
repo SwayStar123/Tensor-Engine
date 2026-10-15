@@ -297,7 +297,7 @@ def test_report_flags_assumption_rows(results):
     derivation, sets = results["DeepTransformerAdam"]
     reports = {r.name: r for r in nd.report(derivation, sets)}
     assert reports["res_attn"].kind == "factor"
-    assert any("change of stream stream: assumption" == f for f in reports["res_attn"].flags)
+    assert any("grown-map change of stream stream: assumption" == f for f in reports["res_attn"].flags)
 
 
 def test_derive_rejects_a_saddle_init():

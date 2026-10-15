@@ -51,8 +51,8 @@ PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10
            "grown": 20, "stream": 50, "desideratum": 100}
 
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
-_STREAM = re.compile(r"^change of stream (.*)$")
-_STABLE = re.compile(r"^(?:stream (.+) changes by O\(1\) per step"
+_STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
+_STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
                      r"|(.+) (?:is O\(1\) at init|changes by O\(1\) per step))$")
 
 
@@ -81,7 +81,7 @@ class RowInfo:
     index: int
     why: str
     cls: str                      # a key of PENALTY
-    channel: str | None           # "F", "Dshared", "Dlocal", "Dprop", "S"; None for stability / requirement rows
+    channel: str | None           # F / delta channel / stream channel; None for stability or requirement rows
     owner: str | None             # the tensor (or stream) the row bounds
     op: str | None                # the op whose rule emitted the row (its output's name)
     op_kind: str | None
@@ -261,10 +261,10 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         return ("local" if channel == "Dlocal" else "prop"), channel, owner, None
     m = _STREAM.match(why)
     if m:
-        kinds = {v.kind for v in _vars(term)}
-        if not kinds & {"mu", "Dshared", "Dlocal"}:
-            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
-        return "stream", "S", m.group(1), DEPTH_COHERENCE.name   # blocks' own updates add coherently over depth
+        route, owner = m.groups()
+        if route == "init-map":
+            return "prop", "Sprop", owner, None     # propagated stream change: a random (CLT) sum
+        return "stream", "S", owner, DEPTH_COHERENCE.name   # blocks' own updates add coherently over depth
     m = _STABLE.match(why)
     if m:
         return "stability", None, m.group(1) or m.group(2), None
@@ -319,7 +319,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
             op = producers.get(m.group(2), op)
             term = expr + Affine.var(Var(m.group(1), m.group(2)))
         elif s:
-            term = expr + Affine.var(Var("S", s.group(1)))
+            route, owner = s.groups()
+            term = expr + Affine.var(Var("Sprop" if route == "init-map" else "S", owner))
         cls, channel, owner, assumption = _classify(why, term, op)
         phases: list[str] = []
         if channel == "F":
@@ -329,8 +330,10 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
             phases = [c] + [p for p in emitted.get((id(op), c), []) if p != c]
         elif channel is not None and channel.startswith("N"):
             phases = [channel[1:]]                   # the noise channel's own delta rule (the op's noise terms)
+        elif channel == "Sprop":
+            phases = [solve.Channel.PROP]
         elif channel == "S":
-            phases = list(solve.CHANNELS)
+            phases = [solve.Channel.PROP_GROWN, solve.Channel.SHARED, solve.Channel.LOCAL]
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
             term, phases = expr, [phase]
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []
@@ -357,9 +360,9 @@ def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
 def _input_of(op: Op, var: Var) -> int | None:
     """Which input of ``op`` an F / D / S variable is the scale or change of."""
     for i, t in enumerate(op.inputs):
-        if var.kind != "S" and t.name == var.owner:
+        if var.kind not in ("S", "Sprop") and t.name == var.owner:
             return i
-        if var.kind == "S":
+        if var.kind in ("S", "Sprop"):
             try:
                 if Graph.stream_of(t).name == var.owner:
                     return i
@@ -372,7 +375,7 @@ def _symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """The term's variables named as `claims.positivity` roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
     for v, c in term.coeffs:
-        i = _input_of(op, v) if v.kind in ("F", "Dshared", "Dlocal", "Dprop", "S") else None
+        i = _input_of(op, v) if v.kind in ("F", "Dshared", "Dlocal", "Dprop", "S", "Sprop") else None
         if i is not None:
             name = f"x{i}" if v.kind == "F" else f"dx{i}"
         elif v.kind in ("sigma", "mu") and op.param is not None and v.owner == op.param.name:

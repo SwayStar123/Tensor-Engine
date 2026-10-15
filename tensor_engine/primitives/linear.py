@@ -134,9 +134,18 @@ class Linear(Primitive):
         if ctx.channel == rules.Channel.SHARED and random is not None:
             ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
             random = None
+        elif ctx.channel == rules.Channel.PROP_GROWN and random is not None:
+            ctx.emit(rules.Channel.PROP, random)
+            random = None
+        grown = [rules._sum(p.grown, u, dx) for u in updates]
+        if ctx.channel == rules.Channel.PROP:
+            for term in grown:
+                if term is not None:
+                    ctx.emit(rules.Channel.PROP_GROWN, term)
+            grown = []
         return rules._keep(*(rules._sum(mu, u, x) for u in updates),           # dW @ x
                            random,
-                           *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
+                           *grown)                                             # grown part of W @ dx: aligned
 
     def backward(self, op, xs, g, p, factor, a):
         fi, fo = read_fans(op)

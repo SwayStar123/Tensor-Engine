@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Zero-init residual branches: the propagated channel is coherent, and alpha = 1/2 was rejected
+
+A structurally zero residual branch must not create an imposed-init constraint. Grown-map propagation is coherent;
+only init-map propagation uses the stated depth-uniform certificate.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture
