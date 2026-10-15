@@ -627,6 +627,20 @@ def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
     return u, v, thetas_all, (m, N)
 
 
+def test_adam_without_momentum_can_have_no_second_hidden_update():
+    """A nonzero first gradient does not force every incremental move when beta1 is zero."""
+    torch.manual_seed(17)
+    u0 = torch.randn(8, 3, dtype=torch.float64)
+    v0 = torch.randn(8, dtype=torch.float64)
+    u1, _, _, _ = _adam_rows(
+        u0, v0, "relu", 1, ETA_T, EPS0, (0.0, BETAS[1]), thetas_given=[[1.0, 1.0]]
+    )
+    u2, _, _, _ = _adam_rows(
+        u0, v0, "relu", 2, ETA_T, EPS0, (0.0, BETAS[1]), thetas_given=[[1.0, 1.0], [0.0, 0.0]]
+    )
+    torch.testing.assert_close(u2, u1, rtol=0, atol=0)
+
+
 def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS, sample_weights=None):
     """Executed run: mean loss over the batch, autograd through torch_ops; SGD (lr η n) or the shipped
     `EngineOptimizer` Adam (lr η, eps ε/n)."""

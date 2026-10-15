@@ -427,4 +427,14 @@ theorem adamT_limit_jump {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {L
     (fun F => stdPi (d + 1) {r | F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r = 0} = 0)
     (fun _ _ hF h => hF.jump hφ'm hM hL' hpos hneg h) hatom
 
+/-- With no first-moment memory, a zero current loss gradient produces no hidden
+    update. Thus `θ 0 ≠ 0` alone cannot imply incremental movement at every step
+    when `β₁ = 0`. -/
+theorem rsA_beta1_zero_no_increment {φ φ' : ℝ → ℝ} {η ε β₂ : ℝ}
+    (ξs : ℕ → Fin d → ℝ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (_hθ0 : θ 0 ≠ 0) (hθ : θ 1 = 0) :
+    (rsA φ φ' η ε 0 β₂ 1 ξs 2 θ r).u =
+      (rsA φ φ' η ε 0 β₂ 1 ξs 1 θ r).u := by
+  funext j
+  simp [rsA, hθ]
+
 end TensorEngine.Programs.Training

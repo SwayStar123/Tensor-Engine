@@ -1,4 +1,7 @@
 # Done
+- **P0.11.6 Adam feature learning, partial (2026-10-15).** The executable `rsA` recursion with `beta1 = 0` and a
+  zero second loss gradient has no second hidden update, even when the first gradient is nonzero.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

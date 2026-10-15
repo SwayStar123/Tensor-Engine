@@ -635,11 +635,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
        corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
        (`docs/done.md`). Open: against `rsA` / `trajA`, prove a positive-measure moving event for every finite `t >= 1`
-       under executable Adam hyperparameters `0 <= b1 < 1`, `0 < b2 < 1`, `eps > 0`, with a nondegenerate Gaussian
+       under executable Adam hyperparameters `0 < b1 < 1`, `0 < b2 < 1`, `eps > 0`, with a nondegenerate Gaussian
        witness and ReLU/GELU/SiLU corollaries. Target mean-square movement: an external, unverified result
        (`docs/research/adam_feature_learning.md`) refutes a signed bound at step 2 and gives the route (the
        large-preactivation tail where readout learning adds a positive-square term to the hidden momentum, explicit
-       two-step constant). TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
+       two-step constant). The missing lemma is the large-preactivation-tail momentum lower bound for `rsA`.
+       At `b1 = 0`, a zero current gradient gives exactly zero incremental hidden update even when the first gradient
+       was nonzero (`rsA_beta1_zero_no_increment`), so incremental every-step positivity is false in that range;
+       cumulative positivity remains open. TP IVb's false Lemma 3.1.5 and GELU-incompatible Assumption 2.8.2 cannot supply it
        (`docs/papers/tp4b.md` 9a). For the six-input batch counterexample, prove the conjectured population cancellation
        as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
        proves neither a rate nor that invariant.
