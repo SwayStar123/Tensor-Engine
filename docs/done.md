@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 reductions (2026-10-15).** Feature means and sums use fixed-linear-map rules and execute with either
+  `keepdim` setting; position means accept verified noncanonical layouts, and an unchanged explicit dtype is exact.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

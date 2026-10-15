@@ -19,6 +19,7 @@ from .depth_read import DepthRead
 from .depth_stack import DepthStack
 from .dropout import Dropout
 from .expand import Expand
+from .feature_reduce import FeatureReduce
 from .gain import Gain
 from .grouped import Grouped
 from .hyper_residual import HyperResidual
@@ -49,7 +50,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
-    DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), PositionMean())}
+    DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), PositionMean(), FeatureReduce())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()

@@ -2163,8 +2163,8 @@ class _Builder:
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
             start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
             return self.flatten(n1, args[0], start, end)
-        if n1.op == "call_method" and t == "mean" or t is torch.mean:
-            return self.mean(n1, args)
+        if n1.op == "call_method" and t in ("mean", "sum", "amax") or t in (torch.mean, torch.sum, torch.amax):
+            return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
             return self.getitem(n1, args)
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
@@ -2943,39 +2943,57 @@ class _Builder:
         axes = x.axes[:start] + [Axis("feat", self.dim(*self.sizes(n, start)))] + after
         return self.regroup(n, x, axes)
 
-    def mean(self, n, args) -> Value:
+    def reduction(self, n, args, operation: str) -> Value:
         x = args[0]
         dimensions = self.literal(n, 1, "dim")
         keeps = self.literal(n, 2, "keepdim", False)
         dtypes = self.literal(n, None, "dtype")
-        if any(dtype is not None for dtype in dtypes):
-            raise FrontendError(f"{n.name}: mean dtype requests are not supported")
+        input_dtypes = [record[n.args[0].name].dtype for record in self.records]
+        if any(dtype != dtypes[0] for dtype in dtypes[1:]):
+            raise FrontendError(f"{n.name}: {operation} dtype differs between builds")
+        if any(dtype is not None and dtype != input_dtype for dtype, input_dtype in zip(dtypes, input_dtypes)):
+            raise FrontendError(f"{n.name}: {operation} dtype must equal the input dtype")
         normalized = [tuple(range(len(x.axes))) if dim is None or dim == () or dim == []
                       else (dim,) if isinstance(dim, int) else tuple(dim) for dim in dimensions]
         normalized = [tuple(d % len(x.axes) for d in dims) for dims in normalized]
         if any(dims != normalized[0] for dims in normalized[1:]) or any(keep != keeps[0] for keep in keeps[1:]):
-            raise FrontendError(f"{n.name}: mean configuration differs between builds")
+            raise FrontendError(f"{n.name}: {operation} configuration differs between builds")
         dims = normalized[0]
-        if any(x.axes[d].role == "feat" for d in dims):
-            raise FrontendError(f"{n.name}: mean over features is not supported")
+        if len(set(dims)) != len(dims):
+            raise FrontendError(f"{n.name}: {operation} has duplicate reduction axes {dims}")
         if any(x.axes[d].role == "batch" for d in dims):
-            raise FrontendError(f"{n.name}: mean over the batch axis is not supported")
-        roles = [axis.role for axis in x.axes]
-        if (roles != ["batch", "pos"] + ["feat"] * len(x.tensor.dims)
-                or dims != (1,) or x.physical_axes is not None and x.physical_axes != roles):
-            raise FrontendError(f"{n.name}: mean requires a canonical token layout and exactly its position axis")
-        self.fixed_count(n.args[0], dims, n.name)
+            raise FrontendError(f"{n.name}: {operation} over the batch axis is not supported")
+        roles = {x.axes[d].role for d in dims}
+        if len(roles) != 1:
+            raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")
+        if operation == "amax":
+            raise FrontendError(f"{n.name}: amax needs a winner-dependent reduction and backward rule")
         keep = keeps[0]
-        axes = [Axis("pos") if keep and k in dims else a
+        axes = [Axis(x.axes[k].role, self.dim(*(1 for _ in self.records)) if x.axes[k].role == "feat" else None)
+                if keep and k in dims else a
                 for k, a in enumerate(x.axes) if keep or k not in dims]
         input_shape = tuple("batch" if axis.role == "batch" else
                             self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
         x.tensor.layout = input_shape
-        try:
-            output = self.g.position_mean(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape)
-        except ValueError as exc:
-            raise FrontendError(str(exc)) from exc
+        if roles == {"pos"}:
+            if operation != "mean":
+                raise FrontendError(f"{n.name}: {operation} over positions needs a position-scaling rule")
+            position_axes = {k for k, axis in enumerate(x.axes) if axis.role == "pos"}
+            if set(dims) != position_axes:
+                raise FrontendError(f"{n.name}: mean requires all position axes")
+            self.fixed_count(n.args[0], dims, n.name)
+            try:
+                output = self.g.position_mean(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape)
+            except ValueError as exc:
+                raise FrontendError(str(exc)) from exc
+        else:
+            reduced = tuple(x.axes[d].dim for d in dims)
+            output = self.g.feature_reduce(x.tensor, reduced, self.feat_dims(axes), n.name,
+                                           operation, dims, keep)
+        output.layout = tuple("batch" if axis.role == "batch" else
+                              self.dim(*self.sizes(n, k)).size if axis.role == "pos" else axis.dim
+                              for k, axis in enumerate(axes))
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def fixed_count(self, node, axes, what: str) -> None:
