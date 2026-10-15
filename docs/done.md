@@ -1,4 +1,10 @@
 # Done
+- **P0.12 rulecheck corpus sharing (2026-10-15).** Loadfile scheduling now keeps the four expensive attribute/branch
+  consumers in one module: the unchanged six-test slice fell from 2,191 s of cloud CPU to 885.39 s locally.
+
+- **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
+  statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

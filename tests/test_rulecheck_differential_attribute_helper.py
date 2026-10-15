@@ -1,4 +1,1 @@
-from tests.rulecheck_differential_shared import (
-    test_helper_only_attribute_read_fails_encoding_coverage,
-    isolated_attribute_corpora,
-)
+"""Attribute corpus consumers live together so loadfile workers build the corpus once."""
