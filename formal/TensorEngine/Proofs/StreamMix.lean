@@ -760,8 +760,51 @@ lemma col_step_row_floor {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n 
   rw [div_le_iff₀ (by nlinarith : 0 < 2 * q * ρ)]
   nlinarith [hupper]
 
-/- Remaining iteration-uniform proof: show that `row_col_scaling`'s witnesses satisfy the numeric fields using
-`row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
+/-- One complete row/column round preserves the post-column invariant whenever the
+    advertised constants dominate the bounds produced by the two half steps. -/
+lemma row_col_invariant {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (ε qx qy m mcol cross within : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hε : 0 ≤ ε) (hm : 0 < m) (hεm : ε ≤ m)
+    (hmcol : 0 < mcol) (hεmcol : ε ≤ mcol) (hcross : 0 < cross)
+    (hwithin : 0 < within) (hcrossA : ∀ i k j, A k j ≤ cross * A i j)
+    (hwithinA : ∀ i j l, A i l ≤ within * A i j)
+    (hqx : 0 < qx) (hqy : 0 < qy)
+    (hxbound : cross * (1 + ε / m) ≤ qx)
+    (hmcolbound : mcol ≤ 1 / (2 * qy * within))
+    (hybound : within * (1 + ε / mcol) ≤ qy)
+    (hmbound : m ≤ 1 / (2 * qx * cross))
+    (hInv : PostColumnInvariant A B x y qx qy m) :
+    ∃ x' y', PostColumnInvariant A (sinkhornCols ε (sinkhornRows ε B)) x' y' qx qy m := by
+  rcases hInv with ⟨hx, hy, hB, _hxratio, hyratio, hrows⟩
+  let C := sinkhornRows ε B
+  let x' : Fin n → ℝ := fun i => x i / (∑ j, B i j + ε)
+  let y' : Fin n → ℝ := fun j => y j / (∑ i, C i j + ε)
+  have hx' : ∀ i, 0 < x' i := fun i => div_pos (hx i) <|
+    add_pos_of_pos_of_nonneg (hm.trans_le (hrows i)) hε
+  have hC : ∀ i j, C i j = x' i * A i j * y j := by
+    simpa only [C, x'] using scaling_rows ε A x y B hB
+  have hCcols : ∀ j, mcol ≤ ∑ i, C i j := fun j => hmcolbound.trans <|
+    row_step_col_floor A B x y ε m qy within hB (fun i => (hx i).le)
+      (fun i j => (hA i j).le) (fun j => (hy j).le) hε hm hεm hrows hyratio
+      hwithinA (mul_pos hqy hwithin) j
+  have hy' : ∀ j, 0 < y' j := fun j => div_pos (hy j) <|
+    add_pos_of_pos_of_nonneg (hmcol.trans_le (hCcols j)) hε
+  have hscale : ∀ i j, sinkhornCols ε C i j = x' i * A i j * y' j := by
+    simpa only [y'] using scaling_cols ε A x' y C hC
+  have hxratio : ∀ i k, x' i ≤ qx * x' k := fun i k =>
+    (row_step_potential_ratio A B x y ε m cross hA hx hy hε hm hB hrows
+      hcross.le hcrossA i k).trans (mul_le_mul_of_nonneg_right hxbound (hx' k).le)
+  have hyratio' : ∀ j l, y' j ≤ qy * y' l := fun j l =>
+    (col_step_potential_ratio A C x' y ε mcol within hA hx' hy hε hmcol hC hCcols
+      hwithin.le hwithinA j l).trans (mul_le_mul_of_nonneg_right hybound (hy' l).le)
+  have hnewrows : ∀ i, m ≤ ∑ j, sinkhornCols ε C i j := fun i => hmbound.trans <|
+    col_step_row_floor A C x' y ε mcol qx cross hC (fun k => (hx' k).le)
+      (fun k j => (hA k j).le) (fun j => (hy j).le) hε hmcol hεmcol hCcols
+      hxratio hcrossA (mul_pos hqx hcross) i
+  exact ⟨x', y', hx', hy', hscale, hxratio, hyratio', hnewrows⟩
+
+/- Remaining iteration-uniform proof: instantiate `row_col_invariant` with the exponential constants,
+then induct over `sinkhornRounds` and derive the entry bounds from the final invariant. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
@@ -1087,3 +1130,4 @@ end TensorEngine
 #print axioms TensorEngine.col_step_potential_ratio
 #print axioms TensorEngine.row_step_col_floor
 #print axioms TensorEngine.col_step_row_floor
+#print axioms TensorEngine.row_col_invariant
