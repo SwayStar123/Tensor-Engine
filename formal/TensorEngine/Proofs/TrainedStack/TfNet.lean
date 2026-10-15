@@ -178,7 +178,7 @@ structure PMAdamW (Mt : PNTf Ω d0 n m H D) (A : Finset String) (r : String → 
   sE : Upper A r (fun N => Mt.We.sd N ^ 2) one
   su : Upper A r (fun N => (Mt.Wu 0).sd N ^ 2) (PreNorm.width (-1/2))
   sd : Upper A r (fun N => (Mt.Wd 0).sd N ^ 2) (PreNorm.width (-1/2))
-  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mE mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
+  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mE mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
     AWLay Mt.We b1 b2 t mE ∧ (∀ l, AWLay (Mt.Wu l) b1 b2 t mW ∧ AWLay (Mt.Wd l) b1 b2 t mW) ∧
     (∀ l, AWVec (Mt.gm l) b1 b2 t mG) ∧
     Upper A r (fun N => mE N ^ 2) one ∧ Upper A r (fun N => mW N ^ 2) mu ∧ UB (fun N => mG N ^ 2) uG
@@ -188,10 +188,10 @@ theorem mgs_of_adamw (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ
     {uG : ℝ} (Hm : PMAdamW Mt A r mu uG) (hop : PMHop Mt Lb E) :
     ∃ gE sE tE gW sW tW bG : ℝ → ℝ,
       MGs Mt Lb E (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) (max 0 uG) gE sE tE gW sW tW bG := by
-  obtain ⟨b1, b2, t, mE, mW, mG, hb1, hb, hb2, ht, aE, aW, aG, uE, uW, uG'⟩ := Hm.adam
-  set β := Actions.adamBound b1 b2
-  have hB : 0 ≤ β := Actions.adamBound_nonneg hb1 hb hb2
-  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0) hb1 hb hb2 ht N).2
+  obtain ⟨b1, b2, t, mE, mW, mG, hb1, hb1', hb2, hb2', ht, aE, aW, aG, uE, uW, uG'⟩ := Hm.adam
+  set β := Actions.adamCSMax b1 b2 t
+  have hB : 0 ≤ β := (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
+  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0) hb1 hb1' hb2 hb2' ht N).2
   have pu := fun N => gOp_nonneg (Mt.Wu 0) N
   have pd := fun N => gOp_nonneg (Mt.Wd 0) N
   have su := fun N => awS_nonneg (Mt.Wu 0) β t mW N
@@ -216,13 +216,13 @@ theorem mgs_of_adamw (hr : ∀ a, 0 ≤ r a) {Mt : PNTf Ω d0 n m H D} {Lb : ℝ
   refine ⟨gOp Mt.We, awS Mt.We β t mE, awT Mt.We β t mE, fun N => gOp (Mt.Wu 0) N + gOp (Mt.Wd 0) N,
     fun N => awS (Mt.Wu 0) β t mW N + awS (Mt.Wd 0) β t mW N, fun N => awT (Mt.Wu 0) β t mW N + awT (Mt.Wd 0) β t mW N,
     fun N => 4 + 3 * t * mG N * β,
-    { e := fun N ω hω => awLay_gains (Wx := fun _ => Mt.We) (l := 0) aE hb1 hb hb2 ht ⟨rfl, rfl⟩ ω (Hm.pos N).2.1
+    { e := fun N ω hω => awLay_gains (Wx := fun _ => Mt.We) (l := 0) aE hb1 hb1' hb2 hb2' ht ⟨rfl, rfl⟩ ω (Hm.pos N).2.1
         (Hm.pos N).1 (hop N ω hω).1
-      u := fun N ω hω l hl => (awLay_gains (aW l).1 hb1 hb hb2 ht (Hm.blk l).1 ω (Hm.pos N).2.2 (Hm.pos N).2.1
+      u := fun N ω hω l hl => (awLay_gains (aW l).1 hb1 hb1' hb2 hb2' ht (Hm.blk l).1 ω (Hm.pos N).2.2 (Hm.pos N).2.1
         ((hop N ω hω).2 l hl).1).mono (by linarith [pd N]) (by linarith [sd N]) (by linarith [td N])
-      d := fun N ω hω l hl => (awLay_gains (aW l).2 hb1 hb hb2 ht (Hm.blk l).2 ω (Hm.pos N).2.1 (Hm.pos N).2.2
+      d := fun N ω hω l hl => (awLay_gains (aW l).2 hb1 hb1' hb2 hb2' ht (Hm.blk l).2 ω (Hm.pos N).2.1 (Hm.pos N).2.2
         ((hop N ω hω).2 l hl).2).mono (by linarith [pu N]) (by linarith [su N]) (by linarith [tu N])
-      gm := fun N ω _ l _ a => (awVec_bound (aG l) hb1 hb hb2 ht N).1 ω a
+      gm := fun N ω _ l _ a => (awVec_bound (aG l) hb1 hb1' hb2 hb2' ht N).1 ω a
       nn := fun N => ⟨gOp_nonneg _ _, awS_nonneg _ _ _ _ _, awT_nonneg _ _ _ _ _, by linarith [pu N, pd N],
         by linarith [su N, sd N], by linarith [tu N, td N], by have := hmG N; positivity⟩
       ue := ⟨hgE, uEw.1, uEw.2⟩

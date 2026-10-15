@@ -13,6 +13,13 @@ gradient is attained if some path from the loss is, and a change term only if it
 (an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
 logits nondegenerate again. Composite and depth_read query-logit reads remain open; a pool's positional bias and a sink logit are reads of the op's own parameter.
 
+## 2026-10-15 — Post-filter joint clock is conditional algebra
+
+If a degree-zero normaliser after one linear filter with $1-\mu\asymp h^\kappa$ has weak-force response and
+integrated-covariance exponents $(1-\kappa)/2$ and $-\kappa$, matching gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$. This conditional algebra does not determine decoupled decay; the response laws, required limit
+certificates, and decoupled-decay product limit remain open.
+
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
 
 A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key

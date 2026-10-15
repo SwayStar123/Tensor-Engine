@@ -10,6 +10,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
+- [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
+
 - [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
 
 - [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
@@ -160,6 +162,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read vanishes
 with depth ([findings_log](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)).
+
+
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
 
@@ -190,10 +194,14 @@ The α = ½ trained-transformer theorem is conditional on prefix and own-channel
 gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
-Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined.
-When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
-co-scaled response data do not determine them.
+Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
+normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
+$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
+covariance scalings are distinct inputs to the same
+matching equations; co-scaled response data do not determine them.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian

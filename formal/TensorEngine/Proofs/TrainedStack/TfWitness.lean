@@ -150,6 +150,8 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
     (hcw : 0 ≤ c * w ∧ c * w ≤ 2) {qk : Option ℝ} (hqk : ∀ e, qk = some e → 0 < e) {φ : ℝ → ℝ} {Lφ : ℝ}
     (hφ : ActOK φ Lφ) (g : Grad H) :
     PTAdamW (net H b1 b2 ε t c w qk φ g) Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)) 0 := by
+  have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
+  have hb2' : 0 < b2 := by nlinarith [sq_nonneg b1]
   have hsd : Upper A r (fun N => ((fun N : ℝ => N ^ (-(1 / 2 : ℝ))) N) ^ 2) (PreNorm.width (-1/2)) :=
     upper_rpow_sq (-(1 / 2)) _ (by rw [Witness.val_width]; push_cast; ring)
   have hW : Upper A r (fun N => (fun N : ℝ => |c * N ^ (-1 : ℝ)|) N ^ 2) (PreNorm.width (-1)) :=
@@ -186,7 +188,7 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
           sq := hsd, sk := hsd, sv := hsd, so := hsd
           hκ := hκ
           hqk := hqk
-          adam := ⟨b1, b2, t, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, ht,
+          adam := ⟨b1, b2, t, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|, hb1, hb1', hb2', hb2, ht,
             fun l => ⟨st _ _ _ _, st _ _ _ _, st _ _ _ _, st _ _ _ _⟩, fun l => ⟨gv _, gv _, gv _⟩, hW, hG⟩ }
       mlp :=
         { pos := fun N => ⟨by simp [d0], hnpos N, hnpos N⟩, hd0 := theta_d0, hn := hn, hm := hn
@@ -194,7 +196,7 @@ theorem net_adam (hH : 0 < H) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1)
           kE := upper_const_sq 1, ku := upper_const_sq 1, kd := upper_const_sq 1
           sE := upper_const_sq 1, su := hsd, sd := hsd
           adam := ⟨b1, b2, t, fun N => |c * N ^ (0 : ℝ)|, fun N => |c * N ^ (-1 : ℝ)|, fun N => |c * N ^ (0 : ℝ)|,
-            hb1, hb, hb2, ht, st _ _ _ _, fun l => ⟨st _ _ _ _, st _ _ _ _⟩, fun l => gv _, hE, hW, hG⟩ }
+            hb1, hb1', hb2', hb2, ht, st _ _ _ _, fun l => ⟨st _ _ _ _, st _ _ _ _⟩, fun l => gv _, hE, hW, hG⟩ }
       pos := fun N => Nat.succ_pos _
       hL := theta_L
       kres := upper_kres_one
