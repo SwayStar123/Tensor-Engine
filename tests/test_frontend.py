@@ -2836,6 +2836,238 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     assert convolution.attrs["spatial"] == expected
 
 
+@pytest.mark.parametrize("dimensions,groups", [(1, 1), (1, 2), (2, 1), (2, 2)])
+def test_conv_transpose_executes_with_uniform_taps(dimensions, groups):
+    convolution = nn.ConvTranspose1d if dimensions == 1 else nn.ConvTranspose2d
+
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = convolution(4, width, kernel_size=2, stride=2, groups=groups)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    shape = (2, 4, 5) if dimensions == 1 else (2, 4, 5, 6)
+    layout = "BCT" if dimensions == 1 else "BCHW"
+    traced = trace(Convolution, lambda _model: (torch.randn(*shape),), (4, 8), {"x": layout}, check=True)
+    op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
+    assert op.attrs["spatial"]["transposed"] is True
+    assert traced.base_sizes[op.attrs["kernel"].name] == 2 ** dimensions
+    assert traced.base_sizes[op.attrs["effective_input_kernel"].name] == 1
+    assert traced.base_sizes[op.attrs["effective_output_kernel"].name] == 2 ** dimensions
+
+
+@pytest.mark.parametrize("groups", [1, 2])
+def test_conv_transpose_fans_count_overlapping_input_taps(groups):
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(4, width, 2, padding=1, groups=groups)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    traced = trace(Convolution, lambda _model: (torch.randn(2, 4, 2),), (4, 8), {"x": "BCT"}, check=True)
+    op = next(op for op in traced.graph.ops if op.param is not None)
+    assert traced.base_sizes[op.attrs["kernel"].name] == 2
+    assert traced.base_sizes[op.attrs["effective_input_kernel"].name] == 2
+    assert traced.base_sizes[op.attrs["effective_output_kernel"].name] == 1
+
+
+def test_conv_transpose_rejects_nonuniform_taps():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose2d(4, width, kernel_size=3, stride=2)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match="ConvTranspose2d has non-uniform per-position kernel tap count"):
+        trace(Convolution, lambda _model: (torch.randn(2, 4, 5, 6),), (4, 8), {"x": "BCHW"}, check=True)
+
+
+def test_conv_transpose_rejects_nonuniform_outgoing_taps():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(4, width, 2, stride=2, padding=1, output_padding=1)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match="non-uniform per-input-position output tap count"):
+        trace(Convolution, lambda _model: (torch.randn(2, 4, 2),), (4, 8), {"x": "BCT"}, check=True)
+
+
+def test_conv_transpose_rejects_zero_taps():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(4, width, 1, stride=3, padding=1, output_padding=2)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match="zero per-position kernel tap count"):
+        trace(Convolution, lambda _model: (torch.randn(2, 4, 1),), (4, 8), {"x": "BCT"}, check=True)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_conv_transpose_rejects_dead_stored_kernel_tap(functional):
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(2, width, 2, stride=2, padding=1, output_padding=1)
+
+        def forward(self, x):
+            if functional:
+                return F.conv_transpose1d(x, self.conv.weight, self.conv.bias, stride=2,
+                                          padding=1, output_padding=1)
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match="conv.weight.*zero-incidence stored kernel tap"):
+        trace(Convolution, lambda _model: (torch.randn(2, 2, 1),), (4, 8), {"x": "BCT"}, check=True)
+
+
+def test_conv_transpose_rejects_nonuniform_stored_kernel_tap_incidence():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(2, width, 3, padding=1)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match="conv.weight.*non-uniform stored kernel tap incidence"):
+        trace(Convolution, lambda _model: (torch.randn(2, 2, 2),), (4, 8), {"x": "BCT"}, check=True)
+
+
+def test_conv_transpose_runtime_extent_survives_position_flatten():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose2d(4, width, 2, stride=2)
+
+        def forward(self, x):
+            return self.conv(x).flatten(2).transpose(1, 2)
+
+    def example(model):
+        return (torch.randn(2, 4, 3, 5, requires_grad=True),)
+
+    trace(Convolution, example, (4, 8), {"x": "BCHW"}, check=True)
+
+
+@pytest.mark.parametrize("dimensions", [1, 2])
+def test_functional_conv_transpose_executes(dimensions):
+    function = F.conv_transpose1d if dimensions == 1 else F.conv_transpose2d
+
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(4, width, *((2,) * dimensions)))
+
+        def forward(self, x):
+            return function(x, self.weight, stride=2)
+
+    shape = (2, 4, 5) if dimensions == 1 else (2, 4, 5, 6)
+    layout = "BCT" if dimensions == 1 else "BCHW"
+    trace(Convolution, lambda _model: (torch.randn(*shape),), (4, 8), {"x": layout}, check=True)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_conv_transpose_keyword_input_and_weight_execute_with_gradients(functional):
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.ConvTranspose1d(4, width, 2, stride=2)
+
+        def forward(self, x):
+            if functional:
+                return F.conv_transpose1d(input=x, weight=self.conv.weight, bias=self.conv.bias, stride=2)
+            return self.conv(input=x)
+
+    example = lambda _model: (torch.randn(2, 4, 3, requires_grad=True),)  # noqa: E731
+    trace(Convolution, example, (4, 8), {"x": "BCT"}, check=True)
+
+
+def test_functional_conv_transpose_group_count_scales_with_width():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.groups = width // 2
+            self.weight = nn.Parameter(torch.randn(width, 2, 2))
+
+        def forward(self, x):
+            return F.conv_transpose1d(input=x, weight=self.weight, stride=2, groups=self.groups)
+
+    example = lambda model: (torch.randn(2, model.weight.shape[0], 3, requires_grad=True),)  # noqa: E731
+    traced = trace(Convolution, example, (4, 8), {"x": "BCT"}, check=True)
+    op = next(op for op in traced.graph.ops if op.param is not None)
+    groups = op.param.group_dims[0]
+    assert traced.base_sizes[groups.name] == 2
+    assert groups.size == Mono.of(width=1)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
+    class Windows(nn.Module):
+        def __init__(self, width, height):
+            super().__init__()
+            self.height = height
+            self.projection = nn.Conv2d(3, width, 1)
+            self.unfold = nn.Unfold((2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+
+        def forward(self, x):
+            x = self.projection(x)
+            if functional:
+                return F.unfold(x, (2, 3), dilation=(1, 2), padding=(1, 0), stride=(2, 1))
+            return self.unfold(x)
+
+    example = lambda model: (torch.randn(2, 3, model.height, 10, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, height: Windows(width, height), example, None, {"x": "BCHW"},
+                   axes={"width": (4, 8), "height": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {
+        "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
+        "padding": (1, 0), "stride": (2, 1)}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_executes_and_tracks_window_as_fixed_features():
+    class Windows(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.length = length
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(1, 3, 2)
+
+    example = lambda model: (torch.randn(2, model.length, 3, requires_grad=True),)  # noqa: E731
+    traced = trace(lambda width, length: Windows(width, length), example, None, {"x": "BTF"},
+                   axes={"width": (4, 8), "length": (7, 9)}, check=True)
+    gather = next(op for op in traced.graph.ops if op.kind == "unfold")
+    assert gather.attrs["unfold"] == {"kind": "tensor", "dimension": 1, "size": 3, "step": 2}
+    assert gather.output.dims[0] == gather.inputs[0].dims[0]
+    assert gather.output.dims[1].size == Mono()
+
+
+def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
+    class Windows(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return self.projection(x).unfold(-1, 2, 1)
+
+    with pytest.raises(FrontendError, match="unfold: Tensor.unfold has no scaling rule for a feat axis"):
+        trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
+
+
 @pytest.mark.parametrize("groups", [1, 2])
 def test_conv2d_hard_uses_follow_strided_output_positions(groups):
     class Convolution(nn.Module):
